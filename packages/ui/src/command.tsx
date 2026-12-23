@@ -131,6 +131,12 @@ export function CommandEmpty({
   );
 }
 
+const commandRowPadding = "px-3";
+export const commandGroupLabelClassName = cn(
+  commandRowPadding,
+  "py-1.5 text-xs font-normal text-muted-foreground",
+);
+
 export function CommandGroup({
   heading,
   className,
@@ -143,7 +149,7 @@ export function CommandGroup({
       {...props}
     >
       {heading && (
-        <Primitive.CommandGroupLabel className="px-2 py-1.5 text-xs font-normal text-muted-foreground">
+        <Primitive.CommandGroupLabel className={commandGroupLabelClassName}>
           {heading}
         </Primitive.CommandGroupLabel>
       )}
@@ -164,7 +170,8 @@ export function CommandItem({
         DESKTOP_INSET_SURFACE_FLUSH,
         instantHoverMotionClass,
         DESKTOP_SUGGESTION_ITEM,
-        "relative min-h-[35px] min-w-0 cursor-pointer rounded-lg px-3 py-1.5 text-sm outline-hidden select-none",
+        commandRowPadding,
+        "relative min-h-[35px] min-w-0 cursor-pointer rounded-lg py-1.5 text-sm outline-hidden select-none",
         "data-disabled:pointer-events-none data-disabled:opacity-50",
         "data-highlighted:before:bg-overlay-hover data-highlighted:text-foreground",
         "[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",

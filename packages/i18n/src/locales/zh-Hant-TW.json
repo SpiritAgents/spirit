@@ -803,6 +803,11 @@
     "terminateConfirmDescription": "「{{label}}」仍在執行。關閉分頁並終止它嗎？",
     "terminateConfirmAction": "終止"
   },
+  "quickPicker": {
+    "all": "全部",
+    "title": "搜尋動作和檔案",
+    "empty": "沒有相符的動作或檔案"
+  },
   "actionPicker": {
     "description": "搜尋並執行工作區動作。",
     "placeholder": "搜尋動作",

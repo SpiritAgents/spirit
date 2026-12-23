@@ -1,31 +1,15 @@
 /** @vitest-environment jsdom */
 
 import "./setup";
+import { QuickPickerFixture, type PickerProps } from "./quick-picker-fixture";
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
-import { WorkspaceFilePickerDialog } from "@/components/workspace-file-picker-dialog";
 import i18n from "@/lib/i18n";
 
-type PickerProps = Parameters<typeof WorkspaceFilePickerDialog>[0];
-
 function picker(overrides: Partial<PickerProps> = {}) {
-  return (
-    <WorkspaceFilePickerDialog
-      open
-      onOpenChange={vi.fn()}
-      workspaceRoot="/workspace"
-      workspaceBinding="project"
-      indexReady
-      searchWorkspaceFiles={() => []}
-      recentFiles={[]}
-      onOpenWorkspaceFile={vi.fn()}
-      onOpenExternalFile={vi.fn()}
-      statHostTextFile={async () => ({ exists: false, isFile: false })}
-      {...overrides}
-    />
-  );
+  return <QuickPickerFixture tab="files" {...overrides} />;
 }
 
 function search(value: string) {
@@ -79,7 +63,7 @@ test("reopening clears an in-flight query and validates recents once per open", 
   expect(first).toHaveBeenCalledOnce();
   expect(next).not.toHaveBeenCalled();
 
-  rerender(picker({ open: false, statHostTextFile, onValidateRecentFiles: next }));
+  rerender(picker({ tab: null, statHostTextFile, onValidateRecentFiles: next }));
   await act(async () => stat.resolve({ exists: false, isFile: false }));
   rerender(picker({ statHostTextFile, onValidateRecentFiles: next }));
   expect(next).toHaveBeenCalledOnce();

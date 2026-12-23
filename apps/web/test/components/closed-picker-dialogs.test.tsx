@@ -1,37 +1,32 @@
 /** @vitest-environment jsdom */
 
 import "./setup";
+import { QuickPickerFixture } from "./quick-picker-fixture";
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
-
-import { ActionPickerDialog } from "@/components/action-picker-dialog";
-import { WorkspaceFilePickerDialog } from "@/components/workspace-file-picker-dialog";
-import { AppearanceProvider } from "@/hooks/useAppearance";
 
 afterEach(() => {
   cleanup();
 });
 
-describe("closed latched picker dialogs", () => {
-  test("ActionPickerDialog performs zero item derivations while closed and resets cleanly on reopen", () => {
+describe("closed quick picker", () => {
+  test("the Actions tab performs zero item derivations while closed and resets cleanly on reopen", () => {
     const filterCalls = vi.fn((_tick: number) => true);
-    const onOpenChange = vi.fn();
+    const onTabChange = vi.fn();
 
     function Harness({ open, tick }: { open: boolean; tick: number }) {
       return (
-        <AppearanceProvider>
-          <ActionPickerDialog
-            open={open}
-            onOpenChange={onOpenChange}
-            onSelect={vi.fn()}
-            onSavePatch={vi.fn(async () => {})}
-            shouldIncludeItem={() => {
-              filterCalls(tick);
-              return true;
-            }}
-          />
-        </AppearanceProvider>
+        <QuickPickerFixture
+          tab={open ? "actions" : null}
+          onTabChange={onTabChange}
+          onSelect={vi.fn()}
+          onSavePatch={vi.fn(async () => {})}
+          shouldIncludeItem={() => {
+            filterCalls(tick);
+            return true;
+          }}
+        />
       );
     }
 
@@ -57,14 +52,14 @@ describe("closed latched picker dialogs", () => {
     expect((screen.getByRole("combobox") as HTMLInputElement).value).toBe("");
   });
 
-  test("WorkspaceFilePickerDialog performs zero search derivations while closed and refreshes on reopen", () => {
+  test("the Files tab performs zero search derivations while closed and refreshes on reopen", () => {
     const searchSpy = vi.fn((_query: string, _tick: number) => ["src/index.ts"]);
 
     function Harness({ open, tick }: { open: boolean; tick: number }) {
       return (
-        <WorkspaceFilePickerDialog
-          open={open}
-          onOpenChange={vi.fn()}
+        <QuickPickerFixture
+          tab={open ? "files" : null}
+          onTabChange={vi.fn()}
           workspaceRoot="/repo"
           workspaceBinding="project"
           indexReady
@@ -97,34 +92,32 @@ describe("closed latched picker dialogs", () => {
 });
 
 test("task results support keyboard selection, Escape returns to the root and keeps the Actions menu open", async () => {
-  const onOpenChange = vi.fn();
+  const onTabChange = vi.fn();
   const onRunTask = vi.fn();
   const taskItems = Array.from({ length: 120 }, (_, index) => ({
     key: `key-${index}`,
     label: `Task ${index}`,
   }));
   render(
-    <AppearanceProvider>
-      <ActionPickerDialog
-        open
-        onOpenChange={onOpenChange}
-        onSelect={vi.fn()}
-        onSavePatch={vi.fn()}
-        taskItems={taskItems}
-        onRunTask={onRunTask}
-      />
-    </AppearanceProvider>,
+    <QuickPickerFixture
+      tab="actions"
+      onTabChange={onTabChange}
+      onSelect={vi.fn()}
+      onSavePatch={vi.fn()}
+      taskItems={taskItems}
+      onRunTask={onRunTask}
+    />,
   );
   const input = screen.getByRole("combobox");
   fireEvent.click(await screen.findByRole("option", { name: "Run Task" }));
   await screen.findByText("Task 0");
   fireEvent.keyDown(input, { key: "Escape" });
-  expect(onOpenChange).not.toHaveBeenCalled();
+  expect(onTabChange).not.toHaveBeenCalled();
   fireEvent.click(await screen.findByRole("option", { name: "Run Task" }));
   expect(screen.queryByText("Task 119")).toBeNull();
   fireEvent.change(input, { target: { value: "119" } });
   await screen.findByText("Task 119");
   fireEvent.keyDown(input, { key: "Enter" });
   expect(onRunTask).toHaveBeenCalledExactlyOnceWith("key-119");
-  expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+  expect(onTabChange).toHaveBeenCalledExactlyOnceWith(null);
 });

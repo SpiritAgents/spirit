@@ -813,6 +813,11 @@
     "terminateConfirmDescription": "«{{label}}» ещё выполняется. Закрыть вкладку и завершить её?",
     "terminateConfirmAction": "Завершить"
   },
+  "quickPicker": {
+    "all": "Все",
+    "title": "Поиск действий и файлов",
+    "empty": "Нет подходящих действий или файлов"
+  },
   "actionPicker": {
     "description": "Поиск и выполнение действий рабочего пространства.",
     "placeholder": "Поиск действий",

@@ -1,0 +1,126 @@
+/** @vitest-environment jsdom */
+
+import "./setup";
+
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { useState } from "react";
+import { expect, test, vi } from "vitest";
+import { QuickPickerFixture, type PickerProps } from "./quick-picker-fixture";
+
+function Picker({ tab: initial = "all", ...props }: Partial<PickerProps>) {
+  const [tab, setTab] = useState(initial);
+  return <QuickPickerFixture tab={tab} onTabChange={setTab} {...props} />;
+}
+
+const recentFiles = ["a.ts", "b.ts", "c.ts", "d.ts"];
+function select(name: string) {
+  fireEvent.click(screen.getByRole("tab", { name }));
+}
+function group(name: string) {
+  return within(screen.getByRole("group", { name }));
+}
+
+test("switching from a recent file to All starts at the first action", () => {
+  const onSelect = vi.fn();
+  const onOpenWorkspaceFile = vi.fn();
+  render(
+    <Picker
+      tab="files"
+      recentFiles={recentFiles}
+      onSelect={onSelect}
+      onOpenWorkspaceFile={onOpenWorkspaceFile}
+    />,
+  );
+  const input = screen.getByRole("combobox");
+  fireEvent.keyDown(input, { key: "ArrowDown" });
+  fireEvent.keyDown(input, { key: "Tab" });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: "new-thread" }));
+  expect(onOpenWorkspaceFile).not.toHaveBeenCalled();
+});
+
+test("All shows only New Thread and up to three recent files without querying the index", () => {
+  const searchWorkspaceFiles = vi.fn(() => ["indexed.ts"]);
+  const { rerender } = render(
+    <Picker recentFiles={recentFiles} searchWorkspaceFiles={searchWorkspaceFiles} />,
+  );
+  expect(
+    group("Actions")
+      .getAllByRole("option")
+      .map((row) => row.textContent),
+  ).toEqual(["New Thread"]);
+  expect(
+    group("Files")
+      .getAllByRole("option")
+      .map((row) => row.textContent),
+  ).toEqual(recentFiles.slice(0, 3));
+  rerender(<Picker recentFiles={["only.ts"]} searchWorkspaceFiles={searchWorkspaceFiles} />);
+  expect(
+    group("Files")
+      .getAllByRole("option")
+      .map((row) => row.textContent),
+  ).toEqual(["only.ts"]);
+  expect(searchWorkspaceFiles).not.toHaveBeenCalled();
+});
+
+test("Tab and Shift+Tab cycle through scopes while retaining the focused query and root grouping", () => {
+  render(<Picker tab="files" searchWorkspaceFiles={() => ["appearance.ts"]} />);
+  const input = screen.getByRole("combobox", { name: "Search files" }) as HTMLInputElement;
+  fireEvent.change(input, { target: { value: "appearance" } });
+  const cycle = (shiftKey = false) => fireEvent.keyDown(input, { key: "Tab", shiftKey });
+  cycle();
+  expect(screen.getByRole("tab", { selected: true }).textContent).toBe("All");
+  expect(group("Actions").getByText("Appearance")).toBeTruthy();
+  expect(group("Files").getByText("appearance.ts")).toBeTruthy();
+  expect(screen.getAllByRole("group")).toHaveLength(2);
+  cycle();
+  expect(input.placeholder).toBe("Search actions");
+  expect(screen.queryByText("appearance.ts")).toBeNull();
+  cycle(true);
+  cycle(true);
+  expect(input.placeholder).toBe("Search files");
+  expect(input.value).toBe("appearance");
+  expect(document.activeElement).toBe(input);
+  select("Actions");
+  expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Actions");
+  expect(document.activeElement).toBe(input);
+});
+
+test("All navigates across both groups and can open the last indexed match", async () => {
+  const onOpenWorkspaceFile = vi.fn();
+  const matches = Array.from({ length: 80 }, (_, i) => "appearance-" + i + ".ts");
+  render(<Picker searchWorkspaceFiles={() => matches} onOpenWorkspaceFile={onOpenWorkspaceFile} />);
+  const input = screen.getByRole("combobox");
+  const list = screen.getByRole("listbox");
+  Object.defineProperties(list, {
+    clientHeight: { value: 280 },
+    scrollHeight: { value: 3000 },
+    scrollTo: {
+      value: ({ top }: ScrollToOptions) => {
+        list.scrollTop = top ?? 0;
+      },
+    },
+  });
+  fireEvent.change(input, { target: { value: "appearance" } });
+  const active = () =>
+    document.getElementById(input.getAttribute("aria-activedescendant")!)?.textContent;
+  expect(active()).toContain("Appearance");
+  fireEvent.keyDown(input, { key: "ArrowDown" });
+  expect(active()).toContain(matches[0]);
+  fireEvent.keyDown(input, { key: "ArrowDown", metaKey: true });
+  await screen.findByText(matches[79]);
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(onOpenWorkspaceFile).toHaveBeenCalledExactlyOnceWith(matches[79]);
+});
+
+test("a submenu entered from All returns to the combined results without losing the main query", () => {
+  render(<Picker recentFiles={["Appearance.ts"]} />);
+  const input = screen.getByRole("combobox") as HTMLInputElement;
+  fireEvent.change(input, { target: { value: "appearance" } });
+  fireEvent.click(group("Actions").getByText("Appearance"));
+  expect(input.value).toBe("");
+  expect(screen.queryByText("Appearance.ts")).toBeNull();
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(input.value).toBe("appearance");
+  expect(group("Files").getByText("Appearance.ts")).toBeTruthy();
+});

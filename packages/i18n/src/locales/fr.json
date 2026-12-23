@@ -803,6 +803,11 @@
     "terminateConfirmDescription": "« {{label}} » est encore en cours. Fermer l'onglet et la terminer ?",
     "terminateConfirmAction": "Terminer"
   },
+  "quickPicker": {
+    "all": "Tous",
+    "title": "Rechercher des actions et des fichiers",
+    "empty": "Aucune action ni aucun fichier ne correspond"
+  },
   "actionPicker": {
     "description": "Rechercher et exécuter des actions de l'espace de travail.",
     "placeholder": "Rechercher des actions",

@@ -822,6 +822,11 @@
     "terminateConfirmDescription": "«{{label}}» لا تزال قيد التشغيل. هل تريد إغلاق التبويب وإنهائها؟",
     "terminateConfirmAction": "إنهاء"
   },
+  "quickPicker": {
+    "all": "الكل",
+    "title": "ابحث في الإجراءات والملفات",
+    "empty": "لا توجد إجراءات أو ملفات مطابقة"
+  },
   "actionPicker": {
     "description": "ابحث عن إجراءات مساحة العمل وشغّلها.",
     "placeholder": "ابحث في الإجراءات",

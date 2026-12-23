@@ -803,6 +803,11 @@
     "terminateConfirmDescription": "«{{label}}» sigue en ejecución. ¿Cerrar la pestaña y terminarla?",
     "terminateConfirmAction": "Terminar"
   },
+  "quickPicker": {
+    "all": "Todos",
+    "title": "Buscar acciones y archivos",
+    "empty": "No hay acciones ni archivos que coincidan"
+  },
   "actionPicker": {
     "description": "Busca y ejecuta acciones del espacio de trabajo.",
     "placeholder": "Buscar acciones",

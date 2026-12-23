@@ -17,18 +17,15 @@ import { isMarkdownPath } from "@spiritagent/ui/rendering/file-picker-path";
 import { runTaskByKey } from "@/lib/task-run-service";
 import type { DesktopSnapshot } from "@spiritagent/api/types";
 
-const ActionPickerDialog = lazy(() =>
-  import("@/components/action-picker-dialog").then((mod) => ({
-    default: mod.ActionPickerDialog,
-  })),
-);
-const WorkspaceFilePickerDialog = lazy(() =>
-  import("@/components/workspace-file-picker-dialog").then((mod) => ({
-    default: mod.WorkspaceFilePickerDialog,
-  })),
+import type { QuickPickerTab } from "@/components/quick-picker-dialog";
+
+const QuickPickerDialog = lazy(() =>
+  import("@/components/quick-picker-dialog").then((mod) => ({ default: mod.QuickPickerDialog })),
 );
 
 export interface AppGlobalOverlaysProps {
+  pickerTab: QuickPickerTab | null;
+  setPickerTab(tab: QuickPickerTab | null): void;
   runtime: DesktopRuntime;
   snapshot: DesktopSnapshot | null;
   composer: ReturnType<typeof useComposerController>;
@@ -42,11 +39,11 @@ export function AppGlobalOverlays({
   composer,
   workspaceTools,
   shellUnderlayHidden,
+  pickerTab,
+  setPickerTab,
 }: AppGlobalOverlaysProps) {
-  const actionPickerOpen = !shellUnderlayHidden && composer.actionPickerOpen;
-  const filePickerOpen = !shellUnderlayHidden && composer.filePickerOpen;
-  const actionPickerMounted = useLatchedOpen(actionPickerOpen);
-  const filePickerMounted = useLatchedOpen(filePickerOpen);
+  const tab = shellUnderlayHidden ? null : pickerTab;
+  const pickerMounted = useLatchedOpen(tab !== null);
 
   return (
     <>
@@ -64,27 +61,16 @@ export function AppGlobalOverlays({
       />
 
       <Suspense fallback={null}>
-        {actionPickerMounted ? (
-          <ActionPickerDialog
-            open={actionPickerOpen}
-            onOpenChange={composer.setActionPickerOpen}
+        {pickerMounted ? (
+          <QuickPickerDialog
+            tab={tab}
+            onTabChange={setPickerTab}
             onSelect={composer.runActionPickerItem}
             onSavePatch={runtime.saveSettingsPatch}
             taskItems={runtime.taskMenuItems}
             onRunTask={(key) => void runTaskByKey(key)}
             isItemDisabled={composer.isActionPickerItemDisabled}
             shouldIncludeItem={composer.filterActionPickerItem}
-          />
-        ) : null}
-      </Suspense>
-
-      <TaskInstanceLimitDialog />
-
-      <Suspense fallback={null}>
-        {filePickerMounted ? (
-          <WorkspaceFilePickerDialog
-            open={filePickerOpen}
-            onOpenChange={composer.setFilePickerOpen}
             workspaceRoot={snapshot?.workspaceRoot ?? ""}
             workspaceBinding={snapshot?.workspaceBinding ?? "project"}
             recentFiles={composer.recentFilePool.fileDisplayPaths}
@@ -113,6 +99,8 @@ export function AppGlobalOverlays({
           />
         ) : null}
       </Suspense>
+
+      <TaskInstanceLimitDialog />
 
       <WorkspaceCapabilityTrustDialog
         // The prompt must not preempt the launch overlay: while the splash/OOBE

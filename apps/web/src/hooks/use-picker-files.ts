@@ -1,0 +1,127 @@
+import { useEffect, useEffectEvent, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+
+import { mergeRecentIntoSuggestions } from "@spiritagent/api/workspace-file-reference-query";
+
+import {
+  looksLikeAbsolutePath,
+  normalizeAbsolutePathInput,
+  toWorkspaceFileReferenceQueryInput,
+} from "@spiritagent/ui/rendering/file-picker-path";
+
+export type PickerFileSource = {
+  workspaceRoot: string;
+  workspaceBinding: "project" | "none";
+  indexReady: boolean;
+  searchWorkspaceFiles(query: string): string[];
+  /** Recent-pool file entries in display form (workspace-relative or absolute), MRU-first. */
+  recentFiles: readonly string[];
+  onValidateRecentFiles?: () => void;
+  statHostTextFile(absolutePath: string): Promise<{ exists: boolean; isFile: boolean }>;
+};
+
+export function usePickerFiles(
+  source: PickerFileSource,
+  mode: "off" | "recent" | "search",
+  query: string,
+) {
+  const {
+    workspaceRoot,
+    workspaceBinding,
+    indexReady,
+    searchWorkspaceFiles,
+    recentFiles,
+    onValidateRecentFiles,
+    statHostTextFile,
+  } = source;
+  const { t } = useTranslation();
+  const enabled = mode !== "off";
+  const [absolutePathResult, setAbsolutePathResult] = useState<{
+    path: string | null;
+    exists: boolean | null;
+  }>({ path: null, exists: null });
+
+  const validateRecentFiles = useEffectEvent(() => {
+    onValidateRecentFiles?.();
+  });
+
+  useEffect(() => {
+    if (enabled) validateRecentFiles();
+  }, [enabled]);
+
+  const workspaceSearchEnabled = workspaceBinding === "project" && workspaceRoot.trim().length > 0;
+
+  const suggestions = useMemo(() => {
+    if (mode === "off") return [];
+    const input = toWorkspaceFileReferenceQueryInput(query.trim());
+    if (mode === "recent") return mergeRecentIntoSuggestions(input, [], recentFiles, { limit: 3 });
+    const matches = workspaceSearchEnabled && indexReady ? searchWorkspaceFiles(input) : [];
+    return mergeRecentIntoSuggestions(input, matches, recentFiles);
+  }, [mode, indexReady, query, recentFiles, searchWorkspaceFiles, workspaceSearchEnabled]);
+
+  const trimmedQuery = query.trim();
+  const absolutePathCandidate =
+    mode === "search" && looksLikeAbsolutePath(trimmedQuery)
+      ? normalizeAbsolutePathInput(trimmedQuery)
+      : null;
+  const absolutePathExists =
+    absolutePathResult.path === absolutePathCandidate ? absolutePathResult.exists : null;
+
+  const runStatHostTextFile = useEffectEvent((candidatePath: string) =>
+    statHostTextFile(candidatePath),
+  );
+
+  useEffect(() => {
+    if (!absolutePathCandidate) {
+      return;
+    }
+
+    let cancelled = false;
+    void runStatHostTextFile(absolutePathCandidate)
+      .then((result) => {
+        if (cancelled) {
+          return;
+        }
+        setAbsolutePathResult({
+          path: absolutePathCandidate,
+          exists: result.exists && result.isFile,
+        });
+      })
+      .catch(() => {
+        if (cancelled) {
+          return;
+        }
+        setAbsolutePathResult({ path: absolutePathCandidate, exists: false });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [absolutePathCandidate]);
+
+  const showAbsolute = absolutePathExists !== false;
+  const files = useMemo(() => {
+    const results = suggestions.map((path) => ({
+      value: `file:${path}`,
+      label: path,
+      path,
+      absolute: false,
+    }));
+    if (showAbsolute && absolutePathCandidate) {
+      results.unshift({
+        value: `absolute:${absolutePathCandidate}`,
+        label: t("workspace.filePickerOpenAbsolutePath", { path: absolutePathCandidate }),
+        path: absolutePathCandidate,
+        absolute: true,
+      });
+    }
+    return results;
+  }, [absolutePathCandidate, showAbsolute, suggestions, t]);
+  const emptyMessage =
+    workspaceSearchEnabled && !indexReady
+      ? t("workspace.filePickerIndexing")
+      : absolutePathCandidate && absolutePathExists === false
+        ? t("workspace.filePickerAbsolutePathNotFound")
+        : null;
+  return { files, emptyMessage };
+}

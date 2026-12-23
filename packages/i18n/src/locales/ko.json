@@ -803,6 +803,11 @@
     "terminateConfirmDescription": "“{{label}}”이(가) 아직 실행 중입니다. 탭을 닫고 종료하시겠습니까?",
     "terminateConfirmAction": "종료"
   },
+  "quickPicker": {
+    "all": "전체",
+    "title": "작업 및 파일 검색",
+    "empty": "일치하는 작업 또는 파일 없음"
+  },
   "actionPicker": {
     "description": "작업공간에서 사용할 수 있는 작업을 검색하고 실행합니다.",
     "placeholder": "작업 검색",

@@ -803,6 +803,11 @@
     "terminateConfirmDescription": "“{{label}}” はまだ実行中です。タブを閉じて終了しますか？",
     "terminateConfirmAction": "終了"
   },
+  "quickPicker": {
+    "all": "すべて",
+    "title": "アクションとファイルを検索",
+    "empty": "一致するアクションやファイルがありません"
+  },
   "actionPicker": {
     "description": "ワークスペースのアクションを検索して実行します。",
     "placeholder": "アクションを検索",

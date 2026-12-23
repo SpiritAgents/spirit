@@ -1,12 +1,11 @@
 /** @vitest-environment jsdom */
 
 import "./setup";
+import { QuickPickerFixture } from "./quick-picker-fixture";
 
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
-import { ActionPickerDialog } from "@/components/action-picker-dialog";
-import { AppearanceProvider } from "@/hooks/useAppearance";
 import type { ActionPickerTaskItem } from "@/lib/action-picker";
 import i18n from "@/lib/i18n";
 
@@ -19,27 +18,25 @@ type TaskOptions = { disabledKey?: string; taskItems?: ActionPickerTaskItem[] };
 
 function openTasks(options: TaskOptions = {}) {
   const onRunTask = vi.fn();
-  const onOpenChange = vi.fn();
+  const onTabChange = vi.fn();
   const show = ({ disabledKey, taskItems = tasks }: TaskOptions) => (
-    <AppearanceProvider>
-      <ActionPickerDialog
-        open
-        onOpenChange={onOpenChange}
-        onSelect={vi.fn()}
-        onSavePatch={vi.fn()}
-        taskItems={taskItems}
-        onRunTask={onRunTask}
-        shouldIncludeItem={() => true}
-        isItemDisabled={(item) => item.kind === "task-option" && item.taskKey === disabledKey}
-      />
-    </AppearanceProvider>
+    <QuickPickerFixture
+      tab="actions"
+      onTabChange={onTabChange}
+      onSelect={vi.fn()}
+      onSavePatch={vi.fn()}
+      taskItems={taskItems}
+      onRunTask={onRunTask}
+      shouldIncludeItem={() => true}
+      isItemDisabled={(item) => item.kind === "task-option" && item.taskKey === disabledKey}
+    />
   );
   const { rerender } = render(show(options));
   fireEvent.click(screen.getByRole("option", { name: i18n.t("actionPicker.runTask") }));
   return {
     input: screen.getByRole("combobox"),
     onRunTask,
-    onOpenChange,
+    onTabChange,
     refresh: (next: TaskOptions = options) => rerender(show(next)),
   };
 }
@@ -59,7 +56,7 @@ function sizeTaskList() {
 }
 
 test("an equivalent task refresh keeps the focused task in view and runs it once", async () => {
-  const { input, refresh, onRunTask, onOpenChange } = openTasks();
+  const { input, refresh, onRunTask, onTabChange } = openTasks();
   const list = sizeTaskList();
   fireEvent.keyDown(input, { key: "ArrowDown", metaKey: true });
   await screen.findByText("Task 79");
@@ -74,7 +71,7 @@ test("an equivalent task refresh keeps the focused task in view and runs it once
   expect(list.scrollTop).toBe(offset);
   fireEvent.keyDown(input, { key: "Enter" });
   expect(onRunTask).toHaveBeenCalledExactlyOnceWith("key-79");
-  expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+  expect(onTabChange).toHaveBeenCalledExactlyOnceWith(null);
 });
 
 test.each([
@@ -121,17 +118,17 @@ test("adding task details keeps a visible keyboard target in view and respects m
 });
 
 test("task activation respects the current disabled state for keyboard and click", () => {
-  const { input, refresh, onRunTask, onOpenChange } = openTasks();
+  const { input, refresh, onRunTask, onTabChange } = openTasks();
   fireEvent.keyDown(input, { key: "ArrowDown" });
   refresh({ disabledKey: "key-1" });
   fireEvent.keyDown(input, { key: "Enter" });
   fireEvent.click(screen.getByRole("option", { name: "Task 1" }));
   expect(onRunTask).not.toHaveBeenCalled();
-  expect(onOpenChange).not.toHaveBeenCalled();
+  expect(onTabChange).not.toHaveBeenCalled();
 
   fireEvent.click(screen.getByRole("option", { name: "Task 2" }));
   expect(onRunTask).toHaveBeenCalledExactlyOnceWith("key-2");
-  expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+  expect(onTabChange).toHaveBeenCalledExactlyOnceWith(null);
 });
 
 test.each([
@@ -140,7 +137,7 @@ test.each([
 ])(
   "clipped option $task.label can be clicked without moving the highlight on hover",
   ({ task, top }) => {
-    const { input, onRunTask, onOpenChange } = openTasks();
+    const { input, onRunTask, onTabChange } = openTasks();
     const list = screen.getByRole("listbox");
     const clipped = screen.getByRole("option", { name: task.label });
     const middle = screen.getByRole("option", { name: "Task 1" });
@@ -154,6 +151,6 @@ test.each([
     expect(input.getAttribute("aria-activedescendant")).toBe(middle.id);
     fireEvent.click(clipped);
     expect(onRunTask).toHaveBeenCalledExactlyOnceWith(task.key);
-    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+    expect(onTabChange).toHaveBeenCalledExactlyOnceWith(null);
   },
 );

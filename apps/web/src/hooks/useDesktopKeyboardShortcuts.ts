@@ -72,8 +72,7 @@ export type UseDesktopKeyboardShortcutsOptions = {
   handleCloseSettings: () => void;
   handleGoBack: () => boolean;
   handleGoForward: () => boolean;
-  setActionPickerOpen: (open: boolean) => void;
-  setFilePickerOpen: (open: boolean) => void;
+  openPicker: (tab: "actions" | "files") => void;
   uiLayoutScaleApi: UiLayoutScaleShortcutApi;
   workspaceToolTabs: readonly WorkspaceToolTab[];
   focusWorkspaceToolTab: (tabId: string) => boolean;
@@ -93,8 +92,7 @@ export function useDesktopKeyboardShortcuts({
   handleCloseSettings,
   handleGoBack,
   handleGoForward,
-  setActionPickerOpen,
-  setFilePickerOpen,
+  openPicker,
   uiLayoutScaleApi,
   workspaceToolTabs,
   focusWorkspaceToolTab,
@@ -117,10 +115,10 @@ export function useDesktopKeyboardShortcuts({
         threadSidebarChromeApiRef.current?.toggle();
         return true;
       case "action-picker":
-        setActionPickerOpen(true);
+        openPicker("actions");
         return true;
       case "file-picker":
-        setFilePickerOpen(true);
+        openPicker("files");
         return true;
       case "back":
         return handleGoBack();

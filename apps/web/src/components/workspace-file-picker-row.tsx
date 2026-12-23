@@ -10,9 +10,20 @@ import { WorkspaceFileIcon } from "@spiritagent/ui/rendering/workspace-file-icon
 
 type WorkspaceFilePickerRowProps = {
   path: string;
+  openPathLabel?: string;
 };
 
-export function WorkspaceFilePickerRow({ path }: WorkspaceFilePickerRowProps) {
+export function WorkspaceFilePickerRow({ path, openPathLabel }: WorkspaceFilePickerRowProps) {
+  if (openPathLabel) {
+    return (
+      <>
+        <WorkspaceFileIcon path={path} className={DESKTOP_PICKER_ITEM_FOREGROUND} />
+        <span className={cn("min-w-0 truncate", DESKTOP_PICKER_ITEM_FOREGROUND)}>
+          {openPathLabel}
+        </span>
+      </>
+    );
+  }
   const isDirectory = isWorkspaceReferenceDirectoryPath(path);
   const displayPath = isDirectory ? normalizeWorkspaceReferenceDirectoryPath(path) : path;
   const iconKind = isDirectory ? "dir" : "file";

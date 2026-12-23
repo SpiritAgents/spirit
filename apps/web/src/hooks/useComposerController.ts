@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import type { TFunction } from "i18next";
 import type { ComposerRichInputHandle } from "@spiritagent/ui/composer";
 import type { DesktopRuntime, QuestionDraft } from "@/hooks/useDesktopRuntime";
@@ -54,8 +54,6 @@ export function useComposerController({
   onBeginSideChat,
 }: UseComposerControllerOptions) {
   const composerRichInputRef = useRef<ComposerRichInputHandle | null>(null);
-  const [filePickerOpen, setFilePickerOpen] = useState(false);
-  const [actionPickerOpen, setActionPickerOpen] = useState(false);
 
   const ensureConversationSurface = useCallback(() => {
     onEnsureConversationSurface?.();
@@ -191,10 +189,6 @@ export function useComposerController({
     setComposerCursorCodeUnits: suggestions.setComposerCursorCodeUnits,
     suggestionMenu: suggestions.suggestionMenu,
     setSlashSelectedIndex: suggestions.setSlashSelectedIndex,
-    filePickerOpen,
-    setFilePickerOpen,
-    actionPickerOpen,
-    setActionPickerOpen,
     branchCheckoutDialogOpen: send.branchCheckoutDialogOpen,
     branchCheckoutBlockedByChanges: send.branchCheckoutBlockedByChanges,
     handleBranchCheckoutDialogOpenChange: send.handleBranchCheckoutDialogOpenChange,

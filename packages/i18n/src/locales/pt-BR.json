@@ -803,6 +803,11 @@
     "terminateConfirmDescription": "“{{label}}” ainda está em execução. Fechar a aba e encerrá-la?",
     "terminateConfirmAction": "Encerrar"
   },
+  "quickPicker": {
+    "all": "Todos",
+    "title": "Pesquisar ações e arquivos",
+    "empty": "Nenhuma ação ou arquivo correspondente"
+  },
   "actionPicker": {
     "description": "Pesquise e execute ações do workspace.",
     "placeholder": "Pesquisar ações",

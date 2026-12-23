@@ -803,6 +803,11 @@
     "terminateConfirmDescription": "“{{label}}” is still running. Close the tab and terminate it?",
     "terminateConfirmAction": "Terminate"
   },
+  "quickPicker": {
+    "all": "All",
+    "title": "Search actions and files",
+    "empty": "No matching actions or files"
+  },
   "actionPicker": {
     "description": "Search and run workspace actions.",
     "placeholder": "Search actions",

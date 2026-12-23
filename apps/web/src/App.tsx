@@ -7,12 +7,14 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
 } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ComposerLabelsProvider, WorkspaceFileIconProvider } from "@spiritagent/ui/composer";
 
 import { applyWebHostPairingToken } from "@/adapters/web";
+import type { QuickPickerTab } from "@/components/quick-picker-dialog";
 import { AppGlobalOverlays } from "@/components/app-shell/app-global-overlays";
 import { AppMainFrame } from "@/components/app-shell/app-main-frame";
 import { useShellOverlayState } from "@/components/app-shell/use-shell-overlay-state";
@@ -289,6 +291,7 @@ export default function App() {
     saveSettingsPatch: runtime.saveSettingsPatch,
   });
 
+  const [pickerTab, setPickerTab] = useState<QuickPickerTab | null>(null);
   const handleExtensionPageShortcut = useDesktopKeyboardShortcuts({
     disabled: overlays.shellUnderlayHidden || authGateBlocksLaunchSplash,
     runtime,
@@ -303,8 +306,7 @@ export default function App() {
     handleCloseSettings: surfaceNav.handleCloseSettings,
     handleGoBack: surfaceNav.goBack,
     handleGoForward: surfaceNav.goForward,
-    setActionPickerOpen: composer.setActionPickerOpen,
-    setFilePickerOpen: composer.setFilePickerOpen,
+    openPicker: setPickerTab,
     uiLayoutScaleApi: uiLayoutScale,
     workspaceToolTabs: workspaceTools.visibleWorkspaceToolTabs,
     focusWorkspaceToolTab: workspaceTools.focusWorkspaceToolTab,
@@ -507,6 +509,8 @@ export default function App() {
                         </div>
 
                         <AppGlobalOverlays
+                          pickerTab={pickerTab}
+                          setPickerTab={setPickerTab}
                           runtime={runtime}
                           snapshot={snapshot}
                           composer={composer}

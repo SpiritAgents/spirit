@@ -28,8 +28,7 @@ function createHarnessProps(overrides: Partial<Parameters<typeof Harness>[0]> = 
     onCloseSettings: vi.fn(),
     onGoBack: vi.fn(() => true),
     onGoForward: vi.fn(() => true),
-    onSetActionPickerOpen: vi.fn(),
-    onSetFilePickerOpen: vi.fn(),
+    onOpenPicker: vi.fn(),
     onZoomIn: vi.fn(),
     onZoomOut: vi.fn(),
     onResetScale: vi.fn(),
@@ -49,8 +48,7 @@ function useHarnessShortcuts({
   onCloseSettings,
   onGoBack,
   onGoForward,
-  onSetActionPickerOpen,
-  onSetFilePickerOpen,
+  onOpenPicker,
   onZoomIn,
   onZoomOut,
   onResetScale,
@@ -66,8 +64,7 @@ function useHarnessShortcuts({
   onCloseSettings: () => void;
   onGoBack: () => boolean;
   onGoForward: () => boolean;
-  onSetActionPickerOpen: (open: boolean) => void;
-  onSetFilePickerOpen: (open: boolean) => void;
+  onOpenPicker: (tab: "actions" | "files") => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onResetScale: () => void;
@@ -93,8 +90,7 @@ function useHarnessShortcuts({
     handleCloseSettings: onCloseSettings,
     handleGoBack: onGoBack,
     handleGoForward: onGoForward,
-    setActionPickerOpen: onSetActionPickerOpen,
-    setFilePickerOpen: onSetFilePickerOpen,
+    openPicker: onOpenPicker,
     uiLayoutScaleApi: {
       zoomIn: onZoomIn,
       zoomOut: onZoomOut,
@@ -142,8 +138,8 @@ describe("useDesktopKeyboardShortcuts", () => {
     forward("back");
     forward(1);
     expect(props.onToggleSidebar).toHaveBeenCalledOnce();
-    expect(props.onSetFilePickerOpen).toHaveBeenCalledExactlyOnceWith(true);
-    expect(props.onSetActionPickerOpen).toHaveBeenCalledExactlyOnceWith(true);
+    expect(props.onOpenPicker).toHaveBeenCalledWith("files");
+    expect(props.onOpenPicker).toHaveBeenCalledWith("actions");
     expect(props.onSelectSession).toHaveBeenCalledExactlyOnceWith("session-1");
     expect(props.onGoBack).toHaveBeenCalledOnce();
     forward({ key: "n", ctrlKey: true });
@@ -222,8 +218,7 @@ describe("useDesktopKeyboardShortcuts", () => {
     fireEvent.keyDown(window, { key: "1", code: "Digit1", ctrlKey: true });
     fireEvent.keyDown(window, { key: "=", ctrlKey: true });
 
-    expect(props.onSetActionPickerOpen).not.toHaveBeenCalled();
-    expect(props.onSetFilePickerOpen).not.toHaveBeenCalled();
+    expect(props.onOpenPicker).not.toHaveBeenCalled();
     expect(props.onToggleSidebar).not.toHaveBeenCalled();
     expect(props.onNewThread).not.toHaveBeenCalled();
     expect(props.onOpenSettings).not.toHaveBeenCalled();
@@ -250,8 +245,8 @@ describe("useDesktopKeyboardShortcuts", () => {
     callbacks.newSession?.();
     callbacks.openSettings?.();
 
-    expect(props.onSetActionPickerOpen).toHaveBeenCalledWith(true);
-    expect(props.onSetFilePickerOpen).toHaveBeenCalledWith(true);
+    expect(props.onOpenPicker).toHaveBeenCalledWith("actions");
+    expect(props.onOpenPicker).toHaveBeenCalledWith("files");
     expect(props.onToggleSidebar).toHaveBeenCalledTimes(1);
     expect(props.onNewThread).toHaveBeenCalledTimes(2);
     expect(props.onOpenSettings).toHaveBeenCalledTimes(2);
