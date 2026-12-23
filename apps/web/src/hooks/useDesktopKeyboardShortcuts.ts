@@ -22,8 +22,8 @@ import {
   resolveModCommaSettingsShortcutAction,
   resolveModDigitShortcutAction,
   resolveModNNewSessionShortcutAction,
-  resolveModPShortcutAction,
   resolveModTNewToolTabShortcutAction,
+  resolvePickerShortcutAction,
   setWorkspacePanelRegionActive,
   shouldTriggerConversationAbortShortcut,
   shouldTriggerSettingsEscapeShortcut,
@@ -72,7 +72,7 @@ export type UseDesktopKeyboardShortcutsOptions = {
   handleCloseSettings: () => void;
   handleGoBack: () => boolean;
   handleGoForward: () => boolean;
-  openPicker: (tab: "actions" | "files") => void;
+  openPicker: (tab: "all" | "actions" | "files") => void;
   uiLayoutScaleApi: UiLayoutScaleShortcutApi;
   workspaceToolTabs: readonly WorkspaceToolTab[];
   focusWorkspaceToolTab: (tabId: string) => boolean;
@@ -113,6 +113,9 @@ export function useDesktopKeyboardShortcuts({
     switch (action) {
       case "toggle-sidebar":
         threadSidebarChromeApiRef.current?.toggle();
+        return true;
+      case "quick-picker":
+        openPicker("all");
         return true;
       case "action-picker":
         openPicker("actions");
@@ -346,10 +349,11 @@ export function useDesktopKeyboardShortcuts({
       return;
     }
 
-    const pickerAction = resolveModPShortcutAction({
+    const pickerAction = resolvePickerShortcutAction({
       defaultPrevented: event.defaultPrevented,
       key: event.key,
       shiftKey: event.shiftKey,
+      altKey: event.altKey,
       modPressed,
     });
     if (pickerAction) {

@@ -64,7 +64,7 @@ function useHarnessShortcuts({
   onCloseSettings: () => void;
   onGoBack: () => boolean;
   onGoForward: () => boolean;
-  onOpenPicker: (tab: "actions" | "files") => void;
+  onOpenPicker: (tab: "all" | "actions" | "files") => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onResetScale: () => void;
@@ -134,6 +134,7 @@ describe("useDesktopKeyboardShortcuts", () => {
     });
     const forward = result.current;
     forward("toggle-sidebar");
+    forward("quick-picker");
     forward("file-picker");
     forward("action-picker");
     forward("new-session");
@@ -142,8 +143,7 @@ describe("useDesktopKeyboardShortcuts", () => {
     forward("back");
     forward(1);
     expect(props.onToggleSidebar).toHaveBeenCalledOnce();
-    expect(props.onOpenPicker).toHaveBeenCalledWith("files");
-    expect(props.onOpenPicker).toHaveBeenCalledWith("actions");
+    expect(vi.mocked(props.onOpenPicker).mock.calls).toEqual([["all"], ["files"], ["actions"]]);
     expect(props.onSelectSession).toHaveBeenCalledExactlyOnceWith("session-1");
     expect(props.onGoBack).toHaveBeenCalledOnce();
     forward({ key: "n", ctrlKey: true });
@@ -221,6 +221,7 @@ describe("useDesktopKeyboardShortcuts", () => {
     fireEvent.keyDown(window, { key: ",", ctrlKey: true });
     fireEvent.keyDown(window, { key: "1", code: "Digit1", ctrlKey: true });
     fireEvent.keyDown(window, { key: "=", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
 
     expect(props.onOpenPicker).not.toHaveBeenCalled();
     expect(props.onToggleSidebar).not.toHaveBeenCalled();
@@ -246,11 +247,13 @@ describe("useDesktopKeyboardShortcuts", () => {
     fireEvent.keyDown(window, { key: ",", ctrlKey: true });
     fireEvent.keyDown(window, { key: "1", code: "Digit1", ctrlKey: true });
     fireEvent.keyDown(window, { key: "=", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "K", ctrlKey: true, shiftKey: true });
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true, altKey: true });
     callbacks.newSession?.();
     callbacks.openSettings?.();
 
-    expect(props.onOpenPicker).toHaveBeenCalledWith("actions");
-    expect(props.onOpenPicker).toHaveBeenCalledWith("files");
+    expect(vi.mocked(props.onOpenPicker).mock.calls).toEqual([["actions"], ["files"], ["all"]]);
     expect(props.onToggleSidebar).toHaveBeenCalledTimes(1);
     expect(props.onNewThread).toHaveBeenCalledTimes(2);
     expect(props.onOpenSettings).toHaveBeenCalledTimes(2);

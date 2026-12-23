@@ -1489,6 +1489,7 @@ function sidebarShortcut(event: KeyboardEvent, nativeMenu: boolean): string | nu
     if (key === "0") return "zoom-reset";
   }
   if (event.shiftKey) return;
+  if (key === "k") return "quick-picker";
   if (key === "b") return "toggle-sidebar";
   if (event.code === "BracketLeft") return "back";
   if (event.code === "BracketRight") return "forward";

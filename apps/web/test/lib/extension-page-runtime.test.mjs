@@ -293,6 +293,8 @@ test("sidebar keys forward only trusted global actions and leave native accelera
   press("b");
   press("p");
   press("P", { shiftKey: true });
+  press("k");
+  press("K", { shiftKey: true });
   press("1", { code: "Digit1" });
   press("n");
   press(",");
@@ -302,6 +304,7 @@ test("sidebar keys forward only trusted global actions and leave native accelera
     "toggle-sidebar",
     "file-picker",
     "action-picker",
+    "quick-picker",
     1,
     "new-session",
     "open-settings",
@@ -329,11 +332,11 @@ test("sidebar keys forward only trusted global actions and leave native accelera
   press(",", cmd);
   press("=", cmd);
   press("p");
-  assert.equal(shortcuts.length, 8);
-  assert.equal(prevented, 8);
+  assert.equal(shortcuts.length, 9);
+  assert.equal(prevented, 9);
   press("b", cmd);
   assert.equal(shortcuts.at(-1), "toggle-sidebar");
-  assert.equal(prevented, 9);
+  assert.equal(prevented, 10);
 });
 
 test("context handshake is not a successful render; mounting is explicit", async () => {

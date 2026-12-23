@@ -53,15 +53,22 @@ export function shouldTriggerConversationAbortShortcut(
   return true;
 }
 
-export function resolveModPShortcutAction(
-  event: Pick<KeyboardEventLike, "defaultPrevented" | "key" | "shiftKey"> & {
+export function resolvePickerShortcutAction(
+  event: Pick<KeyboardEventLike, "defaultPrevented" | "key" | "shiftKey" | "altKey"> & {
     modPressed: boolean;
   },
-): "action-picker" | "file-picker" | null {
-  if (event.defaultPrevented || !event.modPressed || event.key.toLowerCase() !== "p") {
+): "quick-picker" | "action-picker" | "file-picker" | null {
+  if (event.defaultPrevented || !event.modPressed) {
     return null;
   }
-  return event.shiftKey ? "action-picker" : "file-picker";
+  switch (event.key.toLowerCase()) {
+    case "k":
+      return event.shiftKey || event.altKey ? null : "quick-picker";
+    case "p":
+      return event.shiftKey ? "action-picker" : "file-picker";
+    default:
+      return null;
+  }
 }
 
 export type SettingsShortcutSurfaceContext = {
