@@ -2,10 +2,13 @@ import { LoaderCircle } from "@spiritagent/icons/loader-circle";
 import { useEffect, useEffectEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { product } from "@spiritagent/product";
-import { formatTitleFromId } from "@spiritagent/api/display-title";
-import { WELL_KNOWN_CASING_OVERRIDES } from "@spiritagent/api/well-known-casing";
 
 import { InstructionLocationFields } from "@/components/settings/instruction-location-fields";
+import {
+  SETTINGS_LIST_ITEM_ANCHOR_CLASS,
+  settingsAnchorProps,
+} from "@/components/settings/settings-anchor";
+import { mcpServerSettingsItem } from "@/components/settings/settings-items";
 import { SettingsListItemHeading } from "@/components/settings/settings-list-item-heading";
 import type { SettingsViewProps } from "@/components/settings/types";
 import { Spinner } from "@spiritagent/ui/spinner";
@@ -141,6 +144,7 @@ function McpServerRow({
     };
   }, [item.enabled, item.name]);
 
+  const { anchor, label } = mcpServerSettingsItem(item);
   const runtime: McpServerRuntimeInfo | undefined = item.enabled
     ? (runtimeInfo ?? { state: "connecting" })
     : undefined;
@@ -151,7 +155,13 @@ function McpServerRow({
       : null;
 
   return (
-    <div className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+    <div
+      {...settingsAnchorProps(anchor)}
+      className={cn(
+        SETTINGS_LIST_ITEM_ANCHOR_CLASS,
+        "flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:gap-4",
+      )}
+    >
       <div
         className={cn(
           "min-w-0 flex-1 space-y-1.5",
@@ -159,12 +169,7 @@ function McpServerRow({
         )}
       >
         <SettingsListItemHeading
-          title={
-            runtime?.serverTitle ??
-            formatTitleFromId(item.name, {
-              casingOverrides: WELL_KNOWN_CASING_OVERRIDES,
-            })
-          }
+          title={runtime?.serverTitle ?? label}
           path={item.scope === "user" ? "mcp.json" : `${product.workspaceDataFolderName}/mcp.json`}
           leading={
             runtime?.state === "connecting" ? (

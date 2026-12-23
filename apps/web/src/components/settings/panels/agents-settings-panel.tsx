@@ -2,6 +2,11 @@ import type { ReactNode } from "react";
 
 import { useTranslation } from "react-i18next";
 
+import {
+  SETTINGS_ROW_ANCHOR_CLASS,
+  settingsAnchorProps,
+} from "@/components/settings/settings-anchor";
+import { lspProviderSettingsItem, settingsItem } from "@/components/settings/settings-items";
 import type { SettingsFormState } from "@/components/settings/types";
 import { Badge } from "@spiritagent/ui/badge";
 import { Label } from "@spiritagent/ui/label";
@@ -16,18 +21,26 @@ import { cn } from "@spiritagent/ui/cn";
 import type { DesktopLspProviderSnapshot, DesktopSnapshot } from "@spiritagent/api/types";
 
 function AgentsSettingsRow({
+  anchor,
   label,
   description,
   htmlFor,
   children,
 }: {
+  anchor: string;
   label: string;
   description?: ReactNode;
   htmlFor?: string;
   children: ReactNode;
 }) {
   return (
-    <div className="grid gap-3 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-6">
+    <div
+      {...settingsAnchorProps(anchor)}
+      className={cn(
+        SETTINGS_ROW_ANCHOR_CLASS,
+        "grid gap-3 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-6",
+      )}
+    >
       <div className="min-w-0">
         <Label htmlFor={htmlFor} className={DESKTOP_SETTINGS_LABEL_CLASS}>
           {label}
@@ -36,7 +49,9 @@ function AgentsSettingsRow({
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{description}</p>
         ) : null}
       </div>
-      <div className="min-w-0">{children}</div>
+      <div data-settings-control className="min-w-0">
+        {children}
+      </div>
     </div>
   );
 }
@@ -77,7 +92,7 @@ export function AgentsSettingsPanel({
           )}
         >
           <AgentsSettingsRow
-            label={t("settings.webFetch")}
+            {...settingsItem("webFetch", t)}
             description={t("settings.webFetchDescription")}
             htmlFor="settings-web-fetch"
           >
@@ -101,7 +116,7 @@ export function AgentsSettingsPanel({
           )}
         >
           <AgentsSettingsRow
-            label={t("settings.lspEnabled")}
+            {...settingsItem("lspEnabled", t)}
             description={t("settings.lspEnabledDescription")}
             htmlFor="settings-lsp-enabled"
           >
@@ -117,7 +132,9 @@ export function AgentsSettingsPanel({
           {(lsp?.providers ?? []).map((provider) => (
             <div
               key={provider.id}
+              {...settingsAnchorProps(lspProviderSettingsItem(provider).anchor)}
               className={cn(
+                SETTINGS_ROW_ANCHOR_CLASS,
                 "flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between",
                 listDisabled && "pointer-events-none opacity-50",
               )}
@@ -151,7 +168,7 @@ export function AgentsSettingsPanel({
           )}
         >
           <AgentsSettingsRow
-            label={t("settings.commitAttribution")}
+            {...settingsItem("commitAttribution", t)}
             description={t("settings.commitAttributionDescription")}
             htmlFor="settings-commit-attribution"
           >
@@ -166,7 +183,7 @@ export function AgentsSettingsPanel({
             </div>
           </AgentsSettingsRow>
           <AgentsSettingsRow
-            label={t("settings.prAttribution")}
+            {...settingsItem("prAttribution", t)}
             description={t("settings.prAttributionDescription")}
             htmlFor="settings-pr-attribution"
           >

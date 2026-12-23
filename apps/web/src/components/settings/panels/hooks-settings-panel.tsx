@@ -5,6 +5,11 @@ import { Code2, Sparkles } from "lucide-react";
 import { product } from "@spiritagent/product";
 
 import { InstructionLocationFields } from "@/components/settings/instruction-location-fields";
+import {
+  SETTINGS_LIST_ITEM_ANCHOR_CLASS,
+  settingsAnchorProps,
+} from "@/components/settings/settings-anchor";
+import { hookSettingsItem, visibleSettingsHooks } from "@/components/settings/settings-items";
 import { SettingsListItemHeading } from "@/components/settings/settings-list-item-heading";
 import { EmptyCard } from "@spiritagent/ui/empty";
 import { Button } from "@spiritagent/ui/button";
@@ -80,13 +85,7 @@ export function HooksSettingsPanel({
   const [timeoutInvalid, setTimeoutInvalid] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const items = useMemo(
-    () =>
-      (snapshot?.hooksList ?? []).filter(
-        (item) => !workspaceBindingDisabled || item.scope === "user",
-      ),
-    [snapshot?.hooksList, workspaceBindingDisabled],
-  );
+  const items = useMemo(() => visibleSettingsHooks(snapshot), [snapshot]);
 
   const resetForm = () => {
     setCreateScope(workspaceBindingDisabled ? "user" : "workspace");
@@ -180,39 +179,46 @@ export function HooksSettingsPanel({
           orientation="vertical"
           className={cn(DESKTOP_SETTINGS_CARD_SURFACE, "divide-y divide-settings-card-divider")}
         >
-          {items.map((item) => (
-            <div
-              key={item.id}
-              className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:gap-4"
-            >
-              <div className="min-w-0 flex-1 space-y-1.5">
-                <SettingsListItemHeading
-                  title={item.event}
-                  path={
-                    item.scope === "user"
-                      ? "hooks.json"
-                      : `${product.workspaceDataFolderName}/hooks.json`
-                  }
-                />
-                <p className="break-all text-xs text-muted-foreground" title={item.command}>
-                  {item.command}
-                </p>
+          {items.map((item) => {
+            const { anchor, label } = hookSettingsItem(item);
+            return (
+              <div
+                key={item.id}
+                {...settingsAnchorProps(anchor)}
+                className={cn(
+                  SETTINGS_LIST_ITEM_ANCHOR_CLASS,
+                  "flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:gap-4",
+                )}
+              >
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <SettingsListItemHeading
+                    title={label}
+                    path={
+                      item.scope === "user"
+                        ? "hooks.json"
+                        : `${product.workspaceDataFolderName}/hooks.json`
+                    }
+                  />
+                  <p className="break-all text-xs text-muted-foreground" title={item.command}>
+                    {item.command}
+                  </p>
+                </div>
+                <RovingFocusItem asChild tabStopId={item.id} focusable={!hooksBusy}>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    className="shrink-0 self-start sm:self-center"
+                    disabled={hooksBusy}
+                    aria-label={`${t("common.delete")} ${item.event}: ${item.command}`}
+                    onClick={() => setDeleteTarget(item)}
+                  >
+                    {t("common.delete")}
+                  </Button>
+                </RovingFocusItem>
               </div>
-              <RovingFocusItem asChild tabStopId={item.id} focusable={!hooksBusy}>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  className="shrink-0 self-start sm:self-center"
-                  disabled={hooksBusy}
-                  aria-label={`${t("common.delete")} ${item.event}: ${item.command}`}
-                  onClick={() => setDeleteTarget(item)}
-                >
-                  {t("common.delete")}
-                </Button>
-              </RovingFocusItem>
-            </div>
-          ))}
+            );
+          })}
         </RovingFocusGroup>
       )}
 

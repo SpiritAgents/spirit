@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 
 import { FontSelect } from "@/components/font-select";
+import { settingsItem } from "@/components/settings/settings-items";
 import { SettingsRow } from "@/components/settings/settings-row";
 import { TranslucencyPreferenceToggles } from "@/components/settings/translucency-preference-toggles";
 import type { SettingsViewProps } from "@/components/settings/types";
@@ -43,7 +44,7 @@ export function AppearanceSettingsPanel({
     <div className="space-y-6">
       <div className={appearanceCardClassName}>
         <SettingsRow
-          label={t("settings.appearance")}
+          {...settingsItem("appearance", t)}
           description={t("settings.appearanceDescription")}
         >
           <AppearancePreviewPicker
@@ -56,7 +57,7 @@ export function AppearanceSettingsPanel({
         </SettingsRow>
 
         <SettingsRow
-          label={t("settings.translucency")}
+          {...settingsItem("translucency", t)}
           description={
             isNativeTranslucencySupported()
               ? t("settings.translucencyDescription")
@@ -79,7 +80,7 @@ export function AppearanceSettingsPanel({
         <p className="text-xs text-muted-foreground">{t("settings.motionSection")}</p>
         <div className={appearanceCardClassName}>
           <SettingsRow
-            label={t("settings.reduceMotion")}
+            {...settingsItem("reduceMotion", t)}
             description={t("settings.reduceMotionDescription")}
           >
             <RovingFocusGroup
@@ -130,7 +131,7 @@ export function AppearanceSettingsPanel({
         <p className="text-xs text-muted-foreground">{t("settings.typographySection")}</p>
         <div className={appearanceCardClassName}>
           <SettingsRow
-            label={t("settings.font")}
+            {...settingsItem("font", t)}
             description={t("settings.fontDescription")}
             htmlFor="settings-font-select"
           >

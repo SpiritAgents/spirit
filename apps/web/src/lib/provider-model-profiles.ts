@@ -115,6 +115,13 @@ export function toProviderPickerCatalogRows(
   }));
 }
 
+export function providerInstanceLabel(
+  instance: Pick<ProviderInspectedInstanceDto, "id" | "label" | "provider">,
+  contributionName: string | undefined,
+): string {
+  return instance.label?.trim() || contributionName || instance.provider || instance.id;
+}
+
 export function toProviderEntryMetas(
   instances: readonly ProviderInspectedInstanceDto[] | undefined,
   catalog: readonly ProviderContributionSummaryDto[] | undefined,

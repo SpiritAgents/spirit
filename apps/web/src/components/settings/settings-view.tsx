@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { isViteDev } from "@/lib/vite-dev";
@@ -14,6 +15,7 @@ import { RemoteControlPanel } from "@/components/settings/panels/remote-control-
 import { RulesSettingsPanel } from "@/components/settings/panels/rules-settings-panel";
 import { SkillsSettingsPanel } from "@/components/settings/panels/skills-settings-panel";
 import { ModelsSettingsPanel } from "@/components/settings/models/models-settings-panel";
+import { revealSettingsItem } from "@/components/settings/settings-anchor";
 import { settingsPageTitleKey } from "@/components/settings/constants";
 import type { SettingsViewProps } from "@/components/settings/types";
 import { useAppearance } from "@/hooks/useAppearance";
@@ -29,6 +31,7 @@ import {
 export function SettingsView({
   tab,
   extensionSettingsId = null,
+  revealRequest = null,
   font,
   onFontChange,
   settings,
@@ -87,10 +90,18 @@ export function SettingsView({
   const extensionSettingsItem = extensionSettingsId
     ? snapshot?.extensionsList.find((item) => item.id === extensionSettingsId)
     : undefined;
+  const viewportRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (viewportRef.current && revealRequest) {
+      return revealSettingsItem(viewportRef.current, revealRequest);
+    }
+  }, [revealRequest]);
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <ScrollArea
+        viewportRef={viewportRef}
         overscroll="contain"
         className="min-h-0 flex-1"
         type="hover"

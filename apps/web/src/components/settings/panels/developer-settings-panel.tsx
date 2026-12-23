@@ -1,5 +1,10 @@
 import { useTranslation } from "react-i18next";
 
+import {
+  SETTINGS_ROW_ANCHOR_CLASS,
+  settingsAnchorProps,
+} from "@/components/settings/settings-anchor";
+import { settingsItem } from "@/components/settings/settings-items";
 import type { SettingsViewProps } from "@/components/settings/types";
 import { Button } from "@spiritagent/ui/button";
 import { DESKTOP_SETTINGS_CARD_SURFACE } from "@/lib/desktop-chrome";
@@ -27,9 +32,17 @@ export function DeveloperSettingsPanel({
         "divide-y divide-settings-card-divider px-4 sm:px-5",
       )}
     >
-      <div className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between">
+      <div
+        {...settingsAnchorProps(settingsItem("compactionDemo", t).anchor)}
+        className={cn(
+          SETTINGS_ROW_ANCHOR_CLASS,
+          "flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between",
+        )}
+      >
         <div className="min-w-0 space-y-1">
-          <p className={DESKTOP_LIST_ITEM_PRIMARY_CLASS}>{t("settings.compactionDemoTitle")}</p>
+          <p className={DESKTOP_LIST_ITEM_PRIMARY_CLASS}>
+            {settingsItem("compactionDemo", t).label}
+          </p>
           <p className="text-xs leading-5 text-muted-foreground">
             {t("settings.compactionDemoDescription")}
           </p>
@@ -45,10 +58,16 @@ export function DeveloperSettingsPanel({
           {t("settings.demoInConversation")}
         </Button>
       </div>
-      <div className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between">
+      <div
+        {...settingsAnchorProps(settingsItem("longConversationListDemo", t).anchor)}
+        className={cn(
+          SETTINGS_ROW_ANCHOR_CLASS,
+          "flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between",
+        )}
+      >
         <div className="min-w-0 space-y-1">
           <p className={DESKTOP_LIST_ITEM_PRIMARY_CLASS}>
-            {t("settings.longConversationListDemoTitle")}
+            {settingsItem("longConversationListDemo", t).label}
           </p>
           <p className="text-xs leading-5 text-muted-foreground">
             {t("settings.longConversationListDemoDescription", {
@@ -67,10 +86,16 @@ export function DeveloperSettingsPanel({
           {t("settings.demoInConversation")}
         </Button>
       </div>
-      <div className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between">
+      <div
+        {...settingsAnchorProps(settingsItem("approvalPreviewDemo", t).anchor)}
+        className={cn(
+          SETTINGS_ROW_ANCHOR_CLASS,
+          "flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between",
+        )}
+      >
         <div className="min-w-0 space-y-1">
           <p className={DESKTOP_LIST_ITEM_PRIMARY_CLASS}>
-            {t("settings.approvalPreviewDemoTitle")}
+            {settingsItem("approvalPreviewDemo", t).label}
           </p>
           <p className="text-xs leading-5 text-muted-foreground">
             {t("settings.approvalPreviewDemoDescription")}
@@ -87,10 +112,16 @@ export function DeveloperSettingsPanel({
           {t("settings.demoInConversation")}
         </Button>
       </div>
-      <div className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between">
+      <div
+        {...settingsAnchorProps(settingsItem("toolCardPreviewDemo", t).anchor)}
+        className={cn(
+          SETTINGS_ROW_ANCHOR_CLASS,
+          "flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between",
+        )}
+      >
         <div className="min-w-0 space-y-1">
           <p className={DESKTOP_LIST_ITEM_PRIMARY_CLASS}>
-            {t("settings.toolCardPreviewDemoTitle")}
+            {settingsItem("toolCardPreviewDemo", t).label}
           </p>
           <p className="text-xs leading-5 text-muted-foreground">
             {t("settings.toolCardPreviewDemoDescription")}

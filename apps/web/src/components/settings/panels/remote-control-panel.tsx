@@ -2,6 +2,11 @@ import { CircleHelp, Globe } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import {
+  SETTINGS_LIST_ITEM_ANCHOR_CLASS,
+  settingsAnchorProps,
+} from "@/components/settings/settings-anchor";
+import { deviceSettingsItem, settingsItem } from "@/components/settings/settings-items";
 import { SettingsRow } from "@/components/settings/settings-row";
 import type { SettingsViewProps } from "@/components/settings/types";
 import { AlertDialog } from "@spiritagent/ui/alert-dialog";
@@ -21,7 +26,6 @@ import {
 } from "@/lib/desktop-typography";
 import { cn } from "@spiritagent/ui/cn";
 import { inferRemoteControlClientKind } from "@spiritagent/remote-control/presentation";
-import { formatRemoteControlDeviceName } from "@/lib/remote-control-device-presentation";
 import { RemoteControlPairingDialogs } from "@/components/settings/panels/remote-control-pairing-dialogs";
 import type { RemoteControlEnrollment } from "@spiritagent/remote-control";
 
@@ -213,7 +217,7 @@ export function RemoteControlPanel({
         )}
       >
         <SettingsRow
-          label={t("settings.remoteControl")}
+          {...settingsItem("remoteControl", t)}
           description={t("settings.remoteControlDescription")}
           htmlFor="settings-remote-control-enabled"
         >
@@ -223,7 +227,7 @@ export function RemoteControlPanel({
             onCheckedChange={(value) => void onSavePatch({ webHostEnabled: value === true })}
           />
         </SettingsRow>
-        <SettingsRow label={t("settings.listenAddress")} htmlFor="settings-remote-control-host">
+        <SettingsRow {...settingsItem("listenAddress", t)} htmlFor="settings-remote-control-host">
           <div className="flex w-full flex-col gap-1 sm:items-end">
             <DesktopFormInput
               id="settings-remote-control-host"
@@ -273,7 +277,7 @@ export function RemoteControlPanel({
             ) : null}
           </div>
         </SettingsRow>
-        <SettingsRow label={t("settings.listenPort")} htmlFor="settings-remote-control-port">
+        <SettingsRow {...settingsItem("listenPort", t)} htmlFor="settings-remote-control-port">
           <div className="flex w-full flex-col gap-1 sm:items-end">
             <DesktopFormInput
               id="settings-remote-control-port"
@@ -344,7 +348,7 @@ export function RemoteControlPanel({
             devices.map((device) => {
               const isBrowser = inferRemoteControlClientKind(device.lastUserAgent) === "browser";
               const Icon = isBrowser ? Globe : CircleHelp;
-              const displayName = formatRemoteControlDeviceName(device, i18n.language);
+              const { anchor, label: displayName } = deviceSettingsItem(device, i18n.language);
               const lastUsed = device.lastConnectedAt
                 ? t("settings.deviceLastUsed", {
                     time: formatRelativeTime(device.lastConnectedAt, i18n.language),
@@ -353,7 +357,11 @@ export function RemoteControlPanel({
               return (
                 <div
                   key={device.id}
-                  className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5"
+                  {...settingsAnchorProps(anchor)}
+                  className={cn(
+                    SETTINGS_LIST_ITEM_ANCHOR_CLASS,
+                    "flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5",
+                  )}
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-3">
                     <Icon

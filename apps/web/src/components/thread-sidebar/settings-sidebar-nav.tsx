@@ -1,26 +1,11 @@
-import type { SpiritIconComponent } from "@spiritagent/icons";
-import { Gear } from "@spiritagent/icons/gear";
-import {
-  ArrowLeft,
-  Blocks,
-  BookText,
-  Bot,
-  Code2,
-  Layers,
-  MoonStar,
-  Network,
-  Palette,
-  Plug,
-  Sparkles,
-  type LucideIcon,
-} from "lucide-react";
+import { ArrowLeft } from "lucide-react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button, buttonVariants } from "@spiritagent/ui/button";
 import { DESKTOP_INSET_SURFACE_FLUSH } from "@spiritagent/ui/chrome";
 import { cn } from "@spiritagent/ui/cn";
 import { RovingFocusGroup, RovingFocusItem } from "@spiritagent/ui/roving-focus-group";
-import { isViteDev } from "@/lib/vite-dev";
 
 import {
   sidebarInteractionMotionClass,
@@ -29,98 +14,21 @@ import {
   sidebarItemSelectedClass,
   sidebarNavButtonVariant,
 } from "@spiritagent/ui/chrome/sidebar-styles";
+import { ExtensionSettingsIcon, settingsTabGroups } from "./settings-pages";
 import type { SettingsSidebarTab } from "./types";
-
-type SettingsTabItem = {
-  id: SettingsSidebarTab;
-  labelKey: string;
-  icon: LucideIcon | SpiritIconComponent;
-};
-
-const settingsPrimaryTabs: SettingsTabItem[] = [
-  {
-    id: "general",
-    labelKey: "settings.general",
-    icon: Gear,
-  },
-  {
-    id: "appearance",
-    labelKey: "settings.appearance",
-    icon: Palette,
-  },
-];
-
-const settingsCapabilityTabs: SettingsTabItem[] = [
-  {
-    id: "models",
-    labelKey: "settings.models",
-    icon: Layers,
-  },
-  {
-    id: "agents",
-    labelKey: "settings.agents",
-    icon: Bot,
-  },
-  {
-    id: "skills",
-    labelKey: "settings.skills",
-    icon: Sparkles,
-  },
-  {
-    id: "rules",
-    labelKey: "settings.rules",
-    icon: BookText,
-  },
-  {
-    id: "mcps",
-    labelKey: "settings.mcps",
-    icon: Plug,
-  },
-  {
-    id: "hooks",
-    labelKey: "settings.hooks",
-    icon: Code2,
-  },
-  {
-    id: "dreams",
-    labelKey: "settings.dreams",
-    icon: MoonStar,
-  },
-];
-
-const settingsConnectTabs: SettingsTabItem[] = [
-  {
-    id: "networks",
-    labelKey: "settings.remoteControl",
-    icon: Network,
-  },
-  ...(isViteDev
-    ? [
-        {
-          id: "developer" as const,
-          labelKey: "settings.developer",
-          icon: Code2,
-        },
-      ]
-    : []),
-];
-
-const settingsTabGroups = [
-  { key: "settings-primary", tabs: settingsPrimaryTabs },
-  { key: "settings-capability", tabs: settingsCapabilityTabs },
-  { key: "settings-connect", tabs: settingsConnectTabs },
-] as const;
 
 type SettingsSidebarHeaderProps = {
   narrow: boolean;
   translucency?: boolean;
   onBackToSessions?: () => void;
+  children?: ReactNode;
 };
 
 export function SettingsSidebarHeader({
   narrow,
   translucency,
   onBackToSessions,
+  children,
 }: SettingsSidebarHeaderProps) {
   const { t } = useTranslation();
 
@@ -143,6 +51,7 @@ export function SettingsSidebarHeader({
         <ArrowLeft className="size-3.5 rtl:scale-x-[-1]" aria-hidden strokeWidth={1.75} />
         <span className={cn(narrow && "sr-only")}>{t("common.back")}</span>
       </Button>
+      {children}
     </div>
   );
 }
@@ -264,7 +173,7 @@ export function SettingsSidebarNav({
                       narrow ? "w-8 h-[34px] shrink-0" : "h-[34px] w-full justify-start gap-2",
                     )}
                   >
-                    <Blocks className="size-3.5" aria-hidden strokeWidth={1.75} />
+                    <ExtensionSettingsIcon className="size-3.5" aria-hidden strokeWidth={1.75} />
                     <span className={cn("min-w-0 truncate", narrow && "sr-only")}>
                       {item.label}
                     </span>

@@ -12,10 +12,19 @@ export type ComposerSuggestionMenuState = {
   onBack?(): void;
 };
 
+/**
+ * The part of a suggestion menu that keyboard navigation needs, whatever its items are.
+ * Without `onDismiss`, Escape is left to the surrounding page.
+ */
+export type SuggestionNavigation = Omit<ComposerSuggestionMenuState, "items" | "onDismiss"> & {
+  items: readonly unknown[];
+  onDismiss?(): void;
+};
+
 /** The editor owns focus even when a suggestion is active. */
 export function handleSuggestionKeyDown(
   event: KeyboardEvent,
-  menu: ComposerSuggestionMenuState | undefined,
+  menu: SuggestionNavigation | undefined,
 ) {
   if (
     !menu ||
@@ -27,8 +36,11 @@ export function handleSuggestionKeyDown(
   }
   const { items, selectedIndex, onSelectedIndexChange, onBack, onDismiss, onSelect } = menu;
   if (event.key === "Escape") {
-    event.preventDefault();
-    (onBack ?? onDismiss)();
+    const dismiss = onBack ?? onDismiss;
+    if (dismiss) {
+      event.preventDefault();
+      dismiss();
+    }
   } else if (event.key === "Backspace" && onBack && menu.query === "@") {
     event.preventDefault();
     onBack();

@@ -35,6 +35,11 @@ import {
   ModelSettingsRowButton,
   ModelSettingsRowWithHover,
 } from "@/components/settings/models/model-settings-row";
+import {
+  SETTINGS_LIST_ITEM_ANCHOR_CLASS,
+  settingsAnchorProps,
+} from "@/components/settings/settings-anchor";
+import { providerSettingsAnchor } from "@/components/settings/settings-items";
 import { ProviderConnectDialog } from "@/components/settings/models/provider-connect-dialog";
 import { ProviderFeaturedSection } from "@/components/settings/models/provider-featured-section";
 import { ProviderIcon } from "@/components/settings/models/provider-icon";
@@ -73,7 +78,11 @@ import {
 } from "@/lib/desktop-typography";
 import { desktopModelPickerRuntime } from "@/lib/model-picker-runtime";
 import { runAfterOverlayClose } from "@spiritagent/ui/overlay-motion";
-import { buildNeutralPickerModels, contributionSelectionKey } from "@/lib/provider-model-profiles";
+import {
+  buildNeutralPickerModels,
+  contributionSelectionKey,
+  providerInstanceLabel,
+} from "@/lib/provider-model-profiles";
 import { cn } from "@spiritagent/ui/cn";
 import type {
   ProviderCatalogStatusDto,
@@ -246,11 +255,9 @@ export function ModelsSettingsPanel({
           instance.contribution ??
           catalogByExtensionAndProvider.get(`${instance.extensionId}::${instance.provider}`) ??
           catalogByProviderId.get(instance.provider);
-        const displayLabel =
-          instance.label?.trim() || contribution?.displayName || instance.provider || instance.id;
         return {
           id: instance.id,
-          displayLabel,
+          displayLabel: providerInstanceLabel(instance, contribution?.displayName),
           ...(contribution?.iconDataUrl ? { iconDataUrl: contribution.iconDataUrl } : {}),
           iconMonochrome: contribution?.iconMonochrome ?? false,
           status: instance.status,
@@ -725,7 +732,9 @@ export function ModelsSettingsPanel({
             {providerCards.map((card) => (
               <div key={card.id} className={cn(DESKTOP_SETTINGS_CARD_SURFACE, "overflow-hidden")}>
                 <div
+                  {...settingsAnchorProps(providerSettingsAnchor(card.id))}
                   className={cn(
+                    SETTINGS_LIST_ITEM_ANCHOR_CLASS,
                     DESKTOP_SETTINGS_INSET_DIVIDER,
                     "flex items-center justify-between gap-3 px-4 py-3 sm:px-5",
                   )}

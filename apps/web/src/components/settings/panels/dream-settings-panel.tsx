@@ -5,6 +5,11 @@ const DreamGraphCard = lazy(() =>
   import("@/components/dream-graph-card").then((mod) => ({ default: mod.DreamGraphCard })),
 );
 import { formatSettingsTime } from "@/components/settings/formatters";
+import {
+  SETTINGS_ROW_ANCHOR_CLASS,
+  settingsAnchorProps,
+} from "@/components/settings/settings-anchor";
+import { settingsItem } from "@/components/settings/settings-items";
 import { SettingsRow } from "@/components/settings/settings-row";
 import type { SettingsViewProps } from "@/components/settings/types";
 import { Switch } from "@spiritagent/ui/switch";
@@ -40,6 +45,7 @@ export function DreamSettingsPanel({
   const { t } = useTranslation();
   const collector = snapshot?.dreams.collector;
   const disabled = !settings.dreamEnabled;
+  const collectorItem = settingsItem("dreamCollectorStatus", t);
   const dreamsRequestKey = JSON.stringify([
     snapshot?.workspaceRoot,
     snapshot?.git.branch,
@@ -96,7 +102,7 @@ export function DreamSettingsPanel({
         )}
       >
         <SettingsRow
-          label={t("settings.dreams")}
+          {...settingsItem("dreams", t)}
           description={t("settings.dreamDescription")}
           htmlFor="settings-dream-enabled"
         >
@@ -110,7 +116,7 @@ export function DreamSettingsPanel({
         </SettingsRow>
 
         <SettingsRow
-          label={t("settings.debugMode")}
+          {...settingsItem("dreamDebugMode", t)}
           description={t("settings.debugModeDescription")}
           htmlFor="settings-dream-debug"
         >
@@ -124,8 +130,11 @@ export function DreamSettingsPanel({
           </div>
         </SettingsRow>
 
-        <div className="py-4">
-          <p className={DESKTOP_LIST_ITEM_PRIMARY_CLASS}>{t("settings.collectorStatus")}</p>
+        <div
+          {...settingsAnchorProps(collectorItem.anchor)}
+          className={cn(SETTINGS_ROW_ANCHOR_CLASS, "py-4")}
+        >
+          <p className={DESKTOP_LIST_ITEM_PRIMARY_CLASS}>{collectorItem.label}</p>
           <div className="mt-2 grid gap-1 text-sm text-muted-foreground sm:text-end">
             <p>
               {t("settings.status")}

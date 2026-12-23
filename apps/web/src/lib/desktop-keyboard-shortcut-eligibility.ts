@@ -9,9 +9,10 @@ export type ConversationAbortShortcutContext = {
 export type KeyboardEventLike = Pick<
   KeyboardEvent,
   "defaultPrevented" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "code" | "key"
-> & {
-  target: EventTarget | null;
-};
+> &
+  Partial<Pick<KeyboardEvent, "isComposing" | "keyCode">> & {
+    target: EventTarget | null;
+  };
 
 export function shouldTriggerConversationAbortShortcut(
   event: KeyboardEventLike,
@@ -67,13 +68,17 @@ export type SettingsShortcutSurfaceContext = {
   activeSurface: ConversationAbortShortcutContext["activeSurface"];
 };
 
+/**
+ * The composer and the settings search take focus by themselves when their page opens, so they
+ * must not turn off the page's shortcuts.
+ */
 export function isEditableShortcutTarget(target: HTMLElement | null): boolean {
   if (!target) {
     return false;
   }
   return (
     target.tagName === "TEXTAREA" ||
-    target.tagName === "INPUT" ||
+    (target.tagName === "INPUT" && !target.closest("[data-spirit-surface='settings-search']")) ||
     target.tagName === "SELECT" ||
     (target.isContentEditable && !target.closest("[data-spirit-surface='composer-surface']"))
   );
@@ -241,7 +246,7 @@ export function resolveModDigitShortcutAction(
 }
 
 export function shouldTriggerEscapeShortcut(event: KeyboardEventLike): boolean {
-  if (event.defaultPrevented) {
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229) {
     return false;
   }
   if (event.key !== "Escape") {

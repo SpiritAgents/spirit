@@ -1,11 +1,12 @@
 import { useTranslation } from "react-i18next";
 
+import { isSettingsItemAvailable, settingsItem } from "@/components/settings/settings-items";
 import { SettingsRow } from "@/components/settings/settings-row";
 import type { SettingsViewProps } from "@/components/settings/types";
 import { SelectField } from "@spiritagent/ui/virtual-select";
 import { Switch } from "@spiritagent/ui/switch";
 import { DESKTOP_SETTINGS_CARD_SURFACE } from "@/lib/desktop-chrome";
-import { desktopShellPlatform, isElectronChrome, isStatusTrayPlatform } from "@/lib/desktop-shell";
+import { desktopShellPlatform, isStatusTrayPlatform } from "@/lib/desktop-shell";
 import { cn } from "@spiritagent/ui/cn";
 import {
   changeLanguage,
@@ -22,7 +23,6 @@ export function GeneralSettingsPanel({
   onSavePatch,
 }: Pick<SettingsViewProps, "settings" | "onSavePatch">) {
   const { t } = useTranslation();
-  const electronHost = isElectronChrome();
   const platform = desktopShellPlatform();
   const trayPlatform = isStatusTrayPlatform(platform) ? platform : undefined;
   return (
@@ -33,7 +33,7 @@ export function GeneralSettingsPanel({
       )}
     >
       <SettingsRow
-        label={t("settings.uiLocale")}
+        {...settingsItem("uiLocale", t)}
         description={t("settings.uiLocaleDescription")}
         htmlFor="settings-locale"
       >
@@ -54,9 +54,9 @@ export function GeneralSettingsPanel({
           }))}
         />
       </SettingsRow>
-      {electronHost ? (
+      {isSettingsItemAvailable("systemNotifications") ? (
         <SettingsRow
-          label={t("settings.systemNotifications")}
+          {...settingsItem("systemNotifications", t)}
           description={t("settings.systemNotificationsDescription")}
           htmlFor="settings-system-notifications"
         >
@@ -71,7 +71,7 @@ export function GeneralSettingsPanel({
       ) : null}
       {trayPlatform ? (
         <SettingsRow
-          label={t(`settings.trayIcon.${trayPlatform}`)}
+          {...settingsItem("trayIcon", t)}
           description={t(`settings.trayIconDescription.${trayPlatform}`)}
           htmlFor="settings-tray-icon"
         >

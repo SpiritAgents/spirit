@@ -152,3 +152,20 @@ export function scrollDistanceFromBottom(viewport: HTMLElement): number {
 export function isScrollNearBottom(viewport: HTMLElement, thresholdPx = 48): boolean {
   return scrollDistanceFromBottom(viewport) <= thresholdPx;
 }
+
+/** Scrolls instantly by the smallest distance that shows the element, favoring its top edge. */
+export function scrollElementIntoViewport(
+  viewport: HTMLElement,
+  element: HTMLElement,
+  margin: number,
+): void {
+  const bounds = viewport.getBoundingClientRect();
+  const rect = element.getBoundingClientRect();
+  const above = rect.top - bounds.top - margin;
+  const below = rect.bottom - bounds.bottom + margin;
+  if (above < 0) {
+    viewport.scrollTop += above;
+  } else if (below > 0) {
+    viewport.scrollTop += Math.min(above, below);
+  }
+}

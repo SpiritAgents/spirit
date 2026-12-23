@@ -1,4 +1,5 @@
 import type { SettingsSidebarTab } from "@/components/thread-sidebar";
+import type { SettingsRevealRequest } from "@/components/settings/settings-anchor";
 import type { FontPreference } from "@/lib/font";
 import type { TranslucencyPreference } from "@/lib/translucency";
 import type { RemoteControlEnrollment, RemoteControlState } from "@spiritagent/remote-control";
@@ -59,6 +60,7 @@ export type SettingsFormState = {
 export type SettingsViewProps = {
   tab: SettingsSidebarTab;
   extensionSettingsId?: string | null;
+  revealRequest?: SettingsRevealRequest | null;
   font: FontPreference;
   onFontChange: (value: FontPreference) => void;
   settings: SettingsFormState;

@@ -5,6 +5,11 @@ import { BookText, Sparkles } from "lucide-react";
 
 import { InstructionLocationFields } from "@/components/settings/instruction-location-fields";
 import { skillRootKindLabel } from "@/components/settings/skill-rule-labels";
+import {
+  SETTINGS_LIST_ITEM_ANCHOR_CLASS,
+  settingsAnchorProps,
+} from "@/components/settings/settings-anchor";
+import { ruleSettingsItem } from "@/components/settings/settings-items";
 import { SettingsListItemHeading } from "@/components/settings/settings-list-item-heading";
 import type { SettingsViewProps } from "@/components/settings/types";
 import { EmptyCard } from "@spiritagent/ui/empty";
@@ -33,12 +38,6 @@ import { DESKTOP_PAGE_TITLE_CLASS } from "@/lib/desktop-typography";
 
 function ruleLocationLabel(item: DesktopRuleListItem): string {
   return skillRootKindLabel(item.rootKind);
-}
-
-function ruleFileBaseName(shortLabel: string): string {
-  const normalized = shortLabel.replace(/\\/g, "/");
-  const slash = normalized.lastIndexOf("/");
-  return slash >= 0 ? normalized.slice(slash + 1) : normalized;
 }
 
 export function RulesSettingsPanel({
@@ -116,40 +115,44 @@ export function RulesSettingsPanel({
           orientation="vertical"
           className={cn(DESKTOP_SETTINGS_CARD_SURFACE, "divide-y divide-settings-card-divider")}
         >
-          {items.map((item) => (
-            <div
-              key={item.id}
-              className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:gap-4"
-            >
-              <div className={cn("min-w-0 flex-1 space-y-1", !item.enabled && "opacity-50")}>
-                <SettingsListItemHeading
-                  title={ruleFileBaseName(item.shortLabel)}
-                  path={item.shortLabel}
-                />
-                {item.previewExcerpt ? (
-                  <p
-                    className="truncate text-xs text-muted-foreground"
-                    title={markdownToPlainText(item.previewExcerpt)}
+          {items.map((item) => {
+            const { anchor, label } = ruleSettingsItem(item);
+            return (
+              <div
+                key={item.id}
+                {...settingsAnchorProps(anchor)}
+                className={cn(
+                  SETTINGS_LIST_ITEM_ANCHOR_CLASS,
+                  "flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:gap-4",
+                )}
+              >
+                <div className={cn("min-w-0 flex-1 space-y-1", !item.enabled && "opacity-50")}>
+                  <SettingsListItemHeading title={label} path={item.shortLabel} />
+                  {item.previewExcerpt ? (
+                    <p
+                      className="truncate text-xs text-muted-foreground"
+                      title={markdownToPlainText(item.previewExcerpt)}
+                    >
+                      {markdownToPlainText(item.previewExcerpt)}
+                    </p>
+                  ) : null}
+                </div>
+                <RovingFocusItem asChild tabStopId={item.id} focusable={!rulesBusy}>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    className="shrink-0 self-start sm:self-center"
+                    disabled={rulesBusy}
+                    aria-label={`${t("common.delete")} ${label}`}
+                    onClick={() => setDeleteTarget(item)}
                   >
-                    {markdownToPlainText(item.previewExcerpt)}
-                  </p>
-                ) : null}
+                    {t("common.delete")}
+                  </Button>
+                </RovingFocusItem>
               </div>
-              <RovingFocusItem asChild tabStopId={item.id} focusable={!rulesBusy}>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  className="shrink-0 self-start sm:self-center"
-                  disabled={rulesBusy}
-                  aria-label={`${t("common.delete")} ${ruleFileBaseName(item.shortLabel)}`}
-                  onClick={() => setDeleteTarget(item)}
-                >
-                  {t("common.delete")}
-                </Button>
-              </RovingFocusItem>
-            </div>
-          ))}
+            );
+          })}
         </RovingFocusGroup>
       )}
 
@@ -161,7 +164,7 @@ export function RulesSettingsPanel({
           }
         }}
         title={t("settings.deleteRuleConfirmTitle", {
-          name: deleteTarget ? ruleFileBaseName(deleteTarget.shortLabel) : "",
+          name: deleteTarget ? ruleSettingsItem(deleteTarget).label : "",
         })}
         description={t("settings.deleteRuleConfirmDescription", {
           location: deleteTarget ? ruleLocationLabel(deleteTarget) : "",

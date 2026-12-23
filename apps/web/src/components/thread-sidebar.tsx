@@ -9,11 +9,13 @@ import {
   SessionsSidebarHeader,
 } from "./thread-sidebar/sessions-sidebar-chrome";
 import { SessionsSidebarContent } from "./thread-sidebar/sessions-sidebar-content";
+import { SettingsSearchField, SettingsSearchResults } from "./thread-sidebar/settings-search-menu";
 import { SettingsSidebarHeader, SettingsSidebarNav } from "./thread-sidebar/settings-sidebar-nav";
 import { SidebarConfirmDialogs } from "./thread-sidebar/sidebar-confirm-dialogs";
 import { sidebarScrollAreaMaskStyle } from "@spiritagent/ui/chrome/sidebar-styles";
 import { useSidebarScrollFade } from "@spiritagent/ui/chrome/use-sidebar-scroll-fade";
 import type { SettingsSidebarTab, ThreadSidebarProps } from "./thread-sidebar/types";
+import { useSettingsSearch } from "./thread-sidebar/use-settings-search";
 import { useSidebarActionsAndDialogs } from "./thread-sidebar/use-sidebar-actions-and-dialogs";
 import { useSidebarSessionRename } from "./thread-sidebar/use-sidebar-session-rename";
 import { useSidebarSessionsModel } from "./thread-sidebar/use-sidebar-sessions-model";
@@ -42,6 +44,8 @@ function ThreadSidebarInner({
   extensionSettingsItems = [],
   onSettingsTabChange,
   onExtensionSettingsChange,
+  settingsItemSource,
+  onSettingsSearchSelect,
   translucency,
   newThreadBusy = false,
   deleteSessionBusy = false,
@@ -107,6 +111,13 @@ function ThreadSidebarInner({
   const newThreadNavActive =
     !marketplaceActive && !activeExtensionPage && (newThreadBusy || !isActiveSessionInSidebar);
 
+  const settingsSearch = useSettingsSearch({
+    enabled: settingsMode && !narrow,
+    source: settingsItemSource,
+    extensionSettingsItems,
+    onSelect: onSettingsSearchSelect,
+  });
+
   const suppressScrollFade = !settingsMode && narrow;
   const scrollFadeLayoutKey = JSON.stringify([
     translucency,
@@ -146,7 +157,9 @@ function ThreadSidebarInner({
           narrow={narrow}
           translucency={translucency}
           onBackToSessions={onBackToSessions}
-        />
+        >
+          {narrow ? null : <SettingsSearchField search={settingsSearch} disabled={disabled} />}
+        </SettingsSidebarHeader>
       ) : (
         <SessionsSidebarHeader
           narrow={narrow}
@@ -178,7 +191,9 @@ function ThreadSidebarInner({
           scrollHideDelay={450}
           style={sidebarScrollAreaMaskStyle(scrollEdgeFades.top, scrollEdgeFades.bottom)}
         >
-          {settingsMode ? (
+          {settingsMode && settingsSearch.active ? (
+            <SettingsSearchResults key={settingsSearch.query} search={settingsSearch} />
+          ) : settingsMode ? (
             <SettingsSidebarNav
               narrow={narrow}
               disabled={disabled}

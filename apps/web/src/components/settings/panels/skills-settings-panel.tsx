@@ -6,6 +6,11 @@ import { formatSkillTitle } from "@spiritagent/ui/composer";
 
 import { InstructionLocationFields } from "@/components/settings/instruction-location-fields";
 import { skillRootKindLabel } from "@/components/settings/skill-rule-labels";
+import {
+  SETTINGS_LIST_ITEM_ANCHOR_CLASS,
+  settingsAnchorProps,
+} from "@/components/settings/settings-anchor";
+import { skillSettingsItem } from "@/components/settings/settings-items";
 import { SettingsListItemHeading } from "@/components/settings/settings-list-item-heading";
 import type { SettingsViewProps } from "@/components/settings/types";
 import { EmptyCard } from "@spiritagent/ui/empty";
@@ -122,11 +127,15 @@ export function SkillsSettingsPanel({
           className={cn(DESKTOP_SETTINGS_CARD_SURFACE, "divide-y divide-settings-card-divider")}
         >
           {items.map((item) => {
-            const skillTitle = formatSkillTitle(item.name);
+            const { anchor, label: skillTitle } = skillSettingsItem(item);
             return (
               <div
                 key={item.id}
-                className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:gap-4"
+                {...settingsAnchorProps(anchor)}
+                className={cn(
+                  SETTINGS_LIST_ITEM_ANCHOR_CLASS,
+                  "flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:gap-4",
+                )}
               >
                 <div className={cn("min-w-0 flex-1 space-y-1", !item.enabled && "opacity-50")}>
                   <SettingsListItemHeading

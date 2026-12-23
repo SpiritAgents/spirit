@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { extensionSettingsItem } from "@/components/settings/settings-items";
 import { SettingsRow } from "@/components/settings/settings-row";
 import { Button } from "@spiritagent/ui/button";
 import { DesktopFormInput } from "@spiritagent/ui/desktop-form-field";
@@ -149,7 +150,7 @@ export function ExtensionConfigurationPanel({
               return (
                 <SettingsRow
                   key={fieldKey}
-                  label={setting.title}
+                  {...extensionSettingsItem(setting)}
                   description={setting.description}
                   htmlFor={fieldKey}
                 >
@@ -178,7 +179,7 @@ export function ExtensionConfigurationPanel({
               return (
                 <SettingsRow
                   key={fieldKey}
-                  label={setting.title}
+                  {...extensionSettingsItem(setting)}
                   description={setting.description}
                   htmlFor={fieldKey}
                 >
@@ -233,7 +234,7 @@ export function ExtensionConfigurationPanel({
             return (
               <SettingsRow
                 key={fieldKey}
-                label={setting.title}
+                {...extensionSettingsItem(setting)}
                 description={setting.description}
                 htmlFor={fieldKey}
               >
