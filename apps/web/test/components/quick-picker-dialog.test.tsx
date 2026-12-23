@@ -52,28 +52,22 @@ test("switching from a recent file to All starts at the first action", () => {
   expect(onOpenWorkspaceFile).not.toHaveBeenCalled();
 });
 
-test("All shows only New Thread and up to three recent files without querying the index", () => {
-  const searchWorkspaceFiles = vi.fn(() => ["indexed.ts"]);
-  const { rerender } = render(
-    <Picker recentFiles={recentFiles} searchWorkspaceFiles={searchWorkspaceFiles} />,
+test("All previews New Thread and the first three entries of the Files tab", () => {
+  const searchWorkspaceFiles = () => ["a.ts", "indexed-1.ts", "indexed-2.ts", "indexed-3.ts"];
+  const show = (recent: string[]) => (
+    <Picker recentFiles={recent} searchWorkspaceFiles={searchWorkspaceFiles} />
   );
-  expect(
-    group("Actions")
+  const rows = (name: string) =>
+    group(name)
       .getAllByRole("option")
-      .map((row) => row.textContent),
-  ).toEqual(["New Thread"]);
-  expect(
-    group("Files")
-      .getAllByRole("option")
-      .map((row) => row.textContent),
-  ).toEqual(recentFiles.slice(0, 3));
-  rerender(<Picker recentFiles={["only.ts"]} searchWorkspaceFiles={searchWorkspaceFiles} />);
-  expect(
-    group("Files")
-      .getAllByRole("option")
-      .map((row) => row.textContent),
-  ).toEqual(["only.ts"]);
-  expect(searchWorkspaceFiles).not.toHaveBeenCalled();
+      .map((row) => row.textContent);
+  const { rerender } = render(show(recentFiles));
+  expect(rows("Actions")).toEqual(["New Thread"]);
+  expect(rows("Files")).toEqual(["a.ts", "b.ts", "c.ts"]);
+  rerender(show(["b.ts", "a.ts"]));
+  expect(rows("Files")).toEqual(["b.ts", "a.ts", "indexed-1.ts"]);
+  rerender(show([]));
+  expect(rows("Files")).toEqual(["a.ts", "indexed-1.ts", "indexed-2.ts"]);
 });
 
 test("Tab and Shift+Tab cycle through scopes while retaining the focused query and root grouping", () => {

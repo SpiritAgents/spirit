@@ -132,7 +132,7 @@ function PickerContent(props: PickerContentProps) {
   const source = subview ? "actions" : tab === "all" ? null : tab;
   const preview = !source && !query.trim();
   const modeOf = (id: QuickPickerSource) =>
-    source && source !== id ? "off" : preview ? "recent" : "search";
+    source && source !== id ? "off" : preview ? "preview" : "search";
   const { files, emptyMessage } = usePickerFiles(props, modeOf("files"), query);
   const threads = usePickerThreads(props, modeOf("threads"), query);
   const localePreference = useSyncExternalStore(

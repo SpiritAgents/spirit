@@ -9,6 +9,10 @@ import {
   toWorkspaceFileReferenceQueryInput,
 } from "@spiritagent/ui/rendering/file-picker-path";
 
+/** A preview holds the first results of the list that search shows in full. */
+export type PickerMode = "off" | "preview" | "search";
+export const PICKER_PREVIEW_LIMIT = 3;
+
 export type PickerFileSource = {
   workspaceRoot: string;
   workspaceBinding: "project" | "none";
@@ -20,11 +24,7 @@ export type PickerFileSource = {
   statHostTextFile(absolutePath: string): Promise<{ exists: boolean; isFile: boolean }>;
 };
 
-export function usePickerFiles(
-  source: PickerFileSource,
-  mode: "off" | "recent" | "search",
-  query: string,
-) {
+export function usePickerFiles(source: PickerFileSource, mode: PickerMode, query: string) {
   const {
     workspaceRoot,
     workspaceBinding,
@@ -54,9 +54,10 @@ export function usePickerFiles(
   const suggestions = useMemo(() => {
     if (mode === "off") return [];
     const input = toWorkspaceFileReferenceQueryInput(query.trim());
-    if (mode === "recent") return mergeRecentIntoSuggestions(input, [], recentFiles, { limit: 3 });
     const matches = workspaceSearchEnabled && indexReady ? searchWorkspaceFiles(input) : [];
-    return mergeRecentIntoSuggestions(input, matches, recentFiles);
+    return mergeRecentIntoSuggestions(input, matches, recentFiles, {
+      limit: mode === "preview" ? PICKER_PREVIEW_LIMIT : undefined,
+    });
   }, [mode, indexReady, query, recentFiles, searchWorkspaceFiles, workspaceSearchEnabled]);
 
   const trimmedQuery = query.trim();
