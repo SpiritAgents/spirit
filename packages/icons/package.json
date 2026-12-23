@@ -66,6 +66,10 @@
       "types": "./dist/icons/folder.d.ts",
       "default": "./dist/icons/folder.js"
     },
+    "./folder-expanded": {
+      "types": "./dist/icons/folder-expanded.d.ts",
+      "default": "./dist/icons/folder-expanded.js"
+    },
     "./gear": {
       "types": "./dist/icons/gear.d.ts",
       "default": "./dist/icons/gear.js"
