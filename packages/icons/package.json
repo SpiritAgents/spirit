@@ -66,6 +66,10 @@
       "types": "./dist/icons/gear.d.ts",
       "default": "./dist/icons/gear.js"
     },
+    "./git-merge": {
+      "types": "./dist/icons/git-merge.d.ts",
+      "default": "./dist/icons/git-merge.js"
+    },
     "./globe": {
       "types": "./dist/icons/globe.d.ts",
       "default": "./dist/icons/globe.js"
