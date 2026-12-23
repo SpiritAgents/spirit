@@ -2,9 +2,10 @@
 
 import "./setup";
 
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { expect, test, vi } from "vitest";
+import i18n, { changeLanguage } from "@/lib/i18n";
 import { QuickPickerFixture, type PickerProps } from "./quick-picker-fixture";
 
 function Picker({ tab: initial = "all", ...props }: Partial<PickerProps>) {
@@ -123,4 +124,22 @@ test("a submenu entered from All returns to the combined results without losing 
   fireEvent.keyDown(input, { key: "Escape" });
   expect(input.value).toBe("appearance");
   expect(group("Files").getByText("Appearance.ts")).toBeTruthy();
+});
+
+test.each([
+  { language: "en-US", order: ["Actions", "Files"] },
+  { language: "ko", order: ["작업", "파일"] },
+  // Stroke order, the default for Traditional Chinese, would put 動作 first.
+  { language: "zh-Hant-TW", order: ["檔案", "動作"] },
+] as const)("sources sort by their $language labels", async ({ language, order }) => {
+  await act(() => changeLanguage(language));
+  try {
+    render(<Picker recentFiles={recentFiles} />);
+    const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent);
+    expect(tabs).toEqual([i18n.t("quickPicker.all"), ...order]);
+    const groups = screen.getAllByRole("group").map((entry) => entry.getAttribute("aria-label"));
+    expect(groups).toEqual(order);
+  } finally {
+    await act(() => changeLanguage("en-US"));
+  }
 });

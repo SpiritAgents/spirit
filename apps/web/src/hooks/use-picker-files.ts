@@ -117,8 +117,9 @@ export function usePickerFiles(
     }
     return results;
   }, [absolutePathCandidate, showAbsolute, suggestions, t]);
-  const emptyMessage =
-    workspaceSearchEnabled && !indexReady
+  const emptyMessage = !enabled
+    ? null
+    : workspaceSearchEnabled && !indexReady
       ? t("workspace.filePickerIndexing")
       : absolutePathCandidate && absolutePathExists === false
         ? t("workspace.filePickerAbsolutePathNotFound")

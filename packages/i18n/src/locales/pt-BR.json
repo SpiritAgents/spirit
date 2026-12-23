@@ -805,9 +805,7 @@
     "terminateConfirmAction": "Encerrar"
   },
   "quickPicker": {
-    "all": "Todos",
-    "title": "Pesquisar ações e arquivos",
-    "empty": "Nenhuma ação ou arquivo correspondente"
+    "all": "Todos"
   },
   "actionPicker": {
     "description": "Pesquise e execute ações do workspace.",

@@ -46,8 +46,26 @@ import {
 } from "@/lib/i18n";
 import { cn } from "@spiritagent/ui/cn";
 
-const TABS = ["all", "actions", "files"] as const;
-export type QuickPickerTab = (typeof TABS)[number];
+/** Search sources carry no order of their own: tabs and groups sort by the localized label. */
+const SOURCES = {
+  actions: {
+    label: "common.actions",
+    title: "common.actions",
+    description: "actionPicker.description",
+    placeholder: "actionPicker.placeholder",
+    empty: "actionPicker.empty",
+  },
+  files: {
+    label: "workspace.files",
+    title: "workspace.filePickerTitle",
+    description: "workspace.filePickerDescription",
+    placeholder: "workspace.filePickerPlaceholder",
+    empty: "workspace.filePickerEmpty",
+  },
+} as const;
+type QuickPickerSource = keyof typeof SOURCES;
+const SOURCE_IDS = Object.keys(SOURCES) as QuickPickerSource[];
+export type QuickPickerTab = "all" | QuickPickerSource;
 
 type QuickPickerDialogProps = PickerFileSource & {
   tab: QuickPickerTab | null;
@@ -85,7 +103,7 @@ function PickerContent(props: PickerContentProps) {
     shouldIncludeItem,
     subviewBackRef,
   } = props;
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { appearance, setAppearance } = useAppearance();
   const id = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -99,13 +117,12 @@ function PickerContent(props: PickerContentProps) {
   if (subview && subview.tab !== tab) setSubview(null);
   const view = subview?.view ?? "root";
   const query = subview?.query ?? rootQuery;
-  const all = tab === "all" && !subview;
-  const preview = all && !query.trim();
-  const { files, emptyMessage } = usePickerFiles(
-    props,
-    subview || tab === "actions" ? "off" : preview ? "recent" : "search",
-    query,
-  );
+  // Submenus belong to Actions. Without a single source, All combines every one of them.
+  const source = subview ? "actions" : tab === "all" ? null : tab;
+  const preview = !source && !query.trim();
+  const modeOf = (id: QuickPickerSource) =>
+    source && source !== id ? "off" : preview ? "recent" : "search";
+  const { files, emptyMessage } = usePickerFiles(props, modeOf("files"), query);
   const localePreference = useSyncExternalStore(
     subscribeLocalePreference,
     getStoredLanguagePreference,
@@ -127,20 +144,26 @@ function PickerContent(props: PickerContentProps) {
   }, [subviewBackRef, view, goBackToRoot]);
 
   const items = useMemo(() => {
-    if (tab === "files") return [];
+    if (source && source !== "actions") return [];
     return buildActionPickerItems(query, t, view, taskItems).filter(
       (item) => (!preview || item.kind === "new-thread") && (shouldIncludeItem?.(item) ?? true),
     );
-  }, [tab, preview, query, shouldIncludeItem, t, taskItems, view]);
+  }, [source, preview, query, shouldIncludeItem, t, taskItems, view]);
 
-  const labels = {
-    all: t("quickPicker.all"),
-    actions: t("common.actions"),
-    files: t("workspace.files"),
-  };
-  const virtualItems = useMemo(() => {
-    if (!all && tab !== "files" && view !== "tasks") return undefined;
-    const actions = items.map((item, index) => ({
+  const sources = useMemo(() => {
+    // Chinese labels sort by pinyin. Languages without that collation keep their own order.
+    const { compare } = new Intl.Collator(i18n.language, { collation: "pinyin" });
+    return SOURCE_IDS.map((id) => ({ id, label: t(SOURCES[id].label) })).toSorted((left, right) =>
+      compare(left.label, right.label),
+    );
+  }, [i18n.language, t]);
+  const tabs: { id: QuickPickerTab; label: string }[] = [
+    { id: "all", label: t("quickPicker.all") },
+    ...sources,
+  ];
+
+  const entries = useMemo(() => {
+    const actions = items.map((item) => ({
       value: item.id,
       label:
         item.kind === "task-option"
@@ -151,26 +174,30 @@ function PickerContent(props: PickerContentProps) {
       disabled: isItemDisabled?.(item),
       detail: item.kind === "task-option" ? item.detail : undefined,
       item,
-      heading: all && index === 0 ? labels.actions : undefined,
     }));
-    if (!all) return tab === "files" ? files : actions;
-    return [
-      ...actions,
-      ...files.map((file, index) => (index === 0 ? { ...file, heading: labels.files } : file)),
-    ];
-  }, [all, tab, view, items, files, isItemDisabled, t, labels.actions, labels.files]);
-  const { commandProps, listRef, renderRows } = useCommandList(virtualItems);
+    const results = { actions, files };
+    type Entry = (typeof results)[QuickPickerSource][number] & {
+      disabled?: boolean;
+      heading?: string;
+    };
+    if (source) return results[source] as Entry[];
+    return sources.flatMap(({ id, label }) =>
+      results[id].map((entry, index): Entry => (index ? entry : { ...entry, heading: label })),
+    );
+  }, [source, sources, items, files, isItemDisabled, t]);
+  // Root actions are few and grouped, so they render without a virtual window.
+  const virtual = source !== "actions" || view === "tasks";
+  const { commandProps, listRef, renderRows } = useCommandList(virtual ? entries : undefined);
 
   const previousTab = useRef(tab);
   useLayoutEffect(() => {
     if (previousTab.current === tab) return;
     previousTab.current = tab;
     // A result can belong to both tabs. Don't carry a deep highlight into a new scope.
-    const first = items.find((item) => !isItemDisabled?.(item));
-    commandProps.controller.setValue(first?.id ?? files[0]?.value ?? null);
+    commandProps.controller.setValue(entries.find((entry) => !entry.disabled)?.value ?? null);
     inputRef.current?.focus({ preventScroll: true });
     if (listRef.current) listRef.current.scrollTop = 0;
-  }, [tab, listRef, commandProps.controller, items, files, isItemDisabled]);
+  }, [tab, listRef, commandProps.controller, entries]);
 
   // Keyboard navigation can activate a result outside the mounted window.
   const handleAction = (value: string) => {
@@ -266,17 +293,6 @@ function PickerContent(props: PickerContentProps) {
     );
   };
 
-  const placeholder =
-    subview || tab === "actions"
-      ? t("actionPicker.placeholder")
-      : tab === "files"
-        ? t("workspace.filePickerPlaceholder")
-        : t("common.search");
-  const empty =
-    subview || tab === "actions"
-      ? t("actionPicker.empty")
-      : (emptyMessage ?? (all ? t("quickPicker.empty") : t("workspace.filePickerEmpty")));
-
   return (
     <div
       className="flex min-h-0 min-w-0 flex-col"
@@ -292,14 +308,15 @@ function PickerContent(props: PickerContentProps) {
         event.preventDefault();
         event.stopPropagation();
         const offset = event.shiftKey ? -1 : 1;
-        onTabChange(TABS[(TABS.indexOf(tab) + offset + TABS.length) % TABS.length]!);
+        const index = tabs.findIndex(({ id }) => id === tab);
+        onTabChange(tabs[(index + offset + tabs.length) % tabs.length]!.id);
       }}
     >
       <div role="tabpanel" id={id} aria-labelledby={id + tab} className="min-h-0 flex-1">
         <Command
           {...commandProps}
           filter={false}
-          aria-label={labels[tab]}
+          aria-label={tabs.find(({ id }) => id === tab)?.label}
           query={query}
           onQueryChange={(next) =>
             subview ? setSubview({ ...subview, query: next }) : setRootQuery(next)
@@ -309,7 +326,7 @@ function PickerContent(props: PickerContentProps) {
         >
           <CommandInput
             ref={inputRef}
-            placeholder={placeholder}
+            placeholder={t(source ? SOURCES[source].placeholder : "common.search")}
             showBack={!!subview}
             onBack={goBackToRoot}
             backLabel={t("actionPicker.back")}
@@ -326,7 +343,7 @@ function PickerContent(props: PickerContentProps) {
             }}
           />
           <CommandList ref={listRef} className="min-h-0 flex-1">
-            {virtualItems
+            {virtual
               ? renderRows((entry, index) =>
                   "item" in entry ? (
                     renderItem(entry.item, index)
@@ -346,7 +363,11 @@ function PickerContent(props: PickerContentProps) {
                     </CommandGroup>
                   ))
                 : items.map((item) => renderItem(item))}
-            {!items.length && !files.length ? <CommandEmpty>{empty}</CommandEmpty> : null}
+            {!entries.length ? (
+              <CommandEmpty>
+                {emptyMessage ?? t(source ? SOURCES[source].empty : "app.noMatches")}
+              </CommandEmpty>
+            ) : null}
           </CommandList>
         </Command>
       </div>
@@ -355,7 +376,7 @@ function PickerContent(props: PickerContentProps) {
         aria-label={t("common.search")}
         className="flex h-11 shrink-0 items-center gap-1 overflow-x-auto border-t border-border/60 px-1.5 no-scrollbar"
       >
-        {TABS.map((value) => (
+        {tabs.map(({ id: value, label }) => (
           <button
             key={value}
             type="button"
@@ -375,7 +396,7 @@ function PickerContent(props: PickerContentProps) {
               inputRef.current?.focus();
             }}
           >
-            {labels[value]}
+            {label}
           </button>
         ))}
       </div>
@@ -388,6 +409,7 @@ export const QuickPickerDialog = memo(
     const { t } = useTranslation();
     const subviewBackRef = useRef<(() => boolean) | null>(null);
     const { tab } = props;
+    const source = tab === "all" ? null : tab;
     return (
       <CommandDialog
         className="h-[min(32rem,calc(100dvh-2rem))] sm:max-w-[min(48rem,calc(100%-2rem))]"
@@ -399,20 +421,8 @@ export const QuickPickerDialog = memo(
           }
           if (!next) props.onTabChange(null);
         }}
-        title={
-          tab === "files"
-            ? t("workspace.filePickerTitle")
-            : tab === "actions"
-              ? t("common.actions")
-              : t("quickPicker.title")
-        }
-        description={
-          tab === "files"
-            ? t("workspace.filePickerDescription")
-            : tab === "actions"
-              ? t("actionPicker.description")
-              : undefined
-        }
+        title={t(source ? SOURCES[source].title : "common.search")}
+        description={source ? t(SOURCES[source].description) : undefined}
       >
         {tab ? <PickerContent {...props} tab={tab} subviewBackRef={subviewBackRef} /> : null}
       </CommandDialog>

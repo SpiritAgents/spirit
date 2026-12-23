@@ -824,9 +824,7 @@
     "terminateConfirmAction": "إنهاء"
   },
   "quickPicker": {
-    "all": "الكل",
-    "title": "ابحث في الإجراءات والملفات",
-    "empty": "لا توجد إجراءات أو ملفات مطابقة"
+    "all": "الكل"
   },
   "actionPicker": {
     "description": "ابحث عن إجراءات مساحة العمل وشغّلها.",

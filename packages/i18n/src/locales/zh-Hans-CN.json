@@ -805,9 +805,7 @@
     "terminateConfirmAction": "终止"
   },
   "quickPicker": {
-    "all": "全部",
-    "title": "搜索动作和文件",
-    "empty": "无匹配动作或文件"
+    "all": "全部"
   },
   "actionPicker": {
     "description": "搜索并运行工作区动作。",
