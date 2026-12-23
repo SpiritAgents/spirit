@@ -62,6 +62,10 @@
       "types": "./dist/icons/ellipsis.d.ts",
       "default": "./dist/icons/ellipsis.js"
     },
+    "./folder": {
+      "types": "./dist/icons/folder.d.ts",
+      "default": "./dist/icons/folder.js"
+    },
     "./gear": {
       "types": "./dist/icons/gear.d.ts",
       "default": "./dist/icons/gear.js"
