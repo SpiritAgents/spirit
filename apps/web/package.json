@@ -50,7 +50,6 @@
     "@spiritagent/remote-control": "workspace:*",
     "@spiritagent/server": "workspace:*",
     "@spiritagent/sessions": "workspace:*",
-    "@spiritagent/tasks": "workspace:*",
     "@spiritagent/tools": "workspace:*",
     "@spiritagent/ui": "workspace:*",
     "@spiritagent/workspace": "workspace:*",

@@ -499,9 +499,6 @@ importers:
       '@spiritagent/sessions':
         specifier: workspace:*
         version: link:../../packages/sessions
-      '@spiritagent/tasks':
-        specifier: workspace:*
-        version: link:../../packages/tasks
       '@spiritagent/tools':
         specifier: workspace:*
         version: link:../../packages/tools

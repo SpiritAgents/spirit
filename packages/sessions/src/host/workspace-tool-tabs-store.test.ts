@@ -67,8 +67,12 @@ test("restores built-in tabs and recovers selection when migrating a browser tab
         schemaVersion: 1,
         windows: {
           main: {
-            tabs: [files, { id: "browser", kind: "built-in", builtInKind: "browser" }],
-            activeTabId: "browser",
+            tabs: [
+              files,
+              { id: "browser", kind: "built-in", builtInKind: "browser" },
+              { id: "unsupported", kind: "built-in", builtInKind: "unsupported-kind" },
+            ],
+            activeTabId: "unsupported",
           },
         },
       }),

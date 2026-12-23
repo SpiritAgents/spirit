@@ -725,7 +725,6 @@
     "terminal": "终端",
     "terminalChipDefaultName": "终端",
     "gitTab": "Git",
-    "taskTab": "任务",
     "addSelectionToThread": "添加到线程",
     "addSelectionToSideChat": "添加到侧边对话",
     "addFileToThread": "添加到线程",
@@ -797,14 +796,6 @@
     "forceDeleteConfirmDescription": "无法移到回收站：{{reason}}。此操作无法撤销。",
     "extensionTabLoadError": "无法加载{{name}}。请检查扩展包后重试。"
   },
-  "task": {
-    "instanceLimitTitle": "“{{label}}”已在运行。",
-    "instanceLimitDescription": "替换将终止所选实例，并启动新实例。",
-    "instanceLimitReplace": "替换",
-    "terminateConfirmTitle": "终止任务？",
-    "terminateConfirmDescription": "“{{label}}”仍在运行。关闭分页并终止它吗？",
-    "terminateConfirmAction": "终止"
-  },
   "quickPicker": {
     "all": "全部",
     "loadFailed": "无法加载结果"
@@ -825,10 +816,8 @@
     "empty": "无匹配动作",
     "group": {
       "thread": "线程",
-      "workspace": "工作区",
       "appearance": "外观"
     },
-    "runTask": "运行任务",
     "appearance": "外观",
     "language": "语言",
     "back": "返回"
@@ -1225,12 +1214,6 @@
     "alwaysTrust": "始终信任",
     "hooksSection": "将运行的挂钩",
     "openHookScript": "在默认编辑器中打开脚本",
-    "riskTasks": "此工作区定义了将执行项目内命令的任务。仅在你信任该代码库时继续。",
-    "riskBoth": "此工作区定义了将执行项目内脚本或命令的挂钩和任务。仅在你信任该代码库时继续。",
-    "tasksChanged": "自上次信任以来，工作区任务已变更。请在继续前复查列表。",
-    "bothChanged": "自上次信任以来，工作区挂钩与任务已变更。请在继续前复查列表。",
-    "tasksSection": "将可用的任务",
-    "openTaskFile": "在默认编辑器中打开任务文件",
     "riskMcp": "此工作区定义了将执行项目内命令或连接端点的 MCP 服务器。仅在你信任该代码库时继续。",
     "riskMultiple": "此工作区定义了将执行项目内脚本、命令或 MCP 服务器的工作区能力。仅在你信任该代码库时继续。",
     "mcpChanged": "自上次信任以来，工作区 MCP 服务器已变更。请在继续前复查列表。",

@@ -104,7 +104,6 @@ export const BUILT_IN_TOOL_TAB_KINDS = [
   "files",
   "terminal",
   "git",
-  "task",
 ] as const satisfies readonly DesktopWorkspaceBuiltInToolTabKind[];
 
 export class BadRequestError extends Error {
@@ -696,8 +695,6 @@ export function decodeWorkspaceToolTabs(
         ["edit", "preview"] as const,
         `${itemPath}.filesViewMode`,
       );
-      const taskKey = optionalString(obj, "taskKey", { fieldPath: `${itemPath}.taskKey` });
-      const pinnedTitle = optionalBoolean(obj, "pinnedTitle", `${itemPath}.pinnedTitle`);
       return {
         id,
         kind: "built-in",
@@ -706,8 +703,6 @@ export function decodeWorkspaceToolTabs(
         ...(tabDirty !== undefined ? { tabDirty } : {}),
         ...(filesWorkspacePath !== undefined ? { filesWorkspacePath } : {}),
         ...(filesViewMode !== undefined ? { filesViewMode } : {}),
-        ...(taskKey !== undefined ? { taskKey } : {}),
-        ...(pinnedTitle !== undefined ? { pinnedTitle } : {}),
       };
     }
 

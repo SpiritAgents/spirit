@@ -1,11 +1,10 @@
 import { Compose } from "@spiritagent/icons/compose";
 import { createElement, type ComponentType } from "react";
-import { Languages, Palette, Terminal } from "lucide-react";
+import { Languages, Palette } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { QUICK_PICKER_ICON_CLASS, QuickPickerRow } from "@/components/quick-picker-row";
 import type { ActionPickerItem } from "@/lib/action-picker";
-import { resolveTaskIcon } from "@/lib/task-icon";
 import { SLASH_ACTION_ICONS } from "@spiritagent/ui/composer";
 
 type ActionPickerRowProps = {
@@ -28,15 +27,9 @@ function actionIcon(item: ActionPickerItem): ActionIcon | undefined {
       return Palette;
     case "locale-menu":
       return Languages;
-    case "task-menu":
-      return Terminal;
     case "appearance-option":
     case "locale-option":
       return undefined;
-    case "task-option": {
-      const resolution = resolveTaskIcon(item.iconId);
-      return resolution.kind === "none" ? undefined : resolution.component;
-    }
     default:
       return SLASH_ACTION_ICONS[item.kind];
   }
@@ -55,8 +48,7 @@ export function ActionPickerRow({ item, current }: ActionPickerRowProps) {
           strokeWidth: 1.75,
         })
       }
-      title={"labelKey" in item ? t(item.labelKey) : "label" in item ? item.label : item.name}
-      detail={"detail" in item ? item.detail : undefined}
+      title={"labelKey" in item ? t(item.labelKey) : item.name}
       value={typeof current === "string" ? current : undefined}
       submenu={"view" in item}
       checked={typeof current === "boolean" ? current : undefined}

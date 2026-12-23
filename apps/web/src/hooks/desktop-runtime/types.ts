@@ -48,9 +48,7 @@ import type {
   DesktopMarketplaceInstallResult,
   DesktopMarketplaceUpdateResult,
   DesktopMcpServerInspection,
-  DesktopResolveTaskForRunResult,
   DesktopSnapshot,
-  DesktopTaskMenuItem,
   DesktopWorkspaceToolsSnapshot,
   DesktopWorkspaceToolTab,
   ForkSessionIntoSideChatRequest,
@@ -204,12 +202,9 @@ export interface DesktopRuntime {
   questionError: string;
   refreshSessions: () => Promise<void>;
   listDreamsOverview: () => Promise<DesktopDreamOverviewItem[]>;
-  resolveTaskForRun: (key: string) => Promise<DesktopResolveTaskForRunResult>;
-  resolveTaskByLabel: (label: string) => Promise<DesktopResolveTaskForRunResult>;
   runtimeError: string;
   sessions: SessionListItem[];
   sessionsLoadError: boolean;
-  taskMenuItems: DesktopTaskMenuItem[];
   unseenCompletedSessionIds: ReadonlySet<string>;
   settings: SettingsFormState;
   snapshot: DesktopSnapshot | null;

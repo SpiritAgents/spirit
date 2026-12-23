@@ -3,7 +3,7 @@ import type {
   DesktopExtensionDesktopTabScope,
 } from "@spiritagent/api/types";
 
-export type WorkspaceToolTabKind = "files" | "terminal" | "git" | "task";
+export type WorkspaceToolTabKind = "files" | "terminal" | "git";
 export type WorkspaceBuiltInToolTabKind = WorkspaceToolTabKind;
 
 export type WorkspaceExtensionToolTabScope =
@@ -25,10 +25,6 @@ export type WorkspaceBuiltInToolTab = WorkspaceToolTabBase & {
   /** Only used when builtInKind === "files"; workspace-relative path of the current file. */
   filesWorkspacePath?: string;
   filesViewMode?: "edit" | "preview";
-  /** Only used when builtInKind === "task"; the resolved task key this tab belongs to. */
-  taskKey?: string;
-  /** Only used when builtInKind === "task"; task labels must not be replaced by process titles. */
-  pinnedTitle?: boolean;
 };
 
 export type WorkspaceExtensionToolTab = WorkspaceToolTabBase & {

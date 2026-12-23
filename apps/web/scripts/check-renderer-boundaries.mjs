@@ -27,7 +27,6 @@ const SAFE_SUBPATHS = new Map([
       "approval-level",
       "workspace-trust",
       "git",
-      "tasks",
       "remote-control",
       "display-title",
       "well-known-casing",
@@ -55,7 +54,6 @@ const SAFE_SUBPATHS = new Map([
     ]),
   ],
   ["@spiritagent/tools", new Set(["tool-output-archive-path"])],
-  ["@spiritagent/tasks", new Set([undefined, "runtime"])],
 ]);
 
 function collectSourceFiles(entryPath) {

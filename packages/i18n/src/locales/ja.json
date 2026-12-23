@@ -725,7 +725,6 @@
     "terminal": "ターミナル",
     "terminalChipDefaultName": "ターミナル",
     "gitTab": "Git",
-    "taskTab": "タスク",
     "addSelectionToThread": "スレッドに追加",
     "addSelectionToSideChat": "サイドチャットに追加",
     "addFileToThread": "スレッドに追加",
@@ -797,14 +796,6 @@
     "forceDeleteConfirmDescription": "ごみ箱に移動できませんでした: {{reason}}。この操作は元に戻せません。",
     "extensionTabLoadError": "{{name}}を読み込めませんでした。拡張パッケージを確認して再試行してください。"
   },
-  "task": {
-    "instanceLimitTitle": "“{{label}}” はすでに実行中です。",
-    "instanceLimitDescription": "置き換えは選択したインスタンスを終了し、新しいインスタンスを開始します。",
-    "instanceLimitReplace": "置き換え",
-    "terminateConfirmTitle": "タスクを終了しますか？",
-    "terminateConfirmDescription": "“{{label}}” はまだ実行中です。タブを閉じて終了しますか？",
-    "terminateConfirmAction": "終了"
-  },
   "quickPicker": {
     "all": "すべて",
     "loadFailed": "結果を読み込めませんでした"
@@ -825,10 +816,8 @@
     "empty": "一致するアクションがありません",
     "group": {
       "thread": "スレッド",
-      "workspace": "ワークスペース",
       "appearance": "外観"
     },
-    "runTask": "タスクを実行",
     "appearance": "外観",
     "language": "言語",
     "back": "戻る"
@@ -1225,12 +1214,6 @@
     "alwaysTrust": "常に信頼",
     "hooksSection": "実行されるフック",
     "openHookScript": "スクリプトをデフォルトエディターで開く",
-    "riskTasks": "このワークスペースは、プロジェクトからコマンドを実行するタスクを定義しています。このコードベースを信頼する場合のみ続行してください。",
-    "riskBoth": "このワークスペースは、プロジェクトからスクリプトやコマンドを実行するフックとタスクを定義しています。このコードベースを信頼する場合のみ続行してください。",
-    "tasksChanged": "前回信頼した時からワークスペースタスクが変更されています。続行する前にリストを確認してください。",
-    "bothChanged": "前回信頼した時からワークスペースフックとタスクが変更されています。続行する前にリストを確認してください。",
-    "tasksSection": "利用可能になるタスク",
-    "openTaskFile": "タスクファイルをデフォルトエディターで開く",
     "riskMcp": "このワークスペースには、プロジェクト内のコマンドを実行したりエンドポイントに接続する MCP サーバーが定義されています。このコードベースを信頼する場合のみ続行してください。",
     "riskMultiple": "このワークスペースには、プロジェクト内のスクリプト、コマンド、または MCP サーバーを実行する機能が定義されています。このコードベースを信頼する場合のみ続行してください。",
     "mcpChanged": "前回信頼した時点からワークスペースの MCP サーバーが変更されています。続行する前に一覧を確認してください。",

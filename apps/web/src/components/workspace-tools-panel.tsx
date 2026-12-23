@@ -51,11 +51,6 @@ const WorkspaceTerminalTab = lazy(() =>
     default: mod.WorkspaceTerminalTab,
   })),
 );
-const WorkspaceTaskTerminalTab = lazy(() =>
-  import("@/components/workspace-task-terminal-tab").then((mod) => ({
-    default: mod.WorkspaceTaskTerminalTab,
-  })),
-);
 import { WorkspaceToolsFloatingComposer } from "@/components/workspace-tools-floating-composer";
 import { ExtensionTabHost } from "@/components/extension-tab-host";
 import { ExtensionTabIcon } from "@/components/extension-tab-icon";
@@ -116,8 +111,6 @@ import {
   type WorkspaceToolTab,
   type WorkspaceToolTabKind,
 } from "@/lib/workspace-tool-tabs";
-import { getTaskTerminal, shouldConfirmTaskTabClose } from "@/lib/task-terminal-registry";
-import { terminateTaskTerminalInstance } from "@/lib/task-run-service";
 import {
   collectExtensionTabContributions,
   extensionTabDisplayName,
@@ -147,7 +140,6 @@ const TAB_KIND_META: Record<
   files: { labelKey: "workspace.files", icon: FileText },
   terminal: { labelKey: "workspace.terminal", icon: Terminal },
   git: { labelKey: "workspace.gitTab", icon: GitBranch },
-  task: { labelKey: "workspace.taskTab", icon: Terminal },
 };
 
 const WORKSPACE_TOOLS_EMPTY_LAUNCHER_BUTTON_CLASS = cn(
@@ -684,10 +676,6 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
     () => new Set(),
   );
   const [pendingCloseTabId, setPendingCloseTabId] = useState<string | null>(null);
-  const [pendingTaskClose, setPendingTaskClose] = useState<{ tabId: string; label: string } | null>(
-    null,
-  );
-  const [taskCloseDialogOpen, setTaskCloseDialogOpen] = useState(false);
   const [addToolTabMenuOpen, setAddToolTabMenuOpen] = useState(false);
   const extensionContributions = useMemo(
     () =>
@@ -739,7 +727,7 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
 
   const activeTab = useMemo(() => tabs.find((tab) => tab.id === activeTabId), [activeTabId, tabs]);
 
-  if (isWorkspaceToolTabKind(activeTab, "terminal") || isWorkspaceToolTabKind(activeTab, "task")) {
+  if (isWorkspaceToolTabKind(activeTab, "terminal")) {
     if (!mountedTerminalTabIds.has(activeTabId)) {
       const next = new Set(mountedTerminalTabIds);
       next.add(activeTabId);
@@ -833,14 +821,6 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
         setPendingCloseTabId(closeId);
         return;
       }
-      if (
-        isWorkspaceToolTabKind(tab, "task") &&
-        shouldConfirmTaskTabClose(getTaskTerminal(closeId))
-      ) {
-        setPendingTaskClose({ tabId: closeId, label: tab.tabTitle ?? "" });
-        setTaskCloseDialogOpen(true);
-        return;
-      }
       performCloseTab(closeId);
     },
     [performCloseTab, tabs],
@@ -854,22 +834,11 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
     setPendingCloseTabId(null);
   }, [pendingCloseTabId, performCloseTab]);
 
-  const handleConfirmTaskCloseTab = useCallback(() => {
-    if (!pendingTaskClose) {
-      return;
-    }
-    const closeId = pendingTaskClose.tabId;
-    // The dialog still needs the task label during its exit animation.
-    setTaskCloseDialogOpen(false);
-    void terminateTaskTerminalInstance(closeId);
-    performCloseTab(closeId);
-  }, [pendingTaskClose, performCloseTab]);
-
   const handleTabTitleChange = useCallback(
     (tabId: string, title: string | undefined) => {
       onTabsChange((prev) =>
         prev.map((item) =>
-          item.kind === "built-in" && item.id === tabId && item.pinnedTitle !== true
+          item.kind === "built-in" && item.id === tabId
             ? {
                 ...item,
                 tabTitle: title || undefined,
@@ -1355,20 +1324,6 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
                     </Suspense>
                   </div>
                 ) : null
-              ) : isWorkspaceToolTabKind(item, "task") ? (
-                mountedTerminalTabIds.has(item.id) ? (
-                  <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                    <Suspense fallback={null}>
-                      <WorkspaceTaskTerminalTab
-                        tabId={item.id}
-                        taskKey={item.taskKey ?? ""}
-                        useTranslucency={useTranslucency}
-                        onTitleChange={(title) => handleTabTitleChange(item.id, title)}
-                        suspendTerminalResize={isResizing}
-                      />
-                    </Suspense>
-                  </div>
-                ) : null
               ) : (
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
                   <Suspense fallback={null}>
@@ -1477,23 +1432,6 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
         cancelLabel={t("common.cancel")}
         onConfirm={() => {
           handleConfirmCloseTab();
-        }}
-      />
-      <AlertDialog
-        open={taskCloseDialogOpen}
-        onOpenChange={(open) => {
-          if (!open) {
-            setTaskCloseDialogOpen(false);
-          }
-        }}
-        title={t("task.terminateConfirmTitle")}
-        description={t("task.terminateConfirmDescription", {
-          label: pendingTaskClose?.label ?? "",
-        })}
-        confirmLabel={t("task.terminateConfirmAction")}
-        cancelLabel={t("common.cancel")}
-        onConfirm={() => {
-          handleConfirmTaskCloseTab();
         }}
       />
     </>

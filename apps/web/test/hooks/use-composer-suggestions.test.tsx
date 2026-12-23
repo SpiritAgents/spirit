@@ -28,7 +28,6 @@ function makeRuntimeStub(overrides: Partial<DesktopRuntime> = {}): DesktopRuntim
       truncated: false,
     })),
     statHostTextFile: vi.fn(async () => null),
-    runWorkspaceTask: vi.fn(async () => true),
     setAppearance: vi.fn(),
     setLocale: vi.fn(),
     ...overrides,

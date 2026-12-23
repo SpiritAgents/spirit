@@ -622,7 +622,7 @@ export interface DesktopExtensionDesktopTab extends DesktopExtensionDesktopPage 
   authorization?: string;
 }
 
-export type DesktopWorkspaceBuiltInToolTabKind = "files" | "terminal" | "git" | "task";
+export type DesktopWorkspaceBuiltInToolTabKind = "files" | "terminal" | "git";
 
 export type DesktopWorkspaceExtensionToolTabScope =
   | { kind: "window-shared" }
@@ -640,8 +640,6 @@ export interface DesktopWorkspaceBuiltInToolTab extends DesktopWorkspaceToolTabB
   builtInKind: DesktopWorkspaceBuiltInToolTabKind;
   filesWorkspacePath?: string;
   filesViewMode?: "edit" | "preview";
-  taskKey?: string;
-  pinnedTitle?: boolean;
 }
 
 export interface DesktopWorkspaceExtensionToolTab extends DesktopWorkspaceToolTabBase {

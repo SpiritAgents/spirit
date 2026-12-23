@@ -6,46 +6,73 @@ import { QuickPickerFixture } from "./quick-picker-fixture";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
-import type { ActionPickerTaskItem } from "@/lib/action-picker";
-import i18n from "@/lib/i18n";
+import type {
+  DesktopExtensionListItem,
+  DesktopExtensionSearchItem,
+  DesktopSnapshot,
+} from "@spiritagent/api/types";
 
-const tasks = Array.from({ length: 80 }, (_, index) => ({
-  key: `key-${index}`,
-  label: `Task ${index}`,
+type DeclaredSearchItem = DesktopExtensionSearchItem & { searchText: string };
+
+const baseItems: DeclaredSearchItem[] = Array.from({ length: 80 }, (_, index) => ({
+  id: `item-${index}`,
+  title: `Entry ${index}`,
+  searchText: `entry ${index}`,
 }));
 
-type TaskOptions = { disabledKey?: string; taskItems?: ActionPickerTaskItem[] };
+type ListOptions = { disabledId?: string; items?: DeclaredSearchItem[] };
 
-function openTasks(options: TaskOptions = {}) {
-  const onRunTask = vi.fn();
+function makeSnapshot(items: DeclaredSearchItem[]): DesktopSnapshot {
+  const ext: DesktopExtensionListItem = {
+    id: "test/entries",
+    displayName: "Entries",
+    version: "1.0.0",
+    enabled: true,
+    supportedHosts: ["desktop"],
+    desktopSearch: [
+      {
+        id: "entries",
+        name: "Entries",
+        placeholder: "Search entries",
+        items,
+      },
+    ],
+  };
+  return { extensionsList: [ext] } as DesktopSnapshot;
+}
+
+function openEntries(options: ListOptions = {}) {
+  const onRunExtensionItem = vi.fn(async () => {});
   const onTabChange = vi.fn();
-  const show = ({ disabledKey, taskItems = tasks }: TaskOptions) => (
-    <QuickPickerFixture
-      tab="actions"
-      onTabChange={onTabChange}
-      onSelect={vi.fn()}
-      onSavePatch={vi.fn()}
-      taskItems={taskItems}
-      onRunTask={onRunTask}
-      shouldIncludeItem={() => true}
-      isItemDisabled={(item) => item.kind === "task-option" && item.taskKey === disabledKey}
-    />
-  );
+  const show = ({ disabledId, items = baseItems }: ListOptions) => {
+    const resolvedItems = disabledId
+      ? items.map((item) => (item.id === disabledId ? { ...item, disabled: true } : item))
+      : items;
+    return (
+      <QuickPickerFixture
+        tab="extension:test/entries/entries"
+        onTabChange={onTabChange}
+        onSelect={vi.fn()}
+        onSavePatch={vi.fn()}
+        snapshot={makeSnapshot(resolvedItems)}
+        onRunExtensionItem={onRunExtensionItem}
+      />
+    );
+  };
   const { rerender } = render(show(options));
-  fireEvent.click(screen.getByRole("option", { name: i18n.t("actionPicker.runTask") }));
   return {
     input: screen.getByRole("combobox"),
-    onRunTask,
+    onRunExtensionItem,
     onTabChange,
-    refresh: (next: TaskOptions = options) => rerender(show(next)),
+    refresh: (next: ListOptions = options) => rerender(show(next)),
   };
 }
 
-function sizeTaskList() {
+function sizeEntryList() {
   const list = screen.getByRole("listbox");
   Object.defineProperties(list, {
     clientHeight: { value: 280 },
-    scrollHeight: { value: tasks.length * 35 + 4 },
+    scrollHeight: { value: baseItems.length * 35 + 4 },
     scrollTo: {
       value: ({ top }: ScrollToOptions) => {
         list.scrollTop = top ?? 0;
@@ -55,52 +82,62 @@ function sizeTaskList() {
   return list;
 }
 
-test("an equivalent task refresh keeps the focused task in view and runs it once", async () => {
-  const { input, refresh, onRunTask, onTabChange } = openTasks();
-  const list = sizeTaskList();
+test("an equivalent list refresh keeps the focused entry in view and runs it once", async () => {
+  const { input, refresh, onRunExtensionItem, onTabChange } = openEntries();
+  const list = sizeEntryList();
   fireEvent.keyDown(input, { key: "ArrowDown", metaKey: true });
-  await screen.findByText("Task 79");
+  await screen.findByText("Entry 79");
   const offset = list.scrollTop;
   expect(offset).toBeGreaterThan(0);
 
   refresh();
-  const target = await screen.findByText("Task 79");
+  const target = await screen.findByText("Entry 79");
   expect(
     document.getElementById(input.getAttribute("aria-activedescendant")!)?.contains(target),
   ).toBe(true);
   expect(list.scrollTop).toBe(offset);
   fireEvent.keyDown(input, { key: "Enter" });
-  expect(onRunTask).toHaveBeenCalledExactlyOnceWith("key-79");
+  expect(onRunExtensionItem).toHaveBeenCalledExactlyOnceWith({
+    extensionId: "test/entries",
+    contributionId: "entries",
+    id: "item-79",
+    path: [],
+  });
   expect(onTabChange).toHaveBeenCalledExactlyOnceWith(null);
 });
 
 test.each([
-  { disabledKey: undefined, first: 0 },
-  { disabledKey: "key-0", first: 1 },
+  { disabledId: undefined, first: 0 },
+  { disabledId: "item-0", first: 1 },
 ])(
-  "clearing a single match reveals and runs the first enabled task at index $first",
-  ({ disabledKey, first }) => {
-    const { input, onRunTask } = openTasks({ disabledKey });
-    const list = sizeTaskList();
+  "clearing a single match reveals and runs the first enabled entry at index $first",
+  ({ disabledId, first }) => {
+    const { input, onRunExtensionItem } = openEntries({ disabledId });
+    const list = sizeEntryList();
     fireEvent.change(input, { target: { value: "79" } });
-    expect(screen.getByRole("option").textContent).toBe("Task 79");
+    expect(screen.getByRole("option").textContent).toBe("Entry 79");
     fireEvent.change(input, { target: { value: "" } });
-    const target = screen.getByRole("option", { name: tasks[first].label });
+    const target = screen.getByRole("option", { name: baseItems[first]!.title });
     expect(input.getAttribute("aria-activedescendant")).toBe(target.id);
     expect(list.scrollTop).toBeLessThanOrEqual(4 + first * 35);
     fireEvent.keyDown(input, { key: "Enter" });
-    expect(onRunTask).toHaveBeenCalledExactlyOnceWith(tasks[first].key);
+    expect(onRunExtensionItem).toHaveBeenCalledExactlyOnceWith({
+      extensionId: "test/entries",
+      contributionId: "entries",
+      id: baseItems[first]!.id,
+      path: [],
+    });
   },
 );
 
-test("adding task details keeps a visible keyboard target in view and respects manual scrolling", () => {
-  const { input, refresh, onRunTask } = openTasks();
-  const list = sizeTaskList();
+test("adding item descriptions keeps a visible keyboard target in view and respects manual scrolling", () => {
+  const { input, refresh, onRunExtensionItem } = openEntries();
+  const list = sizeEntryList();
   fireEvent.keyDown(input, { key: "PageDown" });
-  const target = screen.getByRole("option", { name: "Task 10" });
+  const target = screen.getByRole("option", { name: "Entry 10" });
   expect(input.getAttribute("aria-activedescendant")).toBe(target.id);
   refresh({
-    taskItems: tasks.map((task, index) => (index < 8 ? { ...task, detail: "Build" } : task)),
+    items: baseItems.map((item, index) => (index < 8 ? { ...item, description: "Build" } : item)),
   });
   const start = 4 + 8 * 48 + 2 * 35;
   expect(input.getAttribute("aria-activedescendant")).toBe(target.id);
@@ -111,36 +148,46 @@ test("adding task details keeps a visible keyboard target in view and respects m
   refresh();
   expect(list.scrollTop).toBe(1500);
   expect(document.getElementById(input.getAttribute("aria-activedescendant")!)?.textContent).toBe(
-    tasks[10].label,
+    baseItems[10]!.title,
   );
   fireEvent.keyDown(input, { key: "Enter" });
-  expect(onRunTask).toHaveBeenCalledExactlyOnceWith("key-10");
+  expect(onRunExtensionItem).toHaveBeenCalledExactlyOnceWith({
+    extensionId: "test/entries",
+    contributionId: "entries",
+    id: "item-10",
+    path: [],
+  });
 });
 
-test("task activation respects the current disabled state for keyboard and click", () => {
-  const { input, refresh, onRunTask, onTabChange } = openTasks();
+test("entry activation respects the current disabled state for keyboard and click", () => {
+  const { input, refresh, onRunExtensionItem, onTabChange } = openEntries();
   fireEvent.keyDown(input, { key: "ArrowDown" });
-  refresh({ disabledKey: "key-1" });
+  refresh({ disabledId: "item-1" });
   fireEvent.keyDown(input, { key: "Enter" });
-  fireEvent.click(screen.getByRole("option", { name: "Task 1" }));
-  expect(onRunTask).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("option", { name: "Entry 1" }));
+  expect(onRunExtensionItem).not.toHaveBeenCalled();
   expect(onTabChange).not.toHaveBeenCalled();
 
-  fireEvent.click(screen.getByRole("option", { name: "Task 2" }));
-  expect(onRunTask).toHaveBeenCalledExactlyOnceWith("key-2");
+  fireEvent.click(screen.getByRole("option", { name: "Entry 2" }));
+  expect(onRunExtensionItem).toHaveBeenCalledExactlyOnceWith({
+    extensionId: "test/entries",
+    contributionId: "entries",
+    id: "item-2",
+    path: [],
+  });
   expect(onTabChange).toHaveBeenCalledExactlyOnceWith(null);
 });
 
 test.each([
-  { task: tasks[0], top: -10 },
-  { task: tasks[3], top: 95 },
+  { entry: baseItems[0]!, top: -10 },
+  { entry: baseItems[3]!, top: 95 },
 ])(
-  "clipped option $task.label can be clicked without moving the highlight on hover",
-  ({ task, top }) => {
-    const { input, onRunTask, onTabChange } = openTasks();
+  "clipped option $entry.title can be clicked without moving the highlight on hover",
+  ({ entry, top }) => {
+    const { input, onRunExtensionItem, onTabChange } = openEntries();
     const list = screen.getByRole("listbox");
-    const clipped = screen.getByRole("option", { name: task.label });
-    const middle = screen.getByRole("option", { name: "Task 1" });
+    const clipped = screen.getByRole("option", { name: entry.title });
+    const middle = screen.getByRole("option", { name: "Entry 1" });
     list.getBoundingClientRect = () => new DOMRect(0, 0, 320, 110);
     clipped.getBoundingClientRect = () => new DOMRect(0, top, 320, 35);
     middle.getBoundingClientRect = () => new DOMRect(0, 25, 320, 35);
@@ -150,7 +197,12 @@ test.each([
     fireEvent.pointerMove(clipped, { pointerType: "mouse" });
     expect(input.getAttribute("aria-activedescendant")).toBe(middle.id);
     fireEvent.click(clipped);
-    expect(onRunTask).toHaveBeenCalledExactlyOnceWith(task.key);
+    expect(onRunExtensionItem).toHaveBeenCalledExactlyOnceWith({
+      extensionId: "test/entries",
+      contributionId: "entries",
+      id: entry.id,
+      path: [],
+    });
     expect(onTabChange).toHaveBeenCalledExactlyOnceWith(null);
   },
 );

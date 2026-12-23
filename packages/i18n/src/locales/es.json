@@ -725,7 +725,6 @@
     "terminal": "Terminal",
     "terminalChipDefaultName": "Terminal",
     "gitTab": "Git",
-    "taskTab": "Tarea",
     "addSelectionToThread": "Agregar al hilo",
     "addSelectionToSideChat": "Agregar al chat lateral",
     "addFileToThread": "Agregar al hilo",
@@ -797,14 +796,6 @@
     "forceDeleteConfirmDescription": "No se pudo mover a la papelera: {{reason}}. Esta acción no se puede deshacer.",
     "extensionTabLoadError": "No se pudo cargar {{name}}. Comprueba el paquete de la extensión e inténtalo de nuevo."
   },
-  "task": {
-    "instanceLimitTitle": "«{{label}}» ya se está ejecutando.",
-    "instanceLimitDescription": "Reemplazar terminará la instancia seleccionada e iniciará una nueva.",
-    "instanceLimitReplace": "Reemplazar",
-    "terminateConfirmTitle": "¿Terminar tarea?",
-    "terminateConfirmDescription": "«{{label}}» sigue en ejecución. ¿Cerrar la pestaña y terminarla?",
-    "terminateConfirmAction": "Terminar"
-  },
   "quickPicker": {
     "all": "Todos",
     "loadFailed": "No se pudieron cargar los resultados"
@@ -825,10 +816,8 @@
     "empty": "No hay acciones que coincidan",
     "group": {
       "thread": "Hilo",
-      "workspace": "Espacio de trabajo",
       "appearance": "Apariencia"
     },
-    "runTask": "Ejecutar tarea",
     "appearance": "Apariencia",
     "language": "Idioma",
     "back": "Volver"
@@ -1225,12 +1214,6 @@
     "alwaysTrust": "Confiar siempre",
     "hooksSection": "Hooks que se ejecutarán",
     "openHookScript": "Abrir script en el editor predeterminado",
-    "riskTasks": "Este espacio de trabajo define tareas que ejecutan comandos del proyecto. Solo continúa si confías en esta base de código.",
-    "riskBoth": "Este espacio de trabajo define Hooks y tareas que ejecutan scripts o comandos del proyecto. Solo continúa si confías en esta base de código.",
-    "tasksChanged": "Las tareas del espacio de trabajo han cambiado desde la última vez que confiaste en ellas. Revisa la lista antes de continuar.",
-    "bothChanged": "Los Hooks y las tareas del espacio de trabajo han cambiado desde la última vez que confiaste en ellos. Revisa la lista antes de continuar.",
-    "tasksSection": "Tareas que estarán disponibles",
-    "openTaskFile": "Abrir archivo de tareas en el editor predeterminado",
     "riskMcp": "Este espacio de trabajo define servidores MCP que ejecutan comandos o se conectan a puntos de conexión del proyecto. Continúa solo si confías en este código.",
     "riskMultiple": "Este espacio de trabajo define capacidades que ejecutan scripts, comandos o servidores MCP del proyecto. Continúa solo si confías en este código.",
     "mcpChanged": "Los servidores MCP del espacio de trabajo han cambiado desde la última vez que confiaste en ellos. Revisa la lista antes de continuar.",
