@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import {
-  addWorkspaceTaskTab,
   closeWorkspaceToolTab,
   createWorkspaceToolTab,
   workspaceTerminalChipDisplayName,
@@ -68,19 +67,4 @@ test("closeWorkspaceToolTab prefers left neighbor, else first remaining tab", ()
 
   const closedInactive = closeWorkspaceToolTab(tabs, files.id, git.id);
   assert.equal(closedInactive.activeId, files.id);
-});
-
-test("addWorkspaceTaskTab carries task metadata", () => {
-  const base = [createWorkspaceToolTab("files")];
-  const { tabs: next, activeId } = addWorkspaceTaskTab(base, {
-    taskKey: "/repo/.spirit/tasks.json#build",
-    label: "build",
-  });
-  const taskTab = next.find((t) => t.id === activeId);
-  assert.ok(taskTab);
-  assert.equal(taskTab.builtInKind, "task");
-  assert.equal(taskTab.taskKey, "/repo/.spirit/tasks.json#build");
-  assert.equal(taskTab.tabTitle, "build");
-  assert.equal(taskTab.pinnedTitle, undefined);
-  assert.equal(next.length, base.length + 1);
 });

@@ -1,14 +1,4 @@
-import {
-  Suspense,
-  lazy,
-  useCallback,
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { Suspense, lazy, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ComposerLabelsProvider, WorkspaceFileIconProvider } from "@spiritagent/ui/composer";
@@ -56,7 +46,6 @@ import {
 import type { FocusedPaneComposerControls } from "@/lib/focused-pane-composer-controls";
 import { tryHandleMarkdownWorkspaceLink } from "@/lib/markdown-workspace-link";
 import type { MoveBackgroundShortcutTarget } from "@/lib/move-background-shortcut";
-import { initTaskRunService } from "@/lib/task-run-service";
 import { applyUiLayoutScale, UI_LAYOUT_SCALE_ROOT_ID } from "@/lib/ui-layout-scale";
 import { desktopComposerLabels } from "@/lib/ui-labels";
 import { cn } from "@spiritagent/ui/cn";
@@ -194,53 +183,6 @@ export default function App() {
     onEnsureConversationSurface: surfaceNav.handleEnsureConversationSurface,
     shellUnderlayHiddenRef,
   });
-
-  const getTaskRunServiceDeps = useEffectEvent(() => ({
-    resolveTaskForRun: runtime.resolveTaskForRun,
-    resolveTaskByLabel: runtime.resolveTaskByLabel,
-    getTabs: workspaceTools.getWorkspaceToolTabs,
-    setTabs: workspaceTools.setWorkspaceToolTabs,
-    getActiveTabId: workspaceTools.getActiveWorkspaceToolTabId,
-    setActiveTabId: workspaceTools.setActiveWorkspaceToolTabId,
-    setToolsOpen: workspaceTools.setWorkspaceToolsOpen,
-    workspaceRoot: snapshot?.workspaceRoot ?? "",
-  }));
-
-  useEffect(() => {
-    let active = true;
-    const dispose = initTaskRunService({
-      resolveTaskForRun: (key) =>
-        active
-          ? getTaskRunServiceDeps().resolveTaskForRun(key)
-          : Promise.resolve({ status: "unsupported" }),
-      resolveTaskByLabel: (label) =>
-        active
-          ? getTaskRunServiceDeps().resolveTaskByLabel(label)
-          : Promise.resolve({ status: "unsupported" }),
-      getTabs: () => (active ? getTaskRunServiceDeps().getTabs() : []),
-      setTabs: (tabs) => {
-        if (active) {
-          getTaskRunServiceDeps().setTabs(tabs);
-        }
-      },
-      getActiveTabId: () => (active ? getTaskRunServiceDeps().getActiveTabId() : ""),
-      setActiveTabId: (tabId) => {
-        if (active) {
-          getTaskRunServiceDeps().setActiveTabId(tabId);
-        }
-      },
-      setToolsOpen: (open) => {
-        if (active) {
-          getTaskRunServiceDeps().setToolsOpen(open);
-        }
-      },
-      getWorkspaceRoot: () => (active ? getTaskRunServiceDeps().workspaceRoot : ""),
-    });
-    return () => {
-      active = false;
-      dispose();
-    };
-  }, []);
 
   const handleBeginSideChat = useCallback(() => {
     beginSideChatRef.current?.();

@@ -686,21 +686,6 @@ export function createWebHostApi(): HostApi {
     listDreamsOverview() {
       return get<DesktopDreamOverviewItem[]>(baseUrl, "/api/dreams");
     },
-    listTaskMenuItems() {
-      return Promise.resolve([]);
-    },
-    resolveTaskForRun() {
-      return Promise.resolve({ status: "unsupported" as const });
-    },
-    resolveTaskByLabel() {
-      return Promise.resolve({ status: "unsupported" as const });
-    },
-    consumeFolderOpenTaskTriggers() {
-      return Promise.resolve([]);
-    },
-    subscribeTasksUpdates() {
-      return () => {};
-    },
     subscribeDreamUpdates(callback, onError) {
       const entry: DreamListener = { callback, onError };
       dreamListeners.add(entry);

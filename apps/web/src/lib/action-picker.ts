@@ -12,19 +12,14 @@ const en = defaultResources["en-US"].translation;
 
 type ActionPickerTranslate = (key: string) => string;
 
-type ActionPickerGroup = "thread" | "workspace" | "appearance";
+type ActionPickerGroup = "thread" | "appearance";
 
-export type ActionPickerView = "root" | "appearance" | "locale" | "tasks";
+export type ActionPickerView = "root" | "appearance" | "locale";
 
-const ACTION_PICKER_GROUP_ORDER: readonly ActionPickerGroup[] = [
-  "thread",
-  "workspace",
-  "appearance",
-] as const;
+const ACTION_PICKER_GROUP_ORDER: readonly ActionPickerGroup[] = ["thread", "appearance"] as const;
 
 export const ACTION_PICKER_GROUP_LABEL_KEYS: Record<ActionPickerGroup, string> = {
   thread: "actionPicker.group.thread",
-  workspace: "actionPicker.group.workspace",
   appearance: "actionPicker.group.appearance",
 };
 
@@ -71,23 +66,6 @@ type LocaleOptionActionPickerItem = {
   labelKey: string;
 };
 
-type TaskMenuActionPickerItem = {
-  id: "action:run-task";
-  kind: "task-menu";
-  group: "workspace";
-  labelKey: "actionPicker.runTask";
-  view: "tasks";
-};
-
-type TaskOptionActionPickerItem = {
-  id: `action:task:${string}`;
-  kind: "task-option";
-  taskKey: string;
-  label: string;
-  detail?: string;
-  iconId?: string;
-};
-
 type SlashActionPickerItem = SlashAction & {
   group: "thread";
 };
@@ -98,9 +76,7 @@ export type ActionPickerItem =
   | AppearanceMenuActionPickerItem
   | LocaleMenuActionPickerItem
   | AppearanceOptionActionPickerItem
-  | LocaleOptionActionPickerItem
-  | TaskMenuActionPickerItem
-  | TaskOptionActionPickerItem;
+  | LocaleOptionActionPickerItem;
 
 const NEW_THREAD_ITEM: NewThreadActionPickerItem = {
   id: "action:new-thread",
@@ -123,14 +99,6 @@ const LOCALE_MENU_ITEM: LocaleMenuActionPickerItem = {
   group: "appearance",
   labelKey: "actionPicker.language",
   view: "locale",
-};
-
-const TASK_MENU_ITEM: TaskMenuActionPickerItem = {
-  id: "action:run-task",
-  kind: "task-menu",
-  group: "workspace",
-  labelKey: "actionPicker.runTask",
-  view: "tasks",
 };
 
 const ROOT_ITEMS: ActionPickerItem[] = [
@@ -200,14 +168,9 @@ function actionPickerSearchText(item: ActionPickerItem, t: ActionPickerTranslate
   if (
     item.kind === "new-thread" ||
     item.kind === "appearance-menu" ||
-    item.kind === "locale-menu" ||
-    item.kind === "task-menu"
+    item.kind === "locale-menu"
   ) {
     return withEnglishSearchText(t(item.labelKey), item.labelKey);
-  }
-
-  if (item.kind === "task-option") {
-    return `${item.label} ${item.detail ?? ""}`;
   }
 
   if (item.kind === "appearance-option") {
@@ -242,41 +205,18 @@ function filterByQuery(
   );
 }
 
-export type ActionPickerTaskItem = {
-  key: string;
-  label: string;
-  detail?: string;
-  iconId?: string;
-};
-
 export function buildActionPickerItems(
   query: string,
   t: ActionPickerTranslate,
   view: ActionPickerView = "root",
-  taskItems: readonly ActionPickerTaskItem[] = [],
 ): ActionPickerItem[] {
   switch (view) {
     case "appearance":
       return filterByQuery(APPEARANCE_OPTION_ITEMS, query, t);
     case "locale":
       return filterByQuery(LOCALE_OPTION_ITEMS, query, t);
-    case "tasks": {
-      const tasks = taskItems.map((item): TaskOptionActionPickerItem => ({
-        id: `action:task:${item.key}`,
-        kind: "task-option",
-        taskKey: item.key,
-        label: item.label,
-        ...(item.detail !== undefined ? { detail: item.detail } : {}),
-        ...(item.iconId !== undefined ? { iconId: item.iconId } : {}),
-      }));
-      return filterByQuery(tasks, query, t);
-    }
     case "root":
-      return filterByQuery(
-        taskItems.length ? [...ROOT_ITEMS, TASK_MENU_ITEM] : ROOT_ITEMS,
-        query,
-        t,
-      );
+      return filterByQuery(ROOT_ITEMS, query, t);
   }
 }
 
@@ -317,12 +257,4 @@ export function isAppearanceOptionAction(
 
 export function isLocaleOptionAction(item: ActionPickerItem): item is LocaleOptionActionPickerItem {
   return item.kind === "locale-option";
-}
-
-export function isTaskMenuAction(item: ActionPickerItem): item is TaskMenuActionPickerItem {
-  return item.kind === "task-menu";
-}
-
-export function isTaskOptionAction(item: ActionPickerItem): item is TaskOptionActionPickerItem {
-  return item.kind === "task-option";
 }

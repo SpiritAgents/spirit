@@ -56,25 +56,6 @@ impl TuiShell {
         }
     }
 
-    pub(crate) fn handle_task_slash(&mut self, args: &[&str]) {
-        match args {
-            [] | ["list"] => self.call_and_format_host_rpc(
-                "host.listWorkspaceTasks",
-                serde_json::json!({}),
-                crate::parity_cli::format_tasks_list,
-            ),
-            ["run", rest @ ..] if !rest.is_empty() => {
-                let task = rest.join(" ");
-                self.call_and_format_host_rpc(
-                    "host.runWorkspaceTask",
-                    serde_json::json!({ "task": task }),
-                    crate::parity_cli::format_task_run_result,
-                );
-            }
-            _ => self.push_agent_message(t!("cli.task.usage").into_owned()),
-        }
-    }
-
     pub(crate) fn handle_git_slash(&mut self, args: &[&str]) {
         match args {
             [] | ["status"] => self.call_and_format_host_rpc(

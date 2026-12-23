@@ -31,7 +31,6 @@ import type {
   WorkspaceCapabilityTrustDecision,
   WorkspaceCapabilityTrustRequest,
 } from "./workspace-trust.js";
-import type { ResolvedTask, TaskMenuItem, TaskShellDefinition } from "./tasks.js";
 
 export type {
   ApprovalLevel,
@@ -622,7 +621,7 @@ export interface DesktopExtensionDesktopTab extends DesktopExtensionDesktopPage 
   authorization?: string;
 }
 
-export type DesktopWorkspaceBuiltInToolTabKind = "files" | "terminal" | "git" | "task";
+export type DesktopWorkspaceBuiltInToolTabKind = "files" | "terminal" | "git";
 
 export type DesktopWorkspaceExtensionToolTabScope =
   | { kind: "window-shared" }
@@ -640,8 +639,6 @@ export interface DesktopWorkspaceBuiltInToolTab extends DesktopWorkspaceToolTabB
   builtInKind: DesktopWorkspaceBuiltInToolTabKind;
   filesWorkspacePath?: string;
   filesViewMode?: "edit" | "preview";
-  taskKey?: string;
-  pinnedTitle?: boolean;
 }
 
 export interface DesktopWorkspaceExtensionToolTab extends DesktopWorkspaceToolTabBase {
@@ -1601,13 +1598,6 @@ export interface DesktopDreamOverviewItem {
   gitBranch: string;
   updatedAtUnixMs: number;
 }
-
-export type DesktopTaskMenuItem = TaskMenuItem;
-
-export type DesktopResolveTaskForRunResult =
-  | { status: "ok"; task: ResolvedTask; defaultShell: TaskShellDefinition }
-  | { status: "notFound" }
-  | { status: "unsupported" };
 
 export type WorkspaceContentInvalidationReason = "agent-file-change" | "git-working-tree";
 

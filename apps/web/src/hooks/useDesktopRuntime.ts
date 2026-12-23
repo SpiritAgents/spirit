@@ -47,6 +47,7 @@ import {
   pathsFromComposerAttachments,
   persistSessionUiDraft,
   updateConfigFromSettingsForm,
+  withApi,
   type ApplySnapshotOptions,
   type BusyAction,
   type PendingSessionNavigation,
@@ -58,7 +59,6 @@ import {
   collectProtectedSessionUiKeys,
   SessionUiLruCache,
 } from "./desktop-runtime/session-ui-cache";
-import { useTasksRuntime } from "./desktop-runtime/use-tasks-runtime";
 import { useExtensionRuntime } from "./desktop-runtime/use-extension-runtime";
 import { useGitRuntime } from "./desktop-runtime/use-git-runtime";
 import { useLiveUpdates } from "./desktop-runtime/use-live-updates";
@@ -1225,7 +1225,10 @@ export function useDesktopRuntime(): DesktopRuntime {
     setRuntimeError,
   });
 
-  const tasks = useTasksRuntime({ api, workspaceRoot: snapshot?.workspaceRoot });
+  const listDreamsOverview = useCallback(
+    async () => withApi(api, Promise.resolve([]), (host) => host.listDreamsOverview()),
+    [api],
+  );
 
   const extensions = useExtensionRuntime({
     api,
@@ -1305,13 +1308,10 @@ export function useDesktopRuntime(): DesktopRuntime {
     questionDrafts,
     questionError,
     refreshSessions,
-    listDreamsOverview: tasks.listDreamsOverview,
-    resolveTaskForRun: tasks.resolveTaskForRun,
-    resolveTaskByLabel: tasks.resolveTaskByLabel,
+    listDreamsOverview,
     runtimeError,
     sessions,
     sessionsLoadError,
-    taskMenuItems: tasks.taskMenuItems,
     unseenCompletedSessionIds,
     settings,
     snapshot,

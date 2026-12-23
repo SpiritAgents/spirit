@@ -36,7 +36,7 @@ description: 在工作階段、工具和子智慧體事件上執行指令碼。�
 
 - 核准會針對涵蓋 `hooks.json` 與所參照指令碼檔案的 SHA-256 內容雜湊進行驗證。
 - **允許一次**與**拒絕**會在目前工作階段中針對該確切內容雜湊記住。
-- **永遠信任**會在 `{spiritDataDir}/workspace-capability-trust.json` 中儲存永久授權（與[任務](./tasks.mdx)共用同一個儲存檔，Hook 與任務各自獨立追蹤）。
+- **永遠信任**會在 `{spiritDataDir}/workspace-capability-trust.json` 中儲存永久授權（與工作區 [MCP](./mcp.mdx) 共用同一個儲存檔，Hook 與 MCP 各自獨立追蹤）。
 - 編輯 `hooks.json` 或任何參照的指令碼都會改變雜湊值並再次提示（包括信任對話方塊開啟期間檔案發生變更的情況）。沒有信任提示的非互動式主機預設會拒絕工作區 Hook。
 
 ## 檔案欄位

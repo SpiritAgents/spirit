@@ -24,7 +24,7 @@ description: 鑰匙圈、核准、工作區信任、遠端控制、沙箱化 MCP
 
 ## 工作區能力信任
 
-工作區定義的[掛鉤](./customize/hooks.mdx)（`{{product.workspaceDataFolderName}}/hooks.json` 與參照的掛鉤腳本）與工作區[任務](./customize/tasks.mdx)（`{{product.workspaceDataFolderName}}/tasks.json` 與 `.vscode/tasks.json`）在你開啟存放庫時不會自動執行。
+工作區定義的[掛鉤](./customize/hooks.mdx)（`{{product.workspaceDataFolderName}}/hooks.json` 與參照的掛鉤腳本）與工作區 [MCP](./customize/mcp.mdx) 伺服器（`{{product.workspaceDataFolderName}}/mcp.json`）在你開啟存放庫時不會自動執行。
 
 在執行之前，{{product.name|mdx}} 會計算工作區設定（針對掛鉤亦包含掛鉤腳本內容）的 SHA-256 內容雜湊值，並提示你選擇在目前工作階段信任或永久信任。永久授權會依工作區根目錄與內容雜湊值儲存在 `{spiritDataDir}/workspace-capability-trust.json`。任何對工作區檔案或參照掛鉤腳本的修改都會改變雜湊值並再次提示確認。
 

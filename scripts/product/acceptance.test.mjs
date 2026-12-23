@@ -36,13 +36,6 @@ async function writeSettings(directory, name) {
       hooks: { preToolUse: [{ command: name }] },
     }),
   );
-  await writeFile(
-    path.join(directory, "tasks.json"),
-    JSON.stringify({
-      schemaVersion: 1,
-      tasks: [{ label: name, type: "shell", command: name }],
-    }),
-  );
 }
 
 function worker(artifact, fixture, sessionId, dataDir) {

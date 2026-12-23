@@ -725,7 +725,6 @@
     "terminal": "Terminal",
     "terminalChipDefaultName": "Terminal",
     "gitTab": "Git",
-    "taskTab": "Task",
     "addSelectionToThread": "Add to Thread",
     "addSelectionToSideChat": "Add to Side Chat",
     "addFileToThread": "Add to Thread",
@@ -797,14 +796,6 @@
     "forceDeleteConfirmDescription": "Could not move to trash: {{reason}}. This cannot be undone.",
     "extensionTabLoadError": "Could not load {{name}}. Check the extension package and try again."
   },
-  "task": {
-    "instanceLimitTitle": "“{{label}}” is already running.",
-    "instanceLimitDescription": "Replace terminates the selected instance and starts a new one.",
-    "instanceLimitReplace": "Replace",
-    "terminateConfirmTitle": "Terminate Task?",
-    "terminateConfirmDescription": "“{{label}}” is still running. Close the tab and terminate it?",
-    "terminateConfirmAction": "Terminate"
-  },
   "quickPicker": {
     "all": "All",
     "loadFailed": "Could not load results"
@@ -825,10 +816,8 @@
     "empty": "No matching actions",
     "group": {
       "thread": "Thread",
-      "workspace": "Workspace",
       "appearance": "Appearance"
     },
-    "runTask": "Run Task",
     "appearance": "Appearance",
     "language": "Language",
     "back": "Back"
@@ -1225,12 +1214,6 @@
     "alwaysTrust": "Always Trust",
     "hooksSection": "Hooks that will run",
     "openHookScript": "Open Script in Default Editor",
-    "riskTasks": "This workspace defines tasks that run commands from the project. Only continue if you trust this codebase.",
-    "riskBoth": "This workspace defines hooks and tasks that run scripts or commands from the project. Only continue if you trust this codebase.",
-    "tasksChanged": "Workspace tasks have changed since you last trusted them. Review the list before continuing.",
-    "bothChanged": "Workspace hooks and tasks have changed since you last trusted them. Review the list before continuing.",
-    "tasksSection": "Tasks that will be available",
-    "openTaskFile": "Open Tasks File in Default Editor",
     "riskMcp": "This workspace defines MCP servers that run commands or connect to endpoints from the project. Only continue if you trust this codebase.",
     "riskMultiple": "This workspace defines capabilities that run scripts, commands, or MCP servers from the project. Only continue if you trust this codebase.",
     "mcpChanged": "Workspace MCP servers have changed since you last trusted them. Review the list before continuing.",

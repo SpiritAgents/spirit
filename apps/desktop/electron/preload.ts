@@ -428,8 +428,6 @@ const VOID_COMMANDS = [
   "pushGitBranch",
   "refreshGitSnapshot",
   "listDreamsOverview",
-  "listTaskMenuItems",
-  "consumeFolderOpenTaskTriggers",
   "resetSession",
   "listSessions",
   "primeWorkspaceFileReferenceIndex",
@@ -532,12 +530,6 @@ const spiritDesktopApi = {
   setSubagentViewerTarget(parentToolCallId) {
     return invokeDesktopCommand("setSubagentViewerTarget", { parentToolCallId });
   },
-  resolveTaskForRun(key) {
-    return invokeDesktopCommand("resolveTaskForRun", { key });
-  },
-  resolveTaskByLabel(label) {
-    return invokeDesktopCommand("resolveTaskByLabel", { label });
-  },
   getWorkspaceToolTabs() {
     return ipcRenderer.invoke("desktop:invoke", "getWorkspaceToolTabs", {});
   },
@@ -595,9 +587,6 @@ const spiritDesktopApi = {
     return invokeDesktopCommand("classifyLocalFileComposerRoute", { absolutePath });
   },
 
-  tasksSubscribe(callback) {
-    return subscribeIpcChannel("desktop:tasks-updated", callback);
-  },
   dreamSubscribe(callback) {
     return subscribeIpcChannel("desktop:dream-updated", callback);
   },

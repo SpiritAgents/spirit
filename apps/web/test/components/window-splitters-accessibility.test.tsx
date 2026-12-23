@@ -12,9 +12,6 @@ vi.mock("@/components/workspace-files-tab", () => ({
 vi.mock("@/components/workspace-terminal-tab", () => ({
   WorkspaceTerminalTab: () => <div data-testid="terminal-tab-body" />,
 }));
-vi.mock("@/components/workspace-task-terminal-tab", () => ({
-  WorkspaceTaskTerminalTab: () => <div data-testid="task-tab-body" />,
-}));
 vi.mock("@/components/workspace-git-tab", async (importOriginal) => importOriginal());
 vi.mock("@/components/extension-tab-host", () => ({
   ExtensionTabHost: () => <div data-testid="extension-tab-body" />,

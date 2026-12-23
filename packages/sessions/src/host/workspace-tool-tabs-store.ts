@@ -401,8 +401,9 @@ export class WorkspaceToolTabsStore {
       const restoredTabs = record.tabs
         .filter(
           (tab) =>
-            !(
-              tab.kind === "built-in" && (tab as { builtInKind?: string }).builtInKind === "browser"
+            tab.kind !== "built-in" ||
+            SUPPORTED_BUILT_IN_TOOL_TAB_KINDS.has(
+              (tab as { builtInKind?: string }).builtInKind ?? "",
             ),
         )
         .map(restoreTab);
@@ -555,9 +556,6 @@ function persistTab(tab: DesktopWorkspaceToolTab): PersistedTab {
     builtInKind: tab.builtInKind,
     ...(tab.filesWorkspacePath === undefined ? {} : { filesWorkspacePath: tab.filesWorkspacePath }),
     ...(tab.filesViewMode === undefined ? {} : { filesViewMode: tab.filesViewMode }),
-    ...(tab.taskKey === undefined ? {} : { taskKey: tab.taskKey }),
-    ...(tab.pinnedTitle === undefined ? {} : { pinnedTitle: tab.pinnedTitle }),
-    ...(tab.builtInKind === "task" && tab.tabTitle ? { tabTitle: tab.tabTitle } : {}),
   };
 }
 
@@ -575,6 +573,12 @@ function restoreTab(tab: PersistedTab): DesktopWorkspaceToolTab {
   });
 }
 
+const SUPPORTED_BUILT_IN_TOOL_TAB_KINDS: ReadonlySet<string> = new Set([
+  "files",
+  "terminal",
+  "git",
+]);
+
 function assertValidTabs(tabs: readonly DesktopWorkspaceToolTab[]): void {
   const ids = new Set<string>();
   for (const tab of tabs) {
@@ -583,7 +587,7 @@ function assertValidTabs(tabs: readonly DesktopWorkspaceToolTab[]): void {
     }
     ids.add(tab.id);
     if (tab.kind === "built-in") {
-      if (!["files", "terminal", "git", "task"].includes(tab.builtInKind)) {
+      if (!SUPPORTED_BUILT_IN_TOOL_TAB_KINDS.has(tab.builtInKind)) {
         throw new Error(`Invalid built-in workspace tool tab: ${tab.id}`);
       }
       continue;

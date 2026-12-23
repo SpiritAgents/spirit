@@ -112,7 +112,6 @@ type QuickPickerDialogProps = PickerActionSource &
     onOpenExternalFile(absolutePath: string): void;
     onSelect(item: ActionPickerItem): void;
     onSavePatch(patch: { uiLocale: string }): Promise<boolean | void>;
-    onRunTask?(taskKey: string): void;
     onQueryExtension(
       request: DesktopExtensionSearchQueryRequest,
     ): Promise<DesktopExtensionSearchResult | null>;
@@ -142,7 +141,7 @@ type PickerContentProps = QuickPickerDialogProps & {
 };
 
 function PickerContent(props: PickerContentProps) {
-  const { tab, onTabChange, onSelect, onSavePatch, onRunTask, extensions, menuBackRef } = props;
+  const { tab, onTabChange, onSelect, onSavePatch, extensions, menuBackRef } = props;
   const { t, i18n } = useTranslation();
   const { appearance, setAppearance } = useAppearance();
   const id = useId();
@@ -270,8 +269,7 @@ function PickerContent(props: PickerContentProps) {
       return;
     }
     onTabChange(null);
-    if (item.kind === "task-option") onRunTask?.(item.taskKey);
-    else onSelect(item);
+    onSelect(item);
   };
 
   const runExtensionItem = (

@@ -499,9 +499,6 @@ importers:
       '@spiritagent/sessions':
         specifier: workspace:*
         version: link:../../packages/sessions
-      '@spiritagent/tasks':
-        specifier: workspace:*
-        version: link:../../packages/tasks
       '@spiritagent/tools':
         specifier: workspace:*
         version: link:../../packages/tools
@@ -3351,9 +3348,6 @@ importers:
       '@spiritagent/permissions':
         specifier: workspace:*
         version: link:../permissions
-      '@spiritagent/process':
-        specifier: workspace:*
-        version: link:../process
       '@spiritagent/product':
         specifier: workspace:*
         version: link:../product
@@ -3363,34 +3357,12 @@ importers:
       '@spiritagent/remote-control':
         specifier: workspace:*
         version: link:../remote-control
-      '@spiritagent/tasks':
-        specifier: workspace:*
-        version: link:../tasks
       '@spiritagent/tools':
         specifier: workspace:*
         version: link:../tools
       '@spiritagent/workspace':
         specifier: workspace:*
         version: link:../workspace
-    devDependencies:
-      '@types/node':
-        specifier: 26.6.6
-        version: 26.6.6
-      typescript:
-        specifier: 7.0.2
-        version: 7.0.2
-      vitest:
-        specifier: ^5.1.0
-        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
-
-  packages/tasks:
-    dependencies:
-      '@spiritagent/api':
-        specifier: workspace:*
-        version: link:../api
-      '@spiritagent/config':
-        specifier: workspace:*
-        version: link:../config
     devDependencies:
       '@types/node':
         specifier: 26.6.6
@@ -3624,9 +3596,6 @@ importers:
       '@spiritagent/sessions':
         specifier: workspace:*
         version: link:../sessions
-      '@spiritagent/tasks':
-        specifier: workspace:*
-        version: link:../tasks
       '@spiritagent/web':
         specifier: workspace:*
         version: link:../../apps/web

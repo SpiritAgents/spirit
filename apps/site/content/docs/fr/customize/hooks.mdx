@@ -37,7 +37,7 @@ Les Hooks de l'espace de travail (`{workspace}/{{product.workspaceDataFolderName
 
 - Les approbations sont vérifiées par rapport à un hachage de contenu SHA-256 couvrant `hooks.json` et les fichiers de script référencés.
 - **Autoriser une fois** et **Refuser** sont mémorisés pour ce hachage de contenu exact pendant la session en cours.
-- **Toujours faire confiance** enregistre une autorisation permanente dans `{spiritDataDir}/workspace-capability-trust.json` (le même magasin utilisé par [Tâches](./tasks.mdx), avec Hooks et Tâches suivis indépendamment).
+- **Toujours faire confiance** enregistre une autorisation permanente dans `{spiritDataDir}/workspace-capability-trust.json` (le même magasin utilisé par les serveurs [MCP](./mcp.mdx) d'espace de travail, avec Hooks et MCP suivis indépendamment).
 - Modifier `hooks.json` ou tout script référencé change le hachage et déclenche une nouvelle demande (y compris si un fichier change pendant que la boîte de dialogue de confiance est ouverte). Les hôtes non interactifs sans invite de confiance refusent les Hooks de l'espace de travail par défaut.
 
 ## Champs du fichier

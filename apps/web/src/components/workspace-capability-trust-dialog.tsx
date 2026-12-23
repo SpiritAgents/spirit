@@ -76,37 +76,24 @@ function WorkspaceCapabilityTrustDialogBody({
   const { t } = useTranslation();
   const { api, kind } = useHostApi();
   const hasHooks = pending.hooks.length > 0;
-  const tasks = pending.tasks;
-  const hasTasks = (tasks?.items.length ?? 0) > 0;
   const mcp = pending.mcp;
   const hasMcp = (mcp?.items.length ?? 0) > 0;
-  const sectionCount = Number(hasHooks) + Number(hasTasks) + Number(hasMcp);
-  const showSectionHeaders = sectionCount > 1;
+  const showSectionHeaders = hasHooks && hasMcp;
   const riskKey = hasMcp
-    ? sectionCount > 1
+    ? hasHooks
       ? "workspaceTrust.riskMultiple"
       : "workspaceTrust.riskMcp"
-    : hasHooks
-      ? hasTasks
-        ? "workspaceTrust.riskBoth"
-        : "workspaceTrust.risk"
-      : "workspaceTrust.riskTasks";
+    : "workspaceTrust.risk";
   const openPathInDefaultApp = kind === "electron" ? api?.openPathInDefaultApp : undefined;
   const hooksChanged = hasHooks && pending.hashChanged;
-  const tasksChanged = hasTasks && tasks?.hashChanged === true;
   const mcpChanged = hasMcp && mcp?.hashChanged === true;
-  const changedCount = Number(hooksChanged) + Number(tasksChanged) + Number(mcpChanged);
   const bannerKey = mcpChanged
-    ? changedCount > 1
+    ? hooksChanged
       ? "workspaceTrust.multipleChanged"
       : "workspaceTrust.mcpChanged"
     : hooksChanged
-      ? tasksChanged
-        ? "workspaceTrust.bothChanged"
-        : "workspaceTrust.hooksChanged"
-      : tasksChanged
-        ? "workspaceTrust.tasksChanged"
-        : null;
+      ? "workspaceTrust.hooksChanged"
+      : null;
 
   return (
     <>
@@ -165,57 +152,6 @@ function WorkspaceCapabilityTrustDialogBody({
                         className="break-all font-mono text-[0.65rem] text-muted-foreground"
                       >
                         {hook.command}
-                      </div>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </ScrollArea>
-        </div>
-      ) : null}
-
-      {tasks !== undefined && hasTasks ? (
-        <div className="grid gap-1.5">
-          {showSectionHeaders ? (
-            <div className="text-xs font-normal text-muted-foreground">
-              {t("workspaceTrust.tasksSection")}
-            </div>
-          ) : null}
-          <ScrollArea
-            type="always"
-            overscroll="contain"
-            className="pe-3 [&>[data-slot=scroll-area-viewport]]:max-h-40"
-          >
-            <ul className="grid gap-1.5">
-              {tasks.items.map((item) => {
-                const canOpen = Boolean(openPathInDefaultApp);
-                return (
-                  <li key={`${item.sourcePath}:${item.label}`}>
-                    <button
-                      type="button"
-                      disabled={!canOpen || busy}
-                      title={canOpen ? t("workspaceTrust.openTaskFile") : undefined}
-                      className={cn(
-                        "w-full min-w-0 rounded-md border border-border/40 bg-muted/15 px-2.5 py-2 text-start outline-none",
-                        "focus-visible:ring-2 focus-visible:ring-ring/50",
-                        canOpen && "cursor-pointer",
-                        canOpen && clickableToolCardTriggerClass,
-                      )}
-                      onClick={() => {
-                        if (!openPathInDefaultApp) {
-                          return;
-                        }
-                        void openPathInDefaultApp(item.sourcePath);
-                      }}
-                    >
-                      <div className="text-xs font-normal text-foreground/80">{item.label}</div>
-                      <div
-                        dir="ltr"
-                        data-spirit-selectable="text"
-                        className="break-all font-mono text-[0.65rem] text-muted-foreground"
-                      >
-                        {item.command}
                       </div>
                     </button>
                   </li>

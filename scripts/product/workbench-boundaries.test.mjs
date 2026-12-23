@@ -24,7 +24,6 @@ const domains = [
   "process",
   "remote-control",
   "sessions",
-  "tasks",
   "tools",
   "vercel",
   "web",

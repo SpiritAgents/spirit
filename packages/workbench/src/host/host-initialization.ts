@@ -71,8 +71,6 @@ export interface HostInitializationContext {
   invalidateExtensionWarmup(): void;
   scheduleExtensionWarmup(trigger: ExtensionWarmupTrigger): void;
   notifyWorkspaceStartup?(workspaceRoot: string): void;
-  /** Fires once per full (re)initialization, after the workspace root lands in state. */
-  evaluateWorkspaceTasksTrust(reason: string): void;
   listAvailableWorkspaces(): Promise<DesktopWorkspaceListItem[]>;
   rememberWorkspaceInDaemon(workspaceRoot: string): Promise<DesktopWorkspaceListItem[]>;
 }
@@ -275,7 +273,6 @@ export async function ensureInitializedCommand(
     skipRuntimeRefresh ? Promise.resolve() : ctx.refreshRuntime({ skipMetadataRefresh: true }),
   ]);
   nextState.git = applyGitRevision(git, 0, { reset: true });
-  ctx.evaluateWorkspaceTasksTrust("startup");
   if (options.deferExtensionWarmup !== true) {
     if (wasInitialized && ctx.notifyWorkspaceStartup) {
       ctx.notifyWorkspaceStartup(workspaceRoot);

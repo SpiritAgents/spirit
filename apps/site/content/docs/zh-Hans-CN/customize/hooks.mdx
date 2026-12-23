@@ -36,7 +36,7 @@ description: 在会话、工具和子智能体事件上跑脚本。可以允许�
 
 - 批准记录绑定到覆盖 `hooks.json` 与所引用脚本文件的 SHA-256 内容哈希。
 - **允许一次** 和 **拒绝** 会在当前会话内记住该确切内容哈希。
-- **始终信任** 会将永久授权写入 `{spiritDataDir}/workspace-capability-trust.json`（与[任务](./tasks.mdx)共用同一存储，挂钩与任务彼此独立追踪）。
+- **始终信任** 会将永久授权写入 `{spiritDataDir}/workspace-capability-trust.json`（与工作区 [MCP](./mcp.mdx) 共用同一存储，挂钩与 MCP 彼此独立追踪）。
 - 编辑 `hooks.json` 或任意引用脚本都会改变哈希并重新提示（包括信任对话框打开期间文件发生变化）。没有信任提示的非交互宿主默认拒绝工作区挂钩。
 
 ## 文件字段

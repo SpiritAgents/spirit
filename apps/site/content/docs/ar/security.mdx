@@ -24,7 +24,7 @@ description: "سلسلة المفاتيح، والموافقات، والثقة 
 
 ## الثقة بقدرات مساحة العمل
 
-لا تعمل [خطافات](./customize/hooks.mdx) مساحة العمل (`{{product.workspaceDataFolderName}}/hooks.json` ونصوص الخطافات المُشار إليها) ولا [مهام](./customize/tasks.mdx) مساحة العمل (`{{product.workspaceDataFolderName}}/tasks.json` و`.vscode/tasks.json`) تلقائياً عند فتح مستودع.
+لا تعمل [خطافات](./customize/hooks.mdx) مساحة العمل (`{{product.workspaceDataFolderName}}/hooks.json` ونصوص الخطافات المُشار إليها) ولا خوادم [MCP](./customize/mcp.mdx) في مساحة العمل (`{{product.workspaceDataFolderName}}/mcp.json`) تلقائياً عند فتح مستودع.
 
 قبل التنفيذ، يحسب {{product.name|mdx}} تجزئة SHA-256 لمحتوى تكوين مساحة العمل (ومحتوى نصوص الخطافات بالنسبة للخطافات) ويطلب منك منح الثقة للجلسة الحالية أو بشكل دائم. تُحفَظ أذونات الثقة الدائمة لكل جذر مساحة عمل وتجزئة محتوى في `{spiritDataDir}/workspace-capability-trust.json`. وأي تعديل في ملف مساحة العمل أو نص الخطاف المُشار إليه يغيّر التجزئة ويستدعي مطالبةً جديدةً بالثقة.
 

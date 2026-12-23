@@ -16,8 +16,6 @@ import type {
   DeleteMcpServerRequest,
   DeleteHookEntryRequest,
   DeleteRuleRequest,
-  DesktopResolveTaskForRunResult,
-  DesktopTaskMenuItem,
   DesktopDreamOverviewItem,
   DeleteSkillRequest,
   DesktopMcpServerInspection,
@@ -199,11 +197,6 @@ export interface HostApi {
   ): () => void;
   /** Optional stream connectivity indicator for remote hosts; enables fallback polling only while disconnected. */
   subscribeEventStreamHealth?(callback: (healthy: boolean) => void): () => void;
-  listTaskMenuItems(): Promise<DesktopTaskMenuItem[]>;
-  resolveTaskForRun(key: string): Promise<DesktopResolveTaskForRunResult>;
-  resolveTaskByLabel(label: string): Promise<DesktopResolveTaskForRunResult>;
-  consumeFolderOpenTaskTriggers(): Promise<string[]>;
-  subscribeTasksUpdates(callback: (items: DesktopTaskMenuItem[]) => void): () => void;
   replyPendingApproval(request: ReplyPendingApprovalRequest): Promise<DesktopSnapshot>;
   replyPendingQuestions(request: ReplyPendingQuestionsRequest): Promise<DesktopSnapshot>;
   replyWorkspaceCapabilityTrust(

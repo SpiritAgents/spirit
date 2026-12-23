@@ -85,7 +85,6 @@ export function workspaceSourceAliases() {
     "instructions",
     "sessions",
     "tools",
-    "tasks",
     "workspace",
     "permissions",
     "process",

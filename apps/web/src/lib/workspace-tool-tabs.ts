@@ -3,7 +3,7 @@ import type {
   DesktopExtensionDesktopTabScope,
 } from "@spiritagent/api/types";
 
-export type WorkspaceToolTabKind = "files" | "terminal" | "git" | "task";
+export type WorkspaceToolTabKind = "files" | "terminal" | "git";
 export type WorkspaceBuiltInToolTabKind = WorkspaceToolTabKind;
 
 export type WorkspaceExtensionToolTabScope =
@@ -25,10 +25,6 @@ export type WorkspaceBuiltInToolTab = WorkspaceToolTabBase & {
   /** Only used when builtInKind === "files"; workspace-relative path of the current file. */
   filesWorkspacePath?: string;
   filesViewMode?: "edit" | "preview";
-  /** Only used when builtInKind === "task"; the resolved task key this tab belongs to. */
-  taskKey?: string;
-  /** Only used when builtInKind === "task"; task labels must not be replaced by process titles. */
-  pinnedTitle?: boolean;
 };
 
 export type WorkspaceExtensionToolTab = WorkspaceToolTabBase & {
@@ -63,7 +59,6 @@ const KIND_BASE_LABEL_KEY: Record<WorkspaceToolTabKind, string> = {
   files: "workspace.files",
   terminal: "workspace.terminal",
   git: "workspace.gitTab",
-  task: "workspace.taskTab",
 };
 
 function newTabId(): string {
@@ -216,20 +211,6 @@ export function addWorkspaceToolTab(
   const tab = createWorkspaceToolTab(kind);
   if (tabTitle) {
     tab.tabTitle = tabTitle;
-  }
-  return { tabs: [...tabs, tab], activeId: tab.id };
-}
-
-/** Task tabs are created only by the task coordinator, never from the manual "+" menu. */
-export function addWorkspaceTaskTab(
-  tabs: readonly WorkspaceToolTab[],
-  input: { taskKey: string; label: string; pinnedTitle?: boolean },
-): { tabs: WorkspaceToolTab[]; activeId: string } {
-  const tab = createWorkspaceToolTab("task");
-  tab.taskKey = input.taskKey;
-  tab.tabTitle = input.label;
-  if (input.pinnedTitle === true) {
-    tab.pinnedTitle = true;
   }
   return { tabs: [...tabs, tab], activeId: tab.id };
 }

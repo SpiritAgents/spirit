@@ -35,22 +35,6 @@ function openSession(options) {
   return { manager, webContents, created, output, exit: exit.promise };
 }
 
-test("a real PTY passes arguments and an isolated environment to the child and returns its exit code", async () => {
-  vi.stubEnv("SPIRIT_PTY_SPAWN_OPTIONS_TEST", "host");
-  const { created, output, exit } = openSession({
-    file: process.execPath,
-    args: ["-e", "console.log(process.env.SPIRIT_PTY_SPAWN_OPTIONS_TEST); process.exitCode = 7;"],
-    env: { SPIRIT_PTY_SPAWN_OPTIONS_TEST: "child" },
-  });
-  const result = await exit;
-  assert.equal(result.id, created.id);
-  assert.equal(result.exitCode, 7);
-  for (const frame of output) assert.equal(frame.id, created.id);
-  const text = output.map((frame) => frame.data).join("");
-  assert.ok(text.includes("child"));
-  assert.equal(process.env.SPIRIT_PTY_SPAWN_OPTIONS_TEST, "host");
-});
-
 test("the default interactive shell exits when its session is killed", async () => {
   const { manager, webContents, created, exit } = openSession();
   assert.ok(created.shellDisplayName.length > 0);
@@ -58,12 +42,11 @@ test("the default interactive shell exits when its session is killed", async () 
   assert.equal((await exit).id, created.id);
 });
 
-test("invalid commands and missing, non-directory or blank working directories never spawn a PTY", () => {
+test("missing, non-directory or blank working directories never spawn a PTY", () => {
   const spawn = vi.fn();
   const manager = new WorkspacePtyManager({ loadPty: () => ({ spawn }) });
   const cwd = createTempDir();
   for (const invalid of [
-    { cwd, file: "   " },
     { cwd: path.join(cwd, "missing") },
     { cwd: import.meta.filename },
     { cwd: "   " },

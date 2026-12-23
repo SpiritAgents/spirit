@@ -73,7 +73,7 @@ function resolveValidatedCwd(raw: string): string {
   return resolved;
 }
 
-function buildPtyEnv(extra?: Record<string, string>): Record<string, string> {
+function buildPtyEnv(): Record<string, string> {
   const merged: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (typeof value === "string") {
@@ -82,13 +82,6 @@ function buildPtyEnv(extra?: Record<string, string>): Record<string, string> {
   }
   if (!merged.COLORTERM) {
     merged.COLORTERM = "truecolor";
-  }
-  if (extra) {
-    for (const [key, value] of Object.entries(extra)) {
-      if (typeof value === "string") {
-        merged[key] = value;
-      }
-    }
   }
   return merged;
 }
@@ -253,9 +246,6 @@ export class WorkspacePtyManager {
       cwd: string;
       cols: number;
       rows: number;
-      file?: string;
-      args?: string[];
-      env?: Record<string, string>;
     },
   ): { ok: true; id: string; shellDisplayName: string } | { ok: false; error: string } {
     const cols = clampPtyCols(request.cols);
@@ -265,28 +255,14 @@ export class WorkspacePtyManager {
     try {
       const cwd = resolveValidatedCwd(request.cwd);
       const mod = this.loadPty();
-      let file: string;
-      let args: string[];
-      if (request.file !== undefined) {
-        file = request.file.trim();
-        if (!file) {
-          return { ok: false, error: "file must be a non-empty string" };
-        }
-        args = Array.isArray(request.args)
-          ? request.args.filter((arg): arg is string => typeof arg === "string")
-          : [];
-      } else {
-        const defaultShell = defaultShellForPty();
-        file = defaultShell.file;
-        args = defaultShell.args;
-      }
+      const { file, args } = defaultShellForPty();
       shellFile = file;
       const spawnOptions = {
         name: "xterm-256color",
         cols,
         rows,
         cwd,
-        env: buildPtyEnv(request.env),
+        env: buildPtyEnv(),
       };
       const preferConpty =
         process.platform === "win32" && process.env.SPIRIT_PTY_USE_WINPTY !== "1";

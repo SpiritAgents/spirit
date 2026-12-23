@@ -59,10 +59,6 @@
       "types": "./dist/errors.d.ts",
       "default": "./dist/errors.js"
     },
-    "./tasks": {
-      "types": "./dist/tasks.d.ts",
-      "default": "./dist/tasks.js"
-    },
     "./package.json": "./package.json",
     "./display-title": {
       "types": "./dist/display-title.d.ts",

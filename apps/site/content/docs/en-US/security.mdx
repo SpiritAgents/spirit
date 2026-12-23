@@ -25,7 +25,7 @@ See [Approvals](./agent/approvals.mdx). **Default Approval** is the safe startin
 
 ## Workspace capability trust
 
-Workspace-defined [Hooks](./customize/hooks.mdx) (`{{product.workspaceDataFolderName}}/hooks.json` and referenced hook scripts) and workspace [Tasks](./customize/tasks.mdx) (`{{product.workspaceDataFolderName}}/tasks.json` and `.vscode/tasks.json`) do not run automatically when you open a repository.
+Workspace-defined [Hooks](./customize/hooks.mdx) (`{{product.workspaceDataFolderName}}/hooks.json` and referenced hook scripts) and workspace [MCP](./customize/mcp.mdx) servers (`{{product.workspaceDataFolderName}}/mcp.json`) do not run automatically when you open a repository.
 
 Before execution, {{product.name|mdx}} computes a SHA-256 content hash over the workspace configuration (and hook script contents for hooks) and prompts you to trust it for the current session or permanently. Permanent grants are stored per workspace root and content hash in `{spiritDataDir}/workspace-capability-trust.json`. Any edit to the workspace file or referenced hook script changes the hash and prompts again.
 

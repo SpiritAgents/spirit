@@ -37,7 +37,7 @@ Workspace-Hooks (`{workspace}/{{product.workspaceDataFolderName}}/hooks.json`) k
 
 - Freigaben werden gegen einen SHA-256-Inhalts-Hash geprüft, der `hooks.json` und die referenzierten Skriptdateien abdeckt.
 - **Einmal erlauben** und **Verweigern** werden für genau diesen Inhalts-Hash für die aktuelle Sitzung gespeichert.
-- **Immer vertrauen** speichert eine dauerhafte Freigabe in `{spiritDataDir}/workspace-capability-trust.json` (demselben Speicher, den auch [Tasks](./tasks.mdx) nutzen, wobei Hooks und Tasks unabhängig verfolgt werden).
+- **Immer vertrauen** speichert eine dauerhafte Freigabe in `{spiritDataDir}/workspace-capability-trust.json` (demselben Speicher, den auch Workspace-[MCP](./mcp.mdx)-Server nutzen, wobei Hooks und MCP unabhängig verfolgt werden).
 - Das Bearbeiten von `hooks.json` oder einem referenzierten Skript ändert den Hash und fragt erneut nach (auch wenn sich eine Datei ändert, während der Vertrauensdialog geöffnet ist). Nicht-interaktive Hosts ohne Vertrauensdialog lehnen Workspace-Hooks standardmäßig ab.
 
 ## Dateifelder

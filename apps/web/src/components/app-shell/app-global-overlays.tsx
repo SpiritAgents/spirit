@@ -7,7 +7,6 @@ import {
 
 import { ExtensionMessageBoxHost } from "@/components/extension-message-box-host";
 import { ExtensionViewHost } from "@/components/extension-view-host";
-import { TaskInstanceLimitDialog } from "@/components/task-instance-limit-dialog";
 import { WorkspaceCapabilityTrustDialog } from "@/components/workspace-capability-trust-dialog";
 import { useLatchedOpen } from "@/components/app-shell/use-shell-overlay-state";
 import type { SettingsSearchTarget } from "@/components/settings/settings-search";
@@ -16,7 +15,6 @@ import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 import type { useWorkspaceToolsController } from "@/hooks/useWorkspaceToolsController";
 import { isMarkdownPath } from "@spiritagent/ui/rendering/file-picker-path";
 import { pruneExtensionSearchCache } from "@/lib/extension-search";
-import { runTaskByKey } from "@/lib/task-run-service";
 import type { DesktopSnapshot } from "@spiritagent/api/types";
 
 import type { QuickPickerTab } from "@/components/quick-picker-dialog";
@@ -75,8 +73,6 @@ export function AppGlobalOverlays({
             onTabChange={setPickerTab}
             onSelect={composer.runActionPickerItem}
             onSavePatch={runtime.saveSettingsPatch}
-            taskItems={runtime.taskMenuItems}
-            onRunTask={(key) => void runTaskByKey(key)}
             isItemDisabled={composer.isActionPickerItemDisabled}
             shouldIncludeItem={composer.filterActionPickerItem}
             workspaceRoot={snapshot?.workspaceRoot ?? ""}
@@ -117,8 +113,6 @@ export function AppGlobalOverlays({
           />
         ) : null}
       </Suspense>
-
-      <TaskInstanceLimitDialog />
 
       <WorkspaceCapabilityTrustDialog
         // The prompt must not preempt the launch overlay: while the splash/OOBE

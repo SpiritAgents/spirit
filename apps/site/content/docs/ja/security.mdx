@@ -24,7 +24,7 @@ description: キーリング、承認、ワークスペース信頼、リモー�
 
 ## ワークスペース機能の信頼
 
-ワークスペースで定義された [フック](./customize/hooks.mdx)（`{{product.workspaceDataFolderName}}/hooks.json` および参照されるフックスクリプト）とワークスペースの [タスク](./customize/tasks.mdx)（`{{product.workspaceDataFolderName}}/tasks.json` および `.vscode/tasks.json`）は、リポジトリを開いたときに自動実行されません。
+ワークスペースで定義された [フック](./customize/hooks.mdx)（`{{product.workspaceDataFolderName}}/hooks.json` および参照されるフックスクリプト）とワークスペースの [MCP](./customize/mcp.mdx) サーバー（`{{product.workspaceDataFolderName}}/mcp.json`）は、リポジトリを開いたときに自動実行されません。
 
 実行前に、{{product.name|mdx}} はワークスペース設定（フックの場合は参照されるフックスクリプトの内容も含む）に対して SHA-256 コンテンツハッシュを計算し、現在のセッションのみ信頼するか永続的に信頼するかを確認します。永続的な許可は、ワークスペースルートとコンテンツハッシュごとに `{spiritDataDir}/workspace-capability-trust.json` に保存されます。ワークスペースファイルや参照されるフックスクリプトを編集するとハッシュが変わり、再度確認が表示されます。
 

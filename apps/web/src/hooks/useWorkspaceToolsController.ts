@@ -78,8 +78,6 @@ export function useWorkspaceToolsController({
       activeWorkspaceToolTabId.startsWith("mcp-app:") ? activeWorkspaceToolTabId : null,
     );
   }, [activeWorkspaceToolTabId, workspaceToolTabs]);
-  const getWorkspaceToolTabs = useCallback(() => workspaceToolTabsRef.current, []);
-  const getActiveWorkspaceToolTabId = useCallback(() => activeWorkspaceToolTabIdRef.current, []);
   const workspaceToolsHostReadyRef = useRef(false);
   const workspaceToolsHostSignatureRef = useRef("");
   const workspaceToolsHostRevisionRef = useRef(-1);
@@ -556,8 +554,6 @@ export function useWorkspaceToolsController({
     setWorkspaceToolTabs,
     activeWorkspaceToolTabId,
     setActiveWorkspaceToolTabId,
-    getWorkspaceToolTabs,
-    getActiveWorkspaceToolTabId,
     workspaceToolsWidthRatio,
     setWorkspaceToolsWidthRatio,
     browserTabEnabled,

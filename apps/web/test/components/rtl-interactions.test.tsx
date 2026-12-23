@@ -163,11 +163,16 @@ describe("RTL DOM interactions", () => {
                 resolvedPath: "/repo/scripts/check.mjs",
               },
             ],
-            tasks: {
-              contentHash: "tasks-hash",
+            mcp: {
+              contentHash: "mcp-hash",
               hashChanged: false,
               items: [
-                { label: "build", command: "pnpm run build", sourcePath: "/repo/tasks.json" },
+                {
+                  name: "docs",
+                  transport: "stdio",
+                  detail: "node mcp.js",
+                  sourcePath: "/repo/mcp.json",
+                },
               ],
             },
           }}
@@ -177,7 +182,7 @@ describe("RTL DOM interactions", () => {
     );
 
     expect(screen.getByText("node ./scripts/check.mjs").getAttribute("dir")).toBe("ltr");
-    expect(screen.getByText("pnpm run build").getAttribute("dir")).toBe("ltr");
+    expect(screen.getByText("node mcp.js").getAttribute("dir")).toBe("ltr");
   });
 
   test("RemoteControlPairingDialogs shares a single dir=ltr container for URL and copy button", () => {

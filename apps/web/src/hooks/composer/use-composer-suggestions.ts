@@ -36,8 +36,6 @@ import {
   isAppearanceOptionAction,
   isLocaleOptionAction,
   isNewThreadAction,
-  isTaskMenuAction,
-  isTaskOptionAction,
   type ActionPickerItem,
 } from "@/lib/action-picker";
 import { sessionCandidatesFromListItems } from "@/lib/composer-session-candidates";
@@ -474,9 +472,7 @@ export function useComposerSuggestions({
       if (
         isAppearanceMenuAction(item) ||
         isAppearanceOptionAction(item) ||
-        isLocaleOptionAction(item) ||
-        isTaskMenuAction(item) ||
-        isTaskOptionAction(item)
+        isLocaleOptionAction(item)
       ) {
         return;
       }

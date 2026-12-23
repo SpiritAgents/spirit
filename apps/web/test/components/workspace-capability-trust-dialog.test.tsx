@@ -30,7 +30,6 @@ const HOOK = {
   command: "hooks/x.sh",
   resolvedPath: "/repo/hooks/x.sh",
 };
-const TASK = { label: "build", command: "make all", sourcePath: "/repo/.spirit/tasks.json" };
 const MCP = {
   name: "docs",
   transport: "stdio" as const,
@@ -50,8 +49,8 @@ function hooksRequest(
   };
 }
 
-function tasksPayload(overrides = {}) {
-  return { contentHash: "tasks-hash", hashChanged: false, items: [TASK], ...overrides };
+function mcpPayload(overrides = {}) {
+  return { contentHash: "mcp-hash", hashChanged: false, items: [MCP], ...overrides };
 }
 
 function renderDialog(
@@ -61,14 +60,14 @@ function renderDialog(
   return render(<WorkspaceCapabilityTrustDialog pending={pending} onReply={onReply} />);
 }
 
-test("a tasks-only request with a stale top-level hashChanged shows no hooks banner", () => {
+test("an MCP-only request with a stale top-level hashChanged shows no hooks banner", () => {
   // Even if the payload lies in the hooks domain, the banner follows section presence.
   renderDialog(
-    hooksRequest({ hashChanged: true, hooks: [], tasks: tasksPayload({ hashChanged: true }) }),
+    hooksRequest({ hashChanged: true, hooks: [], mcp: mcpPayload({ hashChanged: true }) }),
   );
   expect(screen.queryByText(/Workspace hooks have changed/)).toBeNull();
-  expect(screen.queryByText(/Workspace hooks and tasks have changed/)).toBeNull();
-  expect(screen.getByText(/Workspace tasks have changed/)).toBeTruthy();
+  expect(screen.queryByText(/Workspace capabilities have changed/)).toBeNull();
+  expect(screen.getByText(/Workspace MCP servers have changed/)).toBeTruthy();
 });
 
 test("the three reply buttons emit their decisions", () => {
@@ -94,16 +93,14 @@ test("disables item open actions and omits open-file tooltips on Web Host", () =
 
   renderDialog(
     hooksRequest({
-      tasks: tasksPayload(),
-      mcp: { contentHash: "mcp-hash", hashChanged: false, items: [MCP] },
+      mcp: mcpPayload(),
     }),
   );
 
   const hookRow = screen.getByRole("button", { name: /sessionStart/ });
-  const taskRow = screen.getByRole("button", { name: /build/ });
   const mcpRow = screen.getByRole("button", { name: /docs \(stdio\)/ });
 
-  for (const row of [hookRow, taskRow, mcpRow]) {
+  for (const row of [hookRow, mcpRow]) {
     expect(row.hasAttribute("disabled")).toBe(true);
     expect(row.getAttribute("title")).toBeNull();
     fireEvent.click(row);
@@ -119,16 +116,14 @@ test("enables item open actions and tooltips on Electron host", () => {
 
   renderDialog(
     hooksRequest({
-      tasks: tasksPayload(),
-      mcp: { contentHash: "mcp-hash", hashChanged: false, items: [MCP] },
+      mcp: mcpPayload(),
     }),
   );
 
   const hookRow = screen.getByRole("button", { name: /sessionStart/ });
-  const taskRow = screen.getByRole("button", { name: /build/ });
   const mcpRow = screen.getByRole("button", { name: /docs \(stdio\)/ });
 
-  for (const row of [hookRow, taskRow, mcpRow]) {
+  for (const row of [hookRow, mcpRow]) {
     expect(row.hasAttribute("disabled")).toBe(false);
     expect(row.getAttribute("title")).toBeTruthy();
     fireEvent.click(row);
@@ -136,7 +131,6 @@ test("enables item open actions and tooltips on Electron host", () => {
 
   expect(openPathInDefaultApp.mock.calls.map((call) => call[0])).toEqual([
     HOOK.resolvedPath,
-    TASK.sourcePath,
     MCP.sourcePath,
   ]);
 });

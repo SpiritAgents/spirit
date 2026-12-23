@@ -115,15 +115,12 @@ const fakeApiBase = {
   resetSession: vi.fn<() => Promise<DesktopSnapshot>>(),
   listSessions: vi.fn(async () => initialSessions),
   listDreamsOverview: vi.fn(async () => []),
-  listTaskMenuItems: vi.fn(async () => []),
-  consumeFolderOpenTaskTriggers: vi.fn(async () => []),
   subscribeDreamUpdates: vi.fn((cb: (update: DesktopLiveUpdate) => void) => {
     liveListeners.add(cb);
     return () => {
       liveListeners.delete(cb);
     };
   }),
-  subscribeTasksUpdates: vi.fn(() => () => {}),
   subscribeWorkspaceToolTabsUpdates: vi.fn(() => () => {}),
   subscribeExtensionPageEvents: vi.fn(() => () => {}),
   syncLocale: vi.fn(async () => initialSnapshot),

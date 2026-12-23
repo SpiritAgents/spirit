@@ -37,7 +37,7 @@ Hooks do espaço de trabalho (`{workspace}/{{product.workspaceDataFolderName}}/h
 
 - As aprovações são verificadas em relação a um hash de conteúdo SHA-256 que cobre `hooks.json` e os arquivos de script referenciados.
 - **Permitir uma vez** e **Negar** são lembrados para esse hash de conteúdo exato durante a sessão atual.
-- **Sempre confiar** salva uma concessão permanente em `{spiritDataDir}/workspace-capability-trust.json` (o mesmo armazenamento usado por [Tarefas](./tasks.mdx), com Hooks e Tarefas rastreados de forma independente).
+- **Sempre confiar** salva uma concessão permanente em `{spiritDataDir}/workspace-capability-trust.json` (o mesmo armazenamento usado pelos servidores [MCP](./mcp.mdx) do workspace, com Hooks e MCP rastreados de forma independente).
 - Editar `hooks.json` ou qualquer script referenciado altera o hash e solicita confirmação novamente (inclusive se um arquivo mudar enquanto a caixa de diálogo de confiança estiver aberta). Hosts não interativos sem prompt de confiança negam Hooks do espaço de trabalho por padrão.
 
 ## Campos do arquivo

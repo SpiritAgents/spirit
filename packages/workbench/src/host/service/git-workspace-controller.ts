@@ -337,7 +337,6 @@ export class GitWorkspaceController {
               ? { lastProjectWorkspaceRoot: resolvedRoot }
               : {}),
           };
-          this.ctx.tasks.syncTasksWatcher();
 
           const [rawGit] = await Promise.all([
             this.readWorkspaceGitSnapshotCoalesced(resolvedRoot),
@@ -370,7 +369,6 @@ export class GitWorkspaceController {
             this.ctx.runtime.notifySessionListUpdated();
             return;
           }
-          void this.ctx.tasks.evaluateWorkspaceTasksTrust("adopt");
           this.ctx.runtime.emitLiveSnapshotUpdate();
         } else if (this.ctx.sessions.visiblePaneSessionIds().includes(change.sessionId)) {
           const matchesForeground =
@@ -465,7 +463,7 @@ export class GitWorkspaceController {
       refreshRuntimeForActiveBundle: () =>
         this.ctx.runtime.refreshRuntimeForBundle(this.ctx.activeBundle()),
       syncActiveRuntimePointer: () => {},
-      startDreamCollectorIfNeeded: () => this.ctx.tasks.startDreamCollectorIfNeeded(),
+      startDreamCollectorIfNeeded: () => this.ctx.dreams.startDreamCollectorIfNeeded(),
       runCoalescedGitRefresh: () => this.runCoalescedGitRefresh(),
       hasState: () => Boolean(this.ctx.state()),
       buildSnapshot: () => this.ctx.runtime.buildSnapshot(),
@@ -889,7 +887,7 @@ export class GitWorkspaceController {
     bundle.workspaceRoot = created.worktreePath;
 
     await this.adoptWorkspaceRootForActiveBundle(created.worktreePath);
-    this.ctx.tasks.startDreamCollectorIfNeeded();
+    this.ctx.dreams.startDreamCollectorIfNeeded();
   }
 
   async syncHostWorkspaceRootToActiveBundle(
@@ -929,14 +927,12 @@ export class GitWorkspaceController {
 
     state.workspaceRoot = resolved;
     bundle.workspaceRoot = resolved;
-    this.ctx.tasks.syncTasksWatcher();
 
     const gitPromise = this.readWorkspaceGitSnapshotCoalesced(resolved);
     await this.ctx.runtime.refreshHostMetadata();
 
     if (options?.deferHeavyWork) {
       state.git = applyGitRevision(await gitPromise, 0, { reset: true });
-      void this.ctx.tasks.evaluateWorkspaceTasksTrust("adopt");
       await this.ctx.sessions.ensureVisiblePaneScopedGit();
       void this.ctx.runSerialized(async () => {
         await this.completeWorkspaceAdoptionFollowUp(bundle, resolved, switchingWorkspace);
@@ -949,7 +945,6 @@ export class GitWorkspaceController {
       this.ctx.runtime.refreshRuntimeForBundle(bundle, { skipMetadataRefresh: true }),
     ]);
     state.git = applyGitRevision(git, 0, { reset: true });
-    void this.ctx.tasks.evaluateWorkspaceTasksTrust("adopt");
     if (switchingWorkspace) {
       this.ctx.extensions.notifyWorkspaceStartup(resolved);
     }
@@ -1005,7 +1000,6 @@ export class GitWorkspaceController {
     bundle.workspaceRoot = home;
     bundle.workspaceBinding = "none";
     bundle.scopedGit = undefined;
-    this.ctx.tasks.syncTasksWatcher();
 
     state.config = {
       ...state.config,
@@ -1020,7 +1014,6 @@ export class GitWorkspaceController {
       const git = applyGitRevision(await gitPromise, 0, { reset: true });
       git.workLocation = bundle.workLocation;
       state.git = git;
-      void this.ctx.tasks.evaluateWorkspaceTasksTrust("adopt");
       await this.ctx.sessions.ensureVisiblePaneScopedGit();
       void this.ctx.runSerialized(async () => {
         await this.completeWorkspaceAdoptionFollowUp(bundle, home, switchingWorkspace);
@@ -1035,7 +1028,6 @@ export class GitWorkspaceController {
     const git = applyGitRevision(rawGit, 0, { reset: true });
     git.workLocation = bundle.workLocation;
     state.git = git;
-    void this.ctx.tasks.evaluateWorkspaceTasksTrust("adopt");
     if (switchingWorkspace) {
       this.ctx.extensions.notifyWorkspaceStartup(home);
     }

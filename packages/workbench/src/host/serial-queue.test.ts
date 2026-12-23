@@ -57,31 +57,4 @@ describe("AsyncSerialQueue", () => {
     await queue.drain();
     assert.deepEqual(executed, ["fail", "ok"]);
   });
-
-  it("shares FIFO ordering with external tailAccessors() collaborators", async () => {
-    const queue = new AsyncSerialQueue();
-    const { getTail, setTail } = queue.tailAccessors();
-    const gate = deferred<void>();
-    const events: string[] = [];
-
-    setTail(
-      getTail().then(async () => {
-        events.push("ext:start");
-        await gate.promise;
-        events.push("ext:end");
-      }),
-    );
-
-    const next = queue.enqueue(async () => {
-      events.push("enqueued");
-    });
-
-    await Promise.resolve();
-    await Promise.resolve();
-    assert.deepEqual(events, ["ext:start"]);
-
-    gate.resolve();
-    await next;
-    assert.deepEqual(events, ["ext:start", "ext:end", "enqueued"]);
-  });
 });

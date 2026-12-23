@@ -28,10 +28,7 @@ import type {
   ProviderWorktreeGenerateNamesResponse,
   WorkspaceContentInvalidation,
 } from "@spiritagent/api/types";
-import type {
-  WorkspaceCapabilityTrustDecision,
-  WorkspaceCapabilityTrustRequest,
-} from "@spiritagent/api/workspace-trust";
+import type { WorkspaceCapabilityTrustRequest } from "@spiritagent/api/workspace-trust";
 import type {
   HostExtensionEvent,
   HostExtensionInstructionContributions,
@@ -200,7 +197,6 @@ export interface WorkbenchServiceContext {
     buildSnapshot(): DesktopSnapshot;
     buildSnapshotProjectedForBundle(bundle: SessionBundle): DesktopSnapshot;
     emitLiveSnapshotUpdate(): void;
-    emitCapabilityTrustSnapshotUpdate(): void;
     requestThrottledLiveSnapshotEmit(): void;
     notifySessionListUpdated(): void;
     observeSessionActivity(): void;
@@ -245,10 +241,6 @@ export interface WorkbenchServiceContext {
       runtime: RemoteDesktopRuntime,
     ): void;
     pendingWorkspaceCapabilityTrust(): WorkspaceCapabilityTrustRequest | undefined;
-    requestTasksCapabilityTrust(
-      payload: NonNullable<WorkspaceCapabilityTrustRequest["tasks"]>,
-      workspaceRoot: string,
-    ): void;
   };
 
   // Provider and config operations
@@ -348,17 +340,11 @@ export interface WorkbenchServiceContext {
     forgetWorkspaceInDaemon(workspaceRoot: string): Promise<DesktopWorkspaceListItem[]>;
   };
 
-  // Dreams & workspace tasks operations
-  tasks: {
+  // Dreams operations
+  dreams: {
     dreamCollectorStatus(): DesktopDreamCollectorSnapshot;
     startDreamCollectorIfNeeded(): void;
     startDreamCollectorMonitorIfNeeded(): void;
-    syncTasksWatcher(): void;
-    evaluateWorkspaceTasksTrust(reason: string): Promise<void>;
-    applyTasksCapabilityTrustDecision(
-      waiter: { workspaceRoot: string; contentHash: string },
-      decision: WorkspaceCapabilityTrustDecision,
-    ): Promise<void>;
   };
 }
 

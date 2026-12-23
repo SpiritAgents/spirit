@@ -3,8 +3,9 @@
 import "./setup";
 import { QuickPickerFixture } from "./quick-picker-fixture";
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { changeLanguage } from "@/lib/i18n";
 
 afterEach(() => {
   cleanup();
@@ -91,33 +92,33 @@ describe("closed quick picker", () => {
   });
 });
 
-test("task results support keyboard selection, Escape returns to the root and keeps the Actions menu open", async () => {
+test("submenu results support keyboard selection, Escape returns to the root and keeps the Actions menu open", async () => {
   const onTabChange = vi.fn();
-  const onRunTask = vi.fn();
-  const taskItems = Array.from({ length: 120 }, (_, index) => ({
-    key: `key-${index}`,
-    label: `Task ${index}`,
-  }));
-  render(
-    <QuickPickerFixture
-      tab="actions"
-      onTabChange={onTabChange}
-      onSelect={vi.fn()}
-      onSavePatch={vi.fn()}
-      taskItems={taskItems}
-      onRunTask={onRunTask}
-    />,
-  );
-  const input = screen.getByRole("combobox");
-  fireEvent.click(await screen.findByRole("option", { name: "Run Task" }));
-  await screen.findByText("Task 0");
-  fireEvent.keyDown(input, { key: "Escape" });
-  expect(onTabChange).not.toHaveBeenCalled();
-  fireEvent.click(await screen.findByRole("option", { name: "Run Task" }));
-  expect(screen.queryByText("Task 119")).toBeNull();
-  fireEvent.change(input, { target: { value: "119" } });
-  await screen.findByText("Task 119");
-  fireEvent.keyDown(input, { key: "Enter" });
-  expect(onRunTask).toHaveBeenCalledExactlyOnceWith("key-119");
-  expect(onTabChange).toHaveBeenCalledExactlyOnceWith(null);
+  const onSavePatch = vi.fn(async () => true);
+  try {
+    render(
+      <QuickPickerFixture
+        tab="actions"
+        onTabChange={onTabChange}
+        onSelect={vi.fn()}
+        onSavePatch={onSavePatch}
+      />,
+    );
+    const input = screen.getByRole("combobox");
+    fireEvent.click(await screen.findByRole("option", { name: /Appearance/ }));
+    await screen.findByRole("option", { name: "Dark" });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(onTabChange).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("option", { name: /Language/ }));
+    fireEvent.change(input, { target: { value: "Japanese" } });
+    await screen.findByRole("option", { name: "日本語" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(onSavePatch).toHaveBeenCalledExactlyOnceWith({ uiLocale: "ja" }));
+    expect(onTabChange).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => {
+      await changeLanguage("en-US");
+    });
+    localStorage.clear();
+  }
 });

@@ -97,12 +97,6 @@ async function verifyWorkspace(client) {
     user: quality,
     workspace: "shared",
   });
-  const tasks = await client.call("host.listWorkspaceTasks", { workspaceRoot });
-  assert.equal(tasks.trustStatus, "needsPrompt");
-  assert.deepEqual(
-    tasks.items.map((item) => item.label),
-    [quality],
-  );
 }
 
 async function verifyPersistence(client) {

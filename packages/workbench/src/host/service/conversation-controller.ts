@@ -63,7 +63,6 @@ import {
 } from "@spiritagent/sessions/host/session-turn-orchestrator";
 import { buildActiveSkillPayload } from "@spiritagent/sessions/host/skills";
 import { loadConfig } from "@spiritagent/sessions/host/storage";
-import { WorkspaceTasksTrustPromptQueue } from "@spiritagent/sessions/host/tasks-trust-prompt";
 import {
   startWorktreeBootstrapTurnCommand,
   type WorktreeBootstrapHostContext,
@@ -90,34 +89,11 @@ export class ConversationController {
         finish: () => void;
       }
     | undefined;
-  /** True once the current pending trust prompt has had a macrotask to reach the renderer. */
-  private capabilityTrustPromptShown = false;
-  private readonly tasksTrustPromptQueue: WorkspaceTasksTrustPromptQueue;
 
-  constructor(private readonly ctx: WorkbenchServiceContext) {
-    const tailAccessors = this.workspaceCapabilityTrustQueue.tailAccessors();
-    this.tasksTrustPromptQueue = new WorkspaceTasksTrustPromptQueue({
-      getPending: () => this.pendingWorkspaceCapabilityTrustState,
-      setPending: (request) => {
-        this.setCapabilityTrustPending(request);
-      },
-      isPromptShown: () => this.capabilityTrustPromptShown,
-      ...tailAccessors,
-      emit: () => this.ctx.runtime.emitCapabilityTrustSnapshotUpdate(),
-      apply: (waiter, decision) =>
-        this.ctx.tasks.applyTasksCapabilityTrustDecision(waiter, decision),
-    });
-  }
+  constructor(private readonly ctx: WorkbenchServiceContext) {}
 
   pendingWorkspaceCapabilityTrust(): WorkspaceCapabilityTrustRequest | undefined {
     return this.pendingWorkspaceCapabilityTrustState;
-  }
-
-  requestTasksCapabilityTrust(
-    payload: NonNullable<WorkspaceCapabilityTrustRequest["tasks"]>,
-    workspaceRoot: string,
-  ): void {
-    this.tasksTrustPromptQueue.request(payload, workspaceRoot);
   }
 
   sessionTurnContext(): SessionTurnOrchestratorContext {
@@ -166,7 +142,7 @@ export class ConversationController {
       refreshTodoSnapshotForBundle: (bundle) =>
         this.ctx.runtime.refreshTodoSnapshotForBundle(bundle),
       buildSnapshot: () => this.ctx.runtime.buildSnapshot(),
-      startDreamCollectorIfNeeded: () => this.ctx.tasks.startDreamCollectorIfNeeded(),
+      startDreamCollectorIfNeeded: () => this.ctx.dreams.startDreamCollectorIfNeeded(),
       persistSessionBundle: (bundle) => this.ctx.runtime.persistSessionBundle(bundle),
       syncSubagentToolStreamingOutput: (bundle) =>
         this.ctx.runtime.syncSubagentToolStreamingOutput(bundle),
@@ -695,16 +671,6 @@ export class ConversationController {
     );
   }
 
-  private setCapabilityTrustPending(request: WorkspaceCapabilityTrustRequest): void {
-    this.pendingWorkspaceCapabilityTrustState = request;
-    this.capabilityTrustPromptShown = false;
-    setImmediate(() => {
-      if (this.pendingWorkspaceCapabilityTrustState === request) {
-        this.capabilityTrustPromptShown = true;
-      }
-    });
-  }
-
   enqueueRemoteWorkspaceCapabilityTrust(
     requestId: string,
     request: WorkspaceCapabilityTrustRequest,
@@ -713,7 +679,7 @@ export class ConversationController {
     void this.workspaceCapabilityTrustQueue.enqueue(
       () =>
         new Promise<void>((finish) => {
-          this.setCapabilityTrustPending(request);
+          this.pendingWorkspaceCapabilityTrustState = request;
           this.pendingRemoteWorkspaceCapabilityTrust = {
             requestId,
             runtime,
@@ -728,22 +694,17 @@ export class ConversationController {
     request: ReplyWorkspaceCapabilityTrustRequest,
   ): Promise<DesktopSnapshot> {
     const remote = this.pendingRemoteWorkspaceCapabilityTrust;
-    const pending = this.pendingWorkspaceCapabilityTrustState;
-    if (!remote && !pending) {
+    if (!remote) {
       throw new Error("No pending workspace capability trust request");
     }
     this.pendingRemoteWorkspaceCapabilityTrust = undefined;
     this.pendingWorkspaceCapabilityTrustState = undefined;
-    this.capabilityTrustPromptShown = false;
     this.ctx.runtime.emitLiveSnapshotUpdate();
 
-    await this.tasksTrustPromptQueue.handleReply(request.decision, pending);
-    if (remote) {
-      try {
-        await remote.runtime.replyWorkspaceCapabilityTrust(remote.requestId, request.decision);
-      } finally {
-        remote.finish();
-      }
+    try {
+      await remote.runtime.replyWorkspaceCapabilityTrust(remote.requestId, request.decision);
+    } finally {
+      remote.finish();
     }
     return this.ctx.runtime.buildSnapshot();
   }

@@ -367,42 +367,6 @@ describe("HostService parity RPCs", () => {
     );
   });
 
-  it("lists and executes user-scoped workspace tasks via host RPCs", async () => {
-    const dataDir = freshDir("spirit-task-data-");
-    const workspaceRoot = freshDir("spirit-task-ws-");
-    writeFileSync(
-      path.join(dataDir, "tasks.json"),
-      JSON.stringify({
-        schemaVersion: 1,
-        tasks: [
-          {
-            label: "Echo Greeting",
-            type: "shell",
-            command: "echo spirit-task-ok",
-            detail: "Print a verification token",
-          },
-        ],
-      }),
-    );
-
-    const host = new HostService(dataDir, createStubSessionManager());
-    const listed = (await host.handle("host.listWorkspaceTasks", { workspaceRoot })) as {
-      trustStatus: string;
-      items: Array<{ key: string; label: string; commandPreview: string }>;
-    };
-    assert.equal(listed.items.length, 1);
-    assert.equal(listed.items[0]?.label, "Echo Greeting");
-    assert.ok(listed.items[0]?.commandPreview.includes("spirit-task-ok"));
-
-    const result = (await host.handle("host.runWorkspaceTask", {
-      workspaceRoot,
-      task: "Echo Greeting",
-    })) as { exitCode: number | null; stdout: string; timedOut: boolean };
-    assert.equal(result.exitCode, 0);
-    assert.equal(result.timedOut, false);
-    assert.ok(result.stdout.includes("spirit-task-ok"));
-  });
-
   it("reports git status and worktrees for repositories and non-repositories", async () => {
     const dataDir = freshDir("spirit-git-data-");
     const nonRepo = freshDir("spirit-non-repo-");

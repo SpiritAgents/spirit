@@ -26,8 +26,7 @@ fn rpc_timeout_for_method(method: &str) -> Duration {
         | "session.startManualToolCommand"
         | "session.continueManualToolCommand"
         | "host.installMarketplaceExtension"
-        | "host.updateExtension"
-        | "host.runTask" => LONG_RPC_TIMEOUT,
+        | "host.updateExtension" => LONG_RPC_TIMEOUT,
         other if other.starts_with("provider.") => LONG_RPC_TIMEOUT,
         _ => DEFAULT_RPC_TIMEOUT,
     }

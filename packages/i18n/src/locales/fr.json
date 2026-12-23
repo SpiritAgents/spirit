@@ -725,7 +725,6 @@
     "terminal": "Terminal",
     "terminalChipDefaultName": "Terminal",
     "gitTab": "Git",
-    "taskTab": "Tâche",
     "addSelectionToThread": "Ajouter au fil",
     "addSelectionToSideChat": "Ajouter à la discussion latérale",
     "addFileToThread": "Ajouter au fil",
@@ -797,14 +796,6 @@
     "forceDeleteConfirmDescription": "Impossible de déplacer vers la corbeille : {{reason}}. Cette action est irréversible.",
     "extensionTabLoadError": "Impossible de charger {{name}}. Vérifiez le paquet de l’extension et réessayez."
   },
-  "task": {
-    "instanceLimitTitle": "« {{label}} » est déjà en cours d'exécution.",
-    "instanceLimitDescription": "Remplacer terminera l'instance sélectionnée et démarrera une nouvelle instance.",
-    "instanceLimitReplace": "Remplacer",
-    "terminateConfirmTitle": "Terminer la tâche ?",
-    "terminateConfirmDescription": "« {{label}} » est encore en cours. Fermer l'onglet et la terminer ?",
-    "terminateConfirmAction": "Terminer"
-  },
   "quickPicker": {
     "all": "Tous",
     "loadFailed": "Impossible de charger les résultats"
@@ -825,10 +816,8 @@
     "empty": "Aucune action correspondante",
     "group": {
       "thread": "Fil",
-      "workspace": "Espace de travail",
       "appearance": "Apparence"
     },
-    "runTask": "Exécuter la tâche",
     "appearance": "Apparence",
     "language": "Langue",
     "back": "Retour"
@@ -1225,12 +1214,6 @@
     "alwaysTrust": "Toujours faire confiance",
     "hooksSection": "Hooks qui s'exécuteront",
     "openHookScript": "Ouvrir le script dans l'éditeur par défaut",
-    "riskTasks": "Cet espace de travail définit des tâches qui exécutent des commandes depuis le projet. Continuez uniquement si vous avez confiance dans cette base de code.",
-    "riskBoth": "Cet espace de travail définit des Hooks et des tâches qui exécutent des scripts ou des commandes depuis le projet. Continuez uniquement si vous avez confiance dans cette base de code.",
-    "tasksChanged": "Les tâches de l'espace de travail ont changé depuis votre dernière validation. Vérifiez la liste avant de continuer.",
-    "bothChanged": "Les Hooks et les tâches de l'espace de travail ont changé depuis votre dernière validation. Vérifiez la liste avant de continuer.",
-    "tasksSection": "Tâches qui seront disponibles",
-    "openTaskFile": "Ouvrir le fichier de tâches dans l'éditeur par défaut",
     "riskMcp": "Cet espace de travail définit des serveurs MCP qui exécutent des commandes ou se connectent à des points de terminaison du projet. Ne continuez que si vous faites confiance à ce code.",
     "riskMultiple": "Cet espace de travail définit des capacités qui exécutent des scripts, des commandes ou des serveurs MCP du projet. Ne continuez que si vous faites confiance à ce code.",
     "mcpChanged": "Les serveurs MCP de l’espace de travail ont changé depuis votre dernière approbation. Vérifiez la liste avant de continuer.",

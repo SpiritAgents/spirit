@@ -123,10 +123,6 @@ export type CommandPayloads = {
   continueAssistantCompletion: { messageId: number };
   poll: { sessionId?: string } | undefined;
   listDreamsOverview: undefined;
-  listTaskMenuItems: undefined;
-  resolveTaskForRun: { key: string };
-  resolveTaskByLabel: { label: string };
-  consumeFolderOpenTaskTriggers: undefined;
   replyPendingApproval: { request: ReplyPendingApprovalRequest };
   replyPendingQuestions: { request: ReplyPendingQuestionsRequest };
   replyWorkspaceCapabilityTrust: { request: ReplyWorkspaceCapabilityTrustRequest };

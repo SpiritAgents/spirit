@@ -63,21 +63,6 @@ pub enum AutomationCommand {
 }
 
 #[derive(Subcommand)]
-pub enum TaskCommand {
-    /// List discovered workspace tasks
-    List {
-        /// Output workspace tasks as JSON
-        #[arg(long, default_value_t = false)]
-        json: bool,
-    },
-    /// Run a workspace task by key or label
-    Run {
-        #[arg(value_name = "task")]
-        task: String,
-    },
-}
-
-#[derive(Subcommand)]
 pub enum GitCommand {
     /// Show Git branch and working-tree status
     Status {
@@ -129,48 +114,6 @@ pub(crate) struct AutomationRunResponse {
     pub(crate) run_id: String,
     pub(crate) session_id: String,
     pub(crate) status: String,
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct WorkspaceTasksListResponse {
-    #[serde(default)]
-    pub(crate) trust_status: String,
-    #[serde(default)]
-    pub(crate) items: Vec<WorkspaceTaskItem>,
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct WorkspaceTaskItem {
-    pub(crate) key: String,
-    pub(crate) label: String,
-    #[serde(default)]
-    pub(crate) detail: Option<String>,
-    #[serde(rename = "type", default)]
-    pub(crate) task_type: String,
-    #[serde(default)]
-    pub(crate) command_preview: String,
-    #[serde(default)]
-    pub(crate) source_file: String,
-    #[serde(default)]
-    pub(crate) is_background: bool,
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct WorkspaceTaskRunResponse {
-    pub(crate) key: String,
-    pub(crate) label: String,
-    pub(crate) exit_code: Option<i32>,
-    #[serde(default)]
-    pub(crate) stdout: String,
-    #[serde(default)]
-    pub(crate) stderr: String,
-    #[serde(default)]
-    pub(crate) timed_out: bool,
-    #[serde(default)]
-    pub(crate) duration_ms: u64,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -319,63 +262,6 @@ pub fn handle_automation_cli(action: AutomationCommand) -> Result<()> {
         }
     }
     Ok(())
-}
-
-pub fn handle_task_cli(action: TaskCommand) -> Result<()> {
-    let workspace_root = DefaultAppPaths::new().workspace_root();
-    match action {
-        TaskCommand::List { json } => {
-            let raw = call_config_rpc(&workspace_root, "host.listWorkspaceTasks", json!({}))?;
-            if json {
-                println!("{}", serde_json::to_string_pretty(&raw)?);
-                return Ok(());
-            }
-            let parsed: WorkspaceTasksListResponse = serde_json::from_value(raw)?;
-            println!("{}", format_tasks_list(&parsed));
-        }
-        TaskCommand::Run { task } => {
-            let raw = call_config_rpc(
-                &workspace_root,
-                "host.runWorkspaceTask",
-                json!({ "task": task.trim() }),
-            )?;
-            let parsed: WorkspaceTaskRunResponse = serde_json::from_value(raw)?;
-            println!("{}", format_task_run_result(&parsed));
-            if let Some(err) = task_run_failure_error(&parsed) {
-                return Err(err);
-            }
-        }
-    }
-    Ok(())
-}
-
-fn task_run_failure_error(parsed: &WorkspaceTaskRunResponse) -> Option<anyhow::Error> {
-    if parsed.timed_out {
-        return Some(anyhow!(
-            "{}",
-            t!(
-                "cli.task.run_timed_out",
-                label = parsed.label,
-                duration_ms = parsed.duration_ms
-            )
-        ));
-    }
-    if parsed.exit_code != Some(0) {
-        let code = parsed
-            .exit_code
-            .map(|value| value.to_string())
-            .unwrap_or_else(|| "signal".to_string());
-        return Some(anyhow!(
-            "{}",
-            t!(
-                "cli.task.run_header",
-                label = parsed.label,
-                code = code,
-                duration_ms = parsed.duration_ms
-            )
-        ));
-    }
-    None
 }
 
 pub fn handle_git_cli(action: GitCommand) -> Result<()> {
@@ -669,66 +555,6 @@ pub(crate) fn format_automation_run_started(resp: &AutomationRunResponse) -> Str
     .into_owned()
 }
 
-pub(crate) fn format_tasks_list(resp: &WorkspaceTasksListResponse) -> String {
-    let mut lines = Vec::new();
-    if !resp.trust_status.is_empty() && resp.trust_status != "allow" {
-        lines.push(t!("cli.task.untrusted_hint", status = resp.trust_status).into_owned());
-    }
-    if resp.items.is_empty() {
-        lines.push(t!("cli.task.empty").into_owned());
-        return lines.join("\n");
-    }
-    for item in &resp.items {
-        let bg = if item.is_background { " [bg]" } else { "" };
-        let detail = item
-            .detail
-            .as_deref()
-            .filter(|value| !value.trim().is_empty())
-            .map(|value| format!(" — {}", value.trim()))
-            .unwrap_or_default();
-        lines.push(format!(
-            "{}  [{}]{}  {}{}",
-            item.label, item.task_type, bg, item.command_preview, detail
-        ));
-    }
-    lines.join("\n")
-}
-
-pub(crate) fn format_task_run_result(resp: &WorkspaceTaskRunResponse) -> String {
-    let mut lines = Vec::new();
-    if resp.timed_out {
-        lines.push(
-            t!(
-                "cli.task.run_timed_out",
-                label = resp.label,
-                duration_ms = resp.duration_ms
-            )
-            .into_owned(),
-        );
-    } else {
-        let code = resp
-            .exit_code
-            .map(|value| value.to_string())
-            .unwrap_or_else(|| "signal".to_string());
-        lines.push(
-            t!(
-                "cli.task.run_header",
-                label = resp.label,
-                code = code,
-                duration_ms = resp.duration_ms
-            )
-            .into_owned(),
-        );
-    }
-    if !resp.stdout.trim().is_empty() {
-        lines.push(resp.stdout.trim_end().to_string());
-    }
-    if !resp.stderr.trim().is_empty() {
-        lines.push(format!("stderr:\n{}", resp.stderr.trim_end()));
-    }
-    lines.join("\n")
-}
-
 pub(crate) fn format_git_status(resp: &GitStatusResponse) -> String {
     if !resp.is_repository {
         return t!("cli.git.not_repository").into_owned();
@@ -872,38 +698,5 @@ mod tests {
             sample_skill("user:dup", "dup", SkillScope::User, true),
         ];
         assert!(build_skill_toggle_overrides(&dupes, "dup", false).is_err());
-    }
-
-    #[test]
-    fn task_run_failure_error_fails_on_signal_nonzero_and_timeout() {
-        let base = WorkspaceTaskRunResponse {
-            key: "ws:test".to_string(),
-            label: "Test".to_string(),
-            exit_code: Some(0),
-            stdout: String::new(),
-            stderr: String::new(),
-            timed_out: false,
-            duration_ms: 15,
-        };
-        assert!(task_run_failure_error(&base).is_none());
-
-        let killed = WorkspaceTaskRunResponse {
-            exit_code: None,
-            ..base.clone()
-        };
-        assert!(task_run_failure_error(&killed).is_some());
-
-        let nonzero = WorkspaceTaskRunResponse {
-            exit_code: Some(2),
-            ..base.clone()
-        };
-        assert!(task_run_failure_error(&nonzero).is_some());
-
-        let timed_out = WorkspaceTaskRunResponse {
-            exit_code: None,
-            timed_out: true,
-            ..base
-        };
-        assert!(task_run_failure_error(&timed_out).is_some());
     }
 }

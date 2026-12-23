@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { writeJsonAtomic } from "./atomic-file.js";
 import { withFileWriteLock } from "./write-lock.js";
 
-export type WorkspaceCapabilityKind = "hooks" | "tasks" | "mcp";
+export type WorkspaceCapabilityKind = "hooks" | "mcp";
 export type WorkspaceCapabilityTrustDecision = "allowOnce" | "deny" | "alwaysTrust";
 
 export const WORKSPACE_CAPABILITY_TRUST_FILE = "workspace-capability-trust.json";
@@ -21,7 +21,6 @@ export interface WorkspaceCapabilityTrustRecord {
 export interface WorkspaceCapabilityTrustStoreFile {
   version: typeof WORKSPACE_CAPABILITY_TRUST_VERSION;
   hooks: WorkspaceCapabilityTrustRecord[];
-  tasks: WorkspaceCapabilityTrustRecord[];
   mcp: WorkspaceCapabilityTrustRecord[];
 }
 
@@ -83,7 +82,6 @@ function createCachedTrustStoreEntry(
     store,
     exactByKind: {
       hooks: buildExactIndex(store.hooks),
-      tasks: buildExactIndex(store.tasks),
       mcp: buildExactIndex(store.mcp),
     },
     canonicalByKind: {},
@@ -107,7 +105,6 @@ function cloneTrustStore(
   return {
     version: store.version,
     hooks: store.hooks.map((record) => ({ ...record })),
-    tasks: store.tasks.map((record) => ({ ...record })),
     mcp: store.mcp.map((record) => ({ ...record })),
   };
 }
@@ -183,7 +180,6 @@ function emptyStore(): WorkspaceCapabilityTrustStoreFile {
   return {
     version: WORKSPACE_CAPABILITY_TRUST_VERSION,
     hooks: [],
-    tasks: [],
     mcp: [],
   };
 }
@@ -194,7 +190,6 @@ function parseWorkspaceCapabilityTrustStore(raw: string): WorkspaceCapabilityTru
     return {
       version: WORKSPACE_CAPABILITY_TRUST_VERSION,
       hooks: normalizeTrustRecords(parsed.hooks),
-      tasks: normalizeTrustRecords(parsed.tasks),
       mcp: normalizeTrustRecords(parsed.mcp),
     };
   } catch {

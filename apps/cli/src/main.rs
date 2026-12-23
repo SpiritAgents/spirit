@@ -19,10 +19,10 @@ use spirit::tui::{ClipboardPasteResult, InlineRecreate, TerminalGuard};
 use spirit::{
     AutomationCommand, ConfigCommand, ExtensionCommand, GitCommand, GlobalCliOptions, HookCommand,
     McpCommand, ModelCommand, PermissionCommand, RemoteCommand, SessionCommand, SkillCommand,
-    TaskCommand, TuiShell, bootstrap_config, handle_automation_cli, handle_config_cli,
-    handle_extension_cli, handle_git_cli, handle_hooks_cli, handle_mcp_cli, handle_model_cli,
-    handle_permissions_cli, handle_session_cli, handle_skill_cli, handle_task_cli, logging,
-    resolve_session_tui_mode, run_headless_prompt, run_serve, tui,
+    TuiShell, bootstrap_config, handle_automation_cli, handle_config_cli, handle_extension_cli,
+    handle_git_cli, handle_hooks_cli, handle_mcp_cli, handle_model_cli, handle_permissions_cli,
+    handle_session_cli, handle_skill_cli, logging, resolve_session_tui_mode, run_headless_prompt,
+    run_serve, tui,
 };
 
 const MAX_EVENT_BATCH_PER_TICK: usize = 2048;
@@ -86,11 +86,6 @@ enum Commands {
     Automation {
         #[command(subcommand)]
         action: AutomationCommand,
-    },
-    /// List and execute workspace tasks
-    Task {
-        #[command(subcommand)]
-        action: TaskCommand,
     },
     /// Inspect Git status and worktrees
     Git {
@@ -193,7 +188,6 @@ fn main() -> Result<()> {
             handle_skill_cli(action.unwrap_or(SkillCommand::List { json: false }))?
         }
         Some(Commands::Automation { action }) => handle_automation_cli(action)?,
-        Some(Commands::Task { action }) => handle_task_cli(action)?,
         Some(Commands::Git { action }) => handle_git_cli(action)?,
         Some(Commands::Serve) => run_serve()?,
         Some(Commands::Interactive { tui }) => {
