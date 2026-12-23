@@ -255,6 +255,58 @@ page.mounted();
 
 一般內容使用 `position: absolute; inset: var(--spirit-page-inset, 0px)` 保持原位。可透過 CSS 變數 `--spirit-page-chrome-height`、`--spirit-page-window-width` 和 `--spirit-page-window-height` 取得版面尺寸。
 
+### `contributes.ui.search`
+
+需要 `ui`。向 Desktop 與 Web Host 的快速選擇器加入結果。每個項目有自己的分頁，也可以透過 `tab` 加入內建分頁。結果也會出現在**全部**中，其中所有群組依名稱排序。
+
+```json
+{
+  "id": "notes",
+  "name": { "message": "search.notes.name" },
+  "placeholder": { "message": "search.notes.placeholder" },
+  "icon": { "type": "spirit", "name": "compose" }
+}
+```
+
+| 欄位            | 說明                                                                                                  |
+| --------------- | ----------------------------------------------------------------------------------------------------- |
+| `id`            | 必填。kebab-case，同一擴充內唯一                                                                      |
+| `name`          | 必填。分頁的名稱，也用作未命名群組的名稱                                                              |
+| `description`   | 選填。供螢幕閱讀器使用的分頁說明                                                                      |
+| `placeholder`   | 選填。自有分頁中搜尋欄位的預留文字                                                                    |
+| `emptyMessage`  | 選填。自有分頁中沒有相符結果時顯示的文字                                                              |
+| `icon`          | 選填。結果的預設圖示。`{ type: "spirit", name }` 或 `{ type: "file", path, monochrome? }`             |
+| `tab`           | 選填。要加入的內建分頁：`actions`、`files` 或 `threads`                                               |
+| `authorization` | 選填。`contributes.authorizations` 中的授權 id。使用者連線之前，自有分頁只提供連線入口，不會發出查詢  |
+| `items`         | 選填。固定結果：`id`、`title`，以及選填的 `description`、`keywords`、`icon`、`submenu` 和 `suggested` |
+
+{{product.name|mdx}} 會自行比對 `items`，支援介面語言和英文，不會呼叫擴充功能。在**全部**中，它們會在使用者輸入後出現，設定 `suggested: true` 則一開始就會顯示。沒有 `items` 時，每次查詢都由 `search[id].query` 回答，結果依傳回的內容原樣顯示。兩種情況下，選取的結果都由 `search[id].run` 處理。
+
+```js
+export function activate(ctx) {
+  return {
+    search: {
+      notes: {
+        async query({ query, scope, cursor, signal }) {
+          const page = await findNotes(query, { cursor, limit: scope === "all" ? 5 : 30, signal });
+          return {
+            groups: [{ items: page.notes.map(({ id, title }) => ({ id, title })) }],
+            cursor: page.next,
+          };
+        },
+        async run({ id, host }) {
+          await host.tabs.open({ contributionId: "notes", initialParams: { id } });
+        },
+      },
+    },
+  };
+}
+```
+
+選擇器從不等待擴充功能。它會立即顯示上次的結果，每次開啟時重新查詢，收到新結果後再取代。新查詢取代目前查詢時，`signal` 會中止。查詢超過 20 秒即失敗。`scope` 為 `"all"` 時只顯示第一頁，請自行限制結果數量。在分頁中，傳回 `cursor` 後，使用者捲動到末尾時會載入下一頁。
+
+結果可以在標題後顯示 `label`，在標題下方顯示 `description`，在列尾顯示 `value`。帶有 `submenu` 時，選取會開啟另一個清單，查詢時 `path` 會加上該結果的 id。帶有 `checked` 的結果是選項：選取後選擇器保持開啟，並重新查詢清單。執行時使用的 `file` 圖示也必須在資訊清單中宣告。
+
 ### `contributes.cli`
 
 需要 `cli-ui`。`hooks` 是帶有 `path` 的物件，不是內聯陣列：

@@ -255,6 +255,58 @@ page.mounted();
 
 일반 콘텐츠는 `position: absolute; inset: var(--spirit-page-inset, 0px)`로 위치를 유지합니다. CSS 변수 `--spirit-page-chrome-height`, `--spirit-page-window-width`, `--spirit-page-window-height`로 크기를 확인할 수 있습니다.
 
+### `contributes.ui.search`
+
+`ui`가 필요합니다. Desktop과 Web Host의 빠른 선택기에 결과를 추가합니다. 각 항목은 자체 탭을 갖거나 `tab`으로 기본 제공 탭에 합류합니다. 결과는 **전체**에도 표시되며, 그곳에서는 모든 그룹이 이름순으로 정렬됩니다.
+
+```json
+{
+  "id": "notes",
+  "name": { "message": "search.notes.name" },
+  "placeholder": { "message": "search.notes.placeholder" },
+  "icon": { "type": "spirit", "name": "compose" }
+}
+```
+
+| 필드            | 설명                                                                                                                              |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `id`            | 필수. kebab-case id, 확장 내에서 고유                                                                                             |
+| `name`          | 필수. 탭 이름이자 이름 없는 그룹의 이름                                                                                           |
+| `description`   | 선택 사항. 화면 읽기 프로그램용 탭 설명                                                                                           |
+| `placeholder`   | 선택 사항. 자체 탭 검색란의 자리 표시자                                                                                           |
+| `emptyMessage`  | 선택 사항. 자체 탭에 일치하는 결과가 없을 때 표시할 텍스트                                                                        |
+| `icon`          | 선택 사항. 결과의 기본 아이콘. `{ type: "spirit", name }` 또는 `{ type: "file", path, monochrome? }`                              |
+| `tab`           | 선택 사항. 합류할 기본 제공 탭: `actions`, `files`, `threads`                                                                     |
+| `authorization` | 선택 사항. `contributes.authorizations`의 권한 부여 id. 사용자가 연결하기 전에는 자체 탭에 연결 항목만 표시되고 쿼리하지 않습니다 |
+| `items`         | 선택 사항. 고정 결과: `id`, `title`과 선택적인 `description`, `keywords`, `icon`, `submenu`, `suggested`                          |
+
+`items`는 {{product.name|mdx}}가 확장을 호출하지 않고 UI 언어와 영어로 직접 검색합니다. **전체**에서는 사용자가 입력하면 표시되고, `suggested: true`이면 처음부터 표시됩니다. `items`가 없으면 `search[id].query`가 모든 쿼리에 응답하며 결과는 반환된 그대로 표시됩니다. 두 경우 모두 선택한 결과는 `search[id].run`이 처리합니다.
+
+```js
+export function activate(ctx) {
+  return {
+    search: {
+      notes: {
+        async query({ query, scope, cursor, signal }) {
+          const page = await findNotes(query, { cursor, limit: scope === "all" ? 5 : 30, signal });
+          return {
+            groups: [{ items: page.notes.map(({ id, title }) => ({ id, title })) }],
+            cursor: page.next,
+          };
+        },
+        async run({ id, host }) {
+          await host.tabs.open({ contributionId: "notes", initialParams: { id } });
+        },
+      },
+    },
+  };
+}
+```
+
+선택기는 확장을 기다리지 않습니다. 지난 결과를 바로 보여 주고, 열 때마다 다시 쿼리한 뒤 응답이 오면 교체합니다. 새 쿼리가 현재 쿼리를 대체하면 `signal`이 중단되고, 20초가 지난 쿼리는 실패합니다. `scope`가 `"all"`이면 첫 페이지만 표시되므로 결과 수를 직접 제한하세요. 탭에서는 `cursor`를 반환하면 사용자가 끝까지 스크롤할 때 다음 페이지를 불러옵니다.
+
+결과에는 제목 뒤의 `label`, 제목 아래의 `description`, 행 끝의 `value`를 넣을 수 있습니다. `submenu`가 있으면 선택할 때 다른 목록이 열리고, 해당 결과의 id를 `path`에 추가해 쿼리합니다. `checked`가 있는 결과는 옵션입니다. 선택해도 선택기가 열린 채로 목록을 다시 쿼리합니다. 런타임에 쓰는 `file` 아이콘도 매니페스트에 선언해야 합니다.
+
 ### `contributes.cli`
 
 `cli-ui`가 필요합니다. `hooks`는 인라인 배열이 아닌 `path`를 포함한 객체입니다:

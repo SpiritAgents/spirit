@@ -256,6 +256,58 @@ Después de `page.mounted()`, llama a `page.newThread` directamente desde el con
 
 Mantén el contenido normal en su posición con `position: absolute; inset: var(--spirit-page-inset, 0px)`. Las variables CSS `--spirit-page-chrome-height`, `--spirit-page-window-width` y `--spirit-page-window-height` indican las dimensiones.
 
+### `contributes.ui.search`
+
+Requiere `ui`. Añade resultados al selector rápido de Desktop y Web Host. Una entrada tiene su propia pestaña o se une a una integrada mediante `tab`. Sus resultados también aparecen en **Todos**, donde todos los grupos se ordenan por nombre.
+
+```json
+{
+  "id": "notes",
+  "name": { "message": "search.notes.name" },
+  "placeholder": { "message": "search.notes.placeholder" },
+  "icon": { "type": "spirit", "name": "compose" }
+}
+```
+
+| Campo           | Descripción                                                                                                                                                   |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`            | Obligatorio. Id en kebab-case, único en la extensión                                                                                                          |
+| `name`          | Obligatorio. Nombre de la pestaña y de los resultados sin nombre de grupo                                                                                     |
+| `description`   | Opcional. Descripción de la pestaña para lectores de pantalla                                                                                                 |
+| `placeholder`   | Opcional. Texto de ejemplo del campo de búsqueda en su propia pestaña                                                                                         |
+| `emptyMessage`  | Opcional. Texto que se muestra en su propia pestaña cuando no hay coincidencias                                                                               |
+| `icon`          | Opcional. Icono predeterminado de los resultados. `{ type: "spirit", name }` o `{ type: "file", path, monochrome? }`                                          |
+| `tab`           | Opcional. Pestaña integrada a la que se une: `actions`, `files` o `threads`                                                                                   |
+| `authorization` | Opcional. Id de autorización de `contributes.authorizations`. Hasta que el usuario se conecta, su propia pestaña solo ofrece conectarse y no se consulta nada |
+| `items`         | Opcional. Resultados fijos: `id`, `title` y, opcionalmente, `description`, `keywords`, `icon`, `submenu` y `suggested`                                        |
+
+{{product.name|mdx}} busca en `items` por su cuenta, en el idioma de la interfaz y en inglés, sin llamar a la extensión. En **Todos** aparecen cuando el usuario escribe, o desde el principio con `suggested: true`. Sin `items`, `search[id].query` responde a cada consulta y sus resultados se muestran tal cual. En ambos casos, `search[id].run` gestiona el resultado seleccionado.
+
+```js
+export function activate(ctx) {
+  return {
+    search: {
+      notes: {
+        async query({ query, scope, cursor, signal }) {
+          const page = await findNotes(query, { cursor, limit: scope === "all" ? 5 : 30, signal });
+          return {
+            groups: [{ items: page.notes.map(({ id, title }) => ({ id, title })) }],
+            cursor: page.next,
+          };
+        },
+        async run({ id, host }) {
+          await host.tabs.open({ contributionId: "notes", initialParams: { id } });
+        },
+      },
+    },
+  };
+}
+```
+
+El selector nunca espera a una extensión. Muestra al instante los últimos resultados, vuelve a consultar cada vez que se abre y los sustituye cuando llega la respuesta. `signal` se cancela cuando una consulta más reciente sustituye a esta, y una consulta falla a los 20 segundos. Limita tú los resultados cuando `scope` sea `"all"`, que solo muestra la primera página. En una pestaña, si devuelves `cursor`, se carga la página siguiente cuando el usuario llega al final.
+
+Un resultado puede tener un `label` tras el título, una `description` debajo y un `value` al final de la fila. Con `submenu`, al seleccionarlo se abre otra lista, que se consulta añadiendo el id del resultado a `path`. Los resultados con `checked` son opciones: al seleccionar una, el selector sigue abierto y vuelve a consultar la lista. Los iconos de tipo `file` usados en tiempo de ejecución también deben declararse en el manifiesto.
+
 ### `contributes.cli`
 
 Requiere `cli-ui`. `hooks` es un objeto con `path`, no un array en línea:
