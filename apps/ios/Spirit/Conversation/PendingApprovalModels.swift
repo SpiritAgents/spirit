@@ -7,7 +7,7 @@ enum ApprovalDecision: Equatable, Sendable {
     case guidance(String)
 }
 
-enum AutomationApprovalLevel: Equatable, Sendable {
+enum RequestedApprovalLevel: Equatable, Sendable {
     case `default`
     case bypassApproval
 
@@ -80,7 +80,7 @@ enum ApprovalPreviewBody: Equatable, Sendable {
     case fileContent(ApprovalFileContentPreview)
     case fileDiffs([ApprovalFileDiffPreview])
     case mcpArgumentsJSON(String)
-    case automation(overview: String, level: AutomationApprovalLevel)
+    case requestedLevel(prompt: String, level: RequestedApprovalLevel)
     case plainText(String)
 }
 
@@ -90,7 +90,6 @@ struct PendingApprovalRequest: Identifiable, Equatable, Sendable {
     let toolName: String
     let title: String
     let body: ApprovalPreviewBody
-    let autoReviewBlockReason: String?
     let hookMessage: String?
     let canAlwaysAllow: Bool
 
@@ -100,7 +99,6 @@ struct PendingApprovalRequest: Identifiable, Equatable, Sendable {
         toolName: String,
         title: String,
         body: ApprovalPreviewBody,
-        autoReviewBlockReason: String? = nil,
         hookMessage: String? = nil,
         canAlwaysAllow: Bool = false
     ) {
@@ -109,7 +107,6 @@ struct PendingApprovalRequest: Identifiable, Equatable, Sendable {
         self.toolName = toolName
         self.title = title
         self.body = body
-        self.autoReviewBlockReason = autoReviewBlockReason
         self.hookMessage = hookMessage
         self.canAlwaysAllow = canAlwaysAllow
     }

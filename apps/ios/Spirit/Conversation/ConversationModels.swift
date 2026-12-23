@@ -125,18 +125,29 @@ enum ToolCallBody: Equatable, Sendable {
     }
 }
 
+/// Semantic verb of an extension-hosted MCP call, which still arrives as `tool_call`.
+enum McpToolAction: String, Equatable, Sendable {
+    case create
+    case edit
+    case delete
+
+    var headlineKey: String {
+        "tool.\(rawValue)"
+    }
+}
+
 struct ToolCallItem: Identifiable, Equatable, Sendable {
     let id: UUID
     var toolName: String
     var toolCallID: String
     var parentToolCallID: String?
     var phase: ToolCallPhase
-    var runningHeadlineKey: String
-    var finishedHeadlineKey: String
+    /// Base verb key; the `_running` and `_succeeded` variants are derived from the phase.
+    var headlineKey: String
     var headlineOverride: String?
+    var mcpAction: McpToolAction?
     var detail: String?
-    var resultDetailKey: String?
-    var resultDetailText: String?
+    var resultDetail: String?
     var resultDetailFailed: Bool
     var lineDelta: ToolLineDelta?
     var body: ToolCallBody
@@ -152,12 +163,11 @@ struct ToolCallItem: Identifiable, Equatable, Sendable {
         toolCallID: String? = nil,
         parentToolCallID: String? = nil,
         phase: ToolCallPhase = .succeeded,
-        runningHeadlineKey: String,
-        finishedHeadlineKey: String,
+        headlineKey: String,
         headlineOverride: String? = nil,
+        mcpAction: McpToolAction? = nil,
         detail: String? = nil,
-        resultDetailKey: String? = nil,
-        resultDetailText: String? = nil,
+        resultDetail: String? = nil,
         resultDetailFailed: Bool = false,
         lineDelta: ToolLineDelta? = nil,
         body: ToolCallBody,
@@ -172,12 +182,11 @@ struct ToolCallItem: Identifiable, Equatable, Sendable {
         self.toolCallID = toolCallID ?? id.uuidString
         self.parentToolCallID = parentToolCallID
         self.phase = phase
-        self.runningHeadlineKey = runningHeadlineKey
-        self.finishedHeadlineKey = finishedHeadlineKey
+        self.headlineKey = headlineKey
         self.headlineOverride = headlineOverride
+        self.mcpAction = mcpAction
         self.detail = detail
-        self.resultDetailKey = resultDetailKey
-        self.resultDetailText = resultDetailText
+        self.resultDetail = resultDetail
         self.resultDetailFailed = resultDetailFailed
         self.lineDelta = lineDelta
         self.body = body
@@ -189,10 +198,11 @@ struct ToolCallItem: Identifiable, Equatable, Sendable {
     }
 
     var activeHeadlineKey: String {
-        if toolName == ConversationProcessGrouper.executeToolName, phase == .failed {
-            return "tool.execute"
+        switch phase {
+        case .running: "\(headlineKey)_running"
+        case .succeeded: "\(headlineKey)_succeeded"
+        case .failed: headlineKey
         }
-        return phase == .running ? runningHeadlineKey : finishedHeadlineKey
     }
 }
 

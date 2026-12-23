@@ -331,7 +331,7 @@ final class SpiritRemoteClient: Sendable {
                         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !trimmed.isEmpty else { continue }
                         if let kind = try? decoder.decode(EventHeader.self, from: Data(trimmed.utf8)).kind,
-                           kind == "workspace-tool-tabs" || kind == "extension-tab-event"
+                           kind == "workspace-tool-tabs" || kind == "extension-page-event"
                         {
                             continuation.yield(.nonSnapshotEvent)
                         } else {

@@ -170,7 +170,11 @@ enum RemoteSnapshotMapper {
 
     // MARK: - Tool Call Mapping
 
-    static func mapToolCall(_ tool: RemoteToolBlockSnapshot, messageID: Int) -> ToolCallItem {
+    static func mapToolCall(
+        _ tool: RemoteToolBlockSnapshot,
+        messageID: Int,
+        locale: String = Bundle.main.preferredLocalizations.first ?? "en"
+    ) -> ToolCallItem {
         let phase: ToolCallPhase = switch tool.phase {
         case "preview", "pending-approval", "running":
             .running
@@ -180,15 +184,19 @@ enum RemoteSnapshotMapper {
             .succeeded
         }
 
-        let keys = headlineKeys(for: tool.toolName)
+        let mcpAction = tool.toolName == "tool_call" ? tool.mcpToolAction.flatMap(McpToolAction.init(rawValue:)) : nil
+        let verb = mcpAction.map { (key: $0.headlineKey, isKnown: true) } ?? headlineVerb(for: tool.toolName)
         let callID = tool.toolCallId ?? "msg-\(messageID)-\(tool.toolName)"
         let stableID = stableUUID(namespace: "tool", key: "\(messageID)::\(callID)")
         let lineDelta = tool.editLineDelta.map { ToolLineDelta(added: $0.added, removed: $0.removed) }
-        let body = mapToolBody(tool)
-        let detail = tool.headlineDetail?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cleanDetail = (detail?.isEmpty == false ? detail : nil) ?? tool.providerToolLabel
-        let trimmedHeadline = tool.headline.trimmingCharacters(in: .whitespacesAndNewlines)
-        let headlineOverride: String? = (!keys.isKnown && !trimmedHeadline.isEmpty) ? trimmedHeadline : nil
+        let headlineOverride: String?
+        if mcpAction == nil, let copy = localizedValue(in: tool.toolCardHeadlines, locale: locale) {
+            headlineOverride = copy.text(for: phase)
+        } else {
+            headlineOverride = verb.isKnown ? nil : trimmedNonEmpty(tool.headline)
+        }
+        let resultDetail = trimmedNonEmpty(tool.mcpToolDetails.flatMap { exactLocalizedValue(in: $0, locale: locale) })
+            ?? trimmedNonEmpty(tool.resultDetail)
 
         return ToolCallItem(
             id: stableID,
@@ -196,15 +204,14 @@ enum RemoteSnapshotMapper {
             toolCallID: callID,
             parentToolCallID: tool.parentToolCallId,
             phase: phase,
-            runningHeadlineKey: keys.running,
-            finishedHeadlineKey: keys.finished,
+            headlineKey: verb.key,
             headlineOverride: headlineOverride,
-            detail: cleanDetail,
-            resultDetailKey: phase == .failed ? "tool.failed" : nil,
-            resultDetailText: nil,
-            resultDetailFailed: phase == .failed,
+            mcpAction: mcpAction,
+            detail: trimmedNonEmpty(tool.headlineDetail),
+            resultDetail: resultDetail,
+            resultDetailFailed: tool.resultDetailTone == "failed",
             lineDelta: lineDelta,
-            body: body,
+            body: mapToolBody(tool),
             isBackgroundTask: tool.backgroundTask != nil,
             isTaskNotification: tool.taskNotification != nil,
             isMcpApp: tool.hasMcpApp,
@@ -213,37 +220,56 @@ enum RemoteSnapshotMapper {
         )
     }
 
-    private static func headlineKeys(for toolName: String) -> (running: String, finished: String, isKnown: Bool) {
+    private static func headlineVerb(for toolName: String) -> (key: String, isKnown: Bool) {
         switch toolName {
-        case "read_file":
-            return ("tool.read_running", "tool.read_succeeded", true)
-        case "create_file":
-            return ("tool.create_running", "tool.create_succeeded", true)
-        case "edit_file", "apply_patch":
-            return ("tool.edit_running", "tool.edit_succeeded", true)
-        case "delete_file":
-            return ("tool.delete_running", "tool.delete_succeeded", true)
-        case "grep":
-            return ("tool.search_running", "tool.search_succeeded", true)
-        case "glob":
-            return ("tool.match_running", "tool.match_succeeded", true)
-        case "ls":
-            return ("tool.ls_running", "tool.ls_succeeded", true)
-        case "shell":
-            return ("tool.run_shell_running", "tool.run_shell_succeeded", true)
-        case "execute":
-            return ("tool.execute_running", "tool.execute_succeeded", true)
-        case "ask_questions":
-            return ("tool.ask_questions_running", "tool.ask_questions_succeeded", true)
-        case "get_diagnostics", "lsp_diagnostics", "diagnostics":
-            return ("tool.diagnostics_running", "tool.diagnostics_succeeded", true)
-        case "web_fetch":
-            return ("tool.fetch_running", "tool.fetch_succeeded", true)
-        case "dream_read":
-            return ("tool.dream_read_running", "tool.dream_read_succeeded", true)
-        default:
-            return ("tool.lazy_call_running", "tool.lazy_call_succeeded", false)
+        case "read_file": ("tool.read", true)
+        case "create_file": ("tool.create", true)
+        case "edit_file", "apply_patch": ("tool.edit", true)
+        case "delete_file": ("tool.delete", true)
+        case "grep": ("tool.search", true)
+        case "glob": ("tool.match", true)
+        case "ls": ("tool.ls", true)
+        case "shell": ("tool.run_shell", true)
+        case "execute": ("tool.execute", true)
+        case "ask_questions": ("tool.ask_questions", true)
+        case "get_diagnostics", "lsp_diagnostics", "diagnostics": ("tool.diagnostics", true)
+        case "web_fetch": ("tool.fetch", true)
+        case "dream_read": ("tool.dream_read", true)
+        default: ("tool.lazy_call", false)
         }
+    }
+
+    private static func trimmedNonEmpty(_ value: String?) -> String? {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        return trimmed
+    }
+
+    // MARK: - Host-Supplied Localization
+
+    /// The host keys copy by its own UI locales, so `zh-Hans` has to match `zh-Hans-CN`
+    /// before any other `zh` entry is considered.
+    private static func exactLocalizedValue<Value>(in values: [String: Value], locale: String) -> Value? {
+        let target = locale.lowercased()
+        let sorted = values.sorted { $0.key < $1.key }
+        return sorted.first { $0.key.lowercased() == target }?.value
+            ?? sorted.first { $0.key.lowercased().hasPrefix("\(target)-") }?.value
+    }
+
+    private static func localizedValue<Value>(in values: [String: Value]?, locale: String) -> Value? {
+        guard let values, !values.isEmpty else { return nil }
+        if let match = exactLocalizedValue(in: values, locale: locale) {
+            return match
+        }
+        if let primary = locale.split(separator: "-").first,
+           let match = exactLocalizedValue(in: values, locale: String(primary))
+        {
+            return match
+        }
+        return exactLocalizedValue(in: values, locale: "en-US")
+            ?? exactLocalizedValue(in: values, locale: "en")
+            ?? values.min { $0.key < $1.key }?.value
     }
 
     private static func mapToolBody(_ tool: RemoteToolBlockSnapshot) -> ToolCallBody {
@@ -298,7 +324,7 @@ enum RemoteSnapshotMapper {
             return .diagnostics(output: outputText)
 
         case "tool_call":
-            let server = extractJSONStringField("server", from: tool.argsExcerpt) ?? (tool.providerToolLabel ?? "MCP")
+            let server = extractJSONStringField("server", from: tool.argsExcerpt) ?? "MCP"
             let name = extractJSONStringField("tool", from: tool.argsExcerpt) ?? (tool.headlineDetail ?? tool.toolName)
             return .mcpTool(server: server, toolName: name, inputJSON: tool.argsExcerpt ?? "", output: outputText)
 
@@ -423,11 +449,11 @@ enum RemoteSnapshotMapper {
         let stableID = stableUUID(namespace: "approval", key: stableKey)
         let trimmedToolName = snapshot.toolName.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedPrompt = snapshot.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        let hasHookMessage = !(snapshot.hookMessage?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
 
         let body: ApprovalPreviewBody
-        if let shell = snapshot.shellCommand, !shell.isEmpty {
-            body = .shellCommand(shell)
+        if let levelRaw = snapshot.requestedApprovalLevel {
+            let level: RequestedApprovalLevel = levelRaw == "bypass-approval" ? .bypassApproval : .default
+            body = .requestedLevel(prompt: snapshot.prompt, level: level)
         } else if let diffs = snapshot.fileDiffPreviews, !diffs.isEmpty {
             body = .fileDiffs(
                 diffs.map { diff in
@@ -446,12 +472,11 @@ enum RemoteSnapshotMapper {
                     isDirectoryListing: fileContent.directory == true
                 )
             )
-        } else if let mcpJSON = snapshot.mcpToolCallArgumentsJson, !mcpJSON.isEmpty {
+        } else if let shell = trimmedNonEmpty(snapshot.shellCommand) {
+            body = .shellCommand(shell)
+        } else if let mcpJSON = trimmedNonEmpty(snapshot.mcpToolCallArgumentsJson) {
             body = .mcpArgumentsJSON(mcpJSON)
-        } else if let levelRaw = snapshot.automationApprovalLevel {
-            let level: AutomationApprovalLevel = levelRaw == "bypass-approval" ? .bypassApproval : .default
-            body = .automation(overview: snapshot.prompt, level: level)
-        } else if !trimmedPrompt.isEmpty && !hasHookMessage {
+        } else if !trimmedPrompt.isEmpty {
             body = .plainText(trimmedPrompt)
         } else {
             body = .none
@@ -464,7 +489,6 @@ enum RemoteSnapshotMapper {
             toolName: snapshot.toolName,
             title: title,
             body: body,
-            autoReviewBlockReason: nil,
             hookMessage: snapshot.hookMessage,
             canAlwaysAllow: snapshot.hasRememberTarget
         )

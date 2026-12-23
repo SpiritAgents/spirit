@@ -166,6 +166,20 @@ struct RemoteTaskNotification: Decodable, Equatable, Sendable {
     let outputError: String?
 }
 
+struct RemoteToolCardHeadlineCopy: Decodable, Equatable, Sendable {
+    let `default`: String
+    var running: String?
+    var succeeded: String?
+
+    func text(for phase: ToolCallPhase) -> String {
+        switch phase {
+        case .running: running ?? `default`
+        case .succeeded: succeeded ?? `default`
+        case .failed: `default`
+        }
+    }
+}
+
 struct RemoteToolBlockSnapshot: Decodable, Equatable, Sendable {
     let toolCallId: String?
     let toolName: String
@@ -183,7 +197,11 @@ struct RemoteToolBlockSnapshot: Decodable, Equatable, Sendable {
     let backgroundTask: RemoteBackgroundTaskRecord?
     let taskNotification: RemoteTaskNotification?
     let suppressExpand: Bool?
-    let providerToolLabel: String?
+    let resultDetail: String?
+    let resultDetailTone: String?
+    let toolCardHeadlines: [String: RemoteToolCardHeadlineCopy]?
+    let mcpToolAction: String?
+    let mcpToolDetails: [String: String]?
     let hasMcpApp: Bool
 
     enum CodingKeys: String, CodingKey {
@@ -203,7 +221,11 @@ struct RemoteToolBlockSnapshot: Decodable, Equatable, Sendable {
         case backgroundTask
         case taskNotification
         case suppressExpand
-        case providerToolLabel
+        case resultDetail
+        case resultDetailTone
+        case toolCardHeadlines
+        case mcpToolAction
+        case mcpToolDetails
         case mcpApp
     }
 
@@ -225,7 +247,14 @@ struct RemoteToolBlockSnapshot: Decodable, Equatable, Sendable {
         self.backgroundTask = try? container.decodeIfPresent(RemoteBackgroundTaskRecord.self, forKey: .backgroundTask)
         self.taskNotification = try? container.decodeIfPresent(RemoteTaskNotification.self, forKey: .taskNotification)
         self.suppressExpand = try? container.decodeIfPresent(Bool.self, forKey: .suppressExpand)
-        self.providerToolLabel = try? container.decodeIfPresent(String.self, forKey: .providerToolLabel)
+        self.resultDetail = try? container.decodeIfPresent(String.self, forKey: .resultDetail)
+        self.resultDetailTone = try? container.decodeIfPresent(String.self, forKey: .resultDetailTone)
+        self.toolCardHeadlines = try? container.decodeIfPresent(
+            [String: RemoteToolCardHeadlineCopy].self,
+            forKey: .toolCardHeadlines
+        )
+        self.mcpToolAction = try? container.decodeIfPresent(String.self, forKey: .mcpToolAction)
+        self.mcpToolDetails = try? container.decodeIfPresent([String: String].self, forKey: .mcpToolDetails)
         self.hasMcpApp = (try? container.contains(.mcpApp)) == true
             && (try? container.decodeNil(forKey: .mcpApp)) == false
     }
@@ -247,7 +276,11 @@ struct RemoteToolBlockSnapshot: Decodable, Equatable, Sendable {
         backgroundTask: RemoteBackgroundTaskRecord? = nil,
         taskNotification: RemoteTaskNotification? = nil,
         suppressExpand: Bool? = nil,
-        providerToolLabel: String? = nil,
+        resultDetail: String? = nil,
+        resultDetailTone: String? = nil,
+        toolCardHeadlines: [String: RemoteToolCardHeadlineCopy]? = nil,
+        mcpToolAction: String? = nil,
+        mcpToolDetails: [String: String]? = nil,
         hasMcpApp: Bool = false
     ) {
         self.toolCallId = toolCallId
@@ -266,7 +299,11 @@ struct RemoteToolBlockSnapshot: Decodable, Equatable, Sendable {
         self.backgroundTask = backgroundTask
         self.taskNotification = taskNotification
         self.suppressExpand = suppressExpand
-        self.providerToolLabel = providerToolLabel
+        self.resultDetail = resultDetail
+        self.resultDetailTone = resultDetailTone
+        self.toolCardHeadlines = toolCardHeadlines
+        self.mcpToolAction = mcpToolAction
+        self.mcpToolDetails = mcpToolDetails
         self.hasMcpApp = hasMcpApp
     }
 }
@@ -318,7 +355,7 @@ struct RemotePendingToolApprovalSnapshot: Decodable, Equatable, Sendable {
     let fileDiffPreviews: [RemoteFileDiffPreviewPayload]?
     let fileContentPreview: RemoteFileContentPreviewPayload?
     let hookMessage: String?
-    let automationApprovalLevel: String?
+    let requestedApprovalLevel: String?
     let hasRememberTarget: Bool
 
     enum CodingKeys: String, CodingKey {
@@ -330,7 +367,7 @@ struct RemotePendingToolApprovalSnapshot: Decodable, Equatable, Sendable {
         case fileDiffPreviews
         case fileContentPreview
         case hookMessage
-        case automationApprovalLevel
+        case requestedApprovalLevel
         case rememberTarget
     }
 
@@ -344,7 +381,7 @@ struct RemotePendingToolApprovalSnapshot: Decodable, Equatable, Sendable {
         self.fileDiffPreviews = try? container.decodeIfPresent([RemoteFileDiffPreviewPayload].self, forKey: .fileDiffPreviews)
         self.fileContentPreview = try? container.decodeIfPresent(RemoteFileContentPreviewPayload.self, forKey: .fileContentPreview)
         self.hookMessage = try? container.decodeIfPresent(String.self, forKey: .hookMessage)
-        self.automationApprovalLevel = try? container.decodeIfPresent(String.self, forKey: .automationApprovalLevel)
+        self.requestedApprovalLevel = try? container.decodeIfPresent(String.self, forKey: .requestedApprovalLevel)
         self.hasRememberTarget = container.contains(.rememberTarget)
             && (try? container.decodeNil(forKey: .rememberTarget)) == false
     }
@@ -358,7 +395,7 @@ struct RemotePendingToolApprovalSnapshot: Decodable, Equatable, Sendable {
         fileDiffPreviews: [RemoteFileDiffPreviewPayload]? = nil,
         fileContentPreview: RemoteFileContentPreviewPayload? = nil,
         hookMessage: String? = nil,
-        automationApprovalLevel: String? = nil,
+        requestedApprovalLevel: String? = nil,
         hasRememberTarget: Bool = false
     ) {
         self.requestId = requestId
@@ -369,7 +406,7 @@ struct RemotePendingToolApprovalSnapshot: Decodable, Equatable, Sendable {
         self.fileDiffPreviews = fileDiffPreviews
         self.fileContentPreview = fileContentPreview
         self.hookMessage = hookMessage
-        self.automationApprovalLevel = automationApprovalLevel
+        self.requestedApprovalLevel = requestedApprovalLevel
         self.hasRememberTarget = hasRememberTarget
     }
 }

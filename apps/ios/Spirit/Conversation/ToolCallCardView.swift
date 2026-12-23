@@ -65,7 +65,6 @@ struct ToolCallCardView: View {
     @ViewBuilder
     private var summaryText: some View {
         let headline = tool.headlineOverride ?? String(localized: String.LocalizationValue(tool.activeHeadlineKey))
-        let resultText = tool.resultDetailKey.map { String(localized: String.LocalizationValue($0)) } ?? tool.resultDetailText
 
         if tool.phase == .running {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
@@ -78,9 +77,16 @@ struct ToolCallCardView: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
+
+                if let resultDetail = tool.resultDetail {
+                    Text(resultDetail)
+                        .font(.subheadline)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                }
             }
         } else {
-            Text(composedSummaryAttributedString(headline: headline, detail: tool.detail, result: resultText))
+            Text(composedSummaryAttributedString(headline: headline, detail: tool.detail, result: tool.resultDetail))
                 .font(.subheadline)
         }
     }
@@ -100,14 +106,14 @@ struct ToolCallCardView: View {
         }
 
         if let result, !result.isEmpty {
-            var resultAttr = AttributedString(" · \(result)")
+            var resultAttr = AttributedString(" \(result)")
             resultAttr.foregroundColor = tool.resultDetailFailed
                 ? Color.red.opacity(0.85)
                 : Color(.tertiaryLabel)
             combined.append(resultAttr)
         }
 
-        if tool.phase == .failed && !tool.isTaskNotification && !tool.resultDetailFailed {
+        if tool.phase == .failed && !tool.isTaskNotification {
             let failedLabel = String(localized: "tool.failed")
             var failedAttr = AttributedString(" \(failedLabel)")
             failedAttr.foregroundColor = Color(.tertiaryLabel)

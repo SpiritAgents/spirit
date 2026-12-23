@@ -307,7 +307,7 @@ func remoteClientCommandPayloads() async throws {
     #expect(modelRef["name"] as? String == "m1")
 }
 
-@Test("SpiritRemoteClient streams NDJSON events and distinguishes snapshot invalidation from tab events")
+@Test("SpiritRemoteClient streams NDJSON events and distinguishes snapshot invalidation from tab and page events")
 func remoteClientEventStreamParsing() async throws {
     let suiteID = UUID().uuidString
     defer { RemoteMockURLProtocol.unregister(id: suiteID) }
@@ -325,7 +325,7 @@ func remoteClientEventStreamParsing() async throws {
 
         {"kind":"full","seq":1,"snapshot":{"sessionListRevision":1}}
         {"kind":"workspace-tool-tabs","windowId":"main"}
-        {"kind":"extension-tab-event","event":{}}
+        {"kind":"extension-page-event","event":{}}
         {"kind":"conversation-delta","seq":2,"sessionId":"desktop","baseRevision":1,"revision":2}
         """
         return (resp, Data(body.utf8))
@@ -423,8 +423,7 @@ func remoteSnapshotMapperCoverage() throws {
         ),
         messageID: 42
     )
-    #expect(diagnosticsTool.runningHeadlineKey == "tool.diagnostics_running")
-    #expect(diagnosticsTool.finishedHeadlineKey == "tool.diagnostics_succeeded")
+    #expect(diagnosticsTool.activeHeadlineKey == "tool.diagnostics_succeeded")
     #expect(diagnosticsTool.headlineOverride == nil)
     #expect(diagnosticsTool.body == .diagnostics(output: "src/app.ts:10: error TS1005"))
 
@@ -563,7 +562,16 @@ func remoteSnapshotMapperCoverage() throws {
         )
     )
     #expect(hookApproval.title == "Custom Action")
-    #expect(hookApproval.body == .none)
+    #expect(hookApproval.body == .plainText("Fallback prompt"))
+    #expect(hookApproval.hookMessage == "Blocked by local hook policy")
+
+    let levelApproval = RemoteSnapshotMapper.mapPendingApproval(
+        try JSONDecoder().decode(
+            RemotePendingToolApprovalSnapshot.self,
+            from: Data(#"{"toolName":"Start Thread","prompt":"Run checks","shellCommand":"ls","requestedApprovalLevel":"bypass-approval"}"#.utf8)
+        )
+    )
+    #expect(levelApproval.body == .requestedLevel(prompt: "Run checks", level: .bypassApproval))
 
     let emptyToolNameApproval = RemoteSnapshotMapper.mapPendingApproval(
         RemotePendingToolApprovalSnapshot(
@@ -644,6 +652,32 @@ func remoteSnapshotMapperCoverage() throws {
     #expect(groups[0].models.map(\.name) == ["Core One", "core one", "manual-1"])
     #expect(groups[1].providerName == "Fallback Hub")
     #expect(groups[1].models.map(\.id) == ["inst-fallback::fb-1"])
+}
+
+@Test("RemoteSnapshotMapper resolves host-supplied tool card copy in the app locale")
+func remoteToolCardLocalization() throws {
+    func decode(_ json: String) throws -> RemoteToolBlockSnapshot {
+        try JSONDecoder().decode(RemoteToolBlockSnapshot.self, from: Data(json.utf8))
+    }
+
+    let card = #""toolCardHeadlines":{"en-US":{"default":"Look Up","running":"Looking Up"},"zh-Hans-CN":{"default":"查阅"},"zh-Hant-TW":{"default":"查閱"}}"#
+    let running = try decode(#"{"toolName":"lookup","phase":"running","headline":"Host copy",\#(card)}"#)
+    #expect(RemoteSnapshotMapper.mapToolCall(running, messageID: 1, locale: "en").headlineOverride == "Looking Up")
+    #expect(RemoteSnapshotMapper.mapToolCall(running, messageID: 1, locale: "zh-Hant").headlineOverride == "查閱")
+    #expect(RemoteSnapshotMapper.mapToolCall(running, messageID: 1, locale: "ja").headlineOverride == "Looking Up")
+    let succeeded = try decode(#"{"toolName":"lookup","phase":"succeeded","headline":"Host copy",\#(card)}"#)
+    #expect(RemoteSnapshotMapper.mapToolCall(succeeded, messageID: 1, locale: "en").headlineOverride == "Look Up")
+
+    let action = try decode(
+        #"{"toolName":"tool_call","phase":"failed","headline":"Host copy","headlineDetail":"Weekly report","mcpToolAction":"create","mcpToolDetails":{"zh-Hans-CN":"每周一"},"resultDetail":"Mondays"}"#
+    )
+    let mapped = RemoteSnapshotMapper.mapToolCall(action, messageID: 1, locale: "zh-Hans")
+    #expect(mapped.headlineOverride == nil)
+    #expect(mapped.activeHeadlineKey == "tool.create")
+    #expect(mapped.detail == "Weekly report")
+    #expect(mapped.resultDetail == "每周一")
+    #expect(RemoteSnapshotMapper.mapToolCall(action, messageID: 1, locale: "ja").resultDetail == "Mondays")
+    #expect(ProcessToolCategory.classify(mapped) == .create)
 }
 
 // MARK: - RemoteHostController Pairing & Health Tests

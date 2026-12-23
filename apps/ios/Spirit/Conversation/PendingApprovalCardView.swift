@@ -60,23 +60,19 @@ struct PendingApprovalCardView: View {
                 .lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
 
-            if !isAutomationRequest {
+            if !requestsApprovalLevel {
                 reasonNotesSection
             }
         }
     }
 
-    private var isAutomationRequest: Bool {
-        if case .automation = request.body { return true }
+    private var requestsApprovalLevel: Bool {
+        if case .requestedLevel = request.body { return true }
         return false
     }
 
     @ViewBuilder
     private var reasonNotesSection: some View {
-        if let autoReview = request.autoReviewBlockReason, !autoReview.isEmpty {
-            reasonNoteRow(text: autoReview, systemImage: "exclamationmark.circle")
-                .padding(.top, 2)
-        }
         if let hookMessage = request.hookMessage, !hookMessage.isEmpty {
             reasonNoteRow(text: hookMessage, systemImage: "exclamationmark.circle")
                 .padding(.top, 2)
@@ -126,11 +122,11 @@ struct PendingApprovalCardView: View {
                 }
             }
 
-        case .automation(let overview, let level):
+        case .requestedLevel(let prompt, let level):
             VStack(alignment: .leading, spacing: 8) {
-                if !overview.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     CappedScrollView(axes: .vertical, maxHeight: 92) {
-                        Text(overview)
+                        Text(prompt)
                             .font(.footnote)
                             .foregroundStyle(.primary)
                             .fixedSize(horizontal: false, vertical: true)

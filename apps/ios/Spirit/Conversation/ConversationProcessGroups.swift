@@ -41,7 +41,6 @@ enum ProcessToolCategory: String, CaseIterable, Hashable, Sendable {
 
     private static let createTools: Set<String> = [
         "create_file",
-        "create_automation",
     ]
 
     private static let editTools: Set<String> = [
@@ -67,6 +66,12 @@ enum ProcessToolCategory: String, CaseIterable, Hashable, Sendable {
     }
 
     static func classify(_ tool: ToolCallItem) -> ProcessToolCategory {
+        switch tool.mcpAction {
+        case .create: return .create
+        case .edit: return .edit
+        case .delete: return .delete
+        case nil: break
+        }
         let name = tool.toolName
         if hiddenToolNames.contains(name) || name == ConversationProcessGrouper.executeToolName {
             return .other
@@ -78,13 +83,11 @@ enum ProcessToolCategory: String, CaseIterable, Hashable, Sendable {
         if name == "shell" { return .run }
         if exploreTools.contains(name) { return .explore }
         if name == "apply_patch" {
-            if tool.finishedHeadlineKey == "tool.create_succeeded" || tool.runningHeadlineKey == "tool.create_running" {
-                return .create
+            switch tool.headlineKey {
+            case "tool.create": return .create
+            case "tool.delete": return .delete
+            default: return .edit
             }
-            if tool.finishedHeadlineKey == "tool.delete_succeeded" || tool.runningHeadlineKey == "tool.delete_running" {
-                return .delete
-            }
-            return .edit
         }
         if createTools.contains(name) { return .create }
         if editTools.contains(name) { return .edit }
