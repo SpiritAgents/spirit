@@ -184,6 +184,30 @@ test("instruction contributions must agree with requestedCapabilities", () => {
   assert.throws(() => parseMarketplaceIndex(doc), /declares the mcp capability but is missing/);
 });
 
+test("text of search contributions must be message references", () => {
+  const doc = validIndex();
+  const entry = (doc["extensions"] as Record<string, unknown>[])[0]!;
+  const text = { message: "metadata.displayName" };
+  const parse = (search: Record<string, unknown>) => {
+    entry["manifest"] = {
+      supportedHosts: ["desktop"],
+      requestedCapabilities: ["ui"],
+      contributes: { ui: { search: [{ id: "notes", name: text, ...search }] } },
+    };
+    return parseMarketplaceIndex(doc);
+  };
+  const item = { id: "archive", title: text };
+  parse({ placeholder: text, items: [{ ...item, keywords: [text] }] });
+  assert.throws(() => parse({ name: "Notes" }), /search\[0\]\.name/);
+  assert.throws(() => parse({ placeholder: "Find" }), /search\[0\]\.placeholder/);
+  assert.throws(() => parse({ items: [{ ...item, title: "A" }] }), /items\[0\]\.title/);
+  assert.throws(() => parse({ items: [{ ...item, keywords: ["a"] }] }), /keywords\[0\]/);
+  assert.throws(
+    () => parse({ items: [{ ...item, submenu: { placeholder: "A" } }] }),
+    /submenu\.placeholder/,
+  );
+});
+
 test("ui/cli/provider contributions must agree with ui/cli-ui/provider capabilities", () => {
   const doc = validIndex();
   const entry = (doc["extensions"] as Record<string, unknown>[])[0]!;

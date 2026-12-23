@@ -538,6 +538,14 @@ export class DesktopHostService {
   ): Promise<boolean> {
     return this.controllers.extensionUiTabs.openExtensionLink(request);
   }
+  queryExtensionSearch(
+    request: CommandPayloads["queryExtensionSearch"],
+  ): Promise<Api.DesktopExtensionSearchResult | null> {
+    return this.controllers.extensionUiTabs.queryExtensionSearch(request);
+  }
+  runExtensionSearchItem(request: CommandPayloads["runExtensionSearchItem"]): Promise<void> {
+    return this.controllers.extensionUiTabs.runExtensionSearchItem(request);
+  }
   emitExtensionPageEvent(extensionId: string, event: string, params?: unknown): void {
     this.controllers.extensionUiTabs.emitExtensionPageEvent(extensionId, event, params);
   }

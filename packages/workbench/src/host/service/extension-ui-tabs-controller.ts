@@ -8,6 +8,7 @@ import type {
   DesktopExtensionOpenLinkRequest,
   DesktopExtensionTabChromePatch,
   DesktopExtensionPageEvent,
+  DesktopExtensionSearchResult,
   DesktopExtensionTabOpenRequest,
   ResolveExtensionUiAssetRequest,
   ResolvedExtensionUiAsset,
@@ -673,6 +674,28 @@ export class ExtensionUiTabsController {
       url: request.url,
       ...(request.sourceTabId ? { sourceTabId: request.sourceTabId } : {}),
       windowId: request.windowId,
+    });
+  }
+
+  async queryExtensionSearch({
+    viewingSessionId,
+    ...request
+  }: CommandPayloads["queryExtensionSearch"]): Promise<DesktopExtensionSearchResult | null> {
+    await this.ctx.ensureInitialized(undefined, { fastPath: true });
+    return this.ctx.extensions.callDaemonExtensionRpc("host.queryExtensionSearch", {
+      ...request,
+      workspaceRoot: this.extensionPageContext(undefined, viewingSessionId).workspaceRoot,
+    });
+  }
+
+  async runExtensionSearchItem({
+    viewingSessionId,
+    ...request
+  }: CommandPayloads["runExtensionSearchItem"]): Promise<void> {
+    await this.ctx.ensureInitialized(undefined, { fastPath: true });
+    await this.ctx.extensions.callDaemonExtensionRpc("host.runExtensionSearchItem", {
+      ...request,
+      workspaceRoot: this.extensionPageContext(undefined, viewingSessionId).workspaceRoot,
     });
   }
 

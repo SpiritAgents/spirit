@@ -27,6 +27,9 @@ import type {
   DesktopExtensionTabChromePatch,
   DesktopExtensionPageEvent,
   DesktopExtensionPageRequest,
+  DesktopExtensionSearchQueryRequest,
+  DesktopExtensionSearchResult,
+  DesktopExtensionSearchRunRequest,
   DesktopExtensionWebViewEvent,
   DesktopExtensionWebViewRequest,
   DesktopLiveUpdate,
@@ -405,6 +408,10 @@ export interface SpiritDesktopApi extends DesktopShellBridge {
   ): () => void;
   invokeExtensionPageRequest(request: DesktopExtensionPageRequest): Promise<unknown>;
   openExtensionLink(request: DesktopExtensionOpenLinkRequest): Promise<boolean>;
+  queryExtensionSearch(
+    request: DesktopExtensionSearchQueryRequest,
+  ): Promise<DesktopExtensionSearchResult | null>;
+  runExtensionSearchItem(request: DesktopExtensionSearchRunRequest): Promise<void>;
   setExtensionTabChrome(request: {
     extensionId: string;
     instanceId: string;

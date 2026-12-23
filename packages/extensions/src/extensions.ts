@@ -20,6 +20,8 @@ import {
   invokeExtensionAction,
   invokeExtensionPageRequest,
   openExtensionLink,
+  queryExtensionSearch,
+  runExtensionSearchItem,
   refreshWatchedApis,
   resolveHostApi,
   runInstalledExtension,
@@ -135,6 +137,7 @@ export {
   type HostExtensionRegistryEntry,
   type HostExtensionRequestedCapability,
   type HostExtensionRuntimeInfo,
+  type HostExtensionSearchDefinition,
   type HostExtensionSecretsAccessor,
   type HostExtensionSettingDefaultValue,
   type HostExtensionSettingDefinition,
@@ -153,7 +156,9 @@ export {
   type InvokeExtensionActionRequest,
   type InvokeExtensionPageRequest,
   type LinkHandlerOriginMatch,
+  type QueryExtensionSearchRequest,
   type RunExtensionRequest,
+  type RunExtensionSearchItemRequest,
   type UpdateExtensionSettingsRequest,
 } from "./manifest/types.js";
 
@@ -272,6 +277,24 @@ export function createHostExtensionManager(
     },
     async invokePageRequest(request) {
       return invokeExtensionPageRequest(
+        managerContext,
+        activatedExtensions,
+        stateStore,
+        contributionPointsStore,
+        request,
+      );
+    },
+    async querySearch(request) {
+      return queryExtensionSearch(
+        managerContext,
+        activatedExtensions,
+        stateStore,
+        contributionPointsStore,
+        request,
+      );
+    },
+    async runSearchItem(request) {
+      await runExtensionSearchItem(
         managerContext,
         activatedExtensions,
         stateStore,

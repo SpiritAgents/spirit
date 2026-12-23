@@ -146,6 +146,14 @@ export type CommandPayloads = {
     viewingSessionId?: string;
   };
   openExtensionLink: import("./types.js").DesktopExtensionOpenLinkRequest & { windowId: string };
+  queryExtensionSearch: import("./types.js").DesktopExtensionSearchQueryRequest & {
+    windowId: string;
+    viewingSessionId?: string;
+  };
+  runExtensionSearchItem: import("./types.js").DesktopExtensionSearchRunRequest & {
+    windowId: string;
+    viewingSessionId?: string;
+  };
   setExtensionTabChrome: {
     windowId: string;
     extensionId: string;

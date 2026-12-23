@@ -233,6 +233,13 @@ export interface HostApi {
   openExtensionLink(
     request: import("./types.js").DesktopExtensionOpenLinkRequest,
   ): Promise<boolean>;
+  /** Resolves to null when a newer query replaced this one. */
+  queryExtensionSearch(
+    request: import("./types.js").DesktopExtensionSearchQueryRequest,
+  ): Promise<import("./types.js").DesktopExtensionSearchResult | null>;
+  runExtensionSearchItem(
+    request: import("./types.js").DesktopExtensionSearchRunRequest,
+  ): Promise<void>;
   setExtensionTabChrome(request: {
     extensionId: string;
     instanceId: string;

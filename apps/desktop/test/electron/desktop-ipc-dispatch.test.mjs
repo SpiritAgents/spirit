@@ -23,12 +23,14 @@ describe("desktop IPC command dispatch", () => {
     assert.equal(isAllowedDesktopInvokeCommand(42), false);
   });
 
-  test("window-scoped classification matches the 6 window-scoped commands only", () => {
+  test("window-scoped classification matches the window-scoped commands only", () => {
     const expectedWindowScoped = [
       "getWorkspaceToolTabs",
       "syncWorkspaceToolTabs",
       "invokeExtensionPageRequest",
       "openExtensionLink",
+      "queryExtensionSearch",
+      "runExtensionSearchItem",
       "setExtensionTabChrome",
     ];
     assert.deepEqual([...WINDOW_SCOPED_DESKTOP_COMMANDS].sort(), [...expectedWindowScoped].sort());

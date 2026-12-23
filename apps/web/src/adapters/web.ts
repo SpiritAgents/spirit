@@ -8,6 +8,7 @@ import type {
   DesktopExtensionPageEvent,
   DesktopLiveUpdate,
   DesktopMcpServerInspection,
+  DesktopExtensionSearchResult,
   DesktopSnapshot,
   DesktopWorkspaceToolsSnapshot,
   GitCommitMessageSnapshot,
@@ -757,6 +758,18 @@ export function createWebHostApi(): HostApi {
     },
     openExtensionLink(request) {
       return post<boolean>(baseUrl, "/api/extensions/open-link", request);
+    },
+    queryExtensionSearch(request) {
+      return post<DesktopExtensionSearchResult>(baseUrl, "/api/extensions/search", {
+        ...request,
+        viewingSessionId: webViewingSessionId,
+      });
+    },
+    async runExtensionSearchItem(request) {
+      await post<unknown>(baseUrl, "/api/extensions/search-run", {
+        ...request,
+        viewingSessionId: webViewingSessionId,
+      });
     },
     async setExtensionTabChrome(request) {
       await post<unknown>(baseUrl, "/api/extensions/tab-chrome", request);

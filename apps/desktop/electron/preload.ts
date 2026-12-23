@@ -444,6 +444,8 @@ const DIRECT_PAYLOAD_COMMANDS = [
   "syncWorkspaceToolTabs",
   "invokeExtensionPageRequest",
   "openExtensionLink",
+  "queryExtensionSearch",
+  "runExtensionSearchItem",
   "setExtensionTabChrome",
 ] as const satisfies readonly DirectPayloadCommand[];
 

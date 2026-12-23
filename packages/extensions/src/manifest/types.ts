@@ -3,7 +3,11 @@ import {
   MCP_CONFIG_FILE_NAME,
   type JsonObject,
 } from "@spiritagent/agent-core";
-import type { SpiritExtensionApiConsumer, SpiritExtensionApis } from "@spiritagent/extension-sdk";
+import type {
+  SpiritExtensionApiConsumer,
+  SpiritExtensionApis,
+  SpiritSearchResult,
+} from "@spiritagent/extension-sdk";
 import { EXTENSION_RULE_FILE_NAME } from "@spiritagent/extension-toolkit";
 import { SKILLS_DIR_NAME } from "@spiritagent/instructions/skill-paths";
 import type {
@@ -293,6 +297,37 @@ export interface HostExtensionDesktopTabDefinition extends HostExtensionDesktopP
   authorization?: string;
 }
 
+export const SUPPORTED_HOST_EXTENSION_SEARCH_TABS = ["actions", "files", "threads"] as const;
+
+/** Built-in quick picker tabs that extensions can add results to. */
+export type HostExtensionSearchTab = (typeof SUPPORTED_HOST_EXTENSION_SEARCH_TABS)[number];
+
+export interface HostExtensionSearchItemDefinition {
+  id: string;
+  title: string;
+  description?: string;
+  icon?: HostExtensionDesktopTabIcon;
+  submenu?: { placeholder?: string };
+  /** Also shown in All before the user types. */
+  suggested?: boolean;
+  /** Text to match, in the UI language and in English. */
+  searchText: string;
+}
+
+export interface HostExtensionSearchDefinition {
+  id: string;
+  name: string;
+  description?: string;
+  placeholder?: string;
+  emptyMessage?: string;
+  icon?: HostExtensionDesktopTabIcon;
+  /** Adds results to a built-in tab. Without it, the contribution gets its own tab. */
+  tab?: HostExtensionSearchTab;
+  authorization?: string;
+  /** Spirit matches these itself. Without them, the extension answers every query. */
+  items?: HostExtensionSearchItemDefinition[];
+}
+
 export interface HostExtensionUiContributionSet {
   css?: HostExtensionDesktopCssDefinition[];
   settingsPage?: HostExtensionDesktopSettingsPageDefinition;
@@ -300,6 +335,7 @@ export interface HostExtensionUiContributionSet {
   views?: HostExtensionDesktopViewDefinition[];
   tabs?: HostExtensionDesktopTabDefinition[];
   linkHandlers?: HostExtensionDesktopLinkHandlerDefinition[];
+  search?: HostExtensionSearchDefinition[];
 }
 
 export type HostExtensionDesktopContributionSet = HostExtensionUiContributionSet;
@@ -600,6 +636,52 @@ export interface InvokeExtensionPageRequest<THostApi> {
   logger?: Pick<Console, "error" | "log">;
 }
 
+export interface HostExtensionSearchContext<
+  THostApi,
+> extends HostExtensionActivationContext<THostApi> {
+  path: readonly string[];
+  workspaceRoot: string;
+}
+
+export interface HostExtensionSearchQueryContext<
+  THostApi,
+> extends HostExtensionSearchContext<THostApi> {
+  query: string;
+  scope: "all" | "tab";
+  cursor?: string;
+}
+
+export interface HostExtensionSearchRunContext<
+  THostApi,
+> extends HostExtensionSearchContext<THostApi> {
+  id: string;
+}
+
+export interface HostExtensionSearchProvider<THostApi> {
+  query?(context: HostExtensionSearchQueryContext<THostApi>): Promise<unknown> | unknown;
+  run(context: HostExtensionSearchRunContext<THostApi>): Promise<void> | void;
+}
+
+interface ExtensionSearchRequest<THostApi> {
+  extensionId: string;
+  contributionId: string;
+  path: readonly string[];
+  workspaceRoot: string;
+  host: THostApi;
+  logger?: Pick<Console, "error" | "log">;
+}
+
+export interface QueryExtensionSearchRequest<THostApi> extends ExtensionSearchRequest<THostApi> {
+  signal: AbortSignal;
+  query: string;
+  scope: "all" | "tab";
+  cursor?: string;
+}
+
+export interface RunExtensionSearchItemRequest<THostApi> extends ExtensionSearchRequest<THostApi> {
+  id: string;
+}
+
 export interface HostExtensionWebViewEvent {
   extensionId: string;
   contributionId: string;
@@ -689,6 +771,8 @@ export interface HostActivatedExtension {
     request: HostExtensionOpenLinkContext<THostApi>,
   ): Promise<boolean> | boolean;
   actions?: Record<string, HostExtensionActionHandler<unknown>>;
+  /** Keyed by `contributes.ui.search[].id`. */
+  search?: Record<string, HostExtensionSearchProvider<unknown>>;
   onWebViewEvent?(event: HostExtensionWebViewEvent): Promise<void> | void;
   onTabRequest?<THostApi>(
     request: HostExtensionPageRequestContext<THostApi>,
@@ -812,6 +896,10 @@ export interface HostExtensionManager {
   setEnabled(id: string, enabled: boolean): Promise<void>;
   run<THostApi>(request: RunExtensionRequest<THostApi>): Promise<void>;
   invokePageRequest<THostApi>(request: InvokeExtensionPageRequest<THostApi>): Promise<unknown>;
+  querySearch<THostApi>(
+    request: QueryExtensionSearchRequest<THostApi>,
+  ): Promise<SpiritSearchResult>;
+  runSearchItem<THostApi>(request: RunExtensionSearchItemRequest<THostApi>): Promise<void>;
   /** Activates the extension and creates one instance of an extension-hosted MCP server. */
   createMcpServer<THostApi>(
     request: CreateExtensionMcpServerRequest<THostApi>,
