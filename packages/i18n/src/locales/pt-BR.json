@@ -11,6 +11,7 @@
     "close": "Fechar",
     "back": "Voltar",
     "new": "Novo",
+    "actions": "Ações",
     "search": "Pesquisar",
     "copy": "Copiar",
     "copied": "Copiado",
@@ -802,11 +803,10 @@
     "terminateConfirmDescription": "“{{label}}” ainda está em execução. Fechar a aba e encerrá-la?",
     "terminateConfirmAction": "Encerrar"
   },
-  "actionPalette": {
-    "title": "Paleta de comandos",
+  "actionPicker": {
     "description": "Pesquise e execute ações do workspace.",
-    "placeholder": "Pesquisar comandos",
-    "empty": "Nenhum comando correspondente",
+    "placeholder": "Pesquisar ações",
+    "empty": "Nenhuma ação correspondente",
     "group": {
       "thread": "Thread",
       "workspace": "Workspace",
@@ -820,7 +820,6 @@
   "composer": {
     "files": "Arquivos",
     "mentions": "Menções",
-    "actions": "Ações",
     "commandGroup": "Comandos",
     "addContext": "Adicionar contexto",
     "approvalDefault": "Aprovação padrão",

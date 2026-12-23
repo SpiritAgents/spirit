@@ -11,6 +11,7 @@
     "close": "Cerrar",
     "back": "Atrás",
     "new": "Nuevo",
+    "actions": "Acciones",
     "search": "Buscar",
     "copy": "Copiar",
     "copied": "Copiado",
@@ -802,11 +803,10 @@
     "terminateConfirmDescription": "«{{label}}» sigue en ejecución. ¿Cerrar la pestaña y terminarla?",
     "terminateConfirmAction": "Terminar"
   },
-  "actionPalette": {
-    "title": "Paleta de comandos",
+  "actionPicker": {
     "description": "Busca y ejecuta acciones del espacio de trabajo.",
-    "placeholder": "Buscar comandos",
-    "empty": "No hay comandos que coincidan",
+    "placeholder": "Buscar acciones",
+    "empty": "No hay acciones que coincidan",
     "group": {
       "thread": "Hilo",
       "workspace": "Espacio de trabajo",
@@ -820,7 +820,6 @@
   "composer": {
     "files": "Archivos",
     "mentions": "Menciones",
-    "actions": "Acciones",
     "commandGroup": "Comandos",
     "addContext": "Añadir contexto",
     "approvalDefault": "Aprobación por defecto",

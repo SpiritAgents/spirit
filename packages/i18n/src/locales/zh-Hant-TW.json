@@ -11,6 +11,7 @@
     "close": "關閉",
     "back": "返回",
     "new": "新建",
+    "actions": "動作",
     "search": "搜尋",
     "copy": "複製",
     "copied": "已複製",
@@ -802,11 +803,10 @@
     "terminateConfirmDescription": "「{{label}}」仍在執行。關閉分頁並終止它嗎？",
     "terminateConfirmAction": "終止"
   },
-  "actionPalette": {
-    "title": "命令面板",
+  "actionPicker": {
     "description": "搜尋並執行工作區動作。",
-    "placeholder": "搜尋命令",
-    "empty": "沒有相符的命令",
+    "placeholder": "搜尋動作",
+    "empty": "沒有相符的動作",
     "group": {
       "thread": "執行緒",
       "workspace": "工作區",
@@ -820,7 +820,6 @@
   "composer": {
     "files": "檔案",
     "mentions": "提及",
-    "actions": "動作",
     "commandGroup": "命令",
     "addContext": "附加上下文",
     "approvalDefault": "預設核准",

@@ -9,7 +9,7 @@ import { render } from "./test/render.js";
 it("links the command dialog to its title and description until it closes", async () => {
   const show = (open: boolean) =>
     render(
-      <CommandDialog open={open} title="Command Palette" description="Search commands">
+      <CommandDialog open={open} title="Actions" description="Search actions">
         <Command>
           <CommandInput placeholder="Search" />
         </Command>
@@ -21,9 +21,9 @@ it("links the command dialog to its title and description until it closes", asyn
   const title = document.getElementById(dialog.getAttribute("aria-labelledby")!)!;
   const description = document.getElementById(dialog.getAttribute("aria-describedby")!)!;
   expect(dialog.contains(title)).toBe(true);
-  expect(title.textContent).toBe("Command Palette");
+  expect(title.textContent).toBe("Actions");
   expect(dialog.contains(description)).toBe(true);
-  expect(description.textContent).toBe("Search commands");
+  expect(description.textContent).toBe("Search actions");
 
   await act(async () => {
     show(false);

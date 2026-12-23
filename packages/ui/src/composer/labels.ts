@@ -55,7 +55,7 @@ export function buildComposerLabels(t: LabelTranslator): ComposerLabels {
     addContext: t("composer.addContext"),
     files: t("composer.files"),
     mentions: t("composer.mentions"),
-    actions: t("composer.actions"),
+    actions: t("common.actions"),
     commandGroup: t("composer.commandGroup"),
     skills: t("settings.skills"),
     threads: t("composer.atReference.threads"),

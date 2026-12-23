@@ -11,6 +11,7 @@
     "close": "Закрыть",
     "back": "Назад",
     "new": "Новый",
+    "actions": "Действия",
     "search": "Поиск",
     "copy": "Копировать",
     "copied": "Скопировано",
@@ -812,11 +813,10 @@
     "terminateConfirmDescription": "«{{label}}» ещё выполняется. Закрыть вкладку и завершить её?",
     "terminateConfirmAction": "Завершить"
   },
-  "actionPalette": {
-    "title": "Палитра команд",
+  "actionPicker": {
     "description": "Поиск и выполнение действий рабочего пространства.",
-    "placeholder": "Поиск команд",
-    "empty": "Нет подходящих команд",
+    "placeholder": "Поиск действий",
+    "empty": "Нет подходящих действий",
     "group": {
       "thread": "Тред",
       "workspace": "Рабочая область",
@@ -830,7 +830,6 @@
   "composer": {
     "files": "Файлы",
     "mentions": "Упоминания",
-    "actions": "Действия",
     "commandGroup": "Команды",
     "addContext": "Добавить контекст",
     "approvalDefault": "Обычное подтверждение",

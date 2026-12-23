@@ -68,12 +68,12 @@ export function AppGlobalOverlays({
           <ActionPickerDialog
             open={actionPickerOpen}
             onOpenChange={composer.setActionPickerOpen}
-            onSelect={composer.runActionPaletteItem}
+            onSelect={composer.runActionPickerItem}
             onSavePatch={runtime.saveSettingsPatch}
             taskItems={runtime.taskMenuItems}
             onRunTask={(key) => void runTaskByKey(key)}
-            isItemDisabled={composer.isActionPaletteItemDisabled}
-            shouldIncludeItem={composer.filterActionPaletteItem}
+            isItemDisabled={composer.isActionPickerItemDisabled}
+            shouldIncludeItem={composer.filterActionPickerItem}
           />
         ) : null}
       </Suspense>

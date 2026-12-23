@@ -86,11 +86,11 @@ export const DESKTOP_FILES_EXPLORER_TOOLBAR_ICON_BTN = cn(
   "text-muted-foreground hover:text-muted-foreground focus-visible:text-muted-foreground aria-expanded:text-muted-foreground aria-pressed:text-muted-foreground",
 );
 
-export const DESKTOP_COMMAND_PALETTE_ITEM_TONE = "opacity-70 dark:opacity-90";
+export const DESKTOP_PICKER_ITEM_TONE = "opacity-70 dark:opacity-90";
 
-export const DESKTOP_COMMAND_PALETTE_ITEM_FOREGROUND = cn(
+export const DESKTOP_PICKER_ITEM_FOREGROUND = cn(
   "text-popover-foreground",
-  DESKTOP_COMMAND_PALETTE_ITEM_TONE,
+  DESKTOP_PICKER_ITEM_TONE,
   DESKTOP_SUGGESTION_ITEM_PRIMARY,
 );
 

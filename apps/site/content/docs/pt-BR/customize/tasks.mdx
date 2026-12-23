@@ -1,13 +1,13 @@
 ---
 title: Tarefas
-description: Execute tarefas do workspace a partir da paleta de comandos,
+description: Execute tarefas do workspace a partir do menu Ações,
   declaradas em {{product.workspaceDataFolderName}}/tasks.json ou importadas de
   .vscode/tasks.json.
 ---
 
 <Callout type="info">Somente no Desktop.</Callout>
 
-As tarefas executam comandos predefinidos do workspace a partir da paleta de comandos do {{product.name|mdx}} Desktop: abra a paleta (`Mod+Shift+P`), escolha **Workspace → Executar tarefa** e depois escolha uma tarefa na lista do segundo nível. A tarefa é executada em uma aba de terminal no painel de ferramentas à direita. O grupo **Workspace** aparece na paleta somente quando existe pelo menos uma tarefa válida.
+As tarefas executam comandos predefinidos do workspace a partir do menu Ações do {{product.name|mdx}} Desktop: abra o menu (`Mod+Shift+P`), escolha **Workspace → Executar tarefa** e depois escolha uma tarefa na lista do segundo nível. A tarefa é executada em uma aba de terminal no painel de ferramentas à direita. O grupo **Workspace** aparece no menu somente quando existe pelo menos uma tarefa válida.
 
 As tarefas do {{product.name|mdx}} formam um sistema próprio, diferente das tarefas do VS Code. Elas leem um formato {{product.name|mdx}} em JSON estrito e, como importação de compatibilidade, o `tasks.json` do VS Code — com um subconjunto claramente definido dos campos do VS Code. Uma tarefa que não pode ser executada exatamente como configurada fica totalmente oculta em vez de ser executada semiconfigurada; veja [Por que uma tarefa fica oculta](#por-que-uma-tarefa-fica-oculta).
 
@@ -23,9 +23,9 @@ Três fontes são lidas, da prioridade mais alta para a mais baixa:
 
 Somente a raiz do workspace é varrida — diretórios aninhados não são. `<data dir>` é o diretório de dados do {{product.name|mdx}} (por exemplo, `~/{{product.stable.userDataFolderName}}` no macOS). Um arquivo ausente, ilegível, com JSON inválido ou com o marcador errado não contribui nenhuma tarefa.
 
-O Desktop observa esses três caminhos candidatos (ou o diretório ancestral existente mais próximo até que um arquivo seja criado), faz debounce de rajadas e atualiza a lista da paleta automaticamente quando qualquer um deles muda.
+O Desktop observa esses três caminhos candidatos (ou o diretório ancestral existente mais próximo até que um arquivo seja criado), faz debounce de rajadas e atualiza a lista de tarefas automaticamente quando qualquer um deles muda.
 
-As três fontes são mescladas em um único namespace. Quando várias fontes definem o mesmo `label`, a fonte de maior prioridade vence — tanto para a lista da paleta quanto para as referências de `dependsOn`.
+As três fontes são mescladas em um único namespace. Quando várias fontes definem o mesmo `label`, a fonte de maior prioridade vence — tanto para a lista de tarefas quanto para as referências de `dependsOn`.
 
 O `.vscode/tasks.json` é analisado com tolerância, porque arquivos do mundo real são JSONC: comentários `//` e `/* */` e vírgulas finais são aceitos. Os arquivos próprios do {{product.name|mdx}} são JSON estrito — um comentário torna o arquivo inválido.
 
@@ -66,10 +66,10 @@ Comportamento por campo, avaliado após a mesclagem: padrões no nível do arqui
 | `promptOnClose`                                | Suportado     | Fechar a aba enquanto o processo está ativo pede confirmação                                                                                                                                                                                |
 | `dependsOn`                                    | Suportado     | Uma string de label ou uma matriz de strings de label. A forma de objeto (`{ "type": … }`, `{ "task": … }`) oculta a tarefa                                                                                                                 |
 | `dependsOrder`                                 | Suportado     | `parallel` (padrão) ou `sequence`                                                                                                                                                                                                           |
-| `detail`                                       | Suportado     | Mostrado ao lado do label na lista da paleta                                                                                                                                                                                                |
+| `detail`                                       | Suportado     | Mostrado ao lado do label na lista de tarefas                                                                                                                                                                                                |
 | `icon.id`                                      | Suportado     | Ícone do menu: {{product.name|mdx}} Icons primeiro, depois Lucide, com um glifo de terminal como fallback |
 | `icon.color`                                   | Ignorado      | Puramente apresentacional                                                                                                                                                                                                                   |
-| `hide`                                         | Suportado     | Oculta da lista da paleta, mas ainda resolvível — a tarefa pode ser executada como dependência de `dependsOn`                                                                                                                               |
+| `hide`                                         | Suportado     | Oculta da lista de tarefas, mas ainda resolvível — a tarefa pode ser executada como dependência de `dependsOn`                                                                                                                               |
 
 ### Opções de execução
 
@@ -115,7 +115,7 @@ A varredura cobre `command`, `args`, `options.cwd`, valores de `options.env` e `
 
 ## Por que uma tarefa fica oculta
 
-Uma tarefa que não pode ser executada exatamente como configurada fica totalmente oculta em vez de ser executada semiconfigurada. A tarefa desaparece da paleta; o motivo é registrado com um id de regra estável.
+Uma tarefa que não pode ser executada exatamente como configurada fica totalmente oculta em vez de ser executada semiconfigurada. A tarefa desaparece do menu; o motivo é registrado com um id de regra estável.
 
 | Regra                        | Motivo                                                                                            |
 | ---------------------------- | ------------------------------------------------------------------------------------------------- |
@@ -137,7 +137,7 @@ A linha de log tem o formato `[desktop-host][tasks] hidden <file>#<label> rule=<
 
 ## Executando tarefas
 
-As tarefas iniciam com um clique explícito na paleta; somente em espaços de trabalho confiáveis, uma tarefa com `runOn: "folderOpen"` também é executada automaticamente ao abrir a pasta. Nada é executado ao salvar um arquivo ou em qualquer outro evento. `worktreeCreated` continua sem suporte.
+As tarefas iniciam com um clique explícito no menu; somente em espaços de trabalho confiáveis, uma tarefa com `runOn: "folderOpen"` também é executada automaticamente ao abrir a pasta. Nada é executado ao salvar um arquivo ou em qualquer outro evento. `worktreeCreated` continua sem suporte.
 
 - **Dependências** — os labels de `dependsOn` são resolvidos no namespace mesclado. Com `dependsOrder: "parallel"` (padrão), todas as dependências iniciam juntas, cada uma em seu próprio terminal com sua própria apresentação, e a tarefa principal só inicia depois que todas as dependências terminaram; se alguma dependência sair com código diferente de zero, a tarefa principal não é executada — a mesma semântica de falha do VS Code. Com `"sequence"`, as dependências são executadas uma por vez em ordem, e a primeira saída diferente de zero aborta a cadeia antes de a tarefa principal iniciar. Uma dependência que já está em execução é aguardada, não reiniciada.
 - **Limite de instâncias** — `runOptions.instanceLimit` tem padrão `1`. Iniciar outra instância além do limite lista as instâncias em execução com seus tempos decorridos; selecione uma (a primeira vem pré-selecionada) e escolha **Substituir** para encerrá-la e iniciar a nova execução, ou **Cancelar**. Não há opção de exceder o limite configurado.
@@ -150,7 +150,7 @@ As tarefas iniciam com um clique explícito na paleta; somente em espaços de tr
 - **Preservar nome do terminal** — `presentation.preserveTerminalName` mantém o label da tarefa como título da aba; caso contrário, o título do processo em execução o substitui.
 - **Segundo plano** — `isBackground: true` marca a tarefa como sem fim; sua saída conta como encerramento pelo usuário, nunca como falha (sem reveal de falha).
 - **Confirmação de fechamento** — `promptOnClose: true` pede confirmação quando você fecha uma aba cujo processo ainda está ativo; confirmar encerra o processo.
-- **Tarefas ocultas** — tarefas com `hide: true` nunca aparecem na paleta, mas ainda podem ser executadas como dependências de `dependsOn`.
+- **Tarefas ocultas** — tarefas com `hide: true` nunca aparecem no menu, mas ainda podem ser executadas como dependências de `dependsOn`.
 
 ## Exemplo
 

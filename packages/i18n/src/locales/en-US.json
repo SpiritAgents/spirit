@@ -11,6 +11,7 @@
     "close": "Close",
     "back": "Back",
     "new": "New",
+    "actions": "Actions",
     "search": "Search",
     "copy": "Copy",
     "copied": "Copied",
@@ -802,11 +803,10 @@
     "terminateConfirmDescription": "“{{label}}” is still running. Close the tab and terminate it?",
     "terminateConfirmAction": "Terminate"
   },
-  "actionPalette": {
-    "title": "Command Palette",
+  "actionPicker": {
     "description": "Search and run workspace actions.",
-    "placeholder": "Search commands",
-    "empty": "No matching commands",
+    "placeholder": "Search actions",
+    "empty": "No matching actions",
     "group": {
       "thread": "Thread",
       "workspace": "Workspace",
@@ -820,7 +820,6 @@
   "composer": {
     "files": "Files",
     "mentions": "Mentions",
-    "actions": "Actions",
     "commandGroup": "Commands",
     "addContext": "Add Context",
     "approvalDefault": "Default Approval",

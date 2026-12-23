@@ -11,6 +11,7 @@
     "close": "Schließen",
     "back": "Zurück",
     "new": "Neu",
+    "actions": "Aktionen",
     "search": "Suchen",
     "copy": "Kopieren",
     "copied": "Kopiert",
@@ -802,11 +803,10 @@
     "terminateConfirmDescription": "„{{label}}“ läuft noch. Tab schließen und beenden?",
     "terminateConfirmAction": "Beenden"
   },
-  "actionPalette": {
-    "title": "Befehlspalette",
+  "actionPicker": {
     "description": "Suchen und Ausführen von Workspace-Aktionen.",
-    "placeholder": "Befehle suchen",
-    "empty": "Keine passenden Befehle",
+    "placeholder": "Aktionen suchen",
+    "empty": "Keine passenden Aktionen",
     "group": {
       "thread": "Thread",
       "workspace": "Arbeitsbereich",
@@ -820,7 +820,6 @@
   "composer": {
     "files": "Dateien",
     "mentions": "Erwähnungen",
-    "actions": "Aktionen",
     "commandGroup": "Befehle",
     "addContext": "Kontext hinzufügen",
     "approvalDefault": "Standardgenehmigung",

@@ -1,13 +1,13 @@
 ---
 title: Tasks
-description: Führen Sie Arbeitsbereichs-Tasks aus der Befehlspalette aus,
+description: Führen Sie Arbeitsbereichs-Tasks aus dem Menü „Aktionen“ aus,
   deklariert in {{product.workspaceDataFolderName}}/tasks.json oder importiert
   aus .vscode/tasks.json.
 ---
 
 <Callout type="info">Nur Desktop.</Callout>
 
-Tasks führen vordefinierte Arbeitsbereichsbefehle aus der Befehlspalette von {{product.name|mdx}} Desktop aus: Öffnen Sie die Palette (`Mod+Shift+P`), wählen Sie **Arbeitsbereich → Task ausführen** und dann einen Task aus der Liste auf der zweiten Ebene. Der Task läuft in einem Terminal-Tab im rechten Werkzeugbereich. Die Gruppe **Arbeitsbereich** erscheint in der Palette nur, wenn mindestens ein gültiger Task existiert.
+Tasks führen vordefinierte Arbeitsbereichsbefehle aus dem Menü „Aktionen“ von {{product.name|mdx}} Desktop aus: Öffnen Sie das Menü (`Mod+Shift+P`), wählen Sie **Arbeitsbereich → Task ausführen** und dann einen Task aus der Liste auf der zweiten Ebene. Der Task läuft in einem Terminal-Tab im rechten Werkzeugbereich. Die Gruppe **Arbeitsbereich** erscheint in dem Menü nur, wenn mindestens ein gültiger Task existiert.
 
 {{product.name|mdx}} Tasks ist ein eigenes System, nicht VS Code Tasks. Es liest ein striktes JSON-Format von {{product.name|mdx}} und — als Kompatibilitätsimport — VS Codes `tasks.json`, mit einer klar definierten Teilmenge der VS-Code-Felder. Ein Task, der nicht exakt wie konfiguriert laufen kann, wird vollständig ausgeblendet, statt halb konfiguriert zu laufen; siehe [Warum ein Task ausgeblendet wird](#warum-ein-task-ausgeblendet-wird).
 
@@ -23,9 +23,9 @@ Drei Quellen werden gelesen, höchste Priorität zuerst:
 
 Nur das Stammverzeichnis des Arbeitsbereichs wird durchsucht — verschachtelte Verzeichnisse nicht. `<data dir>` ist das {{product.name|mdx}}-Datenverzeichnis (zum Beispiel `~/{{product.stable.userDataFolderName}}` unter macOS). Eine Datei, die fehlt, unlesbar ist, ungültiges JSON enthält oder die falsche Markierung trägt, liefert keine Tasks.
 
-Desktop überwacht diese drei Kandidatenpfade (oder ihr nächstes existierendes übergeordnetes Verzeichnis, bis eine Datei erstellt wird), entprellt Änderungsserien und aktualisiert die Palettenliste automatisch, wenn sich eine davon ändert.
+Desktop überwacht diese drei Kandidatenpfade (oder ihr nächstes existierendes übergeordnetes Verzeichnis, bis eine Datei erstellt wird), entprellt Änderungsserien und aktualisiert die Taskliste automatisch, wenn sich eine davon ändert.
 
-Alle drei Quellen verschmelzen in einem Namespace. Definieren mehrere Quellen dasselbe `label`, gewinnt die Quelle mit der höchsten Priorität — sowohl für die Palettenliste als auch für `dependsOn`-Verweise.
+Alle drei Quellen verschmelzen in einem Namespace. Definieren mehrere Quellen dasselbe `label`, gewinnt die Quelle mit der höchsten Priorität — sowohl für die Taskliste als auch für `dependsOn`-Verweise.
 
 `.vscode/tasks.json` wird tolerant geparst, weil Dateien in der Praxis JSONC sind: `//`- und `/* */`-Kommentare sowie abschließende Kommas werden akzeptiert. Spirits eigene Dateien sind striktes JSON — ein Kommentar macht die Datei ungültig.
 
@@ -66,10 +66,10 @@ Verhalten pro Feld, ausgewertet nach dem Zusammenführen: Standardwerte auf Date
 | `promptOnClose`                          | Unterstützt  | Das Schließen des Tabs bei laufendem Prozess fragt nach einer Bestätigung                                                                                                                                                                                          |
 | `dependsOn`                              | Unterstützt  | Ein Label-String oder ein Array von Label-Strings. Die Objektform (`{ "type": … }`, `{ "task": … }`) blendet den Task aus                                                                                                                                          |
 | `dependsOrder`                           | Unterstützt  | `parallel` (Standard) oder `sequence`                                                                                                                                                                                                                              |
-| `detail`                                 | Unterstützt  | Wird neben dem Label in der Palettenliste angezeigt                                                                                                                                                                                                                |
+| `detail`                                 | Unterstützt  | Wird neben dem Label in der Taskliste angezeigt                                                                                                                                                                                                                |
 | `icon.id`                                | Unterstützt  | Menüsymbol: zuerst {{product.name|mdx}} Icons, dann Lucide, mit einem Terminalsymbol als Fallback |
 | `icon.color`                             | Ignoriert    | Rein darstellerisch                                                                                                                                                                                                                                                |
-| `hide`                                   | Unterstützt  | Aus der Palettenliste ausgeblendet, aber weiterhin auflösbar — der Task kann als `dependsOn`-Abhängigkeit laufen                                                                                                                                                   |
+| `hide`                                   | Unterstützt  | Aus der Taskliste ausgeblendet, aber weiterhin auflösbar — der Task kann als `dependsOn`-Abhängigkeit laufen                                                                                                                                                   |
 
 ### Ausführungsoptionen
 
@@ -115,7 +115,7 @@ Die Prüfung deckt `command`, `args`, `options.cwd`, `options.env`-Werte und `op
 
 ## Warum ein Task ausgeblendet wird
 
-Ein Task, der nicht exakt wie konfiguriert laufen kann, wird vollständig ausgeblendet, statt halb konfiguriert zu laufen. Der Task verschwindet aus der Palette; der Grund wird mit einer stabilen Regel-ID aufgezeichnet.
+Ein Task, der nicht exakt wie konfiguriert laufen kann, wird vollständig ausgeblendet, statt halb konfiguriert zu laufen. Der Task verschwindet aus dem Menü; der Grund wird mit einer stabilen Regel-ID aufgezeichnet.
 
 | Regel                        | Begründung                                                                                                    |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------- |
@@ -137,7 +137,7 @@ Die Logzeile hat die Form `[desktop-host][tasks] hidden <file>#<label> rule=<id>
 
 ## Tasks ausführen
 
-Tasks starten durch einen expliziten Klick in der Palette; nur in vertrauenswürdigen Workspaces laufen Tasks mit `runOn: "folderOpen"` zusätzlich automatisch beim Öffnen des Ordners. Beim Speichern einer Datei oder bei einem anderen Ereignis läuft nie etwas. `worktreeCreated` wird weiterhin nicht unterstützt.
+Tasks starten durch einen expliziten Klick in dem Menü; nur in vertrauenswürdigen Workspaces laufen Tasks mit `runOn: "folderOpen"` zusätzlich automatisch beim Öffnen des Ordners. Beim Speichern einer Datei oder bei einem anderen Ereignis läuft nie etwas. `worktreeCreated` wird weiterhin nicht unterstützt.
 
 - **Abhängigkeiten** — `dependsOn`-Labels werden im zusammengeführten Namespace aufgelöst. Mit `dependsOrder: "parallel"` (Standard) starten alle Abhängigkeiten gemeinsam, jede in ihrem eigenen Terminal mit eigener Darstellung, und der Haupttask startet erst, nachdem jede Abhängigkeit beendet wurde; endet eine Abhängigkeit mit einem Exit-Code ungleich null, läuft der Haupttask nicht — dieselbe Fehlersemantik wie VS Code. Mit `"sequence"` laufen die Abhängigkeiten einzeln der Reihe nach, und der erste Exit-Code ungleich null bricht die Kette ab, bevor der Haupttask startet. Eine bereits laufende Abhängigkeit wird abgewartet, nicht neu gestartet.
 - **Instanzlimit** — `runOptions.instanceLimit` ist standardmäßig `1`. Das Starten einer weiteren Instanz über das Limit hinaus listet die laufenden Instanzen mit ihrer Laufzeit auf; wähle eine aus (die erste ist vorausgewählt) und wähle **Ersetzen**, um sie zu beenden und den neuen Lauf zu starten, oder **Abbrechen**. Es gibt keine Option, das konfigurierte Limit zu überschreiten.
@@ -150,7 +150,7 @@ Tasks starten durch einen expliziten Klick in der Palette; nur in vertrauenswür
 - **Terminalname beibehalten** — `presentation.preserveTerminalName` behält das Task-Label als Tab-Titel; sonst ersetzt der Titel des laufenden Prozesses ihn.
 - **Hintergrund** — `isBackground: true` markiert den Task als nie endend; sein Beenden gilt als Benutzerabbruch, nie als Fehlschlag (kein Fehler-Reveal).
 - **Schließbestätigung** — `promptOnClose: true` fragt nach einer Bestätigung, wenn Sie einen Tab schließen, dessen Prozess noch läuft; das Bestätigen beendet den Prozess.
-- **Ausgeblendete Tasks** — Tasks mit `hide: true` erscheinen nie in der Palette, können aber weiterhin als `dependsOn`-Abhängigkeiten laufen.
+- **Ausgeblendete Tasks** — Tasks mit `hide: true` erscheinen nie in dem Menü, können aber weiterhin als `dependsOn`-Abhängigkeiten laufen.
 
 ## Beispiel
 

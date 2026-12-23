@@ -1,12 +1,12 @@
 ---
 title: 任务
-description: 从命令面板运行工作区任务：在 {{product.workspaceDataFolderName}}/tasks.json
+description: 从动作菜单运行工作区任务：在 {{product.workspaceDataFolderName}}/tasks.json
   中声明，或从 .vscode/tasks.json 导入。
 ---
 
 <Callout type="info">仅 Desktop。</Callout>
 
-任务可以从 {{product.name|mdx}} Desktop 命令面板运行预定义的工作区命令：打开命令面板（`Mod+Shift+P`），选择 **工作区 → 运行任务**，再从二级列表中选择一项任务。任务会在右侧工具面板的终端标签页里运行。只有至少存在一项有效任务时，命令面板才会出现 **工作区** 分组。
+在 {{product.name|mdx}} Desktop 中按 `Mod+Shift+P` 打开动作菜单，选择 **工作区 → 运行任务**，再从列表中选择任务。任务命令会在右侧工具面板的终端标签页里运行。只有工作区中存在有效任务时，菜单才会显示 **工作区** 分组。
 
 {{product.name|mdx}} 任务是自己的一套系统，不是 VS Code Tasks。它读取严格 JSON 的 {{product.name|mdx}} 格式，并作为兼容导入读取 VS Code 的 `tasks.json`——只支持明确定义的 VS Code 字段子集。无法严格按配置运行的任务会被整个隐藏，而不是半配置运行；见[任务为什么被隐藏](#任务为什么被隐藏)。
 
@@ -22,9 +22,9 @@ description: 从命令面板运行工作区任务：在 {{product.workspaceDataF
 
 只扫描工作区根目录，不扫描嵌套目录。`<data dir>` 是 {{product.name|mdx}} 数据目录（例如 macOS 上的 `~/{{product.stable.userDataFolderName}}`）。文件缺失、不可读、不是合法 JSON 或标记不对时，不提供任何任务。
 
-Desktop 会监听这三个候选路径（在文件创建前监听其最近的已存在上级目录），对突发变更做防抖处理，并在任一文件变化时自动刷新命令面板列表。
+Desktop 会监听这三个候选路径（在文件创建前监听其最近的已存在上级目录），对突发变更做防抖处理，并在任一文件变化时自动刷新任务列表。
 
-三个来源合并进同一个命名空间。多个来源定义了相同 `label` 时，优先级最高的来源胜出——对命令面板列表和 `dependsOn` 引用都一样。
+三个来源合并进同一个命名空间。多个来源定义了相同 `label` 时，优先级最高的来源胜出——对任务列表和 `dependsOn` 引用都一样。
 
 `.vscode/tasks.json` 采用宽松解析，因为真实文件是 JSONC：接受 `//` 和 `/* */` 注释以及尾随逗号。{{product.name|mdx}} 自己的文件是严格 JSON——有注释就算非法。
 
@@ -65,10 +65,10 @@ Desktop 会监听这三个候选路径（在文件创建前监听其最近的已
 | `promptOnClose`                       | 支持 | 进程还活着时关闭标签页会要求确认                                                                                                                                                    |
 | `dependsOn`                           | 支持 | 一个 label 字符串，或 label 字符串数组。对象形式（`{ "type": … }`、`{ "task": … }`）会隐藏该任务                                                                                    |
 | `dependsOrder`                        | 支持 | `parallel`（默认）或 `sequence`                                                                                                                                                     |
-| `detail`                              | 支持 | 在命令面板列表中显示在 label 旁边                                                                                                                                                   |
+| `detail`                              | 支持 | 在任务列表中显示在 label 旁边                                                                                                                                                   |
 | `icon.id`                             | 支持 | 菜单图标：先找 {{product.name|mdx}} Icons，再找 Lucide，找不到就用终端字形兜底 |
 | `icon.color`                          | 忽略 | 纯展示用途                                                                                                                                                                          |
-| `hide`                                | 支持 | 从命令面板列表隐藏，但仍可解析——该任务可以作为 `dependsOn` 依赖运行                                                                                                                 |
+| `hide`                                | 支持 | 从任务列表隐藏，但仍可解析——该任务可以作为 `dependsOn` 依赖运行                                                                                                                 |
 
 ### 运行选项
 
@@ -114,7 +114,7 @@ Desktop 会监听这三个候选路径（在文件创建前监听其最近的已
 
 ## 任务为什么被隐藏
 
-无法严格按配置运行的任务会被整个隐藏，而不是半配置运行。任务从命令面板消失；原因以稳定的规则 id 记录。
+无法严格按配置运行的任务会被整个隐藏，而不是半配置运行。任务从动作菜单消失；原因以稳定的规则 id 记录。
 
 | 规则                         | 原因                                                         |
 | ---------------------------- | ------------------------------------------------------------ |
@@ -136,7 +136,7 @@ SPIRIT_DESKTOP_TASKS_DEBUG=1
 
 ## 运行任务
 
-任务可由命令面板里的明确点击启动；在受信任的工作区中，设置 `runOn: "folderOpen"` 的任务还会在打开文件夹时自动运行。保存文件或任何其他事件都不会运行任务。`worktreeCreated` 仍不受支持。
+任务可由动作菜单里的明确点击启动；在受信任的工作区中，设置 `runOn: "folderOpen"` 的任务还会在打开文件夹时自动运行。保存文件或任何其他事件都不会运行任务。`worktreeCreated` 仍不受支持。
 
 - **依赖** — `dependsOn` label 在合并后的命名空间里解析。`dependsOrder: "parallel"`（默认）时所有依赖一起启动，各自在自己的终端里、用各自的展示配置，主任务要等所有依赖都退出后才启动；任一依赖非零退出，主任务不运行——与 VS Code 相同的失败语义。`"sequence"` 时依赖按顺序逐个运行，第一个非零退出即在主任务启动前中止整条链。已经在运行的依赖会被等待，而不是重启。
 - **实例限制** — `runOptions.instanceLimit` 默认为 `1`。超过限制再启动实例时，会列出正在运行的实例及其已运行时长；选择一个（默认选中第一个）后点击**替换**终止该实例并启动新实例，或点击**取消**。无法超出已配置的限制。
@@ -149,7 +149,7 @@ SPIRIT_DESKTOP_TASKS_DEBUG=1
 - **保留终端名** — `presentation.preserveTerminalName` 让标签页标题保持为任务 label；否则会被运行中进程的标题替换。
 - **后台** — `isBackground: true` 把任务标记为永不结束；它的退出视为用户终止，永远不算失败（不做失败展开）。
 - **关闭确认** — `promptOnClose: true` 时，关闭进程还活着的标签页会要求确认；确认即终止进程。
-- **隐藏任务** — `hide: true` 的任务从不出现在命令面板，但仍可作为 `dependsOn` 依赖运行。
+- **隐藏任务** — `hide: true` 的任务从不出现在动作菜单，但仍可作为 `dependsOn` 依赖运行。
 
 ## 示例
 

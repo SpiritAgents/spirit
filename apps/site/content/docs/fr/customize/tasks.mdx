@@ -1,13 +1,13 @@
 ---
 title: Tâches
-description: Exécutez des tâches d'espace de travail depuis la palette de
-  commandes, déclarées dans {{product.workspaceDataFolderName}}/tasks.json ou
+description: Exécutez des tâches d'espace de travail depuis le menu
+  Actions, déclarées dans {{product.workspaceDataFolderName}}/tasks.json ou
   importées depuis .vscode/tasks.json.
 ---
 
 <Callout type="info">Desktop uniquement.</Callout>
 
-Les tâches exécutent des commandes d'espace de travail prédéfinies depuis la palette de commandes de {{product.name|mdx}} Desktop : ouvrez la palette (`Mod+Shift+P`), choisissez **Espace de travail → Exécuter une tâche**, puis choisissez une tâche dans la liste de second niveau. La tâche s'exécute dans un onglet de terminal du panneau d'outils à droite. Le groupe **Espace de travail** n'apparaît dans la palette que lorsqu'au moins une tâche valide existe.
+Les tâches exécutent des commandes d'espace de travail prédéfinies depuis le menu Actions de {{product.name|mdx}} Desktop : ouvrez le menu (`Mod+Shift+P`), choisissez **Espace de travail → Exécuter une tâche**, puis choisissez une tâche dans la liste de second niveau. La tâche s'exécute dans un onglet de terminal du panneau d'outils à droite. Le groupe **Espace de travail** n'apparaît dans le menu que lorsqu'au moins une tâche valide existe.
 
 Les tâches {{product.name|mdx}} forment un système à part entière, distinct des tâches VS Code. {{product.name|mdx}} lit un format {{product.name|mdx}} en JSON strict et, à titre d'import de compatibilité, le `tasks.json` de VS Code — avec un sous-ensemble clairement défini des champs de VS Code. Une tâche qui ne peut pas s'exécuter exactement comme configurée est entièrement masquée plutôt qu'exécutée à moitié configurée ; voir [Pourquoi une tâche est masquée](#why-a-task-is-hidden).
 
@@ -23,9 +23,9 @@ Trois sources sont lues, de la priorité la plus haute à la plus basse :
 
 Seule la racine de l'espace de travail est analysée — les sous-répertoires ne le sont pas. `<data dir>` est le répertoire de données {{product.name|mdx}} (par exemple `~/{{product.stable.userDataFolderName}}` sur macOS). Un fichier absent, illisible, en JSON invalide ou portant le mauvais marqueur ne fournit aucune tâche.
 
-Desktop surveille ces trois chemins candidats (ou leur répertoire ancêtre existant le plus proche jusqu'à ce qu'un fichier soit créé), temporise les rafales d'événements et rafraîchit automatiquement la liste de la palette dès que l'un d'eux change.
+Desktop surveille ces trois chemins candidats (ou leur répertoire ancêtre existant le plus proche jusqu'à ce qu'un fichier soit créé), temporise les rafales d'événements et rafraîchit automatiquement la liste des tâches dès que l'un d'eux change.
 
-Les trois sources fusionnent dans un seul espace de noms. Lorsque plusieurs sources définissent le même `label`, la source de plus haute priorité l'emporte — aussi bien pour la liste de la palette que pour les références `dependsOn`.
+Les trois sources fusionnent dans un seul espace de noms. Lorsque plusieurs sources définissent le même `label`, la source de plus haute priorité l'emporte — aussi bien pour la liste des tâches que pour les références `dependsOn`.
 
 `.vscode/tasks.json` est analysé avec tolérance, car les fichiers réels sont en JSONC : les commentaires `//` et `/* */` ainsi que les virgules traînantes sont acceptés. Les fichiers propres à {{product.name|mdx}} sont en JSON strict — un commentaire rend le fichier invalide.
 
@@ -66,10 +66,10 @@ Comportement par champ, évalué après fusion : valeurs par défaut au niveau d
 | `promptOnClose`                              | Pris en charge | Fermer l'onglet alors que le processus est encore actif demande une confirmation                                                                                                                                                                                         |
 | `dependsOn`                                  | Pris en charge | Une chaîne de label, ou un tableau de chaînes de labels. La forme objet (`{ "type": … }`, `{ "task": … }`) masque la tâche                                                                                                                                               |
 | `dependsOrder`                               | Pris en charge | `parallel` (par défaut) ou `sequence`                                                                                                                                                                                                                                    |
-| `detail`                                     | Pris en charge | Affiché à côté du label dans la liste de la palette                                                                                                                                                                                                                      |
+| `detail`                                     | Pris en charge | Affiché à côté du label dans la liste des tâches                                                                                                                                                                                                                      |
 | `icon.id`                                    | Pris en charge | Icône de menu : {{product.name|mdx}} Icons d'abord, puis Lucide, avec un glyphe de terminal en repli |
 | `icon.color`                                 | Ignoré         | Purement présentationnel                                                                                                                                                                                                                                                 |
-| `hide`                                       | Pris en charge | Masquée dans la liste de la palette mais toujours résolvable — la tâche peut s'exécuter comme dépendance `dependsOn`                                                                                                                                                     |
+| `hide`                                       | Pris en charge | Masquée dans la liste des tâches mais toujours résolvable — la tâche peut s'exécuter comme dépendance `dependsOn`                                                                                                                                                     |
 
 ### Options d'exécution
 
@@ -115,7 +115,7 @@ L'analyse couvre `command`, `args`, `options.cwd`, les valeurs de `options.env` 
 
 ## Pourquoi une tâche est masquée
 
-Une tâche qui ne peut pas s'exécuter exactement comme configurée est entièrement masquée plutôt qu'exécutée à moitié configurée. La tâche disparaît de la palette ; la raison est enregistrée avec un identifiant de règle stable.
+Une tâche qui ne peut pas s'exécuter exactement comme configurée est entièrement masquée plutôt qu'exécutée à moitié configurée. La tâche disparaît du menu ; la raison est enregistrée avec un identifiant de règle stable.
 
 | Règle                        | Motif                                                                                                               |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------- |
@@ -137,7 +137,7 @@ La ligne de journal a la forme `[desktop-host][tasks] hidden <file>#<label> rule
 
 ## Exécution des tâches
 
-Les tâches démarrent sur un clic explicite dans la palette ; uniquement dans les espaces de travail approuvés, une tâche avec `runOn: "folderOpen"` s'exécute aussi automatiquement à l'ouverture du dossier. Rien ne s'exécute jamais à l'enregistrement d'un fichier ou sur un autre événement. `worktreeCreated` n'est toujours pas pris en charge.
+Les tâches démarrent sur un clic explicite dans le menu ; uniquement dans les espaces de travail approuvés, une tâche avec `runOn: "folderOpen"` s'exécute aussi automatiquement à l'ouverture du dossier. Rien ne s'exécute jamais à l'enregistrement d'un fichier ou sur un autre événement. `worktreeCreated` n'est toujours pas pris en charge.
 
 - **Dépendances** — les labels de `dependsOn` se résolvent dans l'espace de noms fusionné. Avec `dependsOrder: "parallel"` (par défaut), toutes les dépendances démarrent ensemble, chacune dans son propre terminal avec sa propre présentation, et la tâche principale ne démarre qu'une fois que chaque dépendance s'est terminée ; si une dépendance sort avec un code non nul, la tâche principale ne s'exécute pas — la même sémantique d'échec que VS Code. Avec `"sequence"`, les dépendances s'exécutent une par une dans l'ordre et la première sortie non nulle interrompt la chaîne avant le démarrage de la tâche principale. Une dépendance déjà en cours d'exécution est attendue, pas relancée.
 - **Limite d'instances** — `runOptions.instanceLimit` vaut `1` par défaut. Démarrer une instance de plus au-delà de la limite liste les instances en cours avec leur temps écoulé ; sélectionnez-en une (la première est présélectionnée) puis choisissez **Remplacer** pour la terminer et démarrer la nouvelle exécution, ou **Annuler**. Il n'est pas possible de dépasser la limite configurée.
@@ -150,7 +150,7 @@ Les tâches démarrent sur un clic explicite dans la palette ; uniquement dans l
 - **Préservation du nom du terminal** — `presentation.preserveTerminalName` conserve le label de la tâche comme titre d'onglet ; sinon, le titre du processus en cours le remplace.
 - **Arrière-plan** — `isBackground: true` marque la tâche comme sans fin ; sa sortie compte comme une terminaison par l'utilisateur, jamais comme un échec (pas de déploiement du panneau en cas d'échec).
 - **Confirmation de fermeture** — `promptOnClose: true` demande une confirmation lorsque vous fermez un onglet dont le processus est encore actif ; confirmer termine le processus.
-- **Tâches masquées** — les tâches `hide: true` n'apparaissent jamais dans la palette mais peuvent toujours s'exécuter comme dépendances `dependsOn`.
+- **Tâches masquées** — les tâches `hide: true` n'apparaissent jamais dans le menu mais peuvent toujours s'exécuter comme dépendances `dependsOn`.
 
 ## Exemple
 

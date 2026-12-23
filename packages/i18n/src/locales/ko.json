@@ -11,6 +11,7 @@
     "close": "닫기",
     "back": "뒤로",
     "new": "새로 만들기",
+    "actions": "작업",
     "search": "검색",
     "copy": "복사",
     "copied": "복사됨",
@@ -802,11 +803,10 @@
     "terminateConfirmDescription": "“{{label}}”이(가) 아직 실행 중입니다. 탭을 닫고 종료하시겠습니까?",
     "terminateConfirmAction": "종료"
   },
-  "actionPalette": {
-    "title": "명령 팔레트",
-    "description": "워크스페이스 액션을 검색하고 실행합니다.",
-    "placeholder": "명령 검색",
-    "empty": "일치하는 명령 없음",
+  "actionPicker": {
+    "description": "작업공간에서 사용할 수 있는 작업을 검색하고 실행합니다.",
+    "placeholder": "작업 검색",
+    "empty": "일치하는 작업 없음",
     "group": {
       "thread": "스레드",
       "workspace": "작업 공간",
@@ -820,7 +820,6 @@
   "composer": {
     "files": "파일",
     "mentions": "멘션",
-    "actions": "작업",
     "commandGroup": "명령",
     "addContext": "컨텍스트 추가",
     "approvalDefault": "기본 승인",

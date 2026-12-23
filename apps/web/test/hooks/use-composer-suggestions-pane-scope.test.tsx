@@ -85,14 +85,14 @@ test("scopes /fork, /compact, and /export-session to paneSessionId when isolated
 
   act(() => {
     result.current.applyForkSlash();
-    result.current.runActionPaletteItem({
+    result.current.runActionPickerItem({
       id: "compact",
       kind: "compact",
       alias: "/compact",
       name: "Compact",
       group: "thread",
     });
-    result.current.runActionPaletteItem({
+    result.current.runActionPickerItem({
       id: "export-session",
       kind: "export-session",
       alias: "/export-session",
@@ -137,7 +137,7 @@ test("omits paneSessionId when pane is not isolated", () => {
 
   act(() => {
     result.current.applyForkSlash();
-    result.current.runActionPaletteItem({
+    result.current.runActionPickerItem({
       id: "compact",
       kind: "compact",
       alias: "/compact",

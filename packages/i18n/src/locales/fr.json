@@ -11,6 +11,7 @@
     "close": "Fermer",
     "back": "Retour",
     "new": "Nouveau",
+    "actions": "Actions",
     "search": "Rechercher",
     "copy": "Copier",
     "copied": "Copié",
@@ -802,11 +803,10 @@
     "terminateConfirmDescription": "« {{label}} » est encore en cours. Fermer l'onglet et la terminer ?",
     "terminateConfirmAction": "Terminer"
   },
-  "actionPalette": {
-    "title": "Palette de commandes",
+  "actionPicker": {
     "description": "Rechercher et exécuter des actions de l'espace de travail.",
-    "placeholder": "Rechercher des commandes",
-    "empty": "Aucune commande correspondante",
+    "placeholder": "Rechercher des actions",
+    "empty": "Aucune action correspondante",
     "group": {
       "thread": "Fil",
       "workspace": "Espace de travail",
@@ -820,7 +820,6 @@
   "composer": {
     "files": "Fichiers",
     "mentions": "Mentions",
-    "actions": "Actions",
     "commandGroup": "Commandes",
     "addContext": "Ajouter du contexte",
     "approvalDefault": "Approbation par défaut",

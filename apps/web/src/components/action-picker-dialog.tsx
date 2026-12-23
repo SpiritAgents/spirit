@@ -15,15 +15,15 @@ import {
 import { useCommandList } from "@/hooks/use-command-list";
 import { useAppearance } from "@/hooks/useAppearance";
 import {
-  ACTION_PALETTE_GROUP_LABEL_KEYS,
-  buildActionPaletteItemsWithTasks,
-  groupActionPaletteRootItems,
+  ACTION_PICKER_GROUP_LABEL_KEYS,
+  buildActionPickerItems,
+  groupActionPickerRootItems,
   isLocaleOptionAction,
   isAppearanceOptionAction,
-  type ActionPaletteItem,
-  type ActionPaletteTaskItem,
-  type ActionPaletteView,
-} from "@/lib/action-palette";
+  type ActionPickerItem,
+  type ActionPickerTaskItem,
+  type ActionPickerView,
+} from "@/lib/action-picker";
 import {
   changeLanguage,
   getStoredLanguagePreference,
@@ -36,19 +36,15 @@ import { cn } from "@spiritagent/ui/cn";
 type ActionPickerDialogProps = {
   open: boolean;
   onOpenChange(open: boolean): void;
-  onSelect(item: ActionPaletteItem): void;
+  onSelect(item: ActionPickerItem): void;
   onSavePatch(patch: { uiLocale: string }): Promise<boolean | void>;
-  taskItems?: readonly ActionPaletteTaskItem[];
+  taskItems?: readonly ActionPickerTaskItem[];
   onRunTask?(taskKey: string): void;
-  isItemDisabled?(item: ActionPaletteItem): boolean;
-  shouldIncludeItem?(item: ActionPaletteItem): boolean;
+  isItemDisabled?(item: ActionPickerItem): boolean;
+  shouldIncludeItem?(item: ActionPickerItem): boolean;
 };
 
-const EMPTY_TASK_ITEMS: readonly ActionPaletteTaskItem[] = [];
-
-function actionPaletteItemValue(item: ActionPaletteItem): string {
-  return item.id;
-}
+const EMPTY_TASK_ITEMS: readonly ActionPickerTaskItem[] = [];
 
 function subscribeLocalePreference(onStoreChange: () => void): () => void {
   return subscribeLanguagePreference(() => onStoreChange());
@@ -71,7 +67,7 @@ const ActionPickerContent = memo(function ActionPickerContent({
   const { t } = useTranslation();
   const { appearance, setAppearance } = useAppearance();
   const [query, setQuery] = useState("");
-  const [view, setView] = useState<ActionPaletteView>("root");
+  const [view, setView] = useState<ActionPickerView>("root");
   const localePreference = useSyncExternalStore(
     subscribeLocalePreference,
     getStoredLanguagePreference,
@@ -93,14 +89,14 @@ const ActionPickerContent = memo(function ActionPickerContent({
 
   const items = useMemo(
     () =>
-      buildActionPaletteItemsWithTasks(query, t, view, taskItems).filter(
+      buildActionPickerItems(query, t, view, taskItems).filter(
         (item) => shouldIncludeItem?.(item) ?? true,
       ),
     [query, shouldIncludeItem, t, taskItems, view],
   );
 
   const groupedRootItems = useMemo(
-    () => (view === "root" ? groupActionPaletteRootItems(items) : []),
+    () => (view === "root" ? groupActionPickerRootItems(items) : []),
     [items, view],
   );
 
@@ -130,9 +126,9 @@ const ActionPickerContent = memo(function ActionPickerContent({
     setQuery("");
   };
 
-  // Virtual task rows may be unmounted when the keyboard runs a command.
+  // Virtual task rows may be unmounted when the keyboard runs a task.
   const handleAction = (value: string) => {
-    const item = items.find((entry) => actionPaletteItemValue(entry) === value);
+    const item = items.find((entry) => entry.id === value);
     if (!item || isItemDisabled?.(item)) {
       return;
     }
@@ -184,7 +180,7 @@ const ActionPickerContent = memo(function ActionPickerContent({
     ? t(LOCALE_LABEL_KEYS[localePreference])
     : localePreference;
 
-  const renderItem = (item: ActionPaletteItem, index?: number) => {
+  const renderItem = (item: ActionPickerItem, index?: number) => {
     const disabled = isItemDisabled?.(item) ?? false;
     const selected =
       (isAppearanceOptionAction(item) && item.value === appearance) ||
@@ -193,8 +189,8 @@ const ActionPickerContent = memo(function ActionPickerContent({
 
     return (
       <CommandItem
-        key={actionPaletteItemValue(item)}
-        value={actionPaletteItemValue(item)}
+        key={item.id}
+        value={item.id}
         index={index}
         disabled={disabled}
         data-checked={selected ? true : undefined}
@@ -224,16 +220,16 @@ const ActionPickerContent = memo(function ActionPickerContent({
     <Command
       {...commandProps}
       filter={false}
-      aria-label={t("actionPalette.title")}
+      aria-label={t("common.actions")}
       query={query}
       onQueryChange={setQuery}
       onAction={handleAction}
     >
       <CommandInput
-        placeholder={t("actionPalette.placeholder")}
+        placeholder={t("actionPicker.placeholder")}
         showBack={view !== "root"}
         onBack={goBackToRoot}
-        backLabel={t("actionPalette.back")}
+        backLabel={t("actionPicker.back")}
         onKeyDown={(event) => {
           if (view === "root") {
             return;
@@ -251,14 +247,14 @@ const ActionPickerContent = memo(function ActionPickerContent({
       <CommandList ref={listRef}>
         {view === "root"
           ? groupedRootItems.map(({ group, items: groupItems }) => (
-              <CommandGroup key={group} heading={t(ACTION_PALETTE_GROUP_LABEL_KEYS[group])}>
+              <CommandGroup key={group} heading={t(ACTION_PICKER_GROUP_LABEL_KEYS[group])}>
                 {groupItems.map((item) => renderItem(item))}
               </CommandGroup>
             ))
           : tasks
             ? renderRows(({ item }, index) => renderItem(item, index))
             : items.map((item) => renderItem(item))}
-        {items.length === 0 ? <CommandEmpty>{t("actionPalette.empty")}</CommandEmpty> : null}
+        {items.length === 0 ? <CommandEmpty>{t("actionPicker.empty")}</CommandEmpty> : null}
       </CommandList>
     </Command>
   );
@@ -279,8 +275,8 @@ export const ActionPickerDialog = memo(
           }
           props.onOpenChange(next);
         }}
-        title={t("actionPalette.title")}
-        description={t("actionPalette.description")}
+        title={t("common.actions")}
+        description={t("actionPicker.description")}
       >
         {props.open ? <ActionPickerContent {...props} subviewBackRef={subviewBackRef} /> : null}
       </CommandDialog>

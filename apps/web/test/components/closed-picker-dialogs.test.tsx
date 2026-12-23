@@ -96,7 +96,7 @@ describe("closed latched picker dialogs", () => {
   });
 });
 
-test("task results support keyboard selection, Escape returns to the root and keeps the palette open", async () => {
+test("task results support keyboard selection, Escape returns to the root and keeps the Actions menu open", async () => {
   const onOpenChange = vi.fn();
   const onRunTask = vi.fn();
   const taskItems = Array.from({ length: 120 }, (_, index) => ({

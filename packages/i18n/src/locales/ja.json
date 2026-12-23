@@ -11,6 +11,7 @@
     "close": "閉じる",
     "back": "戻る",
     "new": "新規",
+    "actions": "アクション",
     "search": "検索",
     "copy": "コピー",
     "copied": "コピーしました",
@@ -802,11 +803,10 @@
     "terminateConfirmDescription": "“{{label}}” はまだ実行中です。タブを閉じて終了しますか？",
     "terminateConfirmAction": "終了"
   },
-  "actionPalette": {
-    "title": "コマンドパレット",
+  "actionPicker": {
     "description": "ワークスペースのアクションを検索して実行します。",
-    "placeholder": "コマンドを検索",
-    "empty": "一致するコマンドがありません",
+    "placeholder": "アクションを検索",
+    "empty": "一致するアクションがありません",
     "group": {
       "thread": "スレッド",
       "workspace": "ワークスペース",
@@ -820,7 +820,6 @@
   "composer": {
     "files": "ファイル",
     "mentions": "メンション",
-    "actions": "アクション",
     "commandGroup": "コマンド",
     "addContext": "コンテキストを追加",
     "approvalDefault": "デフォルト承認",

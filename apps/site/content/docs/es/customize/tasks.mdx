@@ -1,13 +1,13 @@
 ---
 title: Tareas
-description: Ejecuta tareas del espacio de trabajo desde la paleta de comandos,
+description: Ejecuta tareas del espacio de trabajo desde el menú Acciones,
   declaradas en {{product.workspaceDataFolderName}}/tasks.json o importadas
   desde .vscode/tasks.json.
 ---
 
 <Callout type="info">Solo Desktop.</Callout>
 
-Las tareas ejecutan comandos predefinidos del espacio de trabajo desde la paleta de comandos de {{product.name|mdx}} Desktop: abre la paleta (`Mod+Shift+P`), elige **Workspace → Ejecutar tarea** y luego elige una tarea de la lista de segundo nivel. La tarea se ejecuta en una pestaña de terminal en el panel de herramientas de la derecha. El grupo **Workspace** solo aparece en la paleta cuando existe al menos una tarea válida.
+Las tareas ejecutan comandos predefinidos del espacio de trabajo desde el menú Acciones de {{product.name|mdx}} Desktop: abre el menú (`Mod+Shift+P`), elige **Workspace → Ejecutar tarea** y luego elige una tarea de la lista de segundo nivel. La tarea se ejecuta en una pestaña de terminal en el panel de herramientas de la derecha. El grupo **Workspace** solo aparece en el menú cuando existe al menos una tarea válida.
 
 Las tareas de {{product.name|mdx}} son un sistema propio, no las tareas de VS Code. Lee un formato {{product.name|mdx}} de JSON estricto y, como importación de compatibilidad, el `tasks.json` de VS Code — con un subconjunto claramente definido de los campos de VS Code. Una tarea que no puede ejecutarse exactamente como está configurada se oculta por completo en lugar de ejecutarse a medias; consulta [Por qué una tarea está oculta](#por-qué-una-tarea-está-oculta).
 
@@ -23,9 +23,9 @@ Se leen tres fuentes, de mayor a menor prioridad:
 
 Solo se analiza la raíz del espacio de trabajo; los directorios anidados no. `<data dir>` es el directorio de datos de {{product.name|mdx}} (por ejemplo `~/{{product.stable.userDataFolderName}}` en macOS). Un archivo que falta, no se puede leer, contiene JSON no válido o lleva el marcador incorrecto no aporta ninguna tarea.
 
-Desktop vigila esas tres rutas candidatas (o su directorio ancestro existente más cercano hasta que se cree el archivo), agrupa ráfagas de cambios y actualiza automáticamente la lista de la paleta cuando cualquiera de ellos cambia.
+Desktop vigila esas tres rutas candidatas (o su directorio ancestro existente más cercano hasta que se cree el archivo), agrupa ráfagas de cambios y actualiza automáticamente la lista de tareas cuando cualquiera de ellos cambia.
 
-Las tres fuentes se combinan en un solo espacio de nombres. Cuando varias fuentes definen el mismo `label`, gana la fuente de mayor prioridad — tanto para la lista de la paleta como para las referencias de `dependsOn`.
+Las tres fuentes se combinan en un solo espacio de nombres. Cuando varias fuentes definen el mismo `label`, gana la fuente de mayor prioridad — tanto para la lista de tareas como para las referencias de `dependsOn`.
 
 `.vscode/tasks.json` se analiza con tolerancia, porque los archivos del mundo real son JSONC: se aceptan comentarios `//` y `/* */` y comas finales. Los archivos propios de {{product.name|mdx}} son JSON estricto — un comentario invalida el archivo.
 
@@ -66,10 +66,10 @@ Comportamiento por campo, evaluado después de la combinación: valores predeter
 | `promptOnClose`                                | Compatible     | Cerrar la pestaña mientras el proceso sigue vivo pide confirmación                                                                                                                                                                                                         |
 | `dependsOn`                                    | Compatible     | Una cadena de etiqueta o un arreglo de cadenas de etiquetas. La forma de objeto (`{ "type": … }`, `{ "task": … }`) oculta la tarea                                                                                                                                         |
 | `dependsOrder`                                 | Compatible     | `parallel` (predeterminado) o `sequence`                                                                                                                                                                                                                                   |
-| `detail`                                       | Compatible     | Se muestra junto a la etiqueta en la lista de la paleta                                                                                                                                                                                                                    |
+| `detail`                                       | Compatible     | Se muestra junto a la etiqueta en la lista de tareas                                                                                                                                                                                                                    |
 | `icon.id`                                      | Compatible     | Icono del menú: primero {{product.name|mdx}} Icons, luego Lucide, con un glifo de terminal como respaldo |
 | `icon.color`                                   | Ignorado       | Puramente presentacional                                                                                                                                                                                                                                                   |
-| `hide`                                         | Compatible     | Oculta de la lista de la paleta pero aún resoluble — la tarea puede ejecutarse como dependencia de `dependsOn`                                                                                                                                                             |
+| `hide`                                         | Compatible     | Oculta de la lista de tareas pero aún resoluble — la tarea puede ejecutarse como dependencia de `dependsOn`                                                                                                                                                             |
 
 ### Opciones de ejecución
 
@@ -115,7 +115,7 @@ El análisis cubre `command`, `args`, `options.cwd`, los valores de `options.env
 
 ## Por qué una tarea está oculta
 
-Una tarea que no puede ejecutarse exactamente como está configurada se oculta por completo en lugar de ejecutarse a medias. La tarea desaparece de la paleta; el motivo se registra con un id de regla estable.
+Una tarea que no puede ejecutarse exactamente como está configurada se oculta por completo en lugar de ejecutarse a medias. La tarea desaparece del menú; el motivo se registra con un id de regla estable.
 
 | Regla                        | Motivo                                                                                               |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------- |
@@ -137,7 +137,7 @@ La línea de registro tiene la forma `[desktop-host][tasks] hidden <file>#<label
 
 ## Ejecutar tareas
 
-Las tareas se inician con un clic explícito en la paleta; solo en espacios de trabajo confiables, una tarea con `runOn: "folderOpen"` también se ejecuta automáticamente al abrir la carpeta. Nada se ejecuta nunca al guardar un archivo ni en ningún otro evento. `worktreeCreated` sigue sin admitirse.
+Las tareas se inician con un clic explícito en el menú; solo en espacios de trabajo confiables, una tarea con `runOn: "folderOpen"` también se ejecuta automáticamente al abrir la carpeta. Nada se ejecuta nunca al guardar un archivo ni en ningún otro evento. `worktreeCreated` sigue sin admitirse.
 
 - **Dependencias** — las etiquetas de `dependsOn` se resuelven en el espacio de nombres combinado. Con `dependsOrder: "parallel"` (predeterminado) todas las dependencias se inician a la vez, cada una en su propia terminal con su propia presentación, y la tarea principal solo comienza después de que todas las dependencias hayan terminado; si alguna dependencia termina con código distinto de cero, la tarea principal no se ejecuta — la misma semántica de fallo que VS Code. Con `"sequence"`, las dependencias se ejecutan una a una en orden y el primer código de salida distinto de cero aborta la cadena antes de que comience la tarea principal. Una dependencia que ya está en ejecución se espera, no se reinicia.
 - **Límite de instancias** — `runOptions.instanceLimit` es `1` de forma predeterminada. Iniciar otra instancia por encima del límite lista las instancias en ejecución con su tiempo transcurrido; selecciona una (la primera está preseleccionada) y elige **Reemplazar** para terminarla e iniciar la nueva ejecución, o **Cancelar**. No hay ninguna opción para superar el límite configurado.
@@ -150,7 +150,7 @@ Las tareas se inician con un clic explícito en la paleta; solo en espacios de t
 - **Conservar el nombre de la terminal** — `presentation.preserveTerminalName` mantiene la etiqueta de la tarea como título de la pestaña; de lo contrario, el título del proceso en ejecución lo reemplaza.
 - **Segundo plano** — `isBackground: true` marca la tarea como interminable; su salida cuenta como terminación por el usuario, nunca como fallo (sin reveal por fallo).
 - **Confirmación de cierre** — `promptOnClose: true` pide confirmación cuando cierras una pestaña cuyo proceso sigue vivo; confirmar termina el proceso.
-- **Tareas ocultas** — las tareas con `hide: true` nunca aparecen en la paleta pero aún pueden ejecutarse como dependencias de `dependsOn`.
+- **Tareas ocultas** — las tareas con `hide: true` nunca aparecen en el menú pero aún pueden ejecutarse como dependencias de `dependsOn`.
 
 ## Ejemplo
 

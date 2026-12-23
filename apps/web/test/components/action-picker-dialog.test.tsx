@@ -7,7 +7,7 @@ import { expect, test, vi } from "vitest";
 
 import { ActionPickerDialog } from "@/components/action-picker-dialog";
 import { AppearanceProvider } from "@/hooks/useAppearance";
-import type { ActionPaletteTaskItem } from "@/lib/action-palette";
+import type { ActionPickerTaskItem } from "@/lib/action-picker";
 import i18n from "@/lib/i18n";
 
 const tasks = Array.from({ length: 80 }, (_, index) => ({
@@ -15,7 +15,7 @@ const tasks = Array.from({ length: 80 }, (_, index) => ({
   label: `Task ${index}`,
 }));
 
-type TaskOptions = { disabledKey?: string; taskItems?: ActionPaletteTaskItem[] };
+type TaskOptions = { disabledKey?: string; taskItems?: ActionPickerTaskItem[] };
 
 function openTasks(options: TaskOptions = {}) {
   const onRunTask = vi.fn();
@@ -35,7 +35,7 @@ function openTasks(options: TaskOptions = {}) {
     </AppearanceProvider>
   );
   const { rerender } = render(show(options));
-  fireEvent.click(screen.getByRole("option", { name: i18n.t("actionPalette.runTask") }));
+  fireEvent.click(screen.getByRole("option", { name: i18n.t("actionPicker.runTask") }));
   return {
     input: screen.getByRole("combobox"),
     onRunTask,
@@ -58,7 +58,7 @@ function sizeTaskList() {
   return list;
 }
 
-test("an equivalent task refresh keeps the focused command in view and runs it once", async () => {
+test("an equivalent task refresh keeps the focused task in view and runs it once", async () => {
   const { input, refresh, onRunTask, onOpenChange } = openTasks();
   const list = sizeTaskList();
   fireEvent.keyDown(input, { key: "ArrowDown", metaKey: true });

@@ -38,8 +38,8 @@ import {
   isNewThreadAction,
   isTaskMenuAction,
   isTaskOptionAction,
-  type ActionPaletteItem,
-} from "@/lib/action-palette";
+  type ActionPickerItem,
+} from "@/lib/action-picker";
 import { sessionCandidatesFromListItems } from "@/lib/composer-session-candidates";
 import { canBeginSideChat, canForkSession } from "@/lib/fork-eligibility";
 import { findLastForkableAssistantMessageId } from "@/lib/fork-session-utils";
@@ -415,8 +415,8 @@ export function useComposerSuggestions({
     [composerRichInputRef, setComposerSegments, setSlashSelectedIndex],
   );
 
-  const filterActionPaletteItem = useCallback(
-    (item: ActionPaletteItem) => {
+  const filterActionPickerItem = useCallback(
+    (item: ActionPickerItem) => {
       if (
         isAppearanceMenuAction(item) ||
         isAppearanceOptionAction(item) ||
@@ -444,8 +444,8 @@ export function useComposerSuggestions({
     ],
   );
 
-  const isActionPaletteItemDisabled = useCallback(
-    (item: ActionPaletteItem) => {
+  const isActionPickerItemDisabled = useCallback(
+    (item: ActionPickerItem) => {
       if (
         isAppearanceMenuAction(item) ||
         isAppearanceOptionAction(item) ||
@@ -469,8 +469,8 @@ export function useComposerSuggestions({
     [runtime.busyAction],
   );
 
-  const runActionPaletteItem = useCallback(
-    (item: ActionPaletteItem) => {
+  const runActionPickerItem = useCallback(
+    (item: ActionPickerItem) => {
       if (
         isAppearanceMenuAction(item) ||
         isAppearanceOptionAction(item) ||
@@ -691,9 +691,9 @@ export function useComposerSuggestions({
     setSlashSelectedIndex,
     applyForkSlash,
     prefillSkillChip,
-    runActionPaletteItem,
-    isActionPaletteItemDisabled,
-    filterActionPaletteItem,
+    runActionPickerItem,
+    isActionPickerItemDisabled,
+    filterActionPickerItem,
     insertComposerText,
     insertMentionTrigger,
     insertActionTrigger,

@@ -4,8 +4,8 @@ import { Languages, Palette, Terminal } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import {
-  DESKTOP_COMMAND_PALETTE_ITEM_FOREGROUND,
-  DESKTOP_COMMAND_PALETTE_ITEM_TONE,
+  DESKTOP_PICKER_ITEM_FOREGROUND,
+  DESKTOP_PICKER_ITEM_TONE,
   DESKTOP_OVERLAY_LIST_ITEM_SECONDARY,
 } from "@/lib/desktop-chrome";
 import { cn } from "@spiritagent/ui/cn";
@@ -13,25 +13,22 @@ import {
   isAppearanceMenuAction,
   isLocaleOptionAction,
   isNewThreadAction,
-  isSlashActionPaletteItem,
+  isSlashActionPickerItem,
   isTaskMenuAction,
   isTaskOptionAction,
   isAppearanceOptionAction,
-  type ActionPaletteItem,
-} from "@/lib/action-palette";
+  type ActionPickerItem,
+} from "@/lib/action-picker";
 import { SLASH_ACTION_ICONS, type SlashActionKind } from "@spiritagent/ui/composer";
 import { resolveTaskIcon, type TaskIconResolution } from "@/lib/task-icon";
 
 type ActionPickerRowProps = {
-  item: ActionPaletteItem;
+  item: ActionPickerItem;
   currentValueLabel?: string;
 };
 
-const actionPickerIconClass = cn("size-3.5 shrink-0", DESKTOP_COMMAND_PALETTE_ITEM_FOREGROUND);
-const actionPickerPrimaryTitleClass = cn(
-  "min-w-0 truncate",
-  DESKTOP_COMMAND_PALETTE_ITEM_FOREGROUND,
-);
+const actionPickerIconClass = cn("size-3.5 shrink-0", DESKTOP_PICKER_ITEM_FOREGROUND);
+const actionPickerPrimaryTitleClass = cn("min-w-0 truncate", DESKTOP_PICKER_ITEM_FOREGROUND);
 
 function SlashActionIcon({ kind }: { kind: SlashActionKind }) {
   const Icon = SLASH_ACTION_ICONS[kind];
@@ -74,7 +71,7 @@ export function ActionPickerRow({ item, currentValueLabel }: ActionPickerRowProp
         <span
           className={cn(
             "ms-auto min-w-0 truncate text-xs text-muted-foreground",
-            DESKTOP_COMMAND_PALETTE_ITEM_TONE,
+            DESKTOP_PICKER_ITEM_TONE,
           )}
         >
           {currentValueLabel}
@@ -82,7 +79,7 @@ export function ActionPickerRow({ item, currentValueLabel }: ActionPickerRowProp
         <ChevronRight
           className={cn(
             "size-3.5 shrink-0 text-popover-foreground rtl:scale-x-[-1]",
-            DESKTOP_COMMAND_PALETTE_ITEM_TONE,
+            DESKTOP_PICKER_ITEM_TONE,
           )}
           aria-hidden
           strokeWidth={1.75}
@@ -118,7 +115,7 @@ export function ActionPickerRow({ item, currentValueLabel }: ActionPickerRowProp
     );
   }
 
-  if (!isSlashActionPaletteItem(item)) {
+  if (!isSlashActionPickerItem(item)) {
     return null;
   }
 

@@ -182,7 +182,7 @@ test("Add Context opens Actions with separate command and skill groups and retur
   const trigger = screen.getByRole("button", { name: i18n.t("composer.addContext") });
   trigger.focus();
   fireEvent.keyDown(trigger, { key: "ArrowDown" });
-  const name = i18n.t("composer.actions");
+  const name = i18n.t("common.actions");
   fireEvent.click(await screen.findByRole("menuitem", { name }));
   const list = await screen.findByRole("listbox", { name });
   expect(editor.getAttribute("aria-controls")).toBe(list.id);

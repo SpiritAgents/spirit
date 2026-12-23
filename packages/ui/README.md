@@ -22,7 +22,7 @@ full data set while [useVirtualList](src/hooks/use-virtual-list.ts) keeps
 the visible rows and the active option mounted. Keep the item array stable
 until the results change.
 
-For a command palette with prefiltered results, pass the same items to
+For a picker with prefiltered results, pass the same items to
 `Command` and [useVirtualCommandList](src/hooks/use-virtual-list.ts). Connect
 the returned `controller` and `onValueChange` to `Command` so async results,
 keyboard navigation and the visible rows stay in sync.

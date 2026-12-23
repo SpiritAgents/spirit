@@ -11,6 +11,7 @@
     "close": "إغلاق",
     "back": "رجوع",
     "new": "جديد",
+    "actions": "الإجراءات",
     "search": "بحث",
     "copy": "نسخ",
     "copied": "تم النسخ",
@@ -821,11 +822,10 @@
     "terminateConfirmDescription": "«{{label}}» لا تزال قيد التشغيل. هل تريد إغلاق التبويب وإنهائها؟",
     "terminateConfirmAction": "إنهاء"
   },
-  "actionPalette": {
-    "title": "لوحة الأوامر",
+  "actionPicker": {
     "description": "ابحث عن إجراءات مساحة العمل وشغّلها.",
-    "placeholder": "ابحث في الأوامر",
-    "empty": "لا توجد أوامر مطابقة",
+    "placeholder": "ابحث في الإجراءات",
+    "empty": "لا توجد إجراءات مطابقة",
     "group": {
       "thread": "المحادثة",
       "workspace": "مساحة العمل",
@@ -839,7 +839,6 @@
   "composer": {
     "files": "الملفات",
     "mentions": "الإشارات",
-    "actions": "الإجراءات",
     "commandGroup": "الأوامر",
     "addContext": "إضافة سياق",
     "approvalDefault": "الموافقة الافتراضية",

@@ -18,7 +18,7 @@ import {
   toWorkspaceFileReferenceQueryInput,
 } from "@spiritagent/ui/rendering/file-picker-path";
 import { useCommandList } from "@/hooks/use-command-list";
-import { DESKTOP_COMMAND_PALETTE_ITEM_FOREGROUND } from "@/lib/desktop-chrome";
+import { DESKTOP_PICKER_ITEM_FOREGROUND } from "@/lib/desktop-chrome";
 import { WorkspaceFileIcon } from "@spiritagent/ui/rendering/workspace-file-icon";
 import { cn } from "@spiritagent/ui/cn";
 
@@ -162,11 +162,8 @@ const WorkspaceFilePickerContent = memo(function WorkspaceFilePickerContent({
           <CommandItem value={value} label={label} index={index}>
             {absolute ? (
               <>
-                <WorkspaceFileIcon
-                  path={path}
-                  className={DESKTOP_COMMAND_PALETTE_ITEM_FOREGROUND}
-                />
-                <span className={cn("min-w-0 truncate", DESKTOP_COMMAND_PALETTE_ITEM_FOREGROUND)}>
+                <WorkspaceFileIcon path={path} className={DESKTOP_PICKER_ITEM_FOREGROUND} />
+                <span className={cn("min-w-0 truncate", DESKTOP_PICKER_ITEM_FOREGROUND)}>
                   {label}
                 </span>
               </>
