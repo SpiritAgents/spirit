@@ -56,7 +56,7 @@ struct PairingView: View {
             VStack(spacing: 0) {
                 Spacer(minLength: 24)
 
-                SpiritGlassLogoView(width: 72, opticallyCentered: true)
+                SpiritLogoView(width: 112)
 
                 Spacer(minLength: 32)
 
