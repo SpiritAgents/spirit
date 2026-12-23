@@ -94,6 +94,10 @@
       "types": "./dist/icons/plus.d.ts",
       "default": "./dist/icons/plus.js"
     },
+    "./pull-request": {
+      "types": "./dist/icons/pull-request.d.ts",
+      "default": "./dist/icons/pull-request.js"
+    },
     "./search": {
       "types": "./dist/icons/search.d.ts",
       "default": "./dist/icons/search.js"
