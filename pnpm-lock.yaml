@@ -3348,9 +3348,6 @@ importers:
       '@spiritagent/permissions':
         specifier: workspace:*
         version: link:../permissions
-      '@spiritagent/process':
-        specifier: workspace:*
-        version: link:../process
       '@spiritagent/product':
         specifier: workspace:*
         version: link:../product
@@ -3360,9 +3357,6 @@ importers:
       '@spiritagent/remote-control':
         specifier: workspace:*
         version: link:../remote-control
-      '@spiritagent/tasks':
-        specifier: workspace:*
-        version: link:../tasks
       '@spiritagent/tools':
         specifier: workspace:*
         version: link:../tools
@@ -3621,9 +3615,6 @@ importers:
       '@spiritagent/sessions':
         specifier: workspace:*
         version: link:../sessions
-      '@spiritagent/tasks':
-        specifier: workspace:*
-        version: link:../tasks
       '@spiritagent/web':
         specifier: workspace:*
         version: link:../../apps/web

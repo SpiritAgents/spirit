@@ -99,14 +99,6 @@ export function registerHostEventSubscriptions(deps: HostEventSubscriptionDeps):
   );
 
   runtimeState.registerSubscription(
-    desktopHostService.subscribeDesktopTasksUpdates((items) => {
-      for (const window of BrowserWindow.getAllWindows()) {
-        safeSendToWindow(window, "desktop:tasks-updated", items);
-      }
-    }),
-  );
-
-  runtimeState.registerSubscription(
     desktopHostService.subscribeDesktopSessionListUpdates(deps.onSessionListUpdated),
   );
 
@@ -565,22 +557,12 @@ export function registerDesktopIpcHandlers(deps: DesktopIpcHandlerDeps): void {
         cwd: string;
         cols: number;
         rows: number;
-        file?: unknown;
-        args?: unknown;
-        env?: unknown;
       },
     ): { ok: true; id: string; shellDisplayName: string } | { ok: false; error: string } => {
       return deps.workspacePtyManager.createSession(event.sender, {
         cwd: request.cwd,
         cols: request.cols,
         rows: request.rows,
-        ...(typeof request.file === "string" ? { file: request.file } : {}),
-        ...(Array.isArray(request.args)
-          ? { args: request.args.filter((arg): arg is string => typeof arg === "string") }
-          : {}),
-        ...(request.env !== null && typeof request.env === "object"
-          ? { env: request.env as Record<string, string> }
-          : {}),
       });
     },
   );

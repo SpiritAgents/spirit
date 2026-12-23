@@ -31,6 +31,5 @@ export {
   subscribe as subscribeDesktopExtensionWebViewEvents,
   subscribe as subscribeDesktopDreamUpdates,
   subscribe as subscribeDesktopSessionListUpdates,
-  subscribe as subscribeDesktopTasksUpdates,
   subscribe as subscribeDesktopWorkspaceToolTabsUpdates,
 };

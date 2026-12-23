@@ -34,9 +34,7 @@ import type {
   DesktopExtensionWebViewRequest,
   DesktopLiveUpdate,
   DesktopMcpServerInspection,
-  DesktopResolveTaskForRunResult,
   DesktopSnapshot,
-  DesktopTaskMenuItem,
   DesktopWorkspaceToolsSnapshot,
   DesktopWorkspaceToolTab,
   FocusPaneSessionRequest,
@@ -272,9 +270,6 @@ export interface DesktopShellBridge {
     cwd: string;
     cols: number;
     rows: number;
-    file?: string;
-    args?: string[];
-    env?: Record<string, string>;
   }): Promise<{ ok: true; id: string; shellDisplayName: string } | { ok: false; error: string }>;
   ptyWrite(id: string, data: string): void;
   ptyResize(id: string, cols: number, rows: number): void;
@@ -385,11 +380,6 @@ export interface SpiritDesktopApi extends DesktopShellBridge {
   poll(request?: PollRequest): Promise<DesktopSnapshot>;
   setSubagentViewerTarget(parentToolCallId: string | null): Promise<DesktopSnapshot>;
   listDreamsOverview(): Promise<DesktopDreamOverviewItem[]>;
-  listTaskMenuItems(): Promise<DesktopTaskMenuItem[]>;
-  resolveTaskForRun(key: string): Promise<DesktopResolveTaskForRunResult>;
-  resolveTaskByLabel(label: string): Promise<DesktopResolveTaskForRunResult>;
-  consumeFolderOpenTaskTriggers(): Promise<string[]>;
-  tasksSubscribe(callback: (items: DesktopTaskMenuItem[]) => void): () => void;
   dreamSubscribe(callback: (update: DesktopLiveUpdate) => void): () => void;
   replyPendingApproval(request: ReplyPendingApprovalRequest): Promise<DesktopSnapshot>;
   replyPendingQuestions(request: ReplyPendingQuestionsRequest): Promise<DesktopSnapshot>;

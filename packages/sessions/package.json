@@ -128,10 +128,6 @@
       "types": "./dist/host/host-pane-workspace.d.ts",
       "default": "./dist/host/host-pane-workspace.js"
     },
-    "./host/host-tasks-commands": {
-      "types": "./dist/host/host-tasks-commands.d.ts",
-      "default": "./dist/host/host-tasks-commands.js"
-    },
     "./host/host-workspace-git-commands": {
       "types": "./dist/host/host-workspace-git-commands.d.ts",
       "default": "./dist/host/host-workspace-git-commands.js"
@@ -268,14 +264,6 @@
       "types": "./dist/host/subagent-viewer.d.ts",
       "default": "./dist/host/subagent-viewer.js"
     },
-    "./host/tasks-trust-prompt": {
-      "types": "./dist/host/tasks-trust-prompt.d.ts",
-      "default": "./dist/host/tasks-trust-prompt.js"
-    },
-    "./host/tasks-watcher": {
-      "types": "./dist/host/tasks-watcher.d.ts",
-      "default": "./dist/host/tasks-watcher.js"
-    },
     "./host/timeline-projection": {
       "types": "./dist/host/timeline-projection.d.ts",
       "default": "./dist/host/timeline-projection.js"
@@ -361,11 +349,9 @@
     "@spiritagent/lsp": "workspace:*",
     "@spiritagent/mcp": "workspace:*",
     "@spiritagent/permissions": "workspace:*",
-    "@spiritagent/process": "workspace:*",
     "@spiritagent/product": "workspace:*",
     "@spiritagent/provider": "workspace:*",
     "@spiritagent/remote-control": "workspace:*",
-    "@spiritagent/tasks": "workspace:*",
     "@spiritagent/tools": "workspace:*",
     "@spiritagent/workspace": "workspace:*"
   },
@@ -382,11 +368,9 @@
     "@spiritagent/instructions": "workspace:*",
     "@spiritagent/lsp": "workspace:*",
     "@spiritagent/mcp": "workspace:*",
-    "@spiritagent/process": "workspace:*",
     "@spiritagent/product": "workspace:*",
     "@spiritagent/provider": "workspace:*",
     "@spiritagent/remote-control": "workspace:*",
-    "@spiritagent/tasks": "workspace:*",
     "@spiritagent/tools": "workspace:*",
     "@spiritagent/workspace": "workspace:*",
     "@types/node": "26.6.6",

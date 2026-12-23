@@ -357,7 +357,6 @@ describe("ensureInitializedCommand fastPath short-circuit", () => {
           deactivateExtensions: async () => {},
           invalidateExtensionWarmup: () => {},
           scheduleExtensionWarmup: () => {},
-          evaluateWorkspaceTasksTrust: () => {},
           listAvailableWorkspaces: async () => [{ path: wsDir, label: "ws" }],
           rememberWorkspaceInDaemon: async () => [{ path: wsDir, label: "ws" }],
         };

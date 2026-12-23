@@ -8,10 +8,6 @@ import {
   evaluateShellPermission,
   loadPermissionConfig,
 } from "@spiritagent/permissions";
-import {
-  listWorkspaceTasksSnapshot,
-  runWorkspaceTaskOnce,
-} from "@spiritagent/sessions/host/host-tasks-commands";
 import { createSessionTodoStore } from "@spiritagent/sessions/store/todo-store";
 import {
   listCachedWorkspaceFileReferenceSuggestions,
@@ -160,26 +156,6 @@ export const workspaceHandlers: HostRpcHandlerMap = {
     });
     const records = optionalArray(params, "records") ?? [];
     return { todos: await store.replaceAll(records) };
-  },
-
-  "host.listWorkspaceTasks": (params, ctx) =>
-    listWorkspaceTasksSnapshot({
-      workspaceRoot: requireWorkspaceRoot(params),
-      spiritDataDir: ctx.spiritDataDir,
-    }),
-
-  "host.runWorkspaceTask": (params, ctx) => {
-    const workspaceRoot = requireWorkspaceRoot(params);
-    const task = requireNonEmptyString(params, "task");
-    const rawTimeout = optionalFiniteNumber(params, "timeoutMs");
-    const timeoutMs =
-      rawTimeout !== undefined ? Math.max(1000, Math.min(rawTimeout, 300_000)) : undefined;
-    return runWorkspaceTaskOnce({
-      workspaceRoot,
-      spiritDataDir: ctx.spiritDataDir,
-      task,
-      ...(timeoutMs !== undefined ? { timeoutMs } : {}),
-    });
   },
 
   "host.gitStatus": async (params) => readGitStatusSummary(requireWorkspaceRoot(params)),

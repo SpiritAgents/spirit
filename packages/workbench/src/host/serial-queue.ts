@@ -19,20 +19,4 @@ export class AsyncSerialQueue {
   drain(): Promise<void> {
     return this.tail;
   }
-
-  /**
-   * Interop adapter for collaborators that serialize via `(getTail, setTail)` hooks.
-   * Keeps externally chained promises on the same FIFO tail with error isolation.
-   */
-  tailAccessors(): { getTail: () => Promise<void>; setTail: (tail: Promise<void>) => void } {
-    return {
-      getTail: () => this.tail,
-      setTail: (nextTail: Promise<void>) => {
-        this.tail = nextTail.then(
-          () => undefined,
-          () => undefined,
-        );
-      },
-    };
-  }
 }

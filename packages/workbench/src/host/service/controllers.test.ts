@@ -128,10 +128,6 @@ describe("ConversationController capability trust queue", () => {
       runtime: {
         buildSnapshot: () => fakeSnapshot,
         emitLiveSnapshotUpdate: emitSpy,
-        emitCapabilityTrustSnapshotUpdate: () => {},
-      },
-      tasks: {
-        applyTasksCapabilityTrustDecision: async () => {},
       },
       extensions: {
         mcpServiceMap: () => new Map(),
@@ -266,8 +262,6 @@ describe("GitWorkspaceController daemon workspace sync", () => {
     const notifyListSpy = vi.fn();
     const refreshMetadataSpy = vi.fn(async () => {});
     const refreshLspSpy = vi.fn(async () => {});
-    const syncTasksSpy = vi.fn();
-    const evalTasksSpy = vi.fn(async () => {});
     const setToolExecutorSpy = vi.fn();
     const notifyWorkspaceStartupSpy = vi.fn();
     const runSerializedSpy = vi.fn(async <T>(work: () => Promise<T>) => work());
@@ -294,10 +288,6 @@ describe("GitWorkspaceController daemon workspace sync", () => {
       },
       extensions: {
         notifyWorkspaceStartup: notifyWorkspaceStartupSpy,
-      },
-      tasks: {
-        syncTasksWatcher: syncTasksSpy,
-        evaluateWorkspaceTasksTrust: evalTasksSpy,
       },
     } as unknown as WorkbenchServiceContext;
 
@@ -343,7 +333,6 @@ describe("GitWorkspaceController daemon workspace sync", () => {
       assert.deepEqual(setToolExecutorSpy.mock.calls, [[undefined]]);
       assert.deepEqual(notifyWorkspaceStartupSpy.mock.calls, [[path.resolve(targetDir)]]);
       assert.equal(refreshMetadataSpy.mock.calls.length, 1);
-      assert.equal(syncTasksSpy.mock.calls.length, 1);
       assert.equal(emitLiveSpy.mock.calls.length, 1);
       assert.equal(notifyListSpy.mock.calls.length, 1);
     } finally {
@@ -435,10 +424,6 @@ describe("GitWorkspaceController daemon workspace sync", () => {
       },
       extensions: {
         notifyWorkspaceStartup: notifyWorkspaceStartupSpy,
-      },
-      tasks: {
-        syncTasksWatcher: () => {},
-        evaluateWorkspaceTasksTrust: async () => {},
       },
     } as unknown as WorkbenchServiceContext;
 
@@ -556,10 +541,6 @@ describe("GitWorkspaceController daemon workspace sync", () => {
       extensions: {
         notifyWorkspaceStartup: notifyWorkspaceStartupSpy,
       },
-      tasks: {
-        syncTasksWatcher: () => {},
-        evaluateWorkspaceTasksTrust: async () => {},
-      },
     } as unknown as WorkbenchServiceContext;
 
     const controller = new GitWorkspaceController(ctx);
@@ -669,10 +650,6 @@ describe("GitWorkspaceController daemon workspace sync", () => {
       },
       extensions: {
         notifyWorkspaceStartup: vi.fn(),
-      },
-      tasks: {
-        syncTasksWatcher: () => {},
-        evaluateWorkspaceTasksTrust: async () => {},
       },
     } as unknown as WorkbenchServiceContext;
 
@@ -866,9 +843,7 @@ describe("SessionsController & ConversationController direct state probes (W2X-1
       },
       runtime: {
         buildSnapshot: buildSnapshotSpy,
-        emitCapabilityTrustSnapshotUpdate: () => {},
       },
-      tasks: { applyTasksCapabilityTrustDecision: async () => {} },
     } as unknown as WorkbenchServiceContext;
 
     const controller = new ConversationController(ctx);

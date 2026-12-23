@@ -8,12 +8,6 @@ export interface WorkspaceHookTrustListEntry {
   resolvedPath: string;
 }
 
-export interface WorkspaceTaskTrustListEntry {
-  label: string;
-  command: string;
-  sourcePath: string;
-}
-
 export interface WorkspaceMcpTrustListEntry {
   name: string;
   transport: string;
@@ -26,11 +20,6 @@ export interface WorkspaceCapabilityTrustRequest {
   contentHash: string;
   hashChanged: boolean;
   hooks: WorkspaceHookTrustListEntry[];
-  tasks?: {
-    contentHash: string;
-    hashChanged: boolean;
-    items: WorkspaceTaskTrustListEntry[];
-  };
   mcp?: {
     contentHash: string;
     hashChanged: boolean;

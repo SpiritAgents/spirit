@@ -69,10 +69,6 @@ function createController(workspaceRoot = "/ws/project") {
       refreshHostMetadata: async () => {},
       refreshLspSnapshot: async () => {},
     },
-    tasks: {
-      syncTasksWatcher: () => {},
-      evaluateWorkspaceTasksTrust: async () => {},
-    },
     extensions: {
       notifyWorkspaceStartup: () => {},
     },

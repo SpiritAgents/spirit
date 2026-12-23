@@ -140,7 +140,7 @@ export class DesktopHostService {
   }
 
   async shutdown(): Promise<void> {
-    this.controllers.tasks.shutdown();
+    this.controllers.dreams.shutdown();
     this.controllers.extensionsMcp.cancelPendingTimers();
     await this.controllers.runtime.shutdown();
     this.controllers.extensionUiTabs.shutdown();
@@ -154,9 +154,6 @@ export class DesktopHostService {
 
   subscribeDreamUpdates(listener: (snapshot: Api.DesktopSnapshot) => void): () => void {
     return this.controllers.runtime.subscribeDreamUpdates(listener);
-  }
-  subscribeTasksUpdates(listener: (items: Api.DesktopTaskMenuItem[]) => void): () => void {
-    return this.controllers.tasks.subscribeTasksUpdates(listener);
   }
   subscribeSessionListUpdates(listener: () => void): () => void {
     return this.controllers.runtime.subscribeSessionListUpdates(listener);
@@ -672,25 +669,10 @@ export class DesktopHostService {
     return this.controllers.gitWorkspace.classifyLocalFileComposerRoute(absolutePath);
   }
 
-  // Dreams & workspace tasks
+  // Dreams
 
   listDreamsOverview(): Promise<Api.DesktopDreamOverviewItem[]> {
-    return this.controllers.tasks.listDreamsOverview();
-  }
-  listTaskMenuItems(): Promise<Api.DesktopTaskMenuItem[]> {
-    return this.controllers.tasks.listTaskMenuItems();
-  }
-  resolveTaskForRun(key: string): Promise<Api.DesktopResolveTaskForRunResult> {
-    return this.controllers.tasks.resolveTaskForRun(key);
-  }
-  resolveTaskByLabel(label: string): Promise<Api.DesktopResolveTaskForRunResult> {
-    return this.controllers.tasks.resolveTaskByLabel(label);
-  }
-  consumeFolderOpenTaskTriggers(): Promise<string[]> {
-    return this.controllers.tasks.consumeFolderOpenTaskTriggers();
-  }
-  refreshTasksFromDisk(): Promise<void> {
-    return this.controllers.tasks.refreshTasksFromDisk();
+    return this.controllers.dreams.listDreamsOverview();
   }
 }
 
@@ -803,10 +785,6 @@ export const subscribeDesktopExtensionWebViewEvents = (
 export const subscribeDesktopWorkspaceToolTabsUpdates = (
   listener: (windowId: string, snapshot: Api.DesktopWorkspaceToolsSnapshot) => void,
 ): (() => void) => getDesktopHostService().subscribeWorkspaceToolTabsUpdates(listener);
-
-export const subscribeDesktopTasksUpdates = (
-  listener: (items: Api.DesktopTaskMenuItem[]) => void,
-): (() => void) => getDesktopHostService().subscribeTasksUpdates(listener);
 
 export async function shutdownDesktopHostService(): Promise<void> {
   if (!desktopHostService) {

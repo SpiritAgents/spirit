@@ -31,7 +31,6 @@ import type {
   WorkspaceCapabilityTrustDecision,
   WorkspaceCapabilityTrustRequest,
 } from "./workspace-trust.js";
-import type { ResolvedTask, TaskMenuItem, TaskShellDefinition } from "./tasks.js";
 
 export type {
   ApprovalLevel,
@@ -1599,13 +1598,6 @@ export interface DesktopDreamOverviewItem {
   gitBranch: string;
   updatedAtUnixMs: number;
 }
-
-export type DesktopTaskMenuItem = TaskMenuItem;
-
-export type DesktopResolveTaskForRunResult =
-  | { status: "ok"; task: ResolvedTask; defaultShell: TaskShellDefinition }
-  | { status: "notFound" }
-  | { status: "unsupported" };
 
 export type WorkspaceContentInvalidationReason = "agent-file-change" | "git-working-tree";
 

@@ -189,7 +189,7 @@ export class RuntimeController {
 
   subscribeDreamUpdates(listener: (snapshot: DesktopSnapshot) => void): () => void {
     this.dreamUpdateListenersSet.add(listener);
-    this.ctx.tasks.startDreamCollectorMonitorIfNeeded();
+    this.ctx.dreams.startDreamCollectorMonitorIfNeeded();
     return () => {
       this.dreamUpdateListenersSet.delete(listener);
     };
@@ -898,7 +898,7 @@ export class RuntimeController {
       extensionCss: state.extensionCss,
       extensionSkills: projectExtensionSkills(state.extensionInstructionContributions.skills),
       ...(this.ctx.extensions.extensionsLoading() ? { extensionsLoading: true } : {}),
-      dreamCollectorStatus: this.ctx.tasks.dreamCollectorStatus(),
+      dreamCollectorStatus: this.ctx.dreams.dreamCollectorStatus(),
       runtimeReady: activeRuntime !== undefined || activeBundle.activeSession?.kind === "ephemeral",
       runtimeError: this.ctx.lastRuntimeError() || mcpServersResult.errorMessage || "",
       activeApiKeyConfigured: this.ctx.activeApiKeyConfigured(),
@@ -973,13 +973,6 @@ export class RuntimeController {
     for (const listener of this.dreamUpdateListenersSet) {
       listener(snapshot);
     }
-  }
-
-  emitCapabilityTrustSnapshotUpdate(): void {
-    if (this.lastLiveSnapshotEmitAtMs === 0) {
-      return;
-    }
-    this.emitLiveSnapshotUpdate();
   }
 
   emitLiveSnapshotUpdate(): void {

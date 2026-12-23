@@ -3,7 +3,7 @@ import type { SessionBundle } from "@spiritagent/sessions/host/session-bundle";
 import type { SessionRegistry } from "@spiritagent/sessions/host/session-registry";
 import type { DesktopToolExecutor } from "@spiritagent/sessions/host/tool-executor";
 
-import { TasksController } from "./tasks-controller.js";
+import { DreamsController } from "./dreams-controller.js";
 import { BootstrapController } from "./bootstrap-controller.js";
 import { ConversationController } from "./conversation-controller.js";
 import { ExtensionUiTabsController } from "./extension-ui-tabs-controller.js";
@@ -46,7 +46,7 @@ export interface WorkbenchControllers {
   readonly extensionsMcp: ExtensionsMcpController;
   readonly extensionUiTabs: ExtensionUiTabsController;
   readonly gitWorkspace: GitWorkspaceController;
-  readonly tasks: TasksController;
+  readonly dreams: DreamsController;
   readonly remoteControl: RemoteControlController;
 }
 
@@ -60,7 +60,7 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
     extensionsMcp: ExtensionsMcpController;
     extensionUiTabs: ExtensionUiTabsController;
     gitWorkspace: GitWorkspaceController;
-    tasks: TasksController;
+    dreams: DreamsController;
     remoteControl: RemoteControlController;
   };
 
@@ -134,8 +134,6 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
       buildSnapshotProjectedForBundle: (bundle) =>
         controllers.runtime.buildSnapshotProjectedForBundle(bundle),
       emitLiveSnapshotUpdate: () => controllers.runtime.emitLiveSnapshotUpdate(),
-      emitCapabilityTrustSnapshotUpdate: () =>
-        controllers.runtime.emitCapabilityTrustSnapshotUpdate(),
       requestThrottledLiveSnapshotEmit: () =>
         controllers.runtime.requestThrottledLiveSnapshotEmit(),
       notifySessionListUpdated: () => controllers.runtime.notifySessionListUpdated(),
@@ -178,8 +176,6 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
         controllers.conversation.enqueueRemoteWorkspaceCapabilityTrust(requestId, request, runtime),
       pendingWorkspaceCapabilityTrust: () =>
         controllers.conversation.pendingWorkspaceCapabilityTrust(),
-      requestTasksCapabilityTrust: (payload, workspaceRoot) =>
-        controllers.conversation.requestTasksCapabilityTrust(payload, workspaceRoot),
     },
 
     providers: {
@@ -273,16 +269,11 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
         controllers.gitWorkspace.forgetWorkspaceInDaemon(workspaceRoot),
     },
 
-    tasks: {
-      dreamCollectorStatus: () => controllers.tasks.dreamCollectorStatus(),
-      startDreamCollectorIfNeeded: () => controllers.tasks.startDreamCollectorIfNeeded(),
+    dreams: {
+      dreamCollectorStatus: () => controllers.dreams.dreamCollectorStatus(),
+      startDreamCollectorIfNeeded: () => controllers.dreams.startDreamCollectorIfNeeded(),
       startDreamCollectorMonitorIfNeeded: () =>
-        controllers.tasks.startDreamCollectorMonitorIfNeeded(),
-      syncTasksWatcher: () => controllers.tasks.syncTasksWatcher(),
-      evaluateWorkspaceTasksTrust: (reason) =>
-        controllers.tasks.evaluateWorkspaceTasksTrust(reason),
-      applyTasksCapabilityTrustDecision: (waiter, decision) =>
-        controllers.tasks.applyTasksCapabilityTrustDecision(waiter, decision),
+        controllers.dreams.startDreamCollectorMonitorIfNeeded(),
     },
   };
 
@@ -298,7 +289,7 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
       controllers.extensionsMcp.enableWebExtensionHostCapabilities(),
   });
   controllers.gitWorkspace = new GitWorkspaceController(ctx);
-  controllers.tasks = new TasksController(ctx);
+  controllers.dreams = new DreamsController(ctx);
   controllers.remoteControl = new RemoteControlController(ctx);
   controllers.bootstrap = new BootstrapController(ctx, {
     lastRelocalizedExtensionsLocale: () =>

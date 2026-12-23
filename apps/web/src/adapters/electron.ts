@@ -78,10 +78,6 @@ const ELECTRON_PASSTHROUGH_METHODS = [
   "poll",
   "setSubagentViewerTarget",
   "listDreamsOverview",
-  "listTaskMenuItems",
-  "resolveTaskForRun",
-  "resolveTaskByLabel",
-  "consumeFolderOpenTaskTriggers",
   "replyPendingApproval",
   "replyPendingQuestions",
   "replyWorkspaceCapabilityTrust",
@@ -215,9 +211,6 @@ export async function createElectronHostApi(): Promise<HostApi> {
     },
     revokeRemoteControlDevice(deviceId) {
       return bridge.remoteControlInvoke<RemoteControlState>("remote.revokeDevice", { deviceId });
-    },
-    subscribeTasksUpdates(callback) {
-      return bridge.tasksSubscribe(callback);
     },
     subscribeDreamUpdates(callback) {
       return bridge.dreamSubscribe(callback);
