@@ -15,7 +15,8 @@ to refresh the standalone artwork, favicons and built-in Spirit extension icon.
 Open `assets/Spirit.icon` for Stable or `assets/dev/Spirit.icon` for Dev in Icon
 Composer. Both documents use the same padded outline and glass lighting. The Dev
 grid stops at the outer edge of the mark. Keep both documents named `Spirit.icon`
-so Xcode emits the catalog name and fallback ICNS that both macOS bundles use.
+so Xcode emits the catalog name and fallback ICNS that both macOS bundles use. The iOS
+app compiles the same documents and picks one per build configuration.
 
 Export the Default and Dark macOS appearances at 1024 × 1024 from Icon Composer
 as `app-icon-light.png` and `app-icon-dark.png` next to the corresponding document.
