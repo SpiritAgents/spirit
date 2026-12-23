@@ -6,6 +6,7 @@ import {
 } from "@spiritagent/i18n/ui-locale";
 import { STATIC_SLASH_COMMANDS, type SlashAction } from "@spiritagent/ui/composer";
 import type { AppearancePreference } from "@/lib/appearance";
+import { matchesSearchWords, normalizeSearchText, searchWords } from "@/lib/search-words";
 
 const en = defaultResources["en-US"].translation;
 
@@ -226,11 +227,13 @@ function filterByQuery(
   query: string,
   t: ActionPickerTranslate,
 ): ActionPickerItem[] {
-  const trimmed = query.trim().toLowerCase();
-  if (!trimmed) {
+  const words = searchWords(query);
+  if (words.length === 0) {
     return [...items];
   }
-  return items.filter((item) => actionPickerSearchText(item, t).toLowerCase().includes(trimmed));
+  return items.filter((item) =>
+    matchesSearchWords(normalizeSearchText(actionPickerSearchText(item, t)), words),
+  );
 }
 
 export type ActionPickerTaskItem = {

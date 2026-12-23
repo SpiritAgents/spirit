@@ -1,9 +1,9 @@
 import { useMemo } from "react";
 
 import type { SessionListItem } from "@spiritagent/api/types";
-import { normalizeMentionSearchText } from "@spiritagent/ui/composer";
 
 import { sessionWorkspaceLabel } from "@/components/thread-sidebar/session-grouping";
+import { matchesSearchWords, normalizeSearchText, searchWords } from "@/lib/search-words";
 
 import { PICKER_PREVIEW_LIMIT, type PickerMode } from "./use-picker-files";
 
@@ -29,14 +29,15 @@ export function usePickerThreads(
         label,
         sessionId: session.sessionId,
         workspace: sessionWorkspaceLabel(session, userHomeDirectory),
-        searchText: normalizeMentionSearchText(label),
+        searchText: normalizeSearchText(label),
       };
     });
   }, [mode, sessions, userHomeDirectory]);
 
-  const needle = normalizeMentionSearchText(query.trim());
-  return useMemo(
-    () => (needle ? threads.filter((thread) => thread.searchText.includes(needle)) : threads),
-    [needle, threads],
-  );
+  return useMemo(() => {
+    const words = searchWords(query);
+    return words.length > 0
+      ? threads.filter((thread) => matchesSearchWords(thread.searchText, words))
+      : threads;
+  }, [query, threads]);
 }

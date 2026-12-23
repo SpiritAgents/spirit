@@ -101,6 +101,12 @@ interface PreparedReferenceIndex {
 }
 
 interface PreparedReferenceQuery {
+  phrase: PreparedReferenceNeedle;
+  /** Words of a query that has several; empty otherwise. */
+  words: PreparedReferenceNeedle[];
+}
+
+interface PreparedReferenceNeedle {
   needle: string;
   isAscii: boolean;
   needleChars: string[];
@@ -200,6 +206,14 @@ function preparedReferenceIndexForFiles(files: readonly string[]): PreparedRefer
 function prepareReferenceQuery(query: string): PreparedReferenceQuery {
   const withoutPrefix = query.startsWith("@") ? query.slice(1) : query;
   const needle = withoutPrefix.trim().toLowerCase();
+  const words = needle.split(/\s+/u);
+  return {
+    phrase: prepareReferenceNeedle(needle),
+    words: words.length > 1 ? words.map(prepareReferenceNeedle) : [],
+  };
+}
+
+function prepareReferenceNeedle(needle: string): PreparedReferenceNeedle {
   const isAscii = isAsciiString(needle);
   const needleChars: string[] = [];
   const needleCodePoints: number[] = [];
@@ -393,7 +407,7 @@ export function computeWorkspaceFileReferenceSuggestions(
   // Empty query scores every non-directory file at 0 and every directory at 1; once directories
   // fill the bounded heap and no file entry is itself a directory path, no file can beat score 1.
   if (
-    preparedQuery.needle ||
+    preparedQuery.phrase.needle ||
     heap.length < DEFAULT_SUGGESTION_LIMIT ||
     heap[0]!.score <= 0 ||
     index.filesHasDirectoryEntries
@@ -571,8 +585,31 @@ function previousCodePointIndex(input: string, fromIndex: number): number {
   return previousIndex;
 }
 
+/** Scores the query as one phrase or as words in any order, whichever fits the candidate better. */
 function scorePreparedReferenceCandidate(
-  query: PreparedReferenceQuery,
+  { phrase, words }: PreparedReferenceQuery,
+  candidate: PreparedReferenceCandidate,
+  minScore = Number.NEGATIVE_INFINITY,
+): number | undefined {
+  const phraseScore = scoreReferenceNeedle(phrase, candidate, minScore);
+  if (words.length === 0) {
+    return phraseScore;
+  }
+
+  let total = 0;
+  for (const word of words) {
+    const score = scoreReferenceNeedle(word, candidate);
+    if (score === undefined) {
+      return phraseScore;
+    }
+    total += score;
+  }
+  // The average keeps word matches on the same scale as phrase matches.
+  return Math.max(phraseScore ?? 0, total / words.length);
+}
+
+function scoreReferenceNeedle(
+  query: PreparedReferenceNeedle,
   candidate: PreparedReferenceCandidate,
   minScore = Number.NEGATIVE_INFINITY,
 ): number | undefined {

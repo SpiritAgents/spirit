@@ -148,6 +148,16 @@ test("Threads lists every workspace by recent activity and opens the chosen thre
   expect(onOpenThread).toHaveBeenCalledExactlyOnceWith("session-3");
 });
 
+test("Threads and Files match the words of a query in any order", () => {
+  const session = { ...sessions[0]!, displayName: "Fix the quick picker" };
+  render(<Picker tab="threads" sessions={[session]} recentFiles={["quick-picker.ts"]} />);
+  fireEvent.change(screen.getByRole("combobox"), { target: { value: "picker quick" } });
+  const rows = () => screen.getAllByRole("option").map((row) => row.textContent);
+  expect(rows()).toEqual(["Fix the quick pickeralpha"]);
+  select("Files");
+  expect(rows()).toEqual(["quick-picker.ts"]);
+});
+
 test("All previews the three latest threads and searches the rest", () => {
   // Threads sort last, so the list needs room for the groups above them.
   const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(480);

@@ -253,6 +253,26 @@ test("computeWorkspaceFileReferenceSuggestions preserves exact Unicode, astral e
   }
 });
 
+test("queries with several words match them in any order and rank whole phrases first", () => {
+  const files = [
+    "src/dialog/quick-picker.ts",
+    "docs/quick notes.md",
+    "notes/quick.md",
+    "src/quick.ts",
+  ];
+  const search = (query: string) =>
+    computeWorkspaceFileReferenceSuggestions(query, files, { includeDirectories: false });
+
+  assert.deepEqual(search("@picker quick"), ["src/dialog/quick-picker.ts"]);
+  assert.deepEqual(search("@quick dialog"), ["src/dialog/quick-picker.ts"]);
+  assert.deepEqual(search("@quick notes"), ["docs/quick notes.md", "notes/quick.md"]);
+  assert.deepEqual(search("@quick unrelated"), []);
+  assert.deepEqual(mergeRecentIntoSuggestions("@picker quick", files, ["/tmp/quick-picker.md"]), [
+    "/tmp/quick-picker.md",
+    "src/dialog/quick-picker.ts",
+  ]);
+});
+
 test("computeWorkspaceFileReferenceSuggestions reuses WeakMap prepared index on identical array references", () => {
   const backingFiles = ["src/a.ts", "src/b.ts", "packages/api/index.ts"];
   let elementReads = 0;

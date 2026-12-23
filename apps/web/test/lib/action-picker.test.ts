@@ -10,3 +10,9 @@ test.each(["", "Arabic", " arabic ", "ar", "العربية"])(
     expect(matches.map((item) => item.value)).toContain("ar");
   },
 );
+
+test("actions match every word of the query in any order", () => {
+  const ids = (query: string) => buildActionPickerItems(query, (key) => key).map(({ id }) => id);
+  expect(ids("thread new")).toContain("action:new-thread");
+  expect(ids("thread unrelated")).toEqual([]);
+});

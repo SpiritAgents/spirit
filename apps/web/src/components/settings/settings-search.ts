@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 
 import i18n from "@/lib/i18n";
+import { matchesSearchWords, normalizeSearchText, searchWords } from "@/lib/search-words";
 
 import {
   extensionSettingsItem,
@@ -31,10 +32,6 @@ export type SettingsSearchResult = SettingsEntry & {
   /** Normalized title in the UI language and in English. */
   searchText: string;
 };
-
-function normalizeSearchText(value: string): string {
-  return value.normalize("NFKC").toLowerCase();
-}
 
 function pageEntries(
   page: SettingsSearchTarget["page"],
@@ -103,6 +100,6 @@ export function filterSettingsSearchResults<T extends SettingsSearchResult>(
   results: readonly T[],
   query: string,
 ): T[] {
-  const words = normalizeSearchText(query).split(/\s+/).filter(Boolean);
-  return results.filter(({ searchText }) => words.every((word) => searchText.includes(word)));
+  const words = searchWords(query);
+  return results.filter(({ searchText }) => matchesSearchWords(searchText, words));
 }
