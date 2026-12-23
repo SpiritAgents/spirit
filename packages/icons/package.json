@@ -66,6 +66,10 @@
       "types": "./dist/icons/gear.d.ts",
       "default": "./dist/icons/gear.js"
     },
+    "./git-commit": {
+      "types": "./dist/icons/git-commit.d.ts",
+      "default": "./dist/icons/git-commit.js"
+    },
     "./git-merge": {
       "types": "./dist/icons/git-merge.d.ts",
       "default": "./dist/icons/git-merge.js"
