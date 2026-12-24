@@ -70,6 +70,7 @@ import {
   summarizeMessagesTailForOrderDebug,
   summarizeToolRowsForDebug,
   toolMessageKey,
+  toolArtifactPaths,
 } from "./message-ordering.js";
 
 export interface DesktopRuntimeEventOrchestratorOptions {
@@ -134,8 +135,7 @@ function providerToolFromHostUi(
 export class DesktopRuntimeEventOrchestrator {
   private lastApplyEventBatchId = 0;
   private messageOrderDebugLastVerboseLogMs = 0;
-  private activeGenerateImageTools = new Map<string, ToolBlockSnapshot>();
-  private activeGenerateVideoTools = new Map<string, ToolBlockSnapshot>();
+  private activeArtifactTools = new Map<string, ToolBlockSnapshot>();
   private lastSyncedPendingApproval:
     | {
         approval: RuntimePendingApproval<DesktopToolRequest>;
@@ -215,8 +215,7 @@ export class DesktopRuntimeEventOrchestrator {
   reset(): void {
     this.lastApplyEventBatchId = 0;
     this.messageOrderDebugLastVerboseLogMs = 0;
-    this.activeGenerateImageTools.clear();
-    this.activeGenerateVideoTools.clear();
+    this.activeArtifactTools.clear();
     this.lastSyncedPendingApproval = undefined;
     this.lastSyncedPendingQuestions = undefined;
     this.deferredAfterStreamThinking = undefined;
@@ -504,18 +503,14 @@ export class DesktopRuntimeEventOrchestrator {
       }
       if (event.kind === "tool-call-started") {
         const runningSummary =
-          event.toolName === "generate_image"
-            ? { headline: i18n.t("tool.generateImage", { context: "running" }) }
-            : event.toolName === "generate_video"
-              ? { headline: i18n.t("tool.generateVideo", { context: "running" }) }
-              : event.toolName === "get_diagnostics"
-                ? diagnosticsCheckingSummary(event.request)
-                : toolCallSummaryForPhase(
-                    "running",
-                    event.toolName,
-                    event.request,
-                    this.toolSummaryOptions(),
-                  );
+          event.toolName === "get_diagnostics"
+            ? diagnosticsCheckingSummary(event.request)
+            : toolCallSummaryForPhase(
+                "running",
+                event.toolName,
+                event.request,
+                this.toolSummaryOptions(),
+              );
         const runningTool: ToolBlockSnapshot = this.attachLineDelta(
           applyToolCallSummaryCopy(
             {
@@ -534,12 +529,7 @@ export class DesktopRuntimeEventOrchestrator {
           ),
           { request: event.request },
         );
-        if (event.toolName === "generate_image") {
-          this.activeGenerateImageTools.set(event.toolCallId, runningTool);
-        }
-        if (event.toolName === "generate_video") {
-          this.activeGenerateVideoTools.set(event.toolCallId, runningTool);
-        }
+        if (runningTool.artifact) this.activeArtifactTools.set(event.toolCallId, runningTool);
         timeline.upsertToolMessage(event.toolCallId, runningTool);
         this.options.dispatchExtensionEvent({
           type: "onToolCall",
@@ -577,12 +567,6 @@ export class DesktopRuntimeEventOrchestrator {
         continue;
       }
       if (event.kind === "tool-execution-finished") {
-        if (event.execution.toolName === "generate_image" && event.execution.toolCallId) {
-          this.activeGenerateImageTools.delete(event.execution.toolCallId);
-        }
-        if (event.execution.toolName === "generate_video" && event.execution.toolCallId) {
-          this.activeGenerateVideoTools.delete(event.execution.toolCallId);
-        }
         this.integrateToolExecutions([event.execution], "event");
         if (this.options.runtime()?.isBusy()) {
           const placeholder = timeline.ensureAfterToolsThinkingPlaceholderRow();
@@ -867,17 +851,9 @@ export class DesktopRuntimeEventOrchestrator {
       this.lastSyncedPendingQuestions = undefined;
     }
 
-    for (const toolMap of [this.activeGenerateImageTools, this.activeGenerateVideoTools]) {
-      for (const [toolCallId, tool] of toolMap) {
-        if (timeline.toolPhase(toolCallId) === "running") {
-          continue;
-        }
-        const runningTool: ToolBlockSnapshot = {
-          ...tool,
-          phase: "running",
-        };
-        timeline.upsertToolMessage(toolCallId, runningTool);
-      }
+    for (const [toolCallId, tool] of this.activeArtifactTools) {
+      if (timeline.toolPhase(toolCallId) !== "running")
+        timeline.upsertToolMessage(toolCallId, { ...tool, phase: "running" });
     }
   }
 
@@ -887,12 +863,7 @@ export class DesktopRuntimeEventOrchestrator {
   ): void {
     const timeline = this.options.messageTimeline();
     for (const execution of executions) {
-      if (execution.toolName === "generate_image" && execution.toolCallId) {
-        this.activeGenerateImageTools.delete(execution.toolCallId);
-      }
-      if (execution.toolName === "generate_video" && execution.toolCallId) {
-        this.activeGenerateVideoTools.delete(execution.toolCallId);
-      }
+      this.activeArtifactTools.delete(execution.toolCallId);
       const callId = execution.toolCallId || `tool:${execution.toolName}`;
       const existingSnapshot = this.findExistingToolSnapshot(callId);
       if (source === "turn-result") {
@@ -900,8 +871,7 @@ export class DesktopRuntimeEventOrchestrator {
           continue;
         }
       }
-      const imagePaths = imagePathsFromExecution(execution);
-      const videoPaths = videoPathsFromExecution(execution);
+      const paths = toolArtifactPaths(execution.artifacts);
       const todosBeforeWrite =
         execution.toolName === "todo_write" ? this.todoWriteBeforeSnapshot(callId) : undefined;
       const hostUiProviderTool = providerToolFromHostUi(execution.hostUi);
@@ -909,45 +879,33 @@ export class DesktopRuntimeEventOrchestrator {
         hostUiProviderTool?.headlines ?? existingSnapshot?.toolCardHeadlines;
       const suppressExpand = hostUiProviderTool?.suppressExpand ?? existingSnapshot?.suppressExpand;
       const executionSummary =
-        toolCardHeadlines !== undefined
+        toolCardHeadlines !== undefined && execution.toolName !== "tool_call"
           ? toolCardSummaryCopy(
               toolCardHeadlines,
               execution.toolName,
               execution.failed ? "failed" : "succeeded",
               existingSnapshot?.headlineDetail,
             )
-          : execution.toolName === "generate_image"
-            ? {
-                headline: execution.failed
-                  ? i18n.t("tool.imageGenFailed")
-                  : i18n.t("tool.imageGenComplete"),
-              }
-            : execution.toolName === "generate_video"
-              ? {
-                  headline: execution.failed
-                    ? i18n.t("tool.videoGenFailed")
-                    : i18n.t("tool.videoGenComplete"),
-                }
-              : toolCallSummaryForPhase(
-                  execution.failed ? "failed" : "succeeded",
-                  execution.toolName,
-                  execution.request,
-                  execution.toolName === "todo_write"
-                    ? {
-                        ...this.toolSummaryOptions(),
-                        executionOutput: execution.output,
-                        todosBeforeWrite,
-                      }
-                    : execution.toolName === "read_file"
-                      ? {
-                          ...this.toolSummaryOptions(),
-                          executionOutput: execution.output,
-                        }
-                      : this.toolSummaryOptions(),
-                );
+          : toolCallSummaryForPhase(
+              execution.failed ? "failed" : "succeeded",
+              execution.toolName,
+              execution.request,
+              execution.toolName === "todo_write"
+                ? {
+                    ...this.toolSummaryOptions(),
+                    executionOutput: execution.output,
+                    todosBeforeWrite,
+                  }
+                : execution.toolName === "read_file"
+                  ? {
+                      ...this.toolSummaryOptions(),
+                      executionOutput: execution.output,
+                    }
+                  : this.toolSummaryOptions(),
+            );
       // Execution provides the complete request. Streaming previews and approval excerpts may differ.
       const providerToolInputJson =
-        toolCardHeadlines !== undefined
+        toolCardHeadlines !== undefined && execution.toolName !== "tool_call"
           ? providerToolInputJsonFromRequest(execution.request)
           : undefined;
       const argsExcerpt = providerToolInputJson || JSON.stringify(execution.request, null, 2);
@@ -959,6 +917,10 @@ export class DesktopRuntimeEventOrchestrator {
           {
             toolCallId: callId,
             toolName: execution.toolName,
+            ...(existingSnapshot?.artifact ? { artifact: existingSnapshot.artifact } : {}),
+            ...(existingSnapshot?.parentToolCallId
+              ? { parentToolCallId: existingSnapshot.parentToolCallId }
+              : {}),
             phase: execution.failed ? "failed" : "succeeded",
             headline: executionSummary.headline,
             detailLines: [],
@@ -977,8 +939,7 @@ export class DesktopRuntimeEventOrchestrator {
             ...(suppressExpand ? { suppressExpand: true } : {}),
             ...(toolCardHeadlines ? { toolCardHeadlines } : {}),
             ...(fileToolDiffArgumentsJson ? { fileToolDiffArgumentsJson } : {}),
-            ...(imagePaths.length > 0 ? { imagePaths } : {}),
-            ...(videoPaths.length > 0 ? { videoPaths } : {}),
+            ...paths,
             ...(execution.hostUi?.lspWriteDiagnostics
               ? { lspWriteDiagnostics: execution.hostUi.lspWriteDiagnostics }
               : {}),
@@ -999,7 +960,7 @@ export class DesktopRuntimeEventOrchestrator {
       if (execution.toolName.startsWith("todo_") || execution.toolName === "execute") {
         this.options.onTodoStoreMutated?.();
       }
-      this.logToolExecutionIntegration(source, execution, message.id);
+      this.logToolExecutionIntegration(source, execution, message.id, paths);
     }
   }
 
@@ -1007,6 +968,7 @@ export class DesktopRuntimeEventOrchestrator {
     source: "event" | "turn-result",
     execution: RuntimeToolExecution<DesktopToolRequest>,
     messageId: number,
+    paths: Pick<ToolBlockSnapshot, "imagePaths" | "videoPaths">,
   ): void {
     if (messageOrderDebugLevel() !== "verbose") {
       return;
@@ -1014,8 +976,8 @@ export class DesktopRuntimeEventOrchestrator {
 
     const messages = this.options.messageTimeline().toMessages();
     const callId = execution.toolCallId || `tool:${execution.toolName}`;
-    const images = imagePathsFromExecution(execution).length;
-    const videos = videoPathsFromExecution(execution).length;
+    const images = paths.imagePaths?.length ?? 0;
+    const videos = paths.videoPaths?.length ?? 0;
     console.warn(
       `[desktop-host][tool-flow] integrate source=${source} call=${callId} name=${execution.toolName} phase=${execution.failed ? "failed" : "succeeded"} msg=${messageId} images=${images} videos=${videos} tools=${summarizeToolRowsForDebug(messages, 8)} tail=${summarizeMessagesTailForOrderDebug(messages, 8)}`,
     );
@@ -1057,8 +1019,7 @@ export class DesktopRuntimeEventOrchestrator {
   ): void {
     const denied = event.decisionKind === "deny" || event.decisionKind === "guidance";
     if (denied) {
-      this.activeGenerateImageTools.delete(event.toolCallId);
-      this.activeGenerateVideoTools.delete(event.toolCallId);
+      this.activeArtifactTools.delete(event.toolCallId);
       // Keep the pending tool row in place; the following tool-execution-finished event
       // updates it to failed. Removing here races with inline approval guidance and
       // re-inserts the tool card after the user's reply.
@@ -1165,18 +1126,6 @@ export class DesktopRuntimeEventOrchestrator {
       `[desktop-host][msg-order] prefix-sync ${how} len=${messages.length} tail=${tail}`,
     );
   }
-}
-
-function imagePathsFromExecution(execution: RuntimeToolExecution<DesktopToolRequest>): string[] {
-  return (execution.artifacts ?? [])
-    .filter((artifact) => artifact.kind === "image" && artifact.path.trim().length > 0)
-    .map((artifact) => artifact.path.trim());
-}
-
-function videoPathsFromExecution(execution: RuntimeToolExecution<DesktopToolRequest>): string[] {
-  return (execution.artifacts ?? [])
-    .filter((artifact) => artifact.kind === "video" && artifact.path.trim().length > 0)
-    .map((artifact) => artifact.path.trim());
 }
 
 function diagnosticsCheckingSummary(request: unknown): ToolCallSummaryCopy {

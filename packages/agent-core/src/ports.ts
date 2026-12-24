@@ -115,6 +115,8 @@ function cloneJsonValue(value: JsonValue): JsonValue {
 
 export interface ToolExecutionOutput {
   content: LlmMessageContent;
+  /** Host-validated files for the tool card only. Never forward these as model input. */
+  artifacts?: (LlmImageContentPart | LlmVideoContentPart)[];
   summaryText: string;
   /** Optional complete untruncated output archived into background task logs when `summaryText` was truncated. */
   fullSummaryText?: string;
@@ -182,62 +184,6 @@ export interface ToolExecutionFileChangeDiff {
   before: string;
   /** Full content after the change; "" when the file was deleted. */
   after: string;
-}
-
-export const DEFAULT_IMAGE_GENERATION_SIZE = "1024x1024";
-export const DEFAULT_VIDEO_GENERATION_DURATION = 5;
-
-export interface ImageGenerationRequest {
-  prompt: string;
-  /** Provider-specific aspect-ratio dimensions; not a guarantee of exact output pixels. */
-  size: string;
-  count?: number;
-  outputFormat?: "webp" | "png" | "jpeg";
-  reasoningStrength?: "low" | "high";
-  responseFormat?: "b64_json" | "url";
-  referenceImages?: ImageGenerationReferenceImage[];
-}
-
-export interface ImageGenerationReferenceImage {
-  path?: string;
-  url?: string;
-  fileId?: string;
-  data?: Uint8Array;
-  mediaType?: string;
-  filename?: string;
-}
-
-export interface VideoGenerationRequest {
-  prompt: string;
-  duration?: number;
-  aspectRatio?: string;
-  resolution?: string;
-}
-
-export interface GeneratedImageSaveRequest {
-  data: Uint8Array;
-  mediaType: string;
-  prompt: string;
-  model: string;
-}
-
-export interface GeneratedImageFile {
-  path: string;
-  mimeType: string;
-  markdownRef: string;
-}
-
-export interface GeneratedVideoSaveRequest {
-  data: Uint8Array;
-  mediaType: string;
-  prompt: string;
-  model: string;
-}
-
-export interface GeneratedVideoFile {
-  path: string;
-  mimeType: string;
-  markdownRef: string;
 }
 
 export function createToolExecutionTextOutput(text: string): ToolExecutionOutput {
@@ -659,6 +605,8 @@ export type ToolApprovalRequest =
        */
       kind: "mcp_access";
       server: string;
+      /** An explicit user decision is required even when automatic approval is enabled. */
+      requireConfirmation?: boolean;
       /** Localized primary approval headline returned by `spirit/access/resolve`. */
       title: string;
       /** Verbatim content being approved, displayed above the secondary detail. */

@@ -23,7 +23,7 @@ import {
 } from "@spiritagent/server";
 import { ServerRpcClient } from "@spiritagent/server/client";
 
-import { jsonSchemaResponse, response } from "../../server/test/model-responses.js";
+import { isTitleRequest, titleResponse, response } from "../../server/test/model-responses.js";
 import { SpiritAcpAgent } from "../src/acp-agent.js";
 import { AuthState } from "../src/auth/auth-state.js";
 import { AcpDaemonConnection } from "../src/daemon-client.js";
@@ -269,9 +269,9 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
     cleanups.push(() => f.dispose());
 
     setLlmFetchTransportOverrideForTests(async (_url, init) => {
-      const body = JSON.parse(String(init?.body ?? "{}")) as { response_format?: unknown };
-      if (body.response_format) {
-        return jsonSchemaResponse({ title: "Reconnect Test" });
+      const body = JSON.parse(String(init?.body ?? "{}")) as { messages?: unknown };
+      if (isTitleRequest(body)) {
+        return titleResponse("Reconnect Test");
       }
       return response("Reconnected reply.");
     });

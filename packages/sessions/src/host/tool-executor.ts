@@ -34,10 +34,6 @@ import {
   type HostDreamSourceSessionRef,
 } from "@spiritagent/automations/dreams";
 import {
-  type HostGeneratedImageFile,
-  type HostGeneratedImageSaveRequest,
-  type HostGeneratedVideoFile,
-  type HostGeneratedVideoSaveRequest,
   type HostBuiltinToolDefinitionEnvironment,
   type HostOperatingSystemInfo,
 } from "@spiritagent/api/tools";
@@ -306,18 +302,6 @@ export class DesktopToolExecutor {
       normalized,
     );
     return withLsp;
-  }
-
-  async saveGeneratedImage(
-    request: HostGeneratedImageSaveRequest,
-  ): Promise<HostGeneratedImageFile> {
-    return this.tools.saveGeneratedImage(request);
-  }
-
-  async saveGeneratedVideo(
-    request: HostGeneratedVideoSaveRequest,
-  ): Promise<HostGeneratedVideoFile> {
-    return this.tools.saveGeneratedVideo(request);
   }
 
   attachRequestMetadata(

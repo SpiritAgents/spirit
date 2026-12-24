@@ -49,9 +49,11 @@ export const SESSION_RESOLVE_EXTENSION_UI = "session.resolveExtensionUi";
 export const SESSION_CONTINUE_COMPLETION = "session.continueAssistantCompletion";
 /** RPC: run manual history compaction. */
 export const SESSION_COMPACT_HISTORY = "session.compactHistory";
-/** RPC: pull the current session projection (watchdog / headless). */
+/** RPC: name a new worktree on a read-only fork of the attached session. */
+export const SESSION_GENERATE_WORKTREE_NAMES = "session.generateWorktreeNames";
 export const SESSION_SET_COMPOSER_PREDICTION_INTEREST = "session.setComposerPredictionInterest";
 export const SESSION_COMPOSER_PREDICTION = "session.composerPrediction";
+/** RPC: pull the current session projection (watchdog / headless). */
 export const SESSION_POLL = "session.poll";
 /** RPC: answer a workspace capability trust prompt (first reply wins). */
 export const SESSION_REPLY_TRUST = "session.replyWorkspaceCapabilityTrust";
@@ -184,12 +186,6 @@ export const PROVIDER_AUTH_BEGIN = "provider.auth.begin";
 export const PROVIDER_AUTH_POLL = "provider.auth.poll";
 /** RPC: cancel an active provider authorization session. */
 export const PROVIDER_AUTH_CANCEL = "provider.auth.cancel";
-/** RPC: generate image(s) through a configured provider instance. */
-export const PROVIDER_MEDIA_GENERATE_IMAGE = "provider.media.generateImage";
-/** RPC: generate video(s) through a configured provider instance. */
-export const PROVIDER_MEDIA_GENERATE_VIDEO = "provider.media.generateVideo";
-/** RPC: generate git worktree and branch names via Daemon provider host. */
-export const PROVIDER_WORKTREE_GENERATE_NAMES = "provider.worktree.generateNames";
 
 /** Notification: one agent-core RuntimeEvent for a session. */
 export const RUNTIME_EVENT = "runtime.event";

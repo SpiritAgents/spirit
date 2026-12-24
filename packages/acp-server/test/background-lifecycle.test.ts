@@ -6,7 +6,13 @@ import { setLlmFetchTransportOverrideForTests } from "@spiritagent/agent-core";
 import { SESSION_RUN_SESSION_START } from "@spiritagent/server";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { jsonSchemaResponse, response } from "../../server/test/model-responses.js";
+import {
+  isTitleRequest,
+  isWorktreeNamingRequest,
+  titleResponse,
+  worktreeResponse,
+  response,
+} from "../../server/test/model-responses.js";
 import { SpiritAcpAgent } from "../src/acp-agent.js";
 import { AuthState } from "../src/auth/auth-state.js";
 import { SessionManager } from "../src/session-manager.js";
@@ -131,12 +137,12 @@ function scriptedModel(
   const requests: { messages: { role: string; content: string }[] }[] = [];
   setLlmFetchTransportOverrideForTests(async (_url, init) => {
     const body = JSON.parse(String(init?.body));
-    if (body.response_format) {
-      const payload =
-        body.response_format.json_schema?.name === "worktree_names"
-          ? { worktreeName: "spirit-inspect-worktree", branchName: "spirit/inspect-worktree" }
-          : { title: "Fixture" };
-      return jsonSchemaResponse(payload);
+    if (isTitleRequest(body)) return titleResponse("Fixture");
+    if (isWorktreeNamingRequest(body)) {
+      return worktreeResponse({
+        worktreeName: "spirit-inspect-worktree",
+        branchName: "spirit/inspect-worktree",
+      });
     }
     requests.push(body);
     return answer(requests.length, init?.signal, body.messages);

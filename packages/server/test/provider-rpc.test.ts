@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -26,12 +25,11 @@ import {
   PROVIDER_LIST_INSTANCES,
   PROVIDER_MANUAL_MODELS_ADD,
   PROVIDER_MANUAL_MODELS_REMOVE,
-  PROVIDER_MEDIA_GENERATE_IMAGE,
   PROVIDER_MODELS_LIST,
   PROVIDER_MODELS_REFRESH,
   PROVIDER_MODELS_UPDATE_PREFERENCES,
-  PROVIDER_WORKTREE_GENERATE_NAMES,
   SERVER_INITIALIZE,
+  SESSION_GENERATE_WORKTREE_NAMES,
   SESSION_ATTACH,
   SESSION_CREATE,
   SESSION_EXPORT_STATE,
@@ -108,7 +106,10 @@ async function writeFakeProviderExtension(dir: string, activationMarkerKey: stri
                 id: "studio",
                 displayName: { message: "provider.displayName" },
                 icon: { type: "file", path: "icon.svg" },
-                capabilities: ["chat", "jsonSchema", "imageGeneration", "catalog"],
+                capabilities: ["chat", "catalog"],
+                modelCapabilities: {
+                  imageGeneration: { extensionId: "built-in/image-generate", options: [] },
+                },
                 models: { catalog: true, manual: true },
                 credentialSlots: [{ key: "apiKey", required: true }],
                 connectForm: {
@@ -263,7 +264,11 @@ export function activate() {
                   pr: systemJoined.includes("Made with [Spirit Agent](https://spirit.dev)"),
                 };
                 const isAttributionCheck = req.messages.some((message) => message.role === "user" && message.content.some((part) => part.type === "text" && part.text.includes("Check attribution")));
-                const replyText = !hasDisplayName
+                const replyText = req.purpose === "session-title"
+                  ? JSON.stringify({title: "Studio Test Session"})
+                  : req.purpose === "worktree-naming"
+                  ? JSON.stringify({ worktreeName: "spirit-add-widget", branchName: "spirit/add-widget" })
+                  : !hasDisplayName
                   ? "Reply missing display name"
                   : isAttributionCheck
                     ? JSON.stringify(attribution)
@@ -281,6 +286,7 @@ export function activate() {
                       content: [{ type: "text", text: replyText }],
                     },
                     usage: { inputTokens: 12, outputTokens: 8 },
+                    finishReason: "stop",
                     providerState: {
                       producer: { instanceId: ctx.instanceId, model: req.model.name },
                       data: { turnTag: "ok" },
@@ -289,31 +295,13 @@ export function activate() {
                 };
               },
             },
-            jsonSchema: {
-              async generate(req) {
-                if (req.schemaName === "worktree_names") {
-                  return {
-                    value: {
-                      worktreeName: "spirit-add-widget",
-                      branchName: "spirit/add-widget",
-                    },
-                  };
-                }
-                if (req.schemaName === "session_title") {
-                  return { value: { title: "Studio Test Session" } };
-                }
-                return { value: {} };
-              },
-            },
-            imageGeneration: {
-              async generate(req) {
+            modelCapabilities: {imageGeneration: {
+              async invoke(req) {
                 const bytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
                 const saved = await ctx.assets.save(bytes, "image/png", "generated.png");
-                return {
-                  images: [{ asset: saved, revisedPrompt: "Revised: " + req.prompt }],
-                };
+                return [{ asset: saved, revisedPrompt: "Revised: " + req.prompt }];
               },
-            },
+            }},
           };
         },
       },
@@ -824,37 +812,15 @@ describe("daemon provider.* RPC suite", () => {
     );
     assert.equal(configAfterReplace.uiLocale, "en-US");
 
-    const imageRes = await client.call<{
-      images: Array<{ asset: { id: string; mimeType?: string }; revisedPrompt?: string }>;
-    }>(PROVIDER_MEDIA_GENERATE_IMAGE, {
-      instanceId: "studio",
-      model: "studio-canvas",
-      prompt: "draw a geometric prism",
+    const created = await client.call<{ sessionId: string }>(SESSION_CREATE, {
+      workspaceRoot,
+      approvalLevel: "default",
     });
-    assert.equal(imageRes.images.length, 1);
-    const savedImagePath = imageRes.images[0]!.asset.id;
-    assert.ok(
-      savedImagePath.startsWith(path.join(dataDir, "generated-images")),
-      `expected generated image under generated-images/, got ${savedImagePath}`,
-    );
-    assert.equal(existsSync(savedImagePath), true);
-
-    const outsideSecret = path.join(workspaceRoot, "secret.txt");
-    await writeFile(outsideSecret, "do-not-leak", "utf8");
-    await assert.rejects(
-      () =>
-        client.call(PROVIDER_MEDIA_GENERATE_IMAGE, {
-          instanceId: "studio",
-          model: "studio-canvas",
-          prompt: "attempt exfil",
-          referenceImages: [{ id: outsideSecret }],
-        }),
-      /outside allowed host asset directories/,
-    );
-
+    await client.call(SESSION_ATTACH, { sessionId: created.sessionId });
     const worktreeRes = await client.call<{ worktreeName: string; branchName: string }>(
-      PROVIDER_WORKTREE_GENERATE_NAMES,
+      SESSION_GENERATE_WORKTREE_NAMES,
       {
+        sessionId: created.sessionId,
         task: "Add widget panel",
         baseBranch: "main",
         repoRoot: workspaceRoot,
@@ -891,11 +857,6 @@ describe("daemon provider.* RPC suite", () => {
       });
     });
 
-    const created = await client.call<{ sessionId: string }>(SESSION_CREATE, {
-      workspaceRoot,
-      approvalLevel: "default",
-    });
-    await client.call(SESSION_ATTACH, { sessionId: created.sessionId });
     await client.call(SESSION_SUBMIT_USER_TURN, {
       sessionId: created.sessionId,
       text: "Hello Studio",
@@ -1020,7 +981,7 @@ describe("daemon provider.* RPC suite", () => {
     await assert.rejects(() => assets.read({ id: secretFile }), /outside allowed host asset/);
     await assert.rejects(() => assets.read({ id: "../config.json" }), /outside allowed host asset/);
     await assert.rejects(
-      () => assets.validateRpcAssetRef(secretFile),
+      () => assets.resolveGeneratedAsset(secretFile, "image"),
       /outside allowed host asset/,
     );
 
@@ -1030,8 +991,8 @@ describe("daemon provider.* RPC suite", () => {
 
     const handle = assets.allowRequestAsset({ filePath: secretFile, mimeType: "text/plain" });
     await assert.rejects(
-      () => assets.validateRpcAssetRef(handle.id),
-      /cannot be supplied directly via RPC/,
+      () => assets.resolveGeneratedAsset(handle.id, "image"),
+      /Invalid generated asset ID/,
     );
     const readViaHandle = await assets.read({ id: handle.id });
     assert.equal(Buffer.from(readViaHandle.bytes).toString("utf8"), "top-secret");
@@ -1065,7 +1026,12 @@ describe("daemon provider.* RPC suite", () => {
       extensionRuntime,
       keyringStore: createMemoryKeyringStore(),
     });
-    onTestFinished(() => providerRuntime.dispose());
+    onTestFinished(async () => {
+      await providerRuntime.dispose();
+      await extensionRuntime.dispose();
+    });
+    // Auto-selection resolves the installed provider's available operations.
+    await extensionRuntime.ensureSeeded();
 
     let changedCount = 0;
     const ctx = {

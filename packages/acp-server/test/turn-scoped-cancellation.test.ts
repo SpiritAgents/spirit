@@ -13,7 +13,7 @@ import {
 } from "@spiritagent/server";
 import { ServerRpcClient } from "@spiritagent/server/client";
 
-import { jsonSchemaResponse, response } from "../../server/test/model-responses.js";
+import { isTitleRequest, titleResponse, response } from "../../server/test/model-responses.js";
 import { AcpDaemonConnection } from "../src/daemon-client.js";
 import { SessionManager } from "../src/session-manager.js";
 import { createDaemonTestFixture } from "./fixtures/daemon-fixture.js";
@@ -119,8 +119,8 @@ describe("ACP + Daemon turn-scoped cancellation (F01)", () => {
 
     setLlmFetchTransportOverrideForTests(async (_url, init) => {
       const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
-      if (body["response_format"]) {
-        return jsonSchemaResponse({ title: "Shared Session" });
+      if (isTitleRequest(body)) {
+        return titleResponse("Shared Session");
       }
       const prompt = extractLastUserPrompt(body);
       observedPrompts.push(prompt);
@@ -231,8 +231,8 @@ describe("ACP + Daemon turn-scoped cancellation (F01)", () => {
 
     setLlmFetchTransportOverrideForTests(async (_url, init) => {
       const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
-      if (body["response_format"]) {
-        return jsonSchemaResponse({ title: "Transition Session" });
+      if (isTitleRequest(body)) {
+        return titleResponse("Transition Session");
       }
       const prompt = extractLastUserPrompt(body);
       if (prompt.includes("TRANSITION_A")) {
@@ -344,8 +344,8 @@ describe("ACP + Daemon turn-scoped cancellation (F01)", () => {
 
     setLlmFetchTransportOverrideForTests(async (_url, init) => {
       const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
-      if (body["response_format"]) {
-        return jsonSchemaResponse({ title: "Reconnect Cancel" });
+      if (isTitleRequest(body)) {
+        return titleResponse("Reconnect Cancel");
       }
       const prompt = extractLastUserPrompt(body);
       observedPrompts.push(prompt);

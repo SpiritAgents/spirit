@@ -178,6 +178,7 @@ export function reasonForShellTool(toolName: string, request: unknown): string |
 }
 
 export interface ToolCallSummaryCopy {
+  artifact?: "image" | "video";
   headline: string;
   headlineDetail?: string;
   resultDetail?: string;
@@ -488,6 +489,7 @@ function mcpCardSummary(
   if (!card || typeof card !== "object") return undefined;
   const {
     action,
+    artifact,
     headlines: rawHeadlines,
     title,
     detail,
@@ -505,6 +507,7 @@ function mcpCardSummary(
       ) ?? defaultToolHeadline(phase, "tool_call");
     return {
       toolCardHeadlines,
+      ...(artifact === "image" || artifact === "video" ? { artifact } : {}),
       ...(mcpToolDetails ? { mcpToolDetails } : {}),
       headline: resolvedHeadline,
       ...(trimmedTitle ? { headlineDetail: truncateSummaryDetail(trimmedTitle) } : {}),
@@ -517,6 +520,7 @@ function mcpCardSummary(
   const context = phaseToVerbContext(phase);
   return {
     mcpToolAction: action,
+    ...(artifact === "image" || artifact === "video" ? { artifact } : {}),
     ...(mcpToolDetails ? { mcpToolDetails } : {}),
     headline: i18n.t(`tool.${action}`, context ? { context } : {}),
     headlineDetail: truncateSummaryDetail(trimmedTitle),
@@ -565,6 +569,7 @@ export function applyToolCallSummaryCopy(
     headline: summary.headline,
     ...(headlineDetail ? { headlineDetail } : {}),
     ...(resultDetail ? { resultDetail } : {}),
+    ...(summary.artifact ? { artifact: summary.artifact } : {}),
     ...(summary.toolCardHeadlines ? { toolCardHeadlines: summary.toolCardHeadlines } : {}),
     ...(summary.mcpToolAction ? { mcpToolAction: summary.mcpToolAction } : {}),
     ...(summary.mcpToolDetails ? { mcpToolDetails: summary.mcpToolDetails } : {}),
@@ -724,6 +729,22 @@ export function messageIndexIsInCurrentTurn(
     }
   }
   return index > lastUserIdx;
+}
+
+/** Presentation entries may contain raw tool output. Only project host-attached artifacts. */
+export function toolArtifactPaths(
+  artifacts: unknown,
+): Pick<ToolBlockSnapshot, "imagePaths" | "videoPaths"> {
+  const result: Pick<ToolBlockSnapshot, "imagePaths" | "videoPaths"> = {};
+  if (!Array.isArray(artifacts)) return result;
+  for (const artifact of artifacts) {
+    if (!artifact || typeof artifact !== "object" || typeof artifact.path !== "string") continue;
+    const path = artifact.path.trim();
+    if (!path) continue;
+    if (artifact.kind === "image") (result.imagePaths ??= []).push(path);
+    if (artifact.kind === "video") (result.videoPaths ??= []).push(path);
+  }
+  return result;
 }
 
 export function normalizeToolBlockSnapshot(

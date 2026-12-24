@@ -55,6 +55,7 @@ const localizedHeadlines = z
 const declaration = z
   .object({
     action: z.enum(["create", "edit", "delete"]).optional(),
+    artifact: z.enum(["image", "video"]).optional(),
     headline: headlineCopy.optional(),
     localizedHeadlines: localizedHeadlines.optional(),
     titleArguments: z.array(argument).min(1).max(8).optional(),
@@ -71,6 +72,7 @@ export type McpToolCard = z.infer<typeof declaration>;
 
 /** Only this compact, resolved value travels with the call across host boundaries. */
 export type McpToolCardSummary = {
+  artifact?: "image" | "video";
   action?: NonNullable<McpToolCard["action"]>;
   headlines?: LocalizedToolCardHeadlines;
   title?: string;
@@ -180,6 +182,7 @@ export function resolveMcpToolCard(
 
   const summary: McpToolCardSummary = {
     ...(card.action ? { action: card.action } : {}),
+    ...(card.artifact ? { artifact: card.artifact } : {}),
     ...(headlines ? { headlines } : {}),
     ...(title ? { title: clip(title, 80) } : {}),
   };

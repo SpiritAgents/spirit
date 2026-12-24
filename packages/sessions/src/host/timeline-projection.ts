@@ -26,6 +26,7 @@ import {
 } from "./chat-schema.js";
 import {
   applyToolCallSummaryCopy,
+  toolArtifactPaths,
   normalizeMessageAuxSnapshot,
   normalizeToolBlockSnapshot,
   toolCallSummaryForPhase,
@@ -286,6 +287,7 @@ function buildToolSnapshotFromCall(input: {
   request?: unknown;
   mcpToolResultDetail?: string;
   outputText?: string;
+  artifacts?: unknown;
   failed?: boolean;
   toolCardHeadlines?: LocalizedToolCardHeadlines;
   suppressExpand?: boolean;
@@ -301,6 +303,7 @@ function buildToolSnapshotFromCall(input: {
   }
 
   const snapshot: ToolBlockSnapshot = {
+    ...toolArtifactPaths(input.artifacts),
     ...(input.toolCallId ? { toolCallId: input.toolCallId } : {}),
     ...(input.parentToolCallId ? { parentToolCallId: input.parentToolCallId } : {}),
     toolName: input.toolName,
@@ -768,6 +771,7 @@ function replayPresentationEntries(
             toolName,
             argumentsJson: reqJson,
             request: execution["request"],
+            artifacts: execution["artifacts"],
             mcpToolResultDetail: readNonEmptyString(hostUi?.["mcpToolResultDetail"]),
             outputText,
             failed,

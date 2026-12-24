@@ -97,8 +97,6 @@ function buildToolCallTitleFromArgs(
       return `Fetching ${String(args["url"] ?? "")}`;
     case "web_search":
       return `Searching web: ${String(args["query"] ?? "")}`;
-    case "generate_image":
-      return "Generating image";
     case "set_thread_title": {
       const title = typeof args["title"] === "string" ? args["title"].trim() : "";
       return title ? `Renaming thread: ${truncate(title, 60)}` : "Renaming thread";

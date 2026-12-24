@@ -23,8 +23,13 @@ import {
   GENERATED_IMAGES_DIR,
   GENERATED_VIDEOS_DIR,
   generatedDirForKind,
+  isRelativePathEscape,
   parseManagedGeneratedAssetReference,
 } from "@spiritagent/workspace";
+import {
+  openAuthorizedImageFile,
+  openGeneratedMediaFile,
+} from "@spiritagent/workspace/generated-media";
 
 import type { DaemonExtensionRuntime } from "./extension-runtime.js";
 
@@ -46,7 +51,15 @@ export type AllowedRequestAssetTarget =
 
 export interface HostProviderAssetsAccessor extends ProviderAssetsAccessor {
   allowRequestAsset(target: AllowedRequestAssetTarget): { id: string; release: () => void };
-  validateRpcAssetRef(refId: string): Promise<void>;
+  resolveGeneratedAsset(
+    id: string,
+    kind: "image" | "video",
+  ): Promise<{ file: string; mimeType: string }>;
+  readReferenceImage(
+    reference: string,
+    approved: string,
+    signal?: AbortSignal,
+  ): Promise<{ bytes: Uint8Array; mimeType: string; filename: string }>;
 }
 
 const MIME_TO_EXT: ReadonlyMap<string, string> = new Map([
@@ -99,8 +112,7 @@ function inferMimeType(filePath: string, fallback?: string): string {
 }
 
 function isPathInsideDirectory(candidate: string, directory: string): boolean {
-  const relative = path.relative(directory, candidate);
-  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+  return !isRelativePathEscape(path.relative(directory, candidate));
 }
 
 async function resolveExistingRealPath(targetPath: string): Promise<string | undefined> {
@@ -161,6 +173,10 @@ export function createHostProviderAssetsAccessor(
     }
     const resolved = await resolveExistingRealPath(root);
     if (resolved !== undefined) {
+      const dataDir = await getDataDirReal();
+      if (!dataDir || resolved !== path.join(dataDir, path.basename(root))) {
+        throw new Error("Provider asset directory escapes its managed root.");
+      }
       cachedRootReals.set(root, resolved);
     }
     return resolved;
@@ -241,15 +257,54 @@ export function createHostProviderAssetsAccessor(
       };
     },
 
-    async validateRpcAssetRef(refId) {
-      const targetId = refId.trim();
-      if (!targetId) {
-        throw new Error("Provider asset ref is missing id.");
+    async resolveGeneratedAsset(id, kind) {
+      const managed = parseManagedGeneratedAssetReference(id);
+      if (managed && managed.kind !== kind) throw new Error("Unexpected generated asset kind.");
+      if (!managed && !path.isAbsolute(id)) throw new Error("Invalid generated asset ID.");
+      const dataDir = await getDataDirReal();
+      if (!dataDir) throw new Error("Missing provider asset store.");
+      const directory = generatedDirForKind(kind);
+      const name = managed?.basename ?? path.basename(id);
+      const file = path.join(dataDir, directory, name);
+      if (!managed && id !== file && id !== path.join(resolvedDataDir, directory, name)) {
+        throw new Error("Provider asset ref is outside allowed host asset directories.");
       }
-      if (targetId.startsWith(ALLOWLIST_HANDLE_PREFIX)) {
-        throw new Error(`Provider asset handle cannot be supplied directly via RPC: ${refId}`);
+      const media = await openGeneratedMediaFile(dataDir, kind, name);
+      if (!media) throw new Error("Expected a generated file in the provider asset store.");
+      await media.handle.close();
+      return { file, mimeType: media.mimeType };
+    },
+
+    async readReferenceImage(reference, approved, signal) {
+      const managed = parseManagedGeneratedAssetReference(reference);
+      const dataDir = await getDataDirReal();
+      if (!dataDir || (managed && managed.kind !== "image")) {
+        throw new Error("Invalid generated image reference.");
       }
-      await resolveManagedRefToPath(targetId);
+      // MCP authorization resolves a managed URL to a canonical path. Direct attachments
+      // retain the URL. Neither form may change the authorized name, kind or directory.
+      const images = path.join(dataDir, GENERATED_IMAGES_DIR);
+      const filename = managed?.basename ?? path.basename(approved);
+      const managedPath = path.join(images, filename);
+      const file = managed && approved === reference ? managedPath : approved;
+      const generated = !!managed || isPathInsideDirectory(file, images);
+      if (
+        !path.isAbsolute(file) ||
+        (generated && file !== managedPath) ||
+        isPathInsideDirectory(file, path.join(dataDir, GENERATED_VIDEOS_DIR))
+      ) {
+        throw new Error("Invalid authorized image path.");
+      }
+      const image = generated
+        ? await openGeneratedMediaFile(dataDir, "image", filename)
+        : await openAuthorizedImageFile(file);
+      if (!image) throw new Error("Reference images must be supported image files.");
+      try {
+        const bytes = await image.handle.readFile({ signal });
+        return { bytes, mimeType: image.mimeType, filename };
+      } finally {
+        await image.handle.close();
+      }
     },
 
     async read(ref) {
@@ -290,10 +345,15 @@ export function createHostProviderAssetsAccessor(
     async save(data, mimeType, filename) {
       const targetDir = path.join(resolvedDataDir, targetDirNameForMimeType(mimeType));
       await mkdir(targetDir, { recursive: true });
+      // A directory can be replaced between saves, even after a successful read.
+      const targetRoot = await getRootReal(targetDir);
+      if (!targetRoot || (await realpath(targetDir)) !== targetRoot) {
+        throw new Error("Provider asset directory escapes its managed root.");
+      }
       const ext = extensionForAsset(mimeType, filename);
       const generatedName = `${randomUUID()}${ext}`;
-      const targetPath = path.join(targetDir, generatedName);
-      await writeFile(targetPath, data);
+      const targetPath = path.join(targetRoot, generatedName);
+      await writeFile(targetPath, data, { flag: "wx", mode: 0o600 });
       return {
         id: targetPath,
         mimeType,
@@ -310,17 +370,19 @@ function wrapCustomAssetsAccessor(
   if (
     "allowRequestAsset" in base &&
     typeof base.allowRequestAsset === "function" &&
-    "validateRpcAssetRef" in base &&
-    typeof base.validateRpcAssetRef === "function"
+    "resolveGeneratedAsset" in base &&
+    typeof base.resolveGeneratedAsset === "function" &&
+    "readReferenceImage" in base &&
+    typeof base.readReferenceImage === "function"
   ) {
     return base as HostProviderAssetsAccessor;
   }
   const fallback = createHostProviderAssetsAccessor(spiritDataDir);
   return {
-    read: (ref) => base.read(ref),
+    ...fallback,
+    read: (ref) =>
+      ref.id?.trim().startsWith(ALLOWLIST_HANDLE_PREFIX) ? fallback.read(ref) : base.read(ref),
     save: (data, mimeType, filename) => base.save(data, mimeType, filename),
-    allowRequestAsset: (target) => fallback.allowRequestAsset(target),
-    validateRpcAssetRef: (refId) => fallback.validateRpcAssetRef(refId),
   };
 }
 
@@ -427,7 +489,11 @@ export class DaemonProviderRuntime {
       spiritDataDir: options.spiritDataDir,
       extensionManager: options.extensionRuntime.manager,
       fetch: options.fetch ?? (((input, init) => getLlmFetch()(input, init)) as typeof fetch),
-      assets: this.assets,
+      // Only the daemon may authorize a file or mint a request-scoped handle.
+      assets: {
+        read: (ref) => this.assets.read(ref),
+        save: (data, mimeType, filename) => this.assets.save(data, mimeType, filename),
+      },
       log: createProviderLogger(options.log),
       ...(options.now !== undefined ? { now: options.now } : {}),
       ...(options.extensionHost !== undefined ? { extensionHost: options.extensionHost } : {}),

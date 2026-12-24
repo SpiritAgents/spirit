@@ -796,6 +796,56 @@ describe("managed tasks in AgentRuntime", () => {
     await runtime.shutdown();
   });
 
+  it("delivers a detached task once without a chat round after switching to a direct model", async () => {
+    let rounds = 0;
+    const { runtime, manager, persisted } = runtimeFixture((state) =>
+      ++rounds === 1
+        ? toolCalls(state, [executeCall("build", "shell", { command: "build" }, { delay: 0 })])
+        : finalResponse(state, "Dispatched."),
+    );
+    const startToolAgentRound = vi.fn(async (_config: undefined, state: ScriptedState) =>
+      finalResponse(state, "Unexpected chat round."),
+    );
+    const directToolTurn = vi.fn(() => {
+      throw new Error("Unexpected generation request.");
+    });
+    try {
+      await runtime.startUserTurnStreaming("Build the workspace.");
+      await advanceRuntime(runtime, 200);
+      expect(runtime.takeCompletedTurnResult()).toMatchObject({ assistantText: "Dispatched." });
+      expect(manager.records()[0]).toMatchObject({ status: "running", background: true });
+      runtime.replaceHostOptions({
+        ...createScriptedRuntimeOptions({ startToolAgentRound }),
+        directToolTurn,
+      });
+      await vi.advanceTimersByTimeAsync(2200);
+      expect(runtime.hasPendingBackgroundTaskNotifications()).toBe(true);
+      runtime.drainEvents();
+      expect(
+        await Promise.all([
+          runtime.resumeBackgroundTaskNotifications(),
+          runtime.resumeBackgroundTaskNotifications(),
+        ]),
+      ).toEqual([false, false]);
+      await runtime.poll();
+      expect(runtime.hasPendingBackgroundTaskNotifications()).toBe(false);
+      expect(runtime.pendingUserTurn()).toBeUndefined();
+      expect(runtime.isBusy()).toBe(false);
+      expect(startToolAgentRound).not.toHaveBeenCalled();
+      expect(directToolTurn).not.toHaveBeenCalled();
+      expect(persisted).toHaveBeenCalledTimes(1);
+      expect(runtime.drainEvents()).toMatchObject([
+        { kind: "background-task-notification", restored: false, task: { status: "completed" } },
+      ]);
+      expect(runtime.backgroundTaskNotifications()).toHaveLength(1);
+      expect(llmMessageTextContent(runtime.history().at(-1)!.content)).toContain(
+        "\ntask_event_id: ",
+      );
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
   it("restores a terminal notice idempotently without starting the model", async () => {
     const invoke = vi.fn((state: ScriptedState) => finalResponse(state, "unexpected"));
     const { runtime, manager, input, done, scope } = runtimeFixture(invoke);

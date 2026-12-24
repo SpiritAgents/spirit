@@ -96,32 +96,6 @@ export interface HostToolExecutionOutput {
   execution?: { failed?: boolean; exitCode?: number };
 }
 
-export interface HostGeneratedImageSaveRequest {
-  data: Uint8Array;
-  mediaType: string;
-  prompt: string;
-  model: string;
-}
-
-export interface HostGeneratedImageFile {
-  path: string;
-  mimeType: string;
-  markdownRef: string;
-}
-
-export interface HostGeneratedVideoSaveRequest {
-  data: Uint8Array;
-  mediaType: string;
-  prompt: string;
-  model: string;
-}
-
-export interface HostGeneratedVideoFile {
-  path: string;
-  mimeType: string;
-  markdownRef: string;
-}
-
 export interface HostAskQuestionsOptionSpec {
   id: string;
   label: string;
@@ -176,23 +150,6 @@ export type HostToolRequest<QuestionSpec = HostAskQuestionsQuestionSpec> =
       fileType?: string;
       includeIgnored?: boolean;
       multiline?: boolean;
-    }
-  | {
-      name: "generate_image";
-      prompt: string;
-      size?: string;
-      count?: number;
-      output_format?: "webp" | "png" | "jpeg";
-      reasoning_strength?: "low" | "high";
-      response_format?: "b64_json" | "url";
-      reference_images?: string[];
-    }
-  | {
-      name: "generate_video";
-      prompt: string;
-      duration?: number;
-      aspect_ratio?: string;
-      resolution?: string;
     }
   | {
       name: "ask_questions";

@@ -9,6 +9,14 @@ export interface ExtensionMcpServerOwnership {
   viewIds: readonly string[];
   /** True only when the owning extension declared the `"sessions"` capability and hosts this server in-process. */
   sessionContext?: boolean;
+  /** Presentation is bound to the winning in-process server, never to a tool name alone. */
+  modelTools?: Record<
+    string,
+    {
+      artifact: "image" | "video";
+      headlines: import("@spiritagent/provider").LocalizedToolCardHeadlines;
+    }
+  >;
 }
 
 export interface McpUiOpenRequest {

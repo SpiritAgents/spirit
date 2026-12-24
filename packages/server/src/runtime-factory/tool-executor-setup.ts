@@ -94,8 +94,6 @@ function adaptNodeHostToolService(service: NodeHostToolService): LocalHostToolSe
         }),
       };
     },
-    saveGeneratedImage: (request) => service.saveGeneratedImage(request),
-    saveGeneratedVideo: (request) => service.saveGeneratedVideo(request),
     attachRequestMetadata: (request, metadata) => {
       const hostRequest = tryResolveRequest(request);
       if (!hostRequest) {
@@ -131,7 +129,6 @@ export interface SetupRuntimeToolExecutorInput {
   modelProfile?: ResolvedModelProfile;
   activeMcpProvider?: ActiveMcpProviderContext;
   webFetchEnabled: boolean;
-  getLanguageModelSelectors: () => string[];
   onFileChange?: (change: unknown) => void;
   setThreadTitle?: (title: string) => Promise<void>;
 }
@@ -155,11 +152,9 @@ export async function setupRuntimeToolExecutor(
     modelProfile,
     activeMcpProvider,
     webFetchEnabled,
-    getLanguageModelSelectors,
     onFileChange,
   } = input;
 
-  toolExecutor.setLanguageModelSelectorResolver(getLanguageModelSelectors);
   toolExecutor.setBackgroundTaskExposure(!isDreamCollector);
 
   if (!isDreamCollector) {

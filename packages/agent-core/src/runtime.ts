@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { formatBackgroundTaskNotification } from "./background-tasks.js";
 import { isExecuteToolRequest, type ExecuteToolRequest } from "./code-mode.js";
 import {
@@ -23,6 +24,7 @@ import {
   cloneLlmProviderState,
   cloneLlmMessageContent,
   createLlmMessageContentFromText,
+  createToolExecutionTextOutput,
   llmMessageTextContent,
   normalizeStoredLlmMessage,
 } from "./ports.js";
@@ -57,6 +59,7 @@ import {
   waitForStartedManualToolCommandResult as waitForStartedManualToolCommandResultInternal,
 } from "./runtime/manual-tools.js";
 import {
+  buildRuntimeToolExecution,
   pollPendingToolAgentRound as pollPendingToolAgentRoundInternal,
   processToolCallsAsync as processToolCallsAsyncInternal,
   resumePendingApproval as resumePendingApprovalInternal,
@@ -116,6 +119,7 @@ import type {
   PendingToolCallContinuation,
   PendingToolAgentRound,
   ProcessToolCallsAsyncOptions,
+  DirectToolTurn,
   QueuePendingToolCallContinuationOptions,
   RuntimeApprovalDecision,
   RuntimeCompletedManualToolCommandResult,
@@ -196,9 +200,10 @@ export class AgentRuntime<Config, State, ToolRequest> {
   private readonly pendingTaskHookContexts: LlmMessage[] = [];
   private taskNotificationsStore: import("./background-tasks.js").BackgroundTaskNotification[] = [];
   // Notification writes must settle before the host releases its session lease.
-  private readonly taskNotificationPreparations = new Set<Promise<State>>();
+  private readonly taskNotificationWrites = new Set<Promise<boolean>>();
   private foregroundGeneration = 0;
   private foregroundAbortController = new AbortController();
+  private directTurn?: { controller: AbortController; cancel: () => void };
   private readonly managedSessionTaskCalls = new WeakMap<object, ManagedCall>();
   private shuttingDown = false;
   private stateChangeVersionStore = 0;
@@ -317,22 +322,28 @@ export class AgentRuntime<Config, State, ToolRequest> {
     this.lastSubmittedUserInputStore = message ? llmMessageTextContent(message.content) : "";
   }
 
-  private prepareTaskNotificationState(state: State, restored = false): Promise<State> {
-    if (this.shuttingDown) return Promise.reject(new Error("Runtime is shutting down."));
+  private async prepareTaskNotificationState(state: State): Promise<State> {
     const generation = this.foregroundGeneration;
-    const operation = this.prepareTaskNotificationStateInner(state, restored);
-    this.taskNotificationPreparations.add(operation);
-    return operation
-      .then((prepared) => {
-        if (generation !== this.foregroundGeneration) {
-          throw new Error("The foreground turn stopped before model dispatch.");
-        }
-        return prepared;
-      })
-      .finally(() => this.taskNotificationPreparations.delete(operation));
+    const changed = await this.deliverTaskNotifications();
+    if (generation !== this.foregroundGeneration) {
+      throw new Error("The foreground turn stopped before model dispatch.");
+    }
+    if (!changed) return state;
+    return buildToolContinuationStateFromHistory(
+      this.options,
+      this.historyStore,
+      this.pendingUserTurnStore ?? this.lastSubmittedUserInputStore,
+    );
   }
 
-  private async prepareTaskNotificationStateInner(state: State, restored: boolean): Promise<State> {
+  private deliverTaskNotifications(restored = false): Promise<boolean> {
+    if (this.shuttingDown) return Promise.reject(new Error("Runtime is shutting down."));
+    const operation = this.writeTaskNotifications(restored);
+    this.taskNotificationWrites.add(operation);
+    return operation.finally(() => this.taskNotificationWrites.delete(operation));
+  }
+
+  private async writeTaskNotifications(restored: boolean): Promise<boolean> {
     const tasks = this.options.backgroundTasks;
     if (
       !tasks ||
@@ -340,10 +351,10 @@ export class AgentRuntime<Config, State, ToolRequest> {
       this.approvals.pendingApproval ||
       this.approvals.pendingQuestions
     )
-      return state;
+      return false;
     const notifications = tasks.manager.pendingNotifications(tasks.scope);
     const contexts = this.pendingTaskHookContexts.splice(0);
-    if (notifications.length === 0 && contexts.length === 0) return state;
+    if (notifications.length === 0 && contexts.length === 0) return false;
     const added: import("./background-tasks.js").BackgroundTaskNotification[] = [];
     for (const task of notifications) {
       const marker = `\ntask_event_id: ${task.terminalEventId}\n`;
@@ -386,11 +397,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
       await tasks.manager.markNotified(item.task.id, tasks.scope);
       this.emitEvent({ kind: "background-task-notification", ...item, restored });
     }
-    return buildToolContinuationStateFromHistory(
-      this.options,
-      this.historyStore,
-      this.pendingUserTurnStore ?? this.lastSubmittedUserInputStore,
-    );
+    return true;
   }
 
   async restoreBackgroundTaskNotifications(): Promise<void> {
@@ -399,12 +406,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
     if (this.isBusy()) throw new Error("Task recovery requires an idle session.");
     await tasks.manager.restore();
     this.restoreLastUserInput();
-    const state = buildToolContinuationStateFromHistory(
-      this.options,
-      this.historyStore,
-      this.lastSubmittedUserInputStore,
-    );
-    await this.prepareTaskNotificationState(state, true);
+    await this.deliverTaskNotifications(true);
   }
 
   backgroundTaskRecords(): import("./background-tasks.js").BackgroundTaskRecord[] {
@@ -416,7 +418,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
   }
 
   async settlePendingTaskNotifications(): Promise<void> {
-    const settled = await Promise.allSettled(this.taskNotificationPreparations);
+    const settled = await Promise.allSettled(this.taskNotificationWrites);
     const failures = settled.flatMap((result) =>
       result.status === "rejected" ? [result.reason] : [],
     );
@@ -824,6 +826,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
 
   isBusy(): boolean {
     return (
+      this.directTurn !== undefined ||
       this.inFlightSynchronousToolExecutionsStore > 0 ||
       this.inFlightApprovalContinuations.size > 0 ||
       this.streaming.pendingRound !== undefined ||
@@ -846,6 +849,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
       return;
     }
 
+    this.directTurn?.cancel();
     this.options.toolExecutor.abortRunningShell?.();
     if (this.options.backgroundTasks) {
       const answeredToolCallIds = new Set<string>();
@@ -1220,12 +1224,20 @@ export class AgentRuntime<Config, State, ToolRequest> {
 
     this.completedTurnResultStore = undefined;
     try {
+      const images = explicitImages.length ? explicitImages : this.pendingImagePathsStore;
       const state = await this.prepareSubmittedUserTurn(
         userInput,
         explicitImages,
         explicitWorkspaceFiles,
         activeSkillsForTurn,
       );
+      if (this.options.directToolTurn) {
+        this.startDirectToolTurn(
+          state,
+          this.options.directToolTurn({ input: userInput, images, files: explicitWorkspaceFiles }),
+        );
+        return;
+      }
       this.startToolAgentRoundAsync(state, userInput, createTurnContext<ToolRequest>());
     } catch (error) {
       if (error instanceof SubmitPromptHookDeniedError) {
@@ -1250,6 +1262,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
 
     this.completedTurnResultStore = undefined;
     try {
+      const images = explicitImages.length ? explicitImages : this.pendingImagePathsStore;
       const state = await this.prepareSubmittedUserTurn(
         userInput,
         explicitImages,
@@ -1257,6 +1270,17 @@ export class AgentRuntime<Config, State, ToolRequest> {
         activeSkillsForTurn,
         threadMessage,
       );
+      if (this.options.directToolTurn) {
+        this.startDirectToolTurn(
+          state,
+          this.options.directToolTurn({
+            input: userInput,
+            images: threadMessage ? [] : images,
+            files: threadMessage ? [] : explicitWorkspaceFiles,
+          }),
+        );
+        return;
+      }
       await this.startStreamingRound(state, userInput, createTurnContext<ToolRequest>(), true);
     } catch (error) {
       if (error instanceof SubmitPromptHookDeniedError) {
@@ -1313,15 +1337,24 @@ export class AgentRuntime<Config, State, ToolRequest> {
     return Boolean(tasks && tasks.manager.hasPendingNotifications(tasks.scope));
   }
 
-  async resumeBackgroundTaskNotifications(): Promise<boolean> {
+  /** Returns true only when delivery started a new assistant turn. */
+  async resumeBackgroundTaskNotifications(
+    options: { deliverOnly?: boolean } = {},
+  ): Promise<boolean> {
     if (
       this.isBusy() ||
+      this.taskNotificationWrites.size > 0 ||
       this.hasPendingApproval() ||
       this.hasPendingQuestions() ||
       hasUnansweredAssistantToolCalls(this.historyStore) ||
       !this.hasPendingBackgroundTaskNotifications()
     )
       return false;
+    if (options.deliverOnly || this.options.directToolTurn) {
+      // A task can outlive its chat binding. Keep its notice durable without a model call.
+      await this.deliverTaskNotifications();
+      return false;
+    }
     const input = this.lastSubmittedUserInputStore;
     this.pendingUserTurnStore = input;
     const state = buildToolContinuationStateFromHistory(this.options, this.historyStore, input);
@@ -2107,6 +2140,54 @@ export class AgentRuntime<Config, State, ToolRequest> {
 
   async waitForCompletedTurnResult(): Promise<RuntimeTurnResult<State, ToolRequest>> {
     return waitForCompletedTurnResultInternal(this.createTurnMachineContext());
+  }
+
+  /** Keep long operations outside the session lock. Cancellation closes the tool pair
+   * immediately, and a late response cannot complete a later turn. */
+  private startDirectToolTurn(state: State, operation: DirectToolTurn<ToolRequest>): void {
+    const toolCallId = randomUUID();
+    const { name: toolName, argumentsJson, request } = operation;
+    const controller = new AbortController();
+    const event = { toolCallId, toolName, request };
+    this.historyStore.push({
+      role: "assistant",
+      content: [],
+      toolCalls: [{ id: toolCallId, name: toolName, argumentsJson }],
+    });
+    const finish = (output: ToolExecutionOutput, failed: boolean) => {
+      if (this.directTurn?.controller !== controller) return;
+      delete this.directTurn;
+      this.pendingUserTurnStore = undefined;
+      const execution = buildRuntimeToolExecution({ ...event, output, failed });
+      this.historyStore.push({
+        role: "tool",
+        toolCallId,
+        content: createLlmMessageContentFromText(output.summaryText),
+      });
+      this.emitEvent({ kind: "tool-execution-finished", execution });
+      if (controller.signal.aborted) return;
+      const turn = { state, toolExecutions: [execution], requestTrace: [], compactions: [] };
+      this.storeCompletedTurnResult(
+        failed
+          ? { kind: "failed", error: output.summaryText, ...turn }
+          : { kind: "completed", assistantText: "", ...turn },
+      );
+      this.emitEvent({ kind: "assistant-response-completed" });
+    };
+    this.directTurn = {
+      controller,
+      cancel: () => {
+        controller.abort();
+        finish(createToolExecutionTextOutput("Generation cancelled."), true);
+      },
+    };
+    this.emitEvent({ kind: "tool-call-started", ...event });
+    void Promise.resolve()
+      .then(() => operation.execute(controller.signal))
+      .then(
+        (output) => finish(output, output.execution?.failed === true),
+        (error) => finish(createToolExecutionTextOutput(renderError(error)), true),
+      );
   }
 
   private async prepareSubmittedUserTurn(

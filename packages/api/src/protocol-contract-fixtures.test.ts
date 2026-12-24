@@ -651,18 +651,6 @@ const canonicalFixtures = {
         providerId: "local-gateway",
         name: "studio-reasoner-v1",
       },
-      secondaryLanguageModel: {
-        providerId: "local-gateway",
-        name: "studio-fast-v1",
-      },
-      imageGenerationModel: {
-        providerId: "local-gateway",
-        name: "studio-image-v1",
-      },
-      videoGenerationModel: {
-        providerId: "local-gateway",
-        name: "studio-video-v1",
-      },
     } satisfies ProviderListInstancesResponse,
     connectRequest: {
       extensionId: "spirit.provider.local-gateway",

@@ -16,7 +16,6 @@ import {
   executeReadFile,
   replaceSingleMatchAllowingNewlineDifferences,
 } from "./fs-tools.js";
-import { detectGeneratedImageType, detectGeneratedVideoType } from "./media-tools.js";
 import {
   parseApplyPatchOperation,
   parseAskQuestionsRequest,
@@ -36,11 +35,6 @@ const ONE_PIXEL_PNG_BYTES = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Zp1cAAAAASUVORK5CYII=",
   "base64",
 );
-const MINIMAL_WEBM_BYTES = Uint8Array.from([0x1a, 0x45, 0xdf, 0xa3, 0x00, 0x00, 0x00, 0x00]);
-const MINIMAL_MP4_BYTES = Uint8Array.from([
-  0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d,
-]);
-
 test("parse-requests tokenizes quoted paths and validates ask_questions, todo_write, and apply_patch", () => {
   assert.deepEqual(tokenizeCommand('read "path with spaces/file.ts" 10 20'), [
     "read",
@@ -399,34 +393,6 @@ test("executeEditFile builds accurate in-memory rewind snapshots and counts Unic
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
-});
-
-test("media-tools detects generated image and video types from magic bytes with media-type fallback", () => {
-  assert.deepEqual(detectGeneratedImageType("image/jpeg", ONE_PIXEL_PNG_BYTES), {
-    extension: ".png",
-    mimeType: "image/png",
-  });
-  assert.deepEqual(detectGeneratedImageType("image/webp; charset=binary", new Uint8Array([1, 2])), {
-    extension: ".webp",
-    mimeType: "image/webp",
-  });
-  assert.deepEqual(detectGeneratedImageType("application/octet-stream", new Uint8Array([1, 2])), {
-    extension: ".png",
-    mimeType: "image/png",
-  });
-
-  assert.deepEqual(detectGeneratedVideoType("video/mp4", MINIMAL_WEBM_BYTES), {
-    extension: ".webm",
-    mimeType: "video/webm",
-  });
-  assert.deepEqual(detectGeneratedVideoType("application/octet-stream", MINIMAL_MP4_BYTES), {
-    extension: ".mp4",
-    mimeType: "video/mp4",
-  });
-  assert.deepEqual(detectGeneratedVideoType("video/quicktime", new Uint8Array([1, 2, 3, 4])), {
-    extension: ".mov",
-    mimeType: "video/quicktime",
-  });
 });
 
 test("web-fetch-tool infers image extensions and prunes expired and excess cached images", async () => {

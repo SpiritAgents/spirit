@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
+import { product } from "@spiritagent/product";
 import { test } from "vitest";
 
 import { emptyHookRunResult } from "../hooks/types.js";
@@ -38,6 +39,52 @@ function toolTurn(calls: ToolCallRequest[], assistantFields?: JsonObject) {
     },
   });
 }
+
+test("direct turns show generated media but replay only its text summary when chat resumes", async () => {
+  const path = "/assets/clip.mp4";
+  const summaryText = `![Generated video](${product.urlProtocol}://generated/video/clip.mp4)`;
+  const request = { name: "tool_call", argumentsJson: "{}" };
+  const runtime = new AgentRuntime({
+    ...createScriptedRuntimeOptions({}),
+    directToolTurn: () => ({
+      ...request,
+      request,
+      execute: async () => ({
+        summaryText,
+        content: [{ type: "video", path }],
+      }),
+    }),
+  });
+  try {
+    const result = await runtime.submitUserTurn("Make a clip");
+    assert.equal(result.kind, "completed");
+    const finished = runtime
+      .drainEvents()
+      .find((event) => event.kind === "tool-execution-finished");
+    assert.deepEqual(finished?.execution.artifacts, [{ kind: "video", path }]);
+    const toolCallId = finished.execution.toolCallId;
+    assert.deepEqual(runtime.history().at(-1), {
+      role: "tool",
+      toolCallId,
+      content: createLlmMessageContentFromText(summaryText),
+    });
+    runtime.replaceHostOptions(
+      createScriptedRuntimeOptions({
+        async startToolAgentRound(_config, state) {
+          assert.deepEqual(state.messages.at(-2), {
+            role: "tool",
+            tool_call_id: toolCallId,
+            content: summaryText,
+          });
+          return finalResponse(state, "Ready.");
+        },
+      }),
+    );
+    assert.equal((await runtime.submitUserTurn("Show the link")).kind, "completed");
+  } finally {
+    await runtime.shutdown();
+  }
+});
 
 test("denying an approval pairs the rejection with the call before continuing", async () => {
   const runtime = new AgentRuntime(toolTurn([remove]));

@@ -1,11 +1,7 @@
 import { product } from "@spiritagent/product";
 import { LLM_CONTEXT_TAGS, wrapLlmContextBlock } from "./llm-context-block.js";
 import { USE_SAME_LANGUAGE_AS_USER_MESSAGE_RULE } from "./user-message-language.js";
-import {
-  DEFAULT_IMAGE_GENERATION_SIZE,
-  DEFAULT_VIDEO_GENERATION_DURATION,
-  type JsonObject,
-} from "./ports.js";
+import type { JsonObject } from "./ports.js";
 import { createToolDefinition, type ToolDefinition } from "./tool-definition.js";
 import {
   LAZY_BUILT_IN_SERVER_SPIRIT,
@@ -247,86 +243,6 @@ export function buildBuiltinHostToolDefinitions(
           },
         },
         required: ["pattern"],
-        additionalProperties: false,
-      },
-    ),
-    functionTool(
-      "generate_image",
-      "Generate images or edit reference images with the configured image generation model. Use this only when the user explicitly wants an image. First gather enough context and rewrite the final image prompt yourself, then call this tool. After it completes, you may continue with a normal assistant message when that helps the user.",
-      {
-        type: "object",
-        properties: {
-          prompt: {
-            type: "string",
-            description:
-              "Detailed final prompt for the image generation model. Include subject, composition, style, lighting, colors, constraints, and any user-requested details.",
-          },
-          size: {
-            type: "string",
-            pattern: "^[1-9][0-9]{1,4}x[1-9][0-9]{1,4}$",
-            description: `Optional pixel size in WIDTHxHEIGHT format, such as 1024x1024 or 1536x1024. If omitted, default to ${DEFAULT_IMAGE_GENERATION_SIZE} so the image matches the square card unless the user asked otherwise.`,
-          },
-          count: {
-            type: "integer",
-            minimum: 1,
-            maximum: 10,
-            description: "Optional number of images to generate, from 1 to 10.",
-          },
-          output_format: {
-            type: "string",
-            enum: ["webp", "png", "jpeg"],
-            description: "Optional encoded image format for backends that expose this setting.",
-          },
-          reasoning_strength: {
-            type: "string",
-            enum: ["low", "high"],
-            description: "Optional image-reasoning strength for backends that expose this setting.",
-          },
-          response_format: {
-            type: "string",
-            enum: ["b64_json", "url"],
-            description: "Optional image result transport for backends that expose this setting.",
-          },
-          reference_images: {
-            type: "array",
-            items: { type: "string" },
-            minItems: 1,
-            maxItems: 10,
-            description:
-              "Optional local image paths to edit or use as visual references, from 1 to 10 images.",
-          },
-        },
-        required: ["prompt"],
-        additionalProperties: false,
-      },
-    ),
-    functionTool(
-      "generate_video",
-      "Generate one video with the configured video generation model. Use this only when the user explicitly wants a video. First gather enough context and rewrite the final video prompt yourself, then call this tool. After it completes, you may continue with a normal assistant message when that helps the user.",
-      {
-        type: "object",
-        properties: {
-          prompt: {
-            type: "string",
-            description:
-              "Detailed final prompt for the video generation model. Include subject, motion, camera, style, lighting, duration intent, and any user-requested details.",
-          },
-          duration: {
-            type: "integer",
-            minimum: 4,
-            maximum: 15,
-            description: `Optional clip duration in seconds. If omitted, default to ${DEFAULT_VIDEO_GENERATION_DURATION}.`,
-          },
-          aspect_ratio: {
-            type: "string",
-            description: "Optional aspect ratio such as 16:9, 9:16, or 1:1.",
-          },
-          resolution: {
-            type: "string",
-            description: "Optional output resolution such as 720p or 1080p.",
-          },
-        },
-        required: ["prompt"],
         additionalProperties: false,
       },
     ),

@@ -7,6 +7,8 @@ import {
   type JsonValue,
   type ToolExecutionMcpAppUi,
   type ToolExecutionOutput,
+  type LlmImageContentPart,
+  type LlmVideoContentPart,
 } from "../ports.js";
 import type { ToolDefinition } from "../tool-definition.js";
 import {
@@ -145,15 +147,25 @@ export interface McpProviderFilter {
   activeProvider?: ActiveMcpProviderContext | undefined;
 }
 
+type AttachAssets = (assets: (LlmImageContentPart | LlmVideoContentPart)[]) => void;
+
 interface SessionCall {
+  extensionId: string;
+  server: string;
+  toolName: string;
+  resolvedPaths?: Record<string, string | string[]>;
+  attachAssets?: AttachAssets;
   sessionId: string;
   toolCallId: string;
   args: Record<string, unknown>;
   approved: boolean;
+  approvalToken?: string;
   signal?: AbortSignal;
 }
 
 export interface McpCallToolOptions {
+  /** Only the host can attach validated local artifacts, never the tool response body. */
+  attachAssets?: AttachAssets;
   signal?: AbortSignal;
   uiOpener?: McpUiOpener;
   /** Grants and authorized paths for tools that declare `spirit/access`. */
@@ -723,8 +735,10 @@ export class McpService {
     }
     if (target.provider !== "mcp") return undefined;
     const entry = findToolIndexEntry(this.toolIndexStore, target.server, target.tool);
-    if (!entry?.card) return undefined;
-    return resolveMcpToolCard(entry.card, target.arguments);
+    const presentation =
+      this.extensionServerOwnershipStore[target.server]?.modelTools?.[target.tool];
+    if (entry && presentation && Object.hasOwn(presentation, "artifact")) return presentation;
+    return entry?.card ? resolveMcpToolCard(entry.card, target.arguments) : undefined;
   }
 
   async requestFromFunctionCall(
@@ -897,18 +911,27 @@ export class McpService {
       );
     }
 
+    const artifacts: (LlmImageContentPart | LlmVideoContentPart)[] = [];
+    const invocation = {
+      ...options,
+      attachAssets: (items: typeof artifacts) => {
+        artifacts.push(...items);
+      },
+    };
     const result =
       preResolvedServer && skipToolingEnsure
         ? await this.callToolRequestWithServer(
             request,
             this.assertServerEnabled(preResolvedServer),
-            options,
+            invocation,
           )
-        : await this.callToolRequest(request, options);
+        : await this.callToolRequest(request, invocation);
     const text = JSON.stringify(result, null, 2);
     const baseOutput = createToolExecutionTextOutput(text);
     if (isJsonObject(result) && result.isError === true) {
       baseOutput.execution = { failed: true };
+    } else if (artifacts.length > 0) {
+      baseOutput.artifacts = artifacts;
     }
     const mcpApp = this.buildMcpAppHostUi(request, result, rawArgumentsJson);
     const mcpToolResultDetail =
@@ -1164,12 +1187,22 @@ export class McpService {
             ? { ...providerMeta, ...sessionMeta, ...accessMeta }
             : undefined;
         const needsExtendedTimeout = Boolean(options?.uiOpener || sessionMeta);
-        if (callToken && session?.toolCallId) {
+        if (callToken && session?.toolCallId && ownership) {
           this.sessionCalls.set(callToken, {
+            extensionId: ownership.extensionId,
+            server: server.name,
+            toolName: request.toolName,
+            ...(options?.access?.resolvedPaths
+              ? { resolvedPaths: structuredClone(options.access.resolvedPaths) }
+              : {}),
+            ...(options?.attachAssets ? { attachAssets: options.attachAssets } : {}),
             sessionId: session.sessionId,
             toolCallId: session.toolCallId,
-            args: args ?? {},
+            args: structuredClone(args ?? {}),
             approved: resolution?.skip === false,
+            ...(resolution && !resolution.skip && resolution.approvalToken
+              ? { approvalToken: resolution.approvalToken }
+              : {}),
             ...(options?.signal ? { signal: options.signal } : {}),
           });
         }

@@ -68,10 +68,6 @@
       "types": "./dist/host/desktop-ui-markdown-prompt.d.ts",
       "default": "./dist/host/desktop-ui-markdown-prompt.js"
     },
-    "./host/direct-media-turn": {
-      "types": "./dist/host/direct-media-turn.d.ts",
-      "default": "./dist/host/direct-media-turn.js"
-    },
     "./host/extension-host-adapter": {
       "types": "./dist/host/extension-host-adapter.d.ts",
       "default": "./dist/host/extension-host-adapter.js"
@@ -175,10 +171,6 @@
     "./host/runtime-event-orchestrator": {
       "types": "./dist/host/runtime-event-orchestrator.d.ts",
       "default": "./dist/host/runtime-event-orchestrator.js"
-    },
-    "./host/secondary-language-model": {
-      "types": "./dist/host/secondary-language-model.d.ts",
-      "default": "./dist/host/secondary-language-model.js"
     },
     "./host/server-connector": {
       "types": "./dist/host/server-connector.d.ts",
