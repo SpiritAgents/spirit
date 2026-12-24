@@ -134,6 +134,37 @@ impl DaemonRuntime {
             )));
     }
 
+    pub(crate) fn composer_prediction(&self) -> Option<(&str, &str)> {
+        self.composer_prediction.as_ref().map(|prediction| {
+            (
+                prediction.source_turn_id.as_str(),
+                prediction.suggestion.as_str(),
+            )
+        })
+    }
+
+    /// Changes the subscription without waiting for inference or even an RPC response.
+    /// A fresh attach (including reconnect) resets the connection-local subscription.
+    pub(crate) fn set_composer_prediction_interest(&mut self, active: bool) {
+        let Some(session_id) = self.session_id.as_deref() else {
+            return;
+        };
+        let active = active && self.session_has_turn;
+        if self.daemon_failed || self.composer_prediction_interest == active {
+            return;
+        }
+        match self.client.send_request(
+            "session.setComposerPredictionInterest",
+            json!({ "sessionId":session_id, "active":active }),
+        ) {
+            Ok(id) => {
+                self.client.discard_response(id);
+                self.composer_prediction_interest = active;
+            }
+            Err(_) => self.daemon_failed = true,
+        }
+    }
+
     /// Drains every buffered daemon notification into the sync projection.
     /// Called from `poll` / `drain_events` — the TUI's existing 50ms loop.
     pub(super) fn pump_notifications(&mut self) -> bool {
@@ -336,7 +367,21 @@ impl DaemonRuntime {
                         });
                 }
             }
+            "session.composerPrediction" if for_this_session => {
+                // Notifications can also arrive during drain_events, between poll and draw.
+                self.composer_prediction_dirty = true;
+                self.composer_prediction = serde_json::from_value::<super::ComposerPrediction>(
+                    params["prediction"].take(),
+                )
+                .ok()
+                .filter(|prediction| {
+                    !prediction.source_turn_id.is_empty()
+                        && !prediction.suggestion.trim().is_empty()
+                        && !prediction.suggestion.chars().any(char::is_control)
+                });
+            }
             "session.userTurnSubmitted" if for_this_session => {
+                self.composer_prediction = None;
                 if let Some(client_turn_id) = params.get("clientTurnId").and_then(Value::as_str)
                     && self.pending_local_client_turn_ids.remove(client_turn_id)
                 {
@@ -451,6 +496,7 @@ impl DaemonRuntime {
             return self.poll_background_reconnect();
         }
         let mut changed = self.pump_notifications();
+        changed |= std::mem::take(&mut self.composer_prediction_dirty);
         if self.manual_tool_command_pending {
             match self.consume_completed_manual_tool_command_result() {
                 Ok(consumed) => {

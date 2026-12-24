@@ -448,6 +448,7 @@ mod tests {
             let app = TuiViewModel {
                 input: Cow::Borrowed(""),
                 input_cursor: 0,
+                composer_prediction_hint: None,
                 shell_mode_active: false,
                 pending_image_paths: Cow::Owned(vec![]),
                 pending_mcp_resources: Cow::Owned(vec![]),

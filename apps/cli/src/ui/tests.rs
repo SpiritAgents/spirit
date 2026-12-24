@@ -19,6 +19,7 @@ fn build_view_model(message: ThreadMessage) -> TuiViewModel<'static> {
     TuiViewModel {
         input: Cow::Owned(String::new()),
         input_cursor: 0,
+        composer_prediction_hint: None,
         shell_mode_active: false,
         pending_image_paths: Cow::Owned(vec![]),
         pending_mcp_resources: Cow::Owned(vec![]),
@@ -77,6 +78,18 @@ fn build_view_model(message: ThreadMessage) -> TuiViewModel<'static> {
         daemon_reconnecting: false,
         direction: crate::locale::TextDirection::Ltr,
     }
+}
+
+#[test]
+fn prediction_wraps_in_the_input_block_without_moving_the_empty_cursor() {
+    let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "Done"));
+    app.composer_prediction_hint = Some("你好世界 [→]".into());
+    let mut cache = InputWrapCache::default();
+    let height = input_block_desired_height_cached(&app, 8, &mut cache);
+    let lines = render_text_lines(build_input_lines_cached(&app, 8, false, &mut cache));
+    assert_eq!(lines.concat(), "你好世界 [→]");
+    assert_eq!(height as usize, lines.len() + 2);
+    assert_eq!(input_cursor_position_cached(&app, 8, &mut cache), (0, 0));
 }
 
 #[test]

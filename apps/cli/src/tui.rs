@@ -85,6 +85,7 @@ const VIEW_MODEL_MESSAGE_LIMIT: usize = 180;
 
 pub struct TuiShell {
     input: InputState,
+    dismissed_predictions: HashMap<String, String>,
     messages: Vec<ThreadMessage>,
     /// Rewind ids of the stored conversation. Rows of `messages` reach them
     /// through `persisted_rows`, which leaves the session notices out.
@@ -167,6 +168,7 @@ impl TuiShell {
         let workspace_binding = runtime.session_workspace_binding();
         Self {
             input: InputState::new(),
+            dismissed_predictions: HashMap::new(),
             messages: Vec::new(),
             message_ids: MessageIds::default(),
             conversation_revision: 0,
@@ -282,6 +284,7 @@ impl TuiShell {
 
         let mut shell = Self {
             input: InputState::new(),
+            dismissed_predictions: HashMap::new(),
             messages: Vec::new(),
             message_ids: MessageIds::default(),
             conversation_revision: 0,
@@ -432,6 +435,9 @@ impl TuiShell {
     }
 
     pub fn refresh_suggestions(&mut self) {
+        if self.input.value.is_empty() {
+            self.input.prediction_draft = false;
+        }
         if self.is_suggestions_dismissed() {
             self.slash.suggestions.clear();
             self.slash.selected_suggestion = 0;
@@ -554,6 +560,8 @@ impl TuiShell {
             self.clear_interrupt_escape_arm();
             changed = true;
         }
+        self.runtime
+            .set_composer_prediction_interest(self.can_show_composer_prediction());
         changed
     }
 

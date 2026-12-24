@@ -87,6 +87,7 @@ impl DaemonRuntime {
         let snapshots = thread_timeline::normalize_projected_messages(
             result.projected_messages.unwrap_or_default(),
         );
+        self.session_has_turn |= !snapshots.is_empty();
         self.rebase_timeline(result.timeline.len(), &snapshots, result.revision);
         self.sync.todos_dirty = true;
         if snapshots.is_empty() {
@@ -121,6 +122,7 @@ impl DaemonRuntime {
     }
 
     pub(super) fn mark_local_turn(&mut self) {
+        self.composer_prediction = None;
         self.drives_turns = true;
         self.timeline.mark_due();
     }

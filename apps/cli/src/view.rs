@@ -463,6 +463,7 @@ pub struct ModelPickerItemView {
 pub struct TuiViewModel<'a> {
     pub input: Cow<'a, str>,
     pub input_cursor: usize,
+    pub composer_prediction_hint: Option<String>,
     pub shell_mode_active: bool,
     pub pending_image_paths: Cow<'a, [String]>,
     pub pending_mcp_resources: Cow<'a, [PendingMcpResource]>,

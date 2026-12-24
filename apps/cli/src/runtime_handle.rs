@@ -194,6 +194,14 @@ impl RuntimeHandle {
         self.backend.provider_auth_cancel(session_id)
     }
 
+    pub(crate) fn set_composer_prediction_interest(&mut self, active: bool) {
+        self.backend.set_composer_prediction_interest(active);
+    }
+
+    pub(crate) fn composer_prediction(&self) -> Option<(&str, &str)> {
+        self.backend.composer_prediction()
+    }
+
     pub fn fork_session(
         &mut self,
         anchor: Option<crate::rewind::PersistedRow>,

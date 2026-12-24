@@ -46,7 +46,17 @@ pub(crate) enum RpcScope {
     Direct,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ComposerPrediction {
+    source_turn_id: String,
+    suggestion: String,
+}
+
 pub(crate) struct DaemonRuntime {
+    composer_prediction: Option<ComposerPrediction>,
+    composer_prediction_interest: bool,
+    composer_prediction_dirty: bool,
     client: DaemonClient,
     /// None for host-only connections (management subcommands, no session).
     session_id: Option<String>,
@@ -161,6 +171,9 @@ impl DaemonRuntime {
         let session_workspace_binding = workspace_binding_for_root(&workspace_root);
         Ok(Self {
             client,
+            composer_prediction: None,
+            composer_prediction_interest: false,
+            composer_prediction_dirty: false,
             session_id: None,
             config,
             session_workspace_root: workspace_root.clone(),
@@ -553,6 +566,8 @@ impl DaemonRuntime {
         self.timeline = TimelinePushState::default();
         self.timeline_revision = 0;
         self.drives_turns = false;
+        self.composer_prediction = None;
+        self.composer_prediction_interest = false;
         self.session_has_turn = false;
         self.manual_tool_command_pending = false;
         self.session_transport_sync_pending = false;
@@ -702,6 +717,9 @@ impl DaemonRuntime {
         let workspace = PathBuf::from("/workspace");
         Self {
             client,
+            composer_prediction: None,
+            composer_prediction_interest: false,
+            composer_prediction_dirty: false,
             session_id: Some(session_id.to_string()),
             config: AppConfig::default(),
             session_workspace_root: workspace.clone(),
