@@ -14,8 +14,8 @@ import type {
   ProviderUsage,
 } from "./types.js";
 
-/** Request purpose hint guiding latency/reasoning defaults inside an extension. */
-export type ProviderTurnPurpose = "agent" | "utility";
+/** Composer predictions inherit agent settings but must never expose provider-executed tools. */
+export type ProviderTurnPurpose = "agent" | "utility" | "composer-prediction";
 
 export interface ProviderTurnRequest {
   purpose: ProviderTurnPurpose;

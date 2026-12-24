@@ -159,6 +159,12 @@ export interface LiveProviderInstanceHandle {
 }
 
 export interface RegistryStreamChatTurnRequest {
+  /** Reuse the resolved model from the source request when sampling its isolated branch. */
+  resolvedModel?: { profile: ResolvedModelProfile | undefined; knobs: EffectiveModelKnobs };
+  onResolvedModel?: (model: {
+    profile: ResolvedModelProfile | undefined;
+    knobs: EffectiveModelKnobs;
+  }) => void;
   instanceId: string;
   modelName: string;
   purpose: ProviderTurnPurpose;
@@ -1127,20 +1133,18 @@ export class ProviderHostRegistry {
     }
     const releaseOperation = this.acquireOperation(handle.instance);
     try {
-      const { profile, knobs } = await this.resolveModelAndKnobs(
-        config,
-        handle,
-        request.modelName,
-        {
+      const { profile, knobs } =
+        request.resolvedModel ??
+        (await this.resolveModelAndKnobs(config, handle, request.modelName, {
           ...(request.lastInputTokens !== undefined
             ? { lastInputTokens: request.lastInputTokens }
             : {}),
           ...(request.knobsOverride !== undefined ? { knobsOverride: request.knobsOverride } : {}),
           ...(request.signal !== undefined ? { signal: request.signal } : {}),
-        },
-      );
+        }));
 
       const signal = combineSignals(handle.signal, request.signal);
+      request.onResolvedModel?.({ profile, knobs });
       const messages = isolateHistoryProviderState(request.messages, request.instanceId);
 
       try {

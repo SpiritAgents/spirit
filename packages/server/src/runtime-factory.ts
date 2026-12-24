@@ -1,8 +1,13 @@
+import { forkSession } from "./session-fork.js";
 import { homedir } from "node:os";
 import path from "node:path";
 
 import {
   AgentRuntime,
+  llmMessagesToProviderMessages,
+  stateMessagesToNeutral,
+  sampleComposerPrediction,
+  type ComposerPredictionResult,
   ProviderContractLlmTransport,
   SessionTaskManager,
   appendToolResultMessage,
@@ -171,6 +176,10 @@ interface ServerRuntimeBindings {
   mcpService: McpService;
   transportConfig: ProviderRuntimeConfig;
   lastInputTokens: () => number | undefined;
+  predictComposerMessage(
+    signal: AbortSignal,
+    useCompletedRequest?: boolean,
+  ): Promise<ComposerPredictionResult>;
   /**
    * Present when the session booted without a resolvable model/credentials.
    * CLI/Desktop can still open; turns fail with this reason instead of calling the LLM.
@@ -803,6 +812,47 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
         mcpService,
         transportConfig,
         lastInputTokens: () => latestInputTokens,
+        async predictComposerMessage(signal, useCompletedRequest = true) {
+          const source = providerSession.lastAgentRequest();
+          const fork = forkSession({
+            sourceSessionId: sessionId,
+            target: "ephemeral",
+            ...(transportConfig.promptCacheKey
+              ? { promptCacheKey: transportConfig.promptCacheKey }
+              : {}),
+            snapshot: () => {
+              if (useCompletedRequest && source?.messages.at(-1)?.role === "assistant")
+                return source;
+              // Cancellation repairs missing tool results. Manual compaction replaces
+              // history altogether. Sample that settled history, never the stale tail.
+              const state = stateFactories.createContinuationState([...runtime.history()]);
+              const { system, messages } = stateMessagesToNeutral(state);
+              return {
+                model: source?.model ?? {
+                  name: transportConfig.model,
+                  profile: transportConfig.profile,
+                },
+                knobs: source?.knobs ?? transportConfig.resolveKnobs(latestInputTokens),
+                system: source?.system ?? [...(transportConfig.systemPrompts ?? []), ...system],
+                messages: llmMessagesToProviderMessages(messages, {
+                  currentInstanceId: transportConfig.instanceId,
+                  ...(transportConfig.resolveAssetRef
+                    ? { resolveAssetRef: transportConfig.resolveAssetRef }
+                    : {}),
+                }),
+                tools: source?.tools ?? [...toolExecutor.toolDefinitionsJson()],
+                ...(transportConfig.maxOutputTokens !== undefined
+                  ? { maxOutputTokens: transportConfig.maxOutputTokens }
+                  : {}),
+              };
+            },
+          });
+          return sampleComposerPrediction(
+            transportConfig.chat,
+            { ...fork.snapshot, promptCacheKey: fork.promptCacheKey },
+            signal,
+          );
+        },
         ...(unconfiguredReason ? { unconfiguredReason } : {}),
         ...(unconfiguredError ? { unconfiguredError } : {}),
         enabledRules: instructions.enabledRules,
