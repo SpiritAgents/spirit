@@ -2,7 +2,10 @@ import remend from "remend";
 import { parseMarkdownIntoBlocks } from "streamdown";
 
 const FENCED_CODE_START = /^[ \t]{0,3}(?:`{3,}|~{3,})/;
-const FOOTNOTE_DEFINITION = /^ {0,3}\[\^[\w-]{1,200}\]:/m;
+// Link and footnote definitions share the same opener. Leave label normalization,
+// destination parsing and duplicate resolution to the document's Markdown parser.
+const REFERENCE_DEFINITION =
+  /^ {0,3}(?:>[ \t]*|(?:[-+*]|\d{1,9}[.)])[ \t]+)*\[(?:[^[\]\\]|\\.){1,999}\]:/m;
 const FOOTNOTE_OPENER = /\[\^/g;
 /** Same length as `[^`, so block offsets in the masked text also apply to the original text. */
 const FOOTNOTE_OPENER_MASK = "[\u0001";
@@ -13,7 +16,7 @@ type StreamBlockCache = {
   blocks: readonly string[];
   /** False when the lexer dropped or rewrote source text, which makes offsets unreliable. */
   contiguous: boolean;
-  hasFootnotes: boolean;
+  hasDefinitions: boolean;
 };
 
 export type StreamBlockParser = {
@@ -31,6 +34,10 @@ export function isFencedCodeBlock(block: string): boolean {
 
 function isBlank(block: string): boolean {
   return block.trim().length === 0;
+}
+
+function hasReferenceDefinition(block: string): boolean {
+  return block.includes("]:") && !isFencedCodeBlock(block) && REFERENCE_DEFINITION.test(block);
 }
 
 /**
@@ -78,7 +85,6 @@ function parseIncrementally(cache: StreamBlockCache | null, content: string): St
   const canResume =
     cache !== null &&
     cache.contiguous &&
-    !cache.hasFootnotes &&
     content.length > cache.content.length &&
     content.startsWith(cache.content);
   let kept: readonly string[] = [];
@@ -92,16 +98,12 @@ function parseIncrementally(cache: StreamBlockCache | null, content: string): St
     }
   }
 
-  const rest = content.slice(resumeOffset);
-  if (FOOTNOTE_DEFINITION.test(rest)) {
-    // References resolve only when they are rendered together with their definitions.
-    return { content, blocks: [content], contiguous: true, hasFootnotes: true };
-  }
-  const { blocks, contiguous } = lexBlocks(rest);
+  const { blocks, contiguous } = lexBlocks(content.slice(resumeOffset));
   if (!contiguous && kept.length > 0) {
     return parseIncrementally(null, content);
   }
-  return { content, blocks: [...kept, ...blocks], contiguous, hasFootnotes: false };
+  const hasDefinitions = (canResume && cache.hasDefinitions) || blocks.some(hasReferenceDefinition);
+  return { content, blocks: [...kept, ...blocks], contiguous, hasDefinitions };
 }
 
 /**
@@ -113,23 +115,31 @@ export function createStreamBlockParser(): StreamBlockParser {
   let cache: StreamBlockCache | null = null;
   let initialTailIndex: number | null = null;
 
-  const parse = (content: string): string[] => {
+  const parse = (content: string, streaming: boolean): string[] => {
     cache = parseIncrementally(cache, content);
-    const visible = cache.blocks.filter((block) => !isBlank(block));
+    // A late definition can resolve references in any cached block. Keep the original source
+    // together because the block lexer can discard duplicate definitions.
+    const visible = cache.hasDefinitions
+      ? [content]
+      : cache.blocks.filter((block) => !isBlank(block));
     initialTailIndex ??= Math.max(0, visible.length - 1);
+    const tail = cache.hasDefinitions ? cache.blocks.at(-1) : visible.at(-1);
+    if (!streaming || !tail || isFencedCodeBlock(tail)) {
+      return visible;
+    }
+    if (!cache.hasDefinitions) {
+      visible[visible.length - 1] = remend(tail);
+    } else if (content.endsWith(tail) && !REFERENCE_DEFINITION.test(tail)) {
+      // Repair only the tail. Closing an earlier unmatched delimiter at the end of the
+      // document could append characters to a link destination.
+      visible[0] = content.slice(0, -tail.length) + remend(tail);
+    }
     return visible;
   };
 
   return {
-    parseComplete: parse,
-    parseStreaming(content) {
-      const blocks = parse(content);
-      const tail = blocks.at(-1);
-      if (tail !== undefined && !isFencedCodeBlock(tail)) {
-        blocks[blocks.length - 1] = remend(tail);
-      }
-      return blocks;
-    },
+    parseComplete: (content) => parse(content, false),
+    parseStreaming: (content) => parse(content, true),
     initialTailIndex: () => initialTailIndex ?? 0,
   };
 }

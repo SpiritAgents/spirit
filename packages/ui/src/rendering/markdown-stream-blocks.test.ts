@@ -88,6 +88,23 @@ describe("createStreamBlockParser", () => {
     expect(parser.parseStreaming(footnotes)).toEqual([footnotes]);
   });
 
+  it("keeps definition examples inside fenced code independent of surrounding blocks", () => {
+    const parser = createStreamBlockParser();
+    const example = "```md\n[docs]: /guide\n```";
+    const blocks = ["See [Guide][docs].", example, "More text."];
+    expect(parser.parseStreaming(blocks.join("\n\n"))).toEqual(blocks);
+  });
+
+  it("preserves duplicate source definitions and repairs only the growing paragraph", () => {
+    const parser = createStreamBlockParser();
+    const defined = "Stray **marker.\n\n[Guide][docs]\n\n[docs]: /guide";
+    expect(parser.parseStreaming(defined)).toEqual([defined]);
+    const duplicate = `${defined}\n\n[docs]: /other\n\nNow **bold`;
+    expect(parser.parseStreaming(duplicate)).toEqual([`${duplicate}**`]);
+    expect(parser.parseComplete(duplicate)).toEqual([duplicate]);
+    expect(parser.parseStreaming("New text.\n\nMore.")).toEqual(["New text.", "More."]);
+  });
+
   it("reparses when earlier content is rewritten", () => {
     const parser = createStreamBlockParser();
     parser.parseStreaming("A.\n\nB.\n\nC.");

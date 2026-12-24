@@ -16,6 +16,60 @@ vi.mock("./spirit-mermaid-chart.js", () => ({
   ),
 }));
 
+describe("SpiritStreamdownMarkdown reference links", () => {
+  const start = "See [Guide][docs].\n\nMiddle paragraph.\n\nLast paragraph.";
+  const url = "https://example.com/guide";
+  const defined = `${start}\n\n[docs]: ${url}`;
+
+  function renderMessage(content: string, streaming: boolean) {
+    const container = render(
+      <SpiritStreamdownMarkdown
+        resolvedDark={false}
+        content={content}
+        streaming={streaming}
+        fadeStreamedText
+      />,
+    );
+    return Array.from(container.querySelectorAll("a"), (link) => [
+      link.textContent,
+      link.getAttribute("href"),
+    ]);
+  }
+
+  it("resolves a reference in an earlier block as its definition streams in", () => {
+    expect(renderMessage(start, true)).toEqual([]);
+    expect(renderMessage(`${start}\n\n[docs]:`, true)).toEqual([]);
+    expect(renderMessage(defined, true)).toEqual([["Guide", url]]);
+    expect(renderMessage(defined, false)).toEqual([["Guide", url]]);
+  });
+
+  it("keeps the first definition for earlier and later references", () => {
+    renderMessage(defined, true);
+    const duplicate = `${defined}\n\n[docs]: https://example.com/other\n\n[DOCS][]`;
+    const expected = [
+      ["Guide", url],
+      ["DOCS", url],
+    ];
+    expect(renderMessage(duplicate, true)).toEqual(expected);
+    expect(renderMessage(duplicate, false)).toEqual(expected);
+  });
+
+  it("keeps a definition in scope after it leaves the growing tail", () => {
+    const prefix = `> [docs]: ${url}\n\nMiddle paragraph.\n\nLast paragraph.`;
+    renderMessage(prefix, true);
+    expect(renderMessage(`${prefix}\n\n[docs]`, true)).toEqual([["docs", url]]);
+  });
+
+  it("resolves a definition delivered with the final update", () => {
+    renderMessage(start, true);
+    expect(renderMessage(defined, false)).toEqual([["Guide", url]]);
+  });
+
+  it("resolves the same link when mounted after completion", () => {
+    expect(renderMessage(defined, false)).toEqual([["Guide", url]]);
+  });
+});
+
 describe("SpiritStreamdownMarkdown streaming & theme stability", () => {
   it("renders once per streaming token delta instead of double-rendering via setState during render", () => {
     const spy = vi.spyOn(workspaceLinkContext, "useWorkspaceMarkdownLinkClick");
