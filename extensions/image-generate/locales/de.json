@@ -1,0 +1,12 @@
+{
+  "metadata": {
+    "displayName": "Bildgenerierung",
+    "description": "Bilder in Threads erzeugen.",
+    "keyword": "Bild"
+  },
+  "card": {
+    "default": "Bild generieren",
+    "running": "Erzeuge Bild",
+    "succeeded": "Bild erzeugt"
+  }
+}

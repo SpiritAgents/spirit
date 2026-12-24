@@ -159,22 +159,23 @@ describe("deepinfra provider extension", () => {
       .join("");
     assert.equal(text, "DeepInfra OK.");
 
-    const img = await instance.imageGeneration!.generate({
+    const img = await instance.modelCapabilities!.imageGeneration!.invoke({
       model: "black-forest-labs/FLUX-1-schnell",
       prompt: "bridge",
       signal: new AbortController().signal,
+      options: {},
+      references: [],
     });
-    assert.equal(img.images.length, 1);
+    assert.equal(img.length, 1);
 
-    const vid = await instance.videoGeneration!.generate({
+    const vid = await instance.modelCapabilities!.videoGeneration!.invoke({
       model: "Wan-AI/Wan2.1",
       prompt: "river",
-      durationSeconds: 5,
-      aspectRatio: "16:9",
-      resolution: "1280x720",
       signal: new AbortController().signal,
+      options: { duration: 5, aspect_ratio: "16:9", resolution: "1280x720" },
+      references: [],
     });
-    assert.equal(vid.videos.length, 1);
+    assert.equal(vid.length, 1);
     assert.equal(videoCreateBody?.seconds, 5);
     assert.equal(videoCreateBody?.aspect_ratio, "16:9");
     assert.equal(videoCreateBody?.size, "1280x720");
@@ -203,10 +204,12 @@ describe("deepinfra provider extension", () => {
 
     await assert.rejects(
       () =>
-        instance.videoGeneration!.generate({
+        instance.modelCapabilities!.videoGeneration!.invoke({
           model: "Wan-AI/Wan2.1",
           prompt: "river",
           signal: new AbortController().signal,
+          options: {},
+          references: [],
         }),
       (err: unknown) => err instanceof ProviderContractError && err.kind === "server",
     );
@@ -214,10 +217,12 @@ describe("deepinfra provider extension", () => {
     createPayload = { id: "vid_null" };
     await assert.rejects(
       () =>
-        instance.videoGeneration!.generate({
+        instance.modelCapabilities!.videoGeneration!.invoke({
           model: "Wan-AI/Wan2.1",
           prompt: "river",
           signal: new AbortController().signal,
+          options: {},
+          references: [],
         }),
       (err: unknown) =>
         err instanceof ProviderContractError &&

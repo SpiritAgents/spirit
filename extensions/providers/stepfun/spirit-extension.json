@@ -45,7 +45,7 @@
             "path": "provider-icon.svg",
             "monochrome": false
           },
-          "capabilities": ["chat", "jsonSchema", "imageGeneration", "catalog"],
+          "capabilities": ["chat", "jsonSchema", "catalog"],
           "models": {
             "catalog": true,
             "manual": false
@@ -155,6 +155,12 @@
                 "helpUrl": "https://platform.stepfun.com/interface-key"
               }
             ]
+          },
+          "modelCapabilities": {
+            "imageGeneration": {
+              "extensionId": "built-in/image-generate",
+              "options": ["size"]
+            }
           }
         }
       ],

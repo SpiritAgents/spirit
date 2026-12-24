@@ -1132,6 +1132,34 @@ importers:
         specifier: ^5.1.0
         version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
 
+  extensions/image-generate:
+    dependencies:
+      '@modelcontextprotocol/server':
+        specifier: 2.4.0
+        version: 2.4.0
+      '@spiritagent/extension-sdk':
+        specifier: workspace:*
+        version: link:../../packages/extension-sdk
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../packages/provider
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
   extensions/linear:
     dependencies:
       '@spiritagent/extension-sdk':
@@ -1453,9 +1481,21 @@ importers:
       '@ai-sdk/openai-compatible':
         specifier: 3.0.67
         version: 3.0.67(zod@4.6.6)
+      '@spiritagent/image-generate':
+        specifier: workspace:*
+        version: link:../../image-generate
       '@spiritagent/provider':
         specifier: workspace:*
         version: link:../../../packages/provider
+      '@spiritagent/provider-openai':
+        specifier: workspace:*
+        version: link:../openai
+      '@spiritagent/provider-volcengine':
+        specifier: workspace:*
+        version: link:../volcengine
+      '@spiritagent/video-generate':
+        specifier: workspace:*
+        version: link:../../video-generate
       ai:
         specifier: 7.0.137
         version: 7.0.137(zod@4.6.6)
@@ -1624,9 +1664,18 @@ importers:
       '@ai-sdk/openai-compatible':
         specifier: 3.0.67
         version: 3.0.67(zod@4.6.6)
+      '@spiritagent/image-generate':
+        specifier: workspace:*
+        version: link:../../image-generate
       '@spiritagent/provider':
         specifier: workspace:*
         version: link:../../../packages/provider
+      '@spiritagent/provider-openai':
+        specifier: workspace:*
+        version: link:../openai
+      '@spiritagent/video-generate':
+        specifier: workspace:*
+        version: link:../../video-generate
       ai:
         specifier: 7.0.137
         version: 7.0.137(zod@4.6.6)
@@ -1714,9 +1763,15 @@ importers:
       '@ai-sdk/openai-compatible':
         specifier: 3.0.67
         version: 3.0.67(zod@4.6.6)
+      '@spiritagent/image-generate':
+        specifier: workspace:*
+        version: link:../../image-generate
       '@spiritagent/provider':
         specifier: workspace:*
         version: link:../../../packages/provider
+      '@spiritagent/video-generate':
+        specifier: workspace:*
+        version: link:../../video-generate
       ai:
         specifier: 7.0.137
         version: 7.0.137(zod@4.6.6)
@@ -1801,9 +1856,15 @@ importers:
       '@huggingface/inference':
         specifier: 4.13.32
         version: 4.13.32
+      '@spiritagent/image-generate':
+        specifier: workspace:*
+        version: link:../../image-generate
       '@spiritagent/provider':
         specifier: workspace:*
         version: link:../../../packages/provider
+      '@spiritagent/video-generate':
+        specifier: workspace:*
+        version: link:../../video-generate
       ai:
         specifier: 7.0.137
         version: 7.0.137(zod@4.6.6)
@@ -1879,6 +1940,9 @@ importers:
       '@ai-sdk/openai':
         specifier: 4.0.91
         version: 4.0.91(zod@4.6.6)
+      '@spiritagent/image-generate':
+        specifier: workspace:*
+        version: link:../../image-generate
       '@spiritagent/provider':
         specifier: workspace:*
         version: link:../../../packages/provider
@@ -2041,6 +2105,9 @@ importers:
       '@ai-sdk/openai':
         specifier: 4.0.91
         version: 4.0.91(zod@4.6.6)
+      '@spiritagent/image-generate':
+        specifier: workspace:*
+        version: link:../../image-generate
       '@spiritagent/provider':
         specifier: workspace:*
         version: link:../../../packages/provider
@@ -2072,9 +2139,15 @@ importers:
       '@ai-sdk/openai-compatible':
         specifier: 3.0.67
         version: 3.0.67(zod@4.6.6)
+      '@spiritagent/image-generate':
+        specifier: workspace:*
+        version: link:../../image-generate
       '@spiritagent/provider':
         specifier: workspace:*
         version: link:../../../packages/provider
+      '@spiritagent/video-generate':
+        specifier: workspace:*
+        version: link:../../video-generate
       ai:
         specifier: 7.0.137
         version: 7.0.137(zod@4.6.6)
@@ -2100,9 +2173,15 @@ importers:
       '@ai-sdk/openai-compatible':
         specifier: 3.0.67
         version: 3.0.67(zod@4.6.6)
+      '@spiritagent/image-generate':
+        specifier: workspace:*
+        version: link:../../image-generate
       '@spiritagent/provider':
         specifier: workspace:*
         version: link:../../../packages/provider
+      '@spiritagent/video-generate':
+        specifier: workspace:*
+        version: link:../../video-generate
       ai:
         specifier: 7.0.137
         version: 7.0.137(zod@4.6.6)
@@ -2128,6 +2207,9 @@ importers:
       '@modelcontextprotocol/server':
         specifier: 2.4.0
         version: 2.4.0
+      '@spiritagent/image-generate':
+        specifier: workspace:*
+        version: link:../../image-generate
       '@spiritagent/provider':
         specifier: workspace:*
         version: link:../../../packages/provider
@@ -2181,9 +2263,15 @@ importers:
       '@ai-sdk/togetherai':
         specifier: 3.0.68
         version: 3.0.68(zod@4.6.6)
+      '@spiritagent/image-generate':
+        specifier: workspace:*
+        version: link:../../image-generate
       '@spiritagent/provider':
         specifier: workspace:*
         version: link:../../../packages/provider
+      '@spiritagent/video-generate':
+        specifier: workspace:*
+        version: link:../../video-generate
       ai:
         specifier: 7.0.137
         version: 7.0.137(zod@4.6.6)
@@ -2212,9 +2300,15 @@ importers:
       '@ai-sdk/openai':
         specifier: 4.0.91
         version: 4.0.91(zod@4.6.6)
+      '@spiritagent/image-generate':
+        specifier: workspace:*
+        version: link:../../image-generate
       '@spiritagent/provider':
         specifier: workspace:*
         version: link:../../../packages/provider
+      '@spiritagent/video-generate':
+        specifier: workspace:*
+        version: link:../../video-generate
       ai:
         specifier: 7.0.137
         version: 7.0.137(zod@4.6.6)
@@ -2240,9 +2334,18 @@ importers:
       '@ai-sdk/openai-compatible':
         specifier: 3.0.67
         version: 3.0.67(zod@4.6.6)
+      '@spiritagent/image-generate':
+        specifier: workspace:*
+        version: link:../../image-generate
       '@spiritagent/provider':
         specifier: workspace:*
         version: link:../../../packages/provider
+      '@spiritagent/provider-openai':
+        specifier: workspace:*
+        version: link:../openai
+      '@spiritagent/video-generate':
+        specifier: workspace:*
+        version: link:../../video-generate
       ai:
         specifier: 7.0.137
         version: 7.0.137(zod@4.6.6)
@@ -2268,9 +2371,15 @@ importers:
       '@ai-sdk/xai':
         specifier: 5.0.20
         version: 5.0.20(zod@4.6.6)
+      '@spiritagent/image-generate':
+        specifier: workspace:*
+        version: link:../../image-generate
       '@spiritagent/provider':
         specifier: workspace:*
         version: link:../../../packages/provider
+      '@spiritagent/video-generate':
+        specifier: workspace:*
+        version: link:../../video-generate
       ai:
         specifier: 7.0.137
         version: 7.0.137(zod@4.6.6)
@@ -2466,6 +2575,34 @@ importers:
       tailwindcss:
         specifier: 4.3.3
         version: 4.3.3
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/video-generate:
+    dependencies:
+      '@modelcontextprotocol/server':
+        specifier: 2.4.0
+        version: 2.4.0
+      '@spiritagent/extension-sdk':
+        specifier: workspace:*
+        version: link:../../packages/extension-sdk
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../packages/provider
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -2799,6 +2936,9 @@ importers:
       '@spiritagent/hugging-face':
         specifier: workspace:*
         version: link:../../extensions/hugging-face
+      '@spiritagent/image-generate':
+        specifier: workspace:*
+        version: link:../../extensions/image-generate
       '@spiritagent/linear':
         specifier: workspace:*
         version: link:../../extensions/linear
@@ -2922,6 +3062,9 @@ importers:
       '@spiritagent/vercel':
         specifier: workspace:*
         version: link:../../extensions/vercel
+      '@spiritagent/video-generate':
+        specifier: workspace:*
+        version: link:../../extensions/video-generate
       '@types/node':
         specifier: 26.6.6
         version: 26.6.6
@@ -2974,6 +3117,9 @@ importers:
       '@spiritagent/product':
         specifier: workspace:*
         version: link:../product
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../provider
       '@spiritagent/remote-control':
         specifier: workspace:*
         version: link:../remote-control

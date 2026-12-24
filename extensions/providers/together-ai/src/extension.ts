@@ -1,3 +1,5 @@
+import { bindImageGeneration } from "@spiritagent/image-generate/provider";
+import { bindVideoGeneration } from "@spiritagent/video-generate/provider";
 import { createTogetherAI } from "@ai-sdk/togetherai";
 
 import type {
@@ -172,8 +174,10 @@ export function createTogetherInstance(
   return {
     chat: preset.chat,
     jsonSchema: preset.jsonSchema,
-    imageGeneration,
-    videoGeneration,
+    modelCapabilities: {
+      imageGeneration: bindImageGeneration(imageGeneration),
+      videoGeneration: bindVideoGeneration(videoGeneration),
+    },
     catalog: {
       async list(signal) {
         const payload = await fetchModelsPayload(signal);

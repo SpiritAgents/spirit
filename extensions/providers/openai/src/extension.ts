@@ -1,3 +1,4 @@
+import { bindImageGeneration } from "@spiritagent/image-generate/provider";
 import { createOpenAI } from "@ai-sdk/openai";
 import type { ToolSet } from "ai";
 
@@ -19,13 +20,15 @@ import {
   requireCredential,
 } from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
-import { createOpenAiImagesPreset } from "@spiritagent/provider/presets/openai-images";
+import { createOpenAiImagesPreset } from "./images.js";
 import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
 
 export const OPENAI_PROVIDER_ID = "openai";
 export const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1";
 
-const IMAGE_GENERATION_MODEL_PATTERN = /^(?:gpt-image-|dall-e-)/iu;
+const IMAGE_GENERATION_MODEL_PATTERN = /^(?:(?:chat)?gpt-image-|dall-e-)/iu;
+const NON_CONVERSATIONAL_MODEL_PATTERN =
+  /^(?:tts-|whisper-|text-embedding-|(?:omni|text)-moderation|sora-|gpt-live-|gpt-3\.5-turbo-instruct(?:-|$)|(?:babbage|davinci)-002(?:-|$))|-(?:tts|transcribe|realtime|audio)(?:-|$)/iu;
 
 export interface OpenAiProviderConfig {
   baseUrl: string;
@@ -45,15 +48,19 @@ export function parseOpenAiCatalogPayload(payload: unknown): ModelProfile[] {
   const profiles: ModelProfile[] = [];
   for (const item of raw) {
     const id = readNonEmptyString(asRecord(item)?.id);
-    if (!id || seen.has(id)) {
+    if (!id || seen.has(id) || NON_CONVERSATIONAL_MODEL_PATTERN.test(id)) {
       continue;
     }
     seen.add(id);
 
     const fallbackCaps: ModelCapability[] = IMAGE_GENERATION_MODEL_PATTERN.test(id)
-      ? ["imageGeneration"]
+      ? /^dall-e-/iu.test(id)
+        ? ["imageGeneration"]
+        : ["image", "imageGeneration"]
       : ["languageModel"];
-    const known = describeModelFromKnowledge(id, fallbackCaps);
+    const known = fallbackCaps.includes("languageModel")
+      ? describeModelFromKnowledge(id, fallbackCaps)
+      : undefined;
     if (known) {
       profiles.push(known);
     } else {
@@ -114,7 +121,9 @@ function createOpenAiInstance(ctx: ProviderInstanceContext): ProviderInstance {
   return {
     chat: responses.chat,
     jsonSchema: responses.jsonSchema,
-    imageGeneration,
+    modelCapabilities: {
+      imageGeneration: bindImageGeneration(imageGeneration),
+    },
     catalog: {
       async list(signal) {
         const payload = await fetchModelsPayload(signal);

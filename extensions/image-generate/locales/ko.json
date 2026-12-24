@@ -1,0 +1,12 @@
+{
+  "metadata": {
+    "displayName": "이미지 생성",
+    "description": "스레드에서 이미지를 생성합니다.",
+    "keyword": "이미지"
+  },
+  "card": {
+    "default": "이미지 생성",
+    "running": "이미지 생성 중",
+    "succeeded": "이미지 생성됨"
+  }
+}

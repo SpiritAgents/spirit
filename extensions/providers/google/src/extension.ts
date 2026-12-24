@@ -1,10 +1,11 @@
 import { createGoogle, type GoogleLanguageModelOptions } from "@ai-sdk/google";
 import type { LanguageModel } from "ai";
+import { bindImageGeneration } from "@spiritagent/image-generate/provider";
+import { bindVideoGeneration } from "@spiritagent/video-generate/provider";
 
 import {
   ProviderContractError,
   type JsonObject,
-  type ModelCapability,
   type ModelProfile,
   type ProviderImplementation,
   type ProviderInstance,
@@ -17,11 +18,17 @@ import {
   readCatalogArrayField,
   readNonEmptyString,
   readPositiveInteger,
+  readStringArray,
   requireCredential,
   stripTrailingSlashes,
 } from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
+import {
+  createGeminiImageGeneration,
+  createVeoVideoGeneration,
+  googleMediaProfile,
+} from "./media.js";
 
 export const GOOGLE_PROVIDER_ID = "google";
 export const DEFAULT_GOOGLE_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
@@ -180,6 +187,26 @@ export function buildGeminiThinkingConfigForEffort(
   }
 }
 
+// generateContent also serves speech and other specialized output models.
+// Their names can share the prefix of a known language model.
+function unsupportedOutput(name: string): boolean {
+  return /(?:^|[-_.])(?:tts|stt|speech|native-audio|live-translate|transcri(?:be|ption)|embed(?:ding)?s?|lyria|music|imagen|moderation|rerank(?:er)?|omni|decision)(?:$|[-_.])/iu.test(
+    name,
+  );
+}
+
+function describeGoogleChat(name: string, inputs?: string[]): ModelProfile | undefined {
+  const modalities = inputs
+    ? inputs.filter((input) => input === "image" || input === "audio" || input === "video")
+    : /^gemini-(?:[2-9](?:\.\d+)?|helium)(?:-|$)/iu.test(name)
+      ? ["image"]
+      : [];
+  const capabilities = ["languageModel", ...modalities];
+  return (
+    describeModelFromKnowledge(name, capabilities) ?? (inputs ? { name, capabilities } : undefined)
+  );
+}
+
 export function parseGoogleCatalogPayload(payload: unknown): ModelProfile[] {
   const raw = readCatalogArrayField(payload, "models", "Google catalog response", {
     allowOmittedWhenKeysIn: ["nextPageToken"],
@@ -193,19 +220,22 @@ export function parseGoogleCatalogPayload(payload: unknown): ModelProfile[] {
       continue;
     }
     const methods = record.supportedGenerationMethods;
-    if (!Array.isArray(methods) || !methods.includes("generateContent")) {
+    if (!Array.isArray(methods)) {
       continue;
     }
 
     const baseModelId = readNonEmptyString(record.baseModelId);
-    const name = readNonEmptyString(record.name);
-    let id = baseModelId;
-    if (!id && name) {
-      id = name.startsWith("models/") ? name.slice("models/".length) : name;
-    }
-    if (!id || seen.has(id)) {
-      continue;
-    }
+    const name = readNonEmptyString(record.name)?.replace(/^models\//u, "");
+    // Preserve an exact generation ID even when baseModelId points at a shared chat family.
+    const media =
+      (name ? googleMediaProfile(name) : undefined) ??
+      (baseModelId ? googleMediaProfile(baseModelId) : undefined);
+    const id = media?.name ?? baseModelId ?? name;
+    if (!id || seen.has(id) || unsupportedOutput(name ?? id) || unsupportedOutput(id)) continue;
+    const isVideo = media?.capabilities.includes("videoGeneration");
+    if (!methods.includes(isVideo ? "predictLongRunning" : "generateContent")) continue;
+    const outputs = readStringArray(record.outputModalities, { lowercase: true });
+    if (outputs && !outputs.includes(isVideo ? "video" : media ? "image" : "text")) continue;
     seen.add(id);
 
     const displayName = readNonEmptyString(record.displayName);
@@ -213,12 +243,11 @@ export function parseGoogleCatalogPayload(payload: unknown): ModelProfile[] {
     const contextLength = readPositiveInteger(record.inputTokenLimit);
     const outputLimit = readPositiveInteger(record.outputTokenLimit);
 
-    const fallbackCaps: ModelCapability[] = ["languageModel"];
-    const known = describeModelFromKnowledge(id, fallbackCaps);
+    const known =
+      media ?? describeGoogleChat(id, readStringArray(record.inputModalities, { lowercase: true }));
     const profile: ModelProfile = {
-      ...(known ?? { name: id, capabilities: fallbackCaps }),
+      ...(known ?? { name: id, capabilities: ["languageModel"] }),
       name: id,
-      capabilities: known ? [...known.capabilities] : fallbackCaps,
       ...(displayName !== undefined ? { displayName } : {}),
       ...(description !== undefined ? { description } : {}),
       ...(contextLength !== undefined ? { contextLength } : {}),
@@ -282,7 +311,7 @@ function createGoogleInstance(ctx: ProviderInstanceContext): ProviderInstance {
   ): Promise<unknown> {
     const apiKey = await requireApiKey();
     return fetchProviderJson({
-      fetch: ctx.fetch,
+      fetch: (input, init) => ctx.fetch(input, { ...init, redirect: "error" }),
       url: googleNativeModelsListUrl(parsed.baseUrl, options),
       headers: { "x-goog-api-key": apiKey },
       signal,
@@ -293,6 +322,14 @@ function createGoogleInstance(ctx: ProviderInstanceContext): ProviderInstance {
   return {
     chat: preset.chat,
     jsonSchema: preset.jsonSchema,
+    modelCapabilities: {
+      imageGeneration: bindImageGeneration(
+        createGeminiImageGeneration(ctx, parsed.baseUrl, requireApiKey),
+      ),
+      videoGeneration: bindVideoGeneration(
+        createVeoVideoGeneration(ctx, parsed.baseUrl, requireApiKey),
+      ),
+    },
     catalog: {
       async list(signal) {
         const byId = new Map<string, ModelProfile>();
@@ -328,7 +365,9 @@ function createGoogleInstance(ctx: ProviderInstanceContext): ProviderInstance {
       },
     },
     describeModel(name: string) {
-      return describeModelFromKnowledge(name);
+      return unsupportedOutput(name)
+        ? undefined
+        : (googleMediaProfile(name) ?? describeGoogleChat(name));
     },
     async testConnection(signal: AbortSignal): Promise<void> {
       await fetchModelsPage(signal, { pageSize: 1 });

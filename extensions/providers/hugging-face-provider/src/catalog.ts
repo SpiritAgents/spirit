@@ -17,14 +17,10 @@ import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledg
 
 export const DEFAULT_HUGGING_FACE_HUB_BASE_URL = "https://huggingface.co";
 
-const HUGGING_FACE_HUB_MEDIA_PIPELINE_TAGS = [
-  "text-to-image",
-  "text-to-video",
-  "image-to-video",
-] as const;
+const HUGGING_FACE_HUB_MEDIA_PIPELINE_TAGS = ["text-to-image", "text-to-video"] as const;
 
 const HUGGING_FACE_IMAGE_PIPELINE_TAGS = new Set(["text-to-image"]);
-const HUGGING_FACE_VIDEO_PIPELINE_TAGS = new Set(["text-to-video", "image-to-video"]);
+const HUGGING_FACE_VIDEO_PIPELINE_TAGS = new Set(["text-to-video"]);
 
 function readNonNegativePrice(value: unknown): number | undefined {
   const direct = readNonNegativeNumber(value);
@@ -230,7 +226,7 @@ export async function fetchHuggingFaceRouterModelsPayload(options: {
   signal: AbortSignal;
 }): Promise<unknown> {
   return fetchProviderJson({
-    fetch: options.fetch,
+    fetch: (input, init) => options.fetch(input, { ...init, redirect: "error" }),
     url: `${options.baseUrl}/models`,
     headers: { Authorization: `Bearer ${options.apiKey}` },
     signal: options.signal,
@@ -248,13 +244,14 @@ async function listHubMediaModelsForPipelineTag(options: {
   const all: ModelProfile[] = [];
   let nextUrl: string | undefined =
     `${options.hubBaseUrl}/api/models?inference_provider=all&pipeline_tag=${encodeURIComponent(options.pipelineTag)}`;
-  const seenUrls = new Set<string>([nextUrl]);
+  const origin = new URL(options.hubBaseUrl).origin;
+  const seenUrls = new Set<string>([new URL(nextUrl).href]);
 
   while (nextUrl) {
     let linkHeader: string | null = null;
     const json = await fetchProviderJson({
       fetch: async (input, init) => {
-        const response = await options.fetch(input, init);
+        const response = await options.fetch(input, { ...init, redirect: "error" });
         linkHeader = response.headers.get("link");
         return response;
       },
@@ -266,18 +263,26 @@ async function listHubMediaModelsForPipelineTag(options: {
       label: "Hugging Face Hub media models request",
     });
     all.push(...parseHuggingFaceHubMediaCatalogPayload(json));
-    const next = parseHuggingFaceLinkHeaderNextUrl(linkHeader);
-    if (next) {
-      if (seenUrls.has(next)) {
-        throw new ProviderContractError({
-          kind: "server",
-          retryable: false,
-          message: "Hugging Face Hub media catalog pagination URL is repeated.",
-        });
-      }
-      seenUrls.add(next);
+    const link = parseHuggingFaceLinkHeaderNextUrl(linkHeader);
+    if (!link) break;
+    const next: URL = new URL(link, nextUrl);
+    next.hash = "";
+    if (next.origin !== origin || next.username || next.password) {
+      throw new ProviderContractError({
+        kind: "server",
+        retryable: false,
+        message: "The Hub catalog returned an invalid pagination URL.",
+      });
     }
-    nextUrl = next;
+    if (seenUrls.has(next.href)) {
+      throw new ProviderContractError({
+        kind: "server",
+        retryable: false,
+        message: "Hugging Face Hub media catalog pagination URL is repeated.",
+      });
+    }
+    seenUrls.add(next.href);
+    nextUrl = next.href;
   }
 
   return all;

@@ -1,10 +1,9 @@
+import { downloadProviderMedia } from "@spiritagent/provider/presets/media-download";
+import { type ProviderImageGenerationCapability } from "@spiritagent/image-generate/provider";
+import { type ProviderVideoGenerationCapability } from "@spiritagent/video-generate/provider";
+import { ProviderContractError, type ProviderInstanceContext } from "@spiritagent/provider";
 import {
-  ProviderContractError,
-  type ProviderImageGenerationCapability,
-  type ProviderInstanceContext,
-  type ProviderVideoGenerationCapability,
-} from "@spiritagent/provider";
-import {
+  withoutRedirects,
   asRecord,
   fetchProviderJson,
   type PollBackoffOptions,
@@ -21,11 +20,14 @@ export type VideoPollTiming = Pick<
 const SILICONFLOW_IMAGE_SIZE_VALUES = new Set(["1280x720", "720x1280", "960x960", "1024x1024"]);
 
 export function mapSiliconFlowImageSize(size: string | undefined): string | undefined {
-  if (!size) {
-    return undefined;
-  }
+  if (size === undefined) return undefined;
   const normalized = size.trim();
-  return SILICONFLOW_IMAGE_SIZE_VALUES.has(normalized) ? normalized : undefined;
+  if (SILICONFLOW_IMAGE_SIZE_VALUES.has(normalized)) return normalized;
+  throw new ProviderContractError({
+    kind: "invalid-request",
+    retryable: false,
+    message: `Unsupported image size. Choose one of ${[...SILICONFLOW_IMAGE_SIZE_VALUES].join(", ")}.`,
+  });
 }
 
 export function mapSiliconFlowVideoImageSize(aspectRatio?: string): string {
@@ -34,9 +36,15 @@ export function mapSiliconFlowVideoImageSize(aspectRatio?: string): string {
       return "720x1280";
     case "1:1":
       return "960x960";
+    case undefined:
     case "16:9":
-    default:
       return "1280x720";
+    default:
+      throw new ProviderContractError({
+        kind: "invalid-request",
+        retryable: false,
+        message: "Unsupported video aspect ratio. Choose 9:16, 1:1 or 16:9.",
+      });
   }
 }
 
@@ -55,7 +63,7 @@ export function createSiliconFlowImageCapability(
       const imageSize = mapSiliconFlowImageSize(request.size);
 
       const created = await fetchProviderJson({
-        fetch: ctx.fetch,
+        fetch: withoutRedirects(ctx.fetch),
         url: createUrl,
         method: "POST",
         headers: {
@@ -81,19 +89,13 @@ export function createSiliconFlowImageCapability(
         });
       }
 
-      const downloadResponse = await ctx.fetch(imageUrl, { signal: request.signal });
-      if (!downloadResponse.ok) {
-        throw new ProviderContractError({
-          kind: "network",
-          retryable: true,
-          message: `SiliconFlow image download failed (${downloadResponse.status}).`,
-          detail: { status: downloadResponse.status },
-        });
-      }
-
-      const mediaType =
-        downloadResponse.headers.get("content-type")?.split(";")[0]?.trim() || "image/png";
-      const data = new Uint8Array(await downloadResponse.arrayBuffer());
+      const { data, mediaType } = await downloadProviderMedia({
+        url: imageUrl,
+        baseUrl,
+        fetch: ctx.fetch,
+        signal: request.signal,
+        fallbackMimeType: "image/png",
+      });
       const asset = await ctx.assets.save(data, mediaType);
       return { images: [{ asset }] };
     },
@@ -116,7 +118,7 @@ export function createSiliconFlowVideoCapability(
       const imageSize = mapSiliconFlowVideoImageSize(request.aspectRatio);
 
       const created = await fetchProviderJson({
-        fetch: ctx.fetch,
+        fetch: withoutRedirects(ctx.fetch),
         url: submitUrl,
         method: "POST",
         headers: {
@@ -145,7 +147,7 @@ export function createSiliconFlowVideoCapability(
       const completed = await pollWithBackoff(
         async () => {
           const status = await fetchProviderJson({
-            fetch: ctx.fetch,
+            fetch: withoutRedirects(ctx.fetch),
             url: statusUrl,
             method: "POST",
             headers: {
@@ -197,19 +199,13 @@ export function createSiliconFlowVideoCapability(
         });
       }
 
-      const downloadResponse = await ctx.fetch(videoUrl, { signal: request.signal });
-      if (!downloadResponse.ok) {
-        throw new ProviderContractError({
-          kind: "network",
-          retryable: true,
-          message: `SiliconFlow video download failed (${downloadResponse.status}).`,
-          detail: { status: downloadResponse.status },
-        });
-      }
-
-      const mediaType =
-        downloadResponse.headers.get("content-type")?.split(";")[0]?.trim() || "video/mp4";
-      const data = new Uint8Array(await downloadResponse.arrayBuffer());
+      const { data, mediaType } = await downloadProviderMedia({
+        url: videoUrl,
+        baseUrl,
+        fetch: ctx.fetch,
+        signal: request.signal,
+        fallbackMimeType: "video/mp4",
+      });
       const asset = await ctx.assets.save(data, mediaType);
       return { videos: [{ asset }] };
     },

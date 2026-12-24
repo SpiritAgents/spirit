@@ -1,0 +1,12 @@
+{
+  "metadata": {
+    "displayName": "Génération d'images",
+    "description": "Générez des images dans les fils de discussion.",
+    "keyword": "Image"
+  },
+  "card": {
+    "default": "Générer une image",
+    "running": "Génération d'image",
+    "succeeded": "Image générée"
+  }
+}

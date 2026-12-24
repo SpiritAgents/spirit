@@ -5,6 +5,10 @@
   "description": "Volcengine Ark provider extension with Chat Completions, stateless Responses, image and video generation, and model catalog",
   "license": "MIT",
   "type": "module",
+  "exports": {
+    "./ark": "./src/ark.ts",
+    "./package.json": "./package.json"
+  },
   "scripts": {
     "build": "node ../../../scripts/clean-package-dist.mjs && vite build --config ../../../scripts/extensions/provider-backend.vite.config.mjs && node ../../../scripts/extensions/emit-provider-extension.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
@@ -13,7 +17,10 @@
   "dependencies": {
     "@ai-sdk/openai": "4.0.91",
     "@ai-sdk/openai-compatible": "3.0.67",
+    "@spiritagent/image-generate": "workspace:*",
     "@spiritagent/provider": "workspace:*",
+    "@spiritagent/provider-openai": "workspace:*",
+    "@spiritagent/video-generate": "workspace:*",
     "ai": "7.0.137"
   },
   "devDependencies": {

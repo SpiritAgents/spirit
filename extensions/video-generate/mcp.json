@@ -1,0 +1,10 @@
+{
+  "servers": {
+    "video": {
+      "displayName": "Video Generation",
+      "transport": {
+        "type": "extension"
+      }
+    }
+  }
+}

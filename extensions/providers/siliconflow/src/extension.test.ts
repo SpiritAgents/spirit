@@ -149,21 +149,43 @@ describe("siliconflow provider extension", () => {
       .join("");
     assert.equal(text, "SF OK.");
 
-    const img = await instance.imageGeneration!.generate({
+    const common = {
+      prompt: "Landscape",
+      model: "sample",
+      signal: new AbortController().signal,
+      references: [],
+    };
+    await assert.rejects(
+      instance.modelCapabilities!.imageGeneration!.invoke({
+        ...common,
+        options: { size: "1536x1024" },
+      }),
+      { kind: "invalid-request" },
+    );
+    await assert.rejects(
+      instance.modelCapabilities!.videoGeneration!.invoke({
+        ...common,
+        options: { aspect_ratio: "4:3" },
+      }),
+      { kind: "invalid-request" },
+    );
+    const img = await instance.modelCapabilities!.imageGeneration!.invoke({
       model: "Kwai-Kolors/Kolors",
       prompt: "mountain",
-      size: "1024x1024",
       signal: new AbortController().signal,
+      options: { size: "1024x1024" },
+      references: [],
     });
-    assert.equal(img.images.length, 1);
+    assert.equal(img.length, 1);
 
-    const vid = await instance.videoGeneration!.generate({
+    const vid = await instance.modelCapabilities!.videoGeneration!.invoke({
       model: "Wan-AI/Wan2.1-T2V-14B",
       prompt: "ocean",
-      aspectRatio: "9:16",
       signal: new AbortController().signal,
+      options: { aspect_ratio: "9:16" },
+      references: [],
     });
-    assert.equal(vid.videos.length, 1);
+    assert.equal(vid.length, 1);
     assert.equal(savedAssets.length, 2);
   });
 
@@ -193,20 +215,24 @@ describe("siliconflow provider extension", () => {
 
     await assert.rejects(
       () =>
-        instance.imageGeneration!.generate({
+        instance.modelCapabilities!.imageGeneration!.invoke({
           model: "Kwai-Kolors/Kolors",
           prompt: "mountain",
           signal: new AbortController().signal,
+          options: {},
+          references: [],
         }),
       (err: unknown) => err instanceof ProviderContractError && err.kind === "server",
     );
 
     await assert.rejects(
       () =>
-        instance.videoGeneration!.generate({
+        instance.modelCapabilities!.videoGeneration!.invoke({
           model: "Wan-AI/Wan2.1-T2V-14B",
           prompt: "ocean",
           signal: new AbortController().signal,
+          options: {},
+          references: [],
         }),
       (err: unknown) => err instanceof ProviderContractError && err.kind === "server",
     );
@@ -214,10 +240,12 @@ describe("siliconflow provider extension", () => {
     submitPayload = { requestId: "sf_null_poll" };
     await assert.rejects(
       () =>
-        instance.videoGeneration!.generate({
+        instance.modelCapabilities!.videoGeneration!.invoke({
           model: "Wan-AI/Wan2.1-T2V-14B",
           prompt: "ocean",
           signal: new AbortController().signal,
+          options: {},
+          references: [],
         }),
       (err: unknown) =>
         err instanceof ProviderContractError &&

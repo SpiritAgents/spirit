@@ -46,7 +46,7 @@
             "monochrome": true
           },
           "featured": true,
-          "capabilities": ["chat", "jsonSchema", "imageGeneration", "catalog"],
+          "capabilities": ["chat", "jsonSchema", "catalog"],
           "models": {
             "catalog": true,
             "manual": false
@@ -129,6 +129,13 @@
                 }
               },
               "detailArguments": ["code"]
+            }
+          },
+          "modelCapabilities": {
+            "imageGeneration": {
+              "extensionId": "built-in/image-generate",
+              "options": ["size", "count", "output_format", "response_format"],
+              "maxReferenceImages": 10
             }
           }
         }

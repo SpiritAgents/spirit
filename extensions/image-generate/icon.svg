@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <style>.background{fill:#fff}.glyph{fill:none;stroke:#000;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}@media(prefers-color-scheme:dark){.background{fill:#000}.glyph{stroke:#fff}}</style>
+  <rect class="background" width="100" height="100"/>
+  <g class="glyph" transform="translate(15 15) scale(2.9166666667)">
+    <rect x="3" y="3" width="18" height="18" rx="3"/>
+    <circle cx="9" cy="9" r="2"/>
+    <path d="m6 21 9.5-9.5q1.5-1.5 3 0L21 14"/>
+  </g>
+</svg>

@@ -46,7 +46,7 @@
             "monochrome": true
           },
           "featured": true,
-          "capabilities": ["chat", "jsonSchema", "imageGeneration", "videoGeneration", "catalog"],
+          "capabilities": ["chat", "jsonSchema", "catalog"],
           "models": {
             "catalog": true,
             "manual": false
@@ -157,6 +157,16 @@
                 "q",
                 "keywords"
               ]
+            }
+          },
+          "modelCapabilities": {
+            "imageGeneration": {
+              "extensionId": "built-in/image-generate",
+              "options": ["size", "aspect_ratio", "count"]
+            },
+            "videoGeneration": {
+              "extensionId": "built-in/video-generate",
+              "options": ["duration", "aspect_ratio", "resolution"]
             }
           }
         }

@@ -1,3 +1,5 @@
+import { bindImageGeneration } from "@spiritagent/image-generate/provider";
+import { bindVideoGeneration } from "@spiritagent/video-generate/provider";
 import {
   isJsonObject,
   type JsonObject,
@@ -16,9 +18,9 @@ import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledg
 import {
   createArkVideoCapability,
   parseArkCatalogPayload,
-} from "@spiritagent/provider/presets/ark";
+} from "@spiritagent/provider-volcengine/ark";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
-import { createOpenAiImagesPreset } from "@spiritagent/provider/presets/openai-images";
+import { createOpenAiImagesPreset } from "@spiritagent/provider-openai/images";
 import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
 
 export const BYTEPLUS_PROVIDER_ID = "byteplus";
@@ -113,8 +115,10 @@ function createBytePlusInstance(ctx: ProviderInstanceContext): ProviderInstance 
   return {
     chat: facets.chat,
     jsonSchema: facets.jsonSchema,
-    imageGeneration,
-    videoGeneration,
+    modelCapabilities: {
+      imageGeneration: bindImageGeneration(imageGeneration),
+      videoGeneration: bindVideoGeneration(videoGeneration),
+    },
     catalog: {
       async list(signal) {
         const payload = await fetchModelsPayload(signal);

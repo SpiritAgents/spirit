@@ -1,0 +1,12 @@
+{
+  "metadata": {
+    "displayName": "Génération de vidéos",
+    "description": "Générez des vidéos dans les fils de discussion.",
+    "keyword": "Vidéo"
+  },
+  "card": {
+    "default": "Générer une vidéo",
+    "running": "Génération de vidéo",
+    "succeeded": "Vidéo générée"
+  }
+}

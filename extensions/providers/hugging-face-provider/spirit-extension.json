@@ -45,7 +45,7 @@
             "path": "provider-icon.svg",
             "monochrome": true
           },
-          "capabilities": ["chat", "jsonSchema", "imageGeneration", "videoGeneration", "catalog"],
+          "capabilities": ["chat", "jsonSchema", "catalog"],
           "models": {
             "catalog": true,
             "manual": false
@@ -96,6 +96,16 @@
                 "helpUrl": "https://huggingface.co/settings/tokens"
               }
             ]
+          },
+          "modelCapabilities": {
+            "imageGeneration": {
+              "extensionId": "built-in/image-generate",
+              "options": []
+            },
+            "videoGeneration": {
+              "extensionId": "built-in/video-generate",
+              "options": []
+            }
           }
         }
       ]

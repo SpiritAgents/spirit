@@ -1,0 +1,12 @@
+{
+  "metadata": {
+    "displayName": "Image Generation",
+    "description": "Generate images in threads.",
+    "keyword": "Image"
+  },
+  "card": {
+    "default": "Generate image",
+    "running": "Generating image",
+    "succeeded": "Generated image"
+  }
+}

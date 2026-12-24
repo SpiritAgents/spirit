@@ -1,3 +1,4 @@
+import { bindImageGeneration } from "@spiritagent/image-generate/provider";
 import { createOpenAI } from "@ai-sdk/openai";
 import type { ToolSet } from "ai";
 
@@ -90,7 +91,7 @@ export function parseMetaCatalogPayload(payload: unknown): ModelProfile[] {
       profiles.push({
         name: id,
         displayName: "Muse Image 1.0",
-        capabilities: ["imageGeneration"],
+        capabilities: ["image", "imageGeneration"],
       });
       continue;
     }
@@ -202,7 +203,9 @@ function createMetaInstance(ctx: ProviderInstanceContext): ProviderInstance {
       },
     },
     jsonSchema: facets.jsonSchema,
-    imageGeneration,
+    modelCapabilities: {
+      imageGeneration: bindImageGeneration(imageGeneration),
+    },
     catalog: {
       async list(signal) {
         const payload = await fetchModelsPayload(signal);

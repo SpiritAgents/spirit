@@ -1,0 +1,12 @@
+{
+  "metadata": {
+    "displayName": "Geração de imagem",
+    "description": "Gere imagens em conversas.",
+    "keyword": "Imagem"
+  },
+  "card": {
+    "default": "Gerar imagem",
+    "running": "Gerando imagem",
+    "succeeded": "Imagem gerada"
+  }
+}

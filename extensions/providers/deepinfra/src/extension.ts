@@ -1,3 +1,5 @@
+import { bindImageGeneration } from "@spiritagent/image-generate/provider";
+import { bindVideoGeneration } from "@spiritagent/video-generate/provider";
 import { createDeepInfra } from "@ai-sdk/deepinfra";
 
 import {
@@ -22,7 +24,7 @@ import {
 } from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
-import { createOpenAiImagesPreset } from "@spiritagent/provider/presets/openai-images";
+import { createOpenAiImagesPreset } from "@spiritagent/provider-openai/images";
 
 import { createDeepInfraVideoCapability, type VideoPollTiming } from "./video.js";
 
@@ -213,8 +215,10 @@ export function createDeepInfraInstance(
   return {
     chat: preset.chat,
     jsonSchema: preset.jsonSchema,
-    imageGeneration,
-    videoGeneration,
+    modelCapabilities: {
+      imageGeneration: bindImageGeneration(imageGeneration),
+      videoGeneration: bindVideoGeneration(videoGeneration),
+    },
     catalog: {
       async list(signal) {
         const payload = await fetchCatalogPayload(signal);

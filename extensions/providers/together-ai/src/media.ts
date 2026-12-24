@@ -1,14 +1,16 @@
+import { downloadProviderMedia } from "@spiritagent/provider/presets/media-download";
+import { type ProviderImageGenerationCapability } from "@spiritagent/image-generate/provider";
+import { type ProviderVideoGenerationCapability } from "@spiritagent/video-generate/provider";
 import { createTogetherAI } from "@ai-sdk/togetherai";
 import { generateImage } from "ai";
 
 import {
   ProviderContractError,
   type ProviderGeneratedMediaItem,
-  type ProviderImageGenerationCapability,
   type ProviderInstanceContext,
-  type ProviderVideoGenerationCapability,
 } from "@spiritagent/provider";
 import {
+  withoutRedirects,
   asRecord,
   fetchProviderJson,
   type PollBackoffOptions,
@@ -48,16 +50,13 @@ export function createTogetherImageCapability(
       const client = createTogetherAI({
         apiKey,
         baseURL: options.baseUrl,
-        fetch: ctx.fetch,
+        fetch: withoutRedirects(ctx.fetch),
       });
 
       const result = await generateImage({
         model: client.image(request.model),
         prompt: request.prompt,
         ...(request.size ? { size: request.size as `${number}x${number}` } : {}),
-        ...(request.aspectRatio
-          ? { aspectRatio: request.aspectRatio as `${number}:${number}` }
-          : {}),
         ...(request.count !== undefined ? { n: request.count } : {}),
         abortSignal: request.signal,
         maxRetries: 0,
@@ -97,7 +96,7 @@ export function createTogetherVideoCapability(
       const createUrl = `${videoBaseUrl}/videos`;
 
       const created = await fetchProviderJson({
-        fetch: ctx.fetch,
+        fetch: withoutRedirects(ctx.fetch),
         url: createUrl,
         method: "POST",
         headers: {
@@ -130,7 +129,7 @@ export function createTogetherVideoCapability(
       const completed = await pollWithBackoff(
         async () => {
           const status = await fetchProviderJson({
-            fetch: ctx.fetch,
+            fetch: withoutRedirects(ctx.fetch),
             url: statusUrl,
             headers: {
               Authorization: `Bearer ${apiKey}`,
@@ -179,19 +178,13 @@ export function createTogetherVideoCapability(
         });
       }
 
-      const downloadResponse = await ctx.fetch(videoUrl, { signal: request.signal });
-      if (!downloadResponse.ok) {
-        throw new ProviderContractError({
-          kind: "network",
-          retryable: true,
-          message: `Failed to download Together AI video (${downloadResponse.status}).`,
-          detail: { status: downloadResponse.status },
-        });
-      }
-
-      const mediaType =
-        downloadResponse.headers.get("content-type")?.split(";", 1)[0]?.trim() || "video/mp4";
-      const data = new Uint8Array(await downloadResponse.arrayBuffer());
+      const { data, mediaType } = await downloadProviderMedia({
+        url: videoUrl,
+        baseUrl: videoBaseUrl,
+        fetch: ctx.fetch,
+        signal: request.signal,
+        fallbackMimeType: "video/mp4",
+      });
       const asset = await ctx.assets.save(data, mediaType);
       return { videos: [{ asset }] };
     },

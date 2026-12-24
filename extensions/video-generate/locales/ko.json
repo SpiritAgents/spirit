@@ -1,0 +1,12 @@
+{
+  "metadata": {
+    "displayName": "비디오 생성",
+    "description": "스레드에서 동영상을 생성합니다.",
+    "keyword": "비디오"
+  },
+  "card": {
+    "default": "비디오 생성",
+    "running": "비디오 생성 중",
+    "succeeded": "비디오 생성됨"
+  }
+}

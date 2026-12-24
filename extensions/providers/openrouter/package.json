@@ -2,7 +2,7 @@
   "name": "@spiritagent/provider-openrouter",
   "version": "1.0.0",
   "private": true,
-  "description": "OpenRouter multi-protocol Chat, Responses, Anthropic Messages, Video Generation, and Model Catalog provider extension for Spirit",
+  "description": "OpenRouter multi-protocol Chat, Responses, Anthropic Messages, Image Generation, Video Generation, and Model Catalog provider extension for Spirit",
   "license": "MIT",
   "type": "module",
   "scripts": {
@@ -14,7 +14,9 @@
     "@ai-sdk/anthropic": "4.0.78",
     "@ai-sdk/openai": "4.0.91",
     "@ai-sdk/openai-compatible": "3.0.67",
+    "@spiritagent/image-generate": "workspace:*",
     "@spiritagent/provider": "workspace:*",
+    "@spiritagent/video-generate": "workspace:*",
     "ai": "7.0.137"
   },
   "devDependencies": {

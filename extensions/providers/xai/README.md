@@ -7,6 +7,7 @@ Built-in Spirit provider extension for SpaceXSI (xAI) Grok models using the Resp
 - Chat streaming via `@ai-sdk/xai` Responses API (`chat`)
 - Structured JSON Schema output (`jsonSchema`)
 - Image generation and reference-image editing via `@ai-sdk/xai` (`imageGeneration`)
+- Video generation with duration, aspect ratio, resolution and up to seven reference images via `@ai-sdk/xai` (`videoGeneration`)
 - Model catalog discovery via `/models` (`catalog`)
 
 ## License

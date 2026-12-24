@@ -1,0 +1,12 @@
+{
+  "metadata": {
+    "displayName": "動画生成",
+    "description": "スレッド内で動画を生成します。",
+    "keyword": "動画"
+  },
+  "card": {
+    "default": "動画生成",
+    "running": "動画生成中",
+    "succeeded": "動画生成完了"
+  }
+}

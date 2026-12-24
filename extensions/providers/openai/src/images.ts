@@ -1,9 +1,7 @@
-import type {
-  ProviderGeneratedMediaItem,
-  ProviderImageGenerationCapability,
-  ProviderInstanceContext,
-} from "../contract.js";
-import { classifyHttpStatus, ProviderContractError } from "../error.js";
+import { downloadProviderMedia } from "@spiritagent/provider/presets/media-download";
+import { type ProviderImageGenerationCapability } from "@spiritagent/image-generate/provider";
+import type { ProviderGeneratedMediaItem, ProviderInstanceContext } from "@spiritagent/provider";
+import { classifyHttpStatus, ProviderContractError } from "@spiritagent/provider";
 
 export interface OpenAiImagesPresetOptions {
   baseUrl: string;
@@ -31,40 +29,61 @@ function mimeTypeFromFormat(format: string | undefined): string {
   }
 }
 
-/** Creates an opt-in standard OpenAI `/images/generations` image-generation capability. */
+/** Provider implementation for the JSON generation and multipart editing endpoints. */
 export function createOpenAiImagesPreset(
   ctx: ProviderInstanceContext,
   options: OpenAiImagesPresetOptions,
 ): ProviderImageGenerationCapability {
   const effectiveFetch = options.fetch ?? ctx.fetch;
-  const endpointPath = options.endpointPath ?? "/images/generations";
 
   return {
     async generate(request) {
       const apiKey = typeof options.apiKey === "function" ? await options.apiKey() : options.apiKey;
       const base = options.baseUrl.replace(/\/+$/u, "");
+      const references = request.referenceImages ?? [];
+      const endpointPath = references.length
+        ? "/images/edits"
+        : (options.endpointPath ?? "/images/generations");
       const url = `${base}${endpointPath.startsWith("/") ? endpointPath : `/${endpointPath}`}`;
 
-      const body: Record<string, unknown> = {
+      const body: Record<string, string | number> = {
         model: request.model,
         prompt: request.prompt,
+        size: request.size ?? "1024x1024",
       };
-      if (request.size) body.size = request.size;
+      if (request.responseFormat) body.response_format = request.responseFormat;
       if (request.count !== undefined) body.n = request.count;
       if (request.outputFormat) body.output_format = request.outputFormat;
 
-      const headers: Record<string, string> = {
-        "content-type": "application/json",
-        ...options.headers,
-      };
-      if (apiKey) {
-        headers.authorization = `Bearer ${apiKey}`;
+      const headers = new Headers(options.headers);
+      if (apiKey) headers.set("authorization", `Bearer ${apiKey}`);
+      let payloadBody: FormData | string;
+      if (references.length) {
+        // Let fetch set the multipart boundary. Never include host paths in the upload.
+        headers.delete("content-type");
+        const form = new FormData();
+        for (const [key, value] of Object.entries(body)) form.set(key, String(value));
+        for (const [index, ref] of references.entries()) {
+          request.signal.throwIfAborted();
+          const { bytes, mimeType } = await ctx.assets.read(ref);
+          const blob = new Blob([Uint8Array.from(bytes)], { type: mimeType });
+          form.append(
+            references.length > 1 ? "image[]" : "image",
+            blob,
+            `source-${index + 1}.${mimeType.split("/")[1] || "png"}`,
+          );
+        }
+        payloadBody = form;
+      } else {
+        headers.set("content-type", "application/json");
+        payloadBody = JSON.stringify(body);
       }
 
       const response = await effectiveFetch(url, {
         method: "POST",
+        redirect: "error",
         headers,
-        body: JSON.stringify(body),
+        body: payloadBody,
         signal: request.signal,
       });
 
@@ -80,32 +99,37 @@ export function createOpenAiImagesPreset(
       }
 
       const payload = (await response.json()) as { data?: OpenAiImageResponseItem[] };
-      const rawItems = Array.isArray(payload.data) ? payload.data : [];
+      const rawItems = Array.isArray(payload?.data) ? payload.data : [];
       const fallbackMime = mimeTypeFromFormat(request.outputFormat);
       const images: ProviderGeneratedMediaItem[] = [];
 
       for (const item of rawItems) {
+        request.signal.throwIfAborted();
+        if (!item || typeof item !== "object") continue;
         let bytes: Uint8Array;
         let mimeType = fallbackMime;
 
         if (typeof item.b64_json === "string" && item.b64_json.length > 0) {
           bytes = Buffer.from(item.b64_json, "base64");
         } else if (typeof item.url === "string" && item.url.length > 0) {
-          const mediaRes = await effectiveFetch(item.url, { signal: request.signal });
-          if (!mediaRes.ok) {
-            throw new ProviderContractError({
-              kind: "network",
-              retryable: true,
-              message: `Failed to download generated image (${mediaRes.status}).`,
-              detail: { status: mediaRes.status },
-            });
-          }
-          mimeType = mediaRes.headers.get("content-type")?.split(";")[0]?.trim() || fallbackMime;
-          bytes = new Uint8Array(await mediaRes.arrayBuffer());
+          ({ data: bytes, mediaType: mimeType } = await downloadProviderMedia({
+            url: item.url,
+            baseUrl: base,
+            fetch: effectiveFetch,
+            signal: request.signal,
+            fallbackMimeType: fallbackMime,
+          }));
         } else {
           continue;
         }
 
+        if (!bytes.length || !mimeType.startsWith("image/")) {
+          throw new ProviderContractError({
+            kind: "server",
+            retryable: false,
+            message: "Expected a non-empty image.",
+          });
+        }
         const asset = await ctx.assets.save(bytes, mimeType);
         images.push({
           asset,

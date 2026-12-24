@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "sourceId": "built-in",
+  "name": "image-generate",
+  "version": "1.0.0",
+  "defaultLocale": "en-US",
+  "displayName": {
+    "message": "metadata.displayName"
+  },
+  "description": {
+    "message": "metadata.description"
+  },
+  "icon": "icon.svg",
+  "author": {
+    "name": "Spirit",
+    "email": "hi@spirit.dev",
+    "url": "https://spirit.dev"
+  },
+  "homepage": "https://spirit.dev",
+  "category": "productivity",
+  "keywords": [
+    {
+      "message": "metadata.keyword"
+    }
+  ],
+  "manifest": {
+    "supportedHosts": ["desktop", "cli"],
+    "requestedCapabilities": ["mcp", "models", "sessions"],
+    "contributes": {
+      "modelCapabilities": [
+        {
+          "id": "imageGeneration",
+          "displayName": {
+            "message": "metadata.displayName"
+          },
+          "description": {
+            "message": "metadata.description"
+          },
+          "output": "image",
+          "tool": {
+            "server": "image",
+            "name": "generate"
+          },
+          "headline": {
+            "default": {
+              "message": "card.default"
+            },
+            "running": {
+              "message": "card.running"
+            },
+            "succeeded": {
+              "message": "card.succeeded"
+            }
+          },
+          "referenceImages": {
+            "argument": "reference_images",
+            "maxItems": 10
+          }
+        }
+      ],
+      "mcp": [
+        {
+          "name": "image",
+          "displayName": {
+            "message": "metadata.displayName"
+          },
+          "transport": "extension"
+        }
+      ]
+    }
+  }
+}

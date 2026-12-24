@@ -22,6 +22,8 @@ const XAI_TICKS_PER_MILLION_USD_SCALE = 1e4;
 
 const XAI_VIDEO_MODEL_PATTERN = /(?:^|[-_/])video(?:$|[-_./])/iu;
 const XAI_IMAGE_GENERATION_MODEL_PATTERN = /(?:^|[-_/])imagine-image(?:$|[-_./])/iu;
+const UNSUPPORTED_OUTPUT =
+  /(?:^|[-_/])(?:tts|stt|voice|speech|realtime|transcri(?:be|ption)|embed(?:ding)?s?|moderation)(?:$|[-_./])/iu;
 
 const QUALITY_SORT_ORDER: Readonly<Record<string, number>> = {
   low: 0,
@@ -107,7 +109,17 @@ export function isXaiVideoGenerationModelName(modelName: string): boolean {
   return XAI_VIDEO_MODEL_PATTERN.test(modelName.trim());
 }
 
+export function describeXaiModel(name: string): ModelProfile | undefined {
+  if (UNSUPPORTED_OUTPUT.test(name)) return undefined;
+  if (isXaiImageGenerationModelName(name) || isXaiVideoGenerationModelName(name))
+    return parseXaiCatalogModelEntry({ id: name });
+  return describeModelFromKnowledge(name);
+}
+
 function classifyXaiModelKind(id: string, record: Record<string, unknown>): XaiCatalogModelKind {
+  // Generation endpoints can also charge for prompt tokens.
+  if (/(?:^|[-_/])imagine-video(?:$|[-_./])/iu.test(id)) return "video-generation";
+  if (isXaiImageGenerationModelName(id)) return "image-generation";
   const hasTextPricing =
     readPositiveFiniteNumber(record.prompt_text_token_price) !== undefined ||
     readPositiveFiniteNumber(record.completion_text_token_price) !== undefined;
@@ -121,12 +133,7 @@ function classifyXaiModelKind(id: string, record: Record<string, unknown>): XaiC
   if (hasTextPricing) {
     return "language";
   }
-  if (XAI_VIDEO_MODEL_PATTERN.test(id)) {
-    return "video-generation";
-  }
-  if (XAI_IMAGE_GENERATION_MODEL_PATTERN.test(id)) {
-    return "image-generation";
-  }
+  if (isXaiVideoGenerationModelName(id)) return "video-generation";
   return "language";
 }
 
@@ -302,22 +309,18 @@ export function parseXaiCatalogModelEntry(item: unknown): ModelProfile | undefin
     return undefined;
   }
   const id = readNonEmptyString(record.id);
-  if (!id) {
+  if (!id || UNSUPPORTED_OUTPUT.test(id)) {
     return undefined;
   }
 
   const kind = classifyXaiModelKind(id, record);
-  if (kind === "video-generation") {
-    return undefined;
-  }
-
   const contextLength = readPositiveInteger(record.context_length);
 
-  if (kind === "image-generation") {
-    const pricing = readXaiImagePricing(record);
+  if (kind !== "language") {
+    const pricing = kind === "image-generation" ? readXaiImagePricing(record) : undefined;
     return {
       name: id,
-      capabilities: ["imageGeneration"],
+      capabilities: ["image", kind === "image-generation" ? "imageGeneration" : "videoGeneration"],
       ...(contextLength !== undefined ? { contextLength } : {}),
       ...(pricing !== undefined ? { pricing } : {}),
     };
@@ -346,10 +349,7 @@ export function parseXaiCatalogModelEntry(item: unknown): ModelProfile | undefin
   };
 }
 
-/**
- * Parses SpaceXSI `GET /v1/models` payload into deduplicated `ModelProfile` records for supported
- * language and image-generation models, omitting unsupported video-generation entries.
- */
+/** Parses the supported models from SpaceXSI `GET /v1/models`, deduplicated by exact ID. */
 export function parseXaiCatalogPayload(payload: unknown): ModelProfile[] {
   const raw = readCatalogArrayField(payload, "data", "SpaceXSI catalog response");
 

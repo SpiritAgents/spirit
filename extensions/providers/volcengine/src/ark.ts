@@ -1,6 +1,9 @@
-import type { ProviderInstanceContext, ProviderVideoGenerationCapability } from "../contract.js";
-import { classifyHttpStatus, ProviderContractError } from "../error.js";
+import { downloadProviderMedia } from "@spiritagent/provider/presets/media-download";
+import { type ProviderVideoGenerationCapability } from "@spiritagent/video-generate/provider";
+import type { ProviderInstanceContext } from "@spiritagent/provider";
+import { ProviderContractError } from "@spiritagent/provider";
 import {
+  withoutRedirects,
   asRecord,
   fetchProviderJson,
   type PollBackoffOptions,
@@ -10,9 +13,9 @@ import {
   readPositiveInteger,
   readStringArray,
   stripTrailingSlashes,
-} from "../helpers.js";
-import { describeModelFromKnowledge } from "../model-knowledge/profile-from-knowledge.js";
-import type { ModelCapability, ModelProfile } from "../profile.js";
+} from "@spiritagent/provider/helpers";
+import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
+import type { ModelCapability, ModelProfile } from "@spiritagent/provider";
 
 const SKIPPED_ARK_MODEL_STATUSES = new Set(["shutdown", "retiring"]);
 
@@ -111,7 +114,7 @@ export function createArkVideoCapability(
       const createUrl = `${baseUrl}/contents/generations/tasks`;
 
       const created = await fetchProviderJson<unknown>({
-        fetch: ctx.fetch,
+        fetch: withoutRedirects(ctx.fetch),
         url: createUrl,
         method: "POST",
         headers: {
@@ -121,7 +124,7 @@ export function createArkVideoCapability(
         body: JSON.stringify({
           model: request.model,
           content: [{ type: "text", text: request.prompt }],
-          ...(request.durationSeconds !== undefined ? { duration: request.durationSeconds } : {}),
+          duration: request.durationSeconds ?? 5,
           ...(request.aspectRatio ? { ratio: request.aspectRatio } : {}),
           ...(request.resolution ? { resolution: request.resolution } : {}),
         }),
@@ -142,7 +145,7 @@ export function createArkVideoCapability(
       const completed = await pollWithBackoff(
         async () => {
           const status = await fetchProviderJson<unknown>({
-            fetch: ctx.fetch,
+            fetch: withoutRedirects(ctx.fetch),
             url: statusUrl,
             method: "GET",
             headers: {
@@ -192,32 +195,13 @@ export function createArkVideoCapability(
         });
       }
 
-      let downloadResponse: Response;
-      try {
-        downloadResponse = await ctx.fetch(videoUrl, { signal: request.signal });
-      } catch (error) {
-        throw new ProviderContractError(
-          {
-            kind: request.signal.aborted ? "aborted" : "network",
-            retryable: !request.signal.aborted,
-            message: `Failed to download Ark video: ${error instanceof Error ? error.message : String(error)}`,
-          },
-          { cause: error },
-        );
-      }
-      if (!downloadResponse.ok) {
-        const { kind, retryable } = classifyHttpStatus(downloadResponse.status);
-        throw new ProviderContractError({
-          kind,
-          retryable,
-          message: `Failed to download Ark video with HTTP ${downloadResponse.status}.`,
-          detail: { status: downloadResponse.status },
-        });
-      }
-
-      const mediaType =
-        downloadResponse.headers.get("content-type")?.split(";", 1)[0]?.trim() || "video/mp4";
-      const data = new Uint8Array(await downloadResponse.arrayBuffer());
+      const { data, mediaType } = await downloadProviderMedia({
+        url: videoUrl,
+        baseUrl,
+        fetch: ctx.fetch,
+        signal: request.signal,
+        fallbackMimeType: "video/mp4",
+      });
       const asset = await ctx.assets.save(data, mediaType);
       return { videos: [{ asset }] };
     },

@@ -1,3 +1,5 @@
+import { bindImageGeneration } from "@spiritagent/image-generate/provider";
+import { bindVideoGeneration } from "@spiritagent/video-generate/provider";
 import type {
   ModelCapability,
   ModelProfile,
@@ -157,8 +159,10 @@ export function createSiliconFlowInstance(
   return {
     chat: facets.chat,
     jsonSchema: facets.jsonSchema,
-    imageGeneration,
-    videoGeneration,
+    modelCapabilities: {
+      imageGeneration: bindImageGeneration(imageGeneration),
+      videoGeneration: bindVideoGeneration(videoGeneration),
+    },
     catalog: {
       async list(signal) {
         const allProfiles: ModelProfile[] = [];

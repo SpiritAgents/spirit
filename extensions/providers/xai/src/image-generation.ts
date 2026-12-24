@@ -1,14 +1,14 @@
+import { type ProviderImageGenerationCapability } from "@spiritagent/image-generate/provider";
 import { createXai, type XaiImageModelOptions } from "@ai-sdk/xai";
-import { APICallError, generateImage } from "ai";
+import { generateImage } from "ai";
+import { toXaiGenerationError } from "./media-errors.js";
 
 import {
-  classifyHttpStatus,
   ProviderContractError,
   type ProviderGeneratedMediaItem,
-  type ProviderImageGenerationCapability,
   type ProviderInstanceContext,
 } from "@spiritagent/provider";
-import { asRecord, readNonEmptyString } from "@spiritagent/provider/helpers";
+import { withoutRedirects, asRecord, readNonEmptyString } from "@spiritagent/provider/helpers";
 
 const XAI_SUPPORTED_ASPECT_RATIOS: ReadonlyArray<{ token: string; ratio: number }> = [
   { token: "1:1", ratio: 1 },
@@ -100,50 +100,6 @@ function fallbackMediaTypeForOutputFormat(outputFormat: string | undefined): str
   return "image/png";
 }
 
-function toImageGenerationError(error: unknown, signal: AbortSignal): ProviderContractError {
-  if (error instanceof ProviderContractError) {
-    return error;
-  }
-  if (signal.aborted) {
-    return new ProviderContractError(
-      {
-        kind: "aborted",
-        retryable: false,
-        message: "SpaceXSI image generation was aborted.",
-      },
-      { cause: error },
-    );
-  }
-  if (APICallError.isInstance(error)) {
-    const status = error.statusCode;
-    const classified =
-      status !== undefined
-        ? classifyHttpStatus(status)
-        : { kind: "network" as const, retryable: true };
-    const body = typeof error.responseBody === "string" ? error.responseBody.trim() : "";
-    return new ProviderContractError(
-      {
-        kind: classified.kind,
-        retryable: classified.retryable,
-        message:
-          body ||
-          error.message ||
-          `SpaceXSI image generation failed${status !== undefined ? ` with HTTP ${status}` : ""}.`,
-        ...(status !== undefined ? { detail: { status } } : {}),
-      },
-      { cause: error },
-    );
-  }
-  return new ProviderContractError(
-    {
-      kind: "server",
-      retryable: false,
-      message: `SpaceXSI image generation failed: ${error instanceof Error ? error.message : String(error)}`,
-    },
-    { cause: error },
-  );
-}
-
 export function createXaiImageGeneration(
   ctx: ProviderInstanceContext,
   options: {
@@ -168,7 +124,7 @@ export function createXaiImageGeneration(
       const client = createXai({
         baseURL: options.baseUrl,
         apiKey,
-        fetch: ctx.fetch,
+        fetch: withoutRedirects(ctx.fetch),
       });
 
       const references = request.referenceImages ?? [];
@@ -218,7 +174,7 @@ export function createXaiImageGeneration(
           maxRetries: 0,
         });
       } catch (error) {
-        throw toImageGenerationError(error, request.signal);
+        throw toXaiGenerationError("image", error, request.signal);
       }
 
       const generatedImages = result.images.length > 0 ? result.images : [result.image];

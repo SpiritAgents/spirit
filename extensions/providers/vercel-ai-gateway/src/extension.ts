@@ -1,3 +1,5 @@
+import { bindImageGeneration } from "@spiritagent/image-generate/provider";
+import { bindVideoGeneration } from "@spiritagent/video-generate/provider";
 import { createGateway } from "@ai-sdk/gateway";
 import type { ToolSet } from "ai";
 
@@ -37,7 +39,7 @@ import {
 export const VERCEL_AI_GATEWAY_PROVIDER_ID = "vercel-ai-gateway";
 export const DEFAULT_VERCEL_GATEWAY_BASE_URL = "https://ai-gateway.vercel.sh/v1";
 
-const SKIPPED_GATEWAY_MODEL_TYPES = new Set(["embedding", "reranking"]);
+const SUPPORTED_GATEWAY_MODEL_TYPES = new Set(["language", "image", "video"]);
 const ANTHROPIC_EFFORT_TOKENS = new Set(["low", "medium", "high", "xhigh", "max"]);
 const XAI_EFFORT_TOKENS = new Set(["none", "low", "medium", "high"]);
 
@@ -264,7 +266,7 @@ export function parseVercelGatewayCatalogPayload(payload: unknown): ModelProfile
       continue;
     }
     const type = readNonEmptyString(record.type)?.toLowerCase();
-    if (type && SKIPPED_GATEWAY_MODEL_TYPES.has(type)) {
+    if (type && !SUPPORTED_GATEWAY_MODEL_TYPES.has(type)) {
       continue;
     }
     seen.add(id);
@@ -380,8 +382,10 @@ function createVercelGatewayInstance(ctx: ProviderInstanceContext): ProviderInst
   return {
     chat: responses.chat,
     jsonSchema: responses.jsonSchema,
-    imageGeneration,
-    videoGeneration,
+    modelCapabilities: {
+      imageGeneration: bindImageGeneration(imageGeneration),
+      videoGeneration: bindVideoGeneration(videoGeneration),
+    },
     catalog: {
       async list(signal) {
         const payload = await fetchModelsPayload(signal);

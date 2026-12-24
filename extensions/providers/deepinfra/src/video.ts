@@ -1,9 +1,8 @@
+import { downloadProviderMedia } from "@spiritagent/provider/presets/media-download";
+import { type ProviderVideoGenerationCapability } from "@spiritagent/video-generate/provider";
+import { ProviderContractError, type ProviderInstanceContext } from "@spiritagent/provider";
 import {
-  ProviderContractError,
-  type ProviderInstanceContext,
-  type ProviderVideoGenerationCapability,
-} from "@spiritagent/provider";
-import {
+  withoutRedirects,
   asRecord,
   fetchProviderJson,
   type PollBackoffOptions,
@@ -74,7 +73,7 @@ export function createDeepInfraVideoCapability(
       const createUrl = `${videoBaseUrl}/videos`;
 
       const created = await fetchProviderJson({
-        fetch: ctx.fetch,
+        fetch: withoutRedirects(ctx.fetch),
         url: createUrl,
         method: "POST",
         headers: {
@@ -104,7 +103,7 @@ export function createDeepInfraVideoCapability(
       const completed = await pollWithBackoff(
         async () => {
           const status = await fetchProviderJson({
-            fetch: ctx.fetch,
+            fetch: withoutRedirects(ctx.fetch),
             url: statusUrl,
             headers: {
               Authorization: `Bearer ${apiKey}`,
@@ -153,19 +152,13 @@ export function createDeepInfraVideoCapability(
         });
       }
 
-      const downloadResponse = await ctx.fetch(videoUrl, { signal: request.signal });
-      if (!downloadResponse.ok) {
-        throw new ProviderContractError({
-          kind: "network",
-          retryable: true,
-          message: `Failed to download DeepInfra video (${downloadResponse.status}).`,
-          detail: { status: downloadResponse.status },
-        });
-      }
-
-      const mediaType =
-        downloadResponse.headers.get("content-type")?.split(";", 1)[0]?.trim() || "video/mp4";
-      const data = new Uint8Array(await downloadResponse.arrayBuffer());
+      const { data, mediaType } = await downloadProviderMedia({
+        url: videoUrl,
+        baseUrl: videoBaseUrl,
+        fetch: ctx.fetch,
+        signal: request.signal,
+        fallbackMimeType: "video/mp4",
+      });
       const asset = await ctx.assets.save(data, mediaType);
       return { videos: [{ asset }] };
     },

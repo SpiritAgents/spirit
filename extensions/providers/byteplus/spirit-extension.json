@@ -45,7 +45,7 @@
             "path": "provider-icon.svg",
             "monochrome": false
           },
-          "capabilities": ["chat", "jsonSchema", "imageGeneration", "videoGeneration", "catalog"],
+          "capabilities": ["chat", "jsonSchema", "catalog"],
           "models": {
             "catalog": true,
             "manual": false
@@ -121,6 +121,16 @@
                 "helpUrl": "https://console.byteplus.com/ark/region:ark+ap-southeast-1/apiKey"
               }
             ]
+          },
+          "modelCapabilities": {
+            "imageGeneration": {
+              "extensionId": "built-in/image-generate",
+              "options": ["size", "count", "output_format"]
+            },
+            "videoGeneration": {
+              "extensionId": "built-in/video-generate",
+              "options": ["duration", "aspect_ratio", "resolution"]
+            }
           }
         }
       ]

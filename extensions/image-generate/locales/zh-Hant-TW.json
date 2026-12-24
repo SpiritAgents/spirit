@@ -1,0 +1,12 @@
+{
+  "metadata": {
+    "displayName": "圖片生成",
+    "description": "在執行緒中產生圖片。",
+    "keyword": "圖片"
+  },
+  "card": {
+    "default": "生成圖片",
+    "running": "生成圖片",
+    "succeeded": "生成圖片"
+  }
+}
