@@ -86,7 +86,6 @@ test("startDreamCollectorIfNeeded skips refreshRuntime when an idle tick makes n
 
       const config = {
         dreams: { enabled: true, debugMode: false },
-        secondaryLanguageModel: { providerId: "mock", name: "mock-model" },
         providers: [
           {
             id: "mock",

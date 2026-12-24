@@ -4,7 +4,7 @@ import { setLlmFetchTransportOverrideForTests } from "@spiritagent/agent-core";
 import { openSessionStore } from "@spiritagent/sessions/store/session-store";
 import { ComposerPredictionService } from "../src/composer-prediction-service.js";
 import { sessionFixture, turnManager } from "./session-fixture.js";
-import { response, jsonSchemaResponse } from "./model-responses.js";
+import { isTitleRequest, titleResponse, response } from "./model-responses.js";
 
 test("a real turn and two clients share one isolated provider request", async () => {
   const { workspaceRoot, dataDir } = await sessionFixture();
@@ -13,7 +13,7 @@ test("a real turn and two clients share one isolated provider request", async ()
   const { manager, turn } = turnManager(dataDir, { broadcastComposerPrediction: published });
   setLlmFetchTransportOverrideForTests(async (_url, init) => {
     const body = JSON.parse(String(init?.body));
-    if (!body.stream) return jsonSchemaResponse({ title: "Example" });
+    if (isTitleRequest(body)) return titleResponse("Example");
     requests.push(body);
     return response(
       requests.length === 1 ? "Draft complete." : JSON.stringify({ suggestion: "Run the tests." }),
@@ -55,7 +55,7 @@ test("catalog recovery resumes catch-up for interested clients without renewing 
   const { manager, turn } = turnManager(dataDir, { broadcastComposerPrediction: published });
   let requests = 0;
   setLlmFetchTransportOverrideForTests(async (_url, init) => {
-    if (!JSON.parse(String(init?.body)).stream) return jsonSchemaResponse({ title: "Example" });
+    if (isTitleRequest(JSON.parse(String(init?.body)))) return titleResponse("Example");
     return response(++requests === 1 ? "Ready." : JSON.stringify({ suggestion: "Run the tests." }));
   });
   const modelRef = { providerId: "fixture", name: "fixture-model" };
@@ -263,7 +263,7 @@ test.each(["Run the tests.", null])(
     const store = openSessionStore(dataDir);
     let requests = 0;
     setLlmFetchTransportOverrideForTests(async (_url, init) => {
-      if (!JSON.parse(String(init?.body)).stream) return jsonSchemaResponse({ title: "Example" });
+      if (isTitleRequest(JSON.parse(String(init?.body)))) return titleResponse("Example");
       return response(++requests === 2 ? JSON.stringify({ suggestion }) : "Done.");
     });
     const { sessionId } = await manager.createSession({

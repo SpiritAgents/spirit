@@ -104,6 +104,6 @@
     }
   },
   "error": {
-    "secondaryLanguageModelNotConfigured": "Le modèle de langue secondaire n'est pas disponible."
+    "sessionModelUnavailable": "Le modèle de langage de cette conversation est indisponible."
   }
 }

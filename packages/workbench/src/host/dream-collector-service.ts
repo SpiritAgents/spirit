@@ -1,4 +1,3 @@
-import i18n from "@spiritagent/i18n/host";
 import type { DesktopDreamCollectorSnapshot, DesktopGitSnapshot } from "@spiritagent/api/types";
 import type { DesktopConfigFile, HostMetadataSummary } from "@spiritagent/sessions/host/storage";
 import {
@@ -8,8 +7,6 @@ import {
   emptyDreamCollectorSnapshot,
   runDesktopDreamCollectorOnce,
 } from "./dreams.js";
-import { resolveSecondaryLanguageModelProfile } from "@spiritagent/sessions/host/secondary-language-model";
-import { cloneDesktopConfig } from "@spiritagent/sessions/host/service-utils";
 import {
   deferRuntimeRefreshWhileBusy,
   type DeferredRuntimeRefreshIntent,
@@ -50,14 +47,6 @@ export function startDreamCollectorIfNeeded(ctx: DreamCollectorServiceContext): 
     ctx.setStatus(emptyDreamCollectorSnapshot("disabled"));
     return;
   }
-  const secondaryModel = resolveSecondaryLanguageModelProfile(state.config);
-  if (!secondaryModel) {
-    ctx.setStatus({
-      ...emptyDreamCollectorSnapshot("missing-model"),
-      lastError: i18n.t("error.secondaryLanguageModelNotConfigured"),
-    });
-    return;
-  }
   if (!state.git.isRepository || !state.git.branch) {
     ctx.setStatus(emptyDreamCollectorSnapshot("idle"));
     return;
@@ -90,8 +79,7 @@ export function startDreamCollectorIfNeeded(ctx: DreamCollectorServiceContext): 
   const collectorInput = {
     workspaceRoot: state.workspaceRoot,
     gitBranch: state.git.branch,
-    collectorModel: secondaryModel.profile.ref,
-    config: cloneDesktopConfig(state.config),
+    debugMode: settings.debugMode,
   };
 
   let didMutateDreams = false;

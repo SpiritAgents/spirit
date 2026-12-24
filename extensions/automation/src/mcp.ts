@@ -119,8 +119,8 @@ export function createAutomationMcpServer(
     if (!caller) throw new Error("Missing caller session context for create_automation.");
     const session = await host.sessions.get(caller.sessionId);
     if (!session) throw new Error(`Unknown session: ${caller.sessionId}`);
-    const model = await host.models.getDefault("secondary");
-    if (!model) throw new Error(copy(locale).error.secondaryLanguageModelNotConfigured);
+    const model = await host.models.getSessionModel(caller.sessionId);
+    if (!model) throw new Error(copy(locale).error.sessionModelUnavailable);
     let generation: string | undefined;
     const preview = await previewCreateAutomationFromArguments(args, (input) => {
       if (input.kind !== "time") generation = triggers.registrationGeneration(input.kind);

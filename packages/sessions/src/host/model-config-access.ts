@@ -101,24 +101,6 @@ export function resolveActiveModelProfile(config: DesktopConfigFile): ResolvedMo
   return resolveModelProfile(config, config.activeModel);
 }
 
-export function modelSupportsImageGeneration(
-  model: Pick<ModelProfileSnapshot, "capabilities">,
-): boolean {
-  return model.capabilities?.includes("imageGeneration") === true;
-}
-
-export function modelSupportsVideoGeneration(
-  model: Pick<ModelProfileSnapshot, "capabilities">,
-): boolean {
-  return model.capabilities?.includes("videoGeneration") === true;
-}
-
-export function modelSupportsLanguageModel(
-  model: Pick<ModelProfileSnapshot, "capabilities">,
-): boolean {
-  return model.capabilities === undefined || model.capabilities.includes("languageModel");
-}
-
 export function findModelRefByName(
   config: Pick<DesktopConfigFile, "providers">,
   name: string,
@@ -144,30 +126,9 @@ export function resolvePaneModelRef(
     return undefined;
   }
   if (ref.providerId?.trim()) {
-    const provider = findProviderEntry(config.providers, ref.providerId);
-    return provider ? { providerId: provider.id, name: ref.name.trim() } : undefined;
+    // A removed instance leaves this thread unavailable. Falling back to the
+    // foreground model would project and potentially send to a different provider.
+    return { providerId: ref.providerId.trim(), name: ref.name.trim() };
   }
   return findModelRefByName(config, ref.name);
-}
-
-export function normalizeSlotModelRef(
-  value: unknown,
-  config: Pick<DesktopConfigFile, "providers">,
-  predicate: (profile: ResolvedModelProfile) => boolean,
-): ModelRef | undefined {
-  const ref =
-    typeof value === "object" && value !== null
-      ? {
-          providerId:
-            typeof (value as ModelRef).providerId === "string"
-              ? (value as ModelRef).providerId.trim()
-              : "",
-          name: typeof (value as ModelRef).name === "string" ? (value as ModelRef).name.trim() : "",
-        }
-      : undefined;
-  if (!ref?.providerId || !ref?.name) {
-    return undefined;
-  }
-  const profile = resolveModelProfile(config, ref);
-  return profile && predicate(profile) ? ref : undefined;
 }

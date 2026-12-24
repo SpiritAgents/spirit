@@ -9,7 +9,11 @@ import {
   removeGitWorktree,
   resolvePrimaryRepoRoot,
 } from "./git-workspace.js";
-import { normalizeGeneratedWorktreeNames, type GeneratedWorktreeNames } from "./worktree-naming.js";
+import {
+  localWorktreeNames,
+  normalizeGeneratedWorktreeNames,
+  type GeneratedWorktreeNames,
+} from "./worktree-naming.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -82,9 +86,9 @@ export async function prepareThreadWorktree(input: {
     );
     ({ worktreePath, branchName } = await resolveAvailableWorktreeNames(repoRoot, generated));
   } else {
-    const suffix = randomBytes(6).toString("hex");
-    worktreePath = buildWorktreeRootPath(repoRoot, `spirit-thread-${suffix}`);
-    branchName = `spirit/thread-${suffix}`;
+    const names = localWorktreeNames();
+    worktreePath = buildWorktreeRootPath(repoRoot, names.worktreeName);
+    branchName = names.branchName;
   }
   let started = false;
   let created = false;

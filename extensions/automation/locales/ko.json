@@ -104,6 +104,6 @@
     }
   },
   "error": {
-    "secondaryLanguageModelNotConfigured": "보조 언어 모델을 사용할 수 없습니다."
+    "sessionModelUnavailable": "이 대화의 언어 모델을 사용할 수 없습니다."
   }
 }

@@ -1,16 +1,21 @@
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import {
   deriveSessionPromptCacheKey,
-  type ComposerPredictionContext,
+  type ForkRequestContext,
   type ActiveMcpProviderContext,
   type ProviderRuntimeConfig,
 } from "@spiritagent/agent-core";
 import { evaluateProviderModelReadiness } from "@spiritagent/api/provider-readiness";
-import { isEmptyModelRef, resolveAgentsWebFetchExposure, type ModelRef } from "@spiritagent/config";
+import { isEmptyModelRef, resolveAgentsWebFetchExposure } from "@spiritagent/config";
 import type { ExtensionSpiritConfigFile } from "@spiritagent/config/provider-config";
 import {
   resolveEffectiveKnobs,
+  resolveDirectModelCapability,
+  supportsConversationModel,
+  type ResolvedModelCapability,
+  type EffectiveModelKnobs,
   type EffortToken,
   type ModelKnobSelection,
   type ProviderChatCapability,
@@ -19,13 +24,16 @@ import {
   type ResolvedModelProfile,
 } from "@spiritagent/provider";
 import {
-  listResolvedLanguageModelSelectors,
+  computeInstanceConfigHash,
+  modelKnobSelection,
   ProviderInstanceUnavailableError,
   ProviderModelNotFoundError,
 } from "@spiritagent/provider-host";
+import type { StoredSessionModel } from "@spiritagent/sessions/store/session-store";
 import { parseManagedGeneratedAssetReference } from "@spiritagent/workspace";
 
 import type { DaemonProviderRuntime } from "../provider-runtime.js";
+import { validateThreadModel } from "../thread-model.js";
 
 export interface ExtensionProviderSessionBinding {
   config: ExtensionSpiritConfigFile;
@@ -35,6 +43,7 @@ export interface ExtensionProviderSessionBinding {
   modelName: string;
   defaultDisplayName: string;
   profile: ResolvedModelProfile | undefined;
+  directOperation?: ResolvedModelCapability;
   selection: ModelKnobSelection;
   webFetchEnabled: boolean;
 }
@@ -159,15 +168,18 @@ export function allowMessageAssets(
 export interface ResolveProviderSessionBindingInput {
   sessionId: string;
   providerRuntime: DaemonProviderRuntime;
-  modelRef?: ModelRef;
+  modelRef?: StoredSessionModel;
   effort?: EffortToken;
   requireConfiguredModel?: boolean;
+  expectedInstanceHash?: string;
+  dreamCollector?: { knobs?: EffectiveModelKnobs };
   deferCatalogRefresh?: boolean;
   getLatestInputTokens: () => number | undefined;
   promptCacheKey?: string;
 }
 
 export interface ResolvedProviderSession {
+  modelRef?: StoredSessionModel;
   extConfig: ExtensionSpiritConfigFile;
   webFetchEnabled: boolean;
   extensionBinding?: ExtensionProviderSessionBinding;
@@ -176,10 +188,11 @@ export interface ResolvedProviderSession {
   unconfiguredReason?: string;
   unconfiguredError?: Error;
   transportConfig: ProviderRuntimeConfig;
-  lastAgentRequest: () => ComposerPredictionContext | undefined;
-  getLanguageModelSelectors: () => string[];
-  refreshLanguageModelSelectors: (config: ExtensionSpiritConfigFile) => Promise<void>;
-  clearLanguageModelSelectors: () => void;
+  needsRebind(config: ExtensionSpiritConfigFile | undefined): Promise<boolean>;
+  lastAgentRequest: () => ForkRequestContext | undefined;
+  clearAgentRequest(): void;
+  nextAgentRequest(signal: AbortSignal): Promise<ForkRequestContext | undefined>;
+  cancelPendingRequestFork(): void;
 }
 
 export async function resolveProviderSessionBinding(
@@ -202,23 +215,31 @@ export async function resolveProviderSessionBinding(
   let unconfiguredError: Error | undefined;
   let hostPromptProviderId: string | undefined;
   let extensionBinding: ExtensionProviderSessionBinding | undefined;
-  let cachedLanguageModelSelectors: string[] = [];
-
-  const refreshLanguageModelSelectors = async (
-    config: ExtensionSpiritConfigFile,
-  ): Promise<void> => {
-    const inspected = await providerRuntime.registry.inspectInstances(config);
-    cachedLanguageModelSelectors = listResolvedLanguageModelSelectors(inspected);
-  };
-
+  const requested: StoredSessionModel | undefined = input.modelRef ?? extConfig.activeModel;
+  const instance = extConfig.providers.find((entry) => entry.id === requested?.providerId);
+  const instanceHash = instance && computeInstanceConfigHash(instance);
+  if (input.expectedInstanceHash && input.expectedInstanceHash !== instanceHash)
+    throw new Error("The selected provider changed. Retry the request.");
+  // Keep a saved connection pinned, including while the thread is open for inspection
+  // with a missing or reconfigured provider. A subsequent send still needs consent.
+  const pinned =
+    requested && !requested.instanceHash && instanceHash
+      ? { ...requested, instanceHash }
+      : requested;
+  const targetRef =
+    pinned && input.effort !== undefined
+      ? { ...pinned, options: { ...pinned.options, effort: input.effort } }
+      : pinned;
+  let checkedRevision = providerRuntime.stateRevision;
+  let checkedInstance = instance;
   let inspectedInstances = await providerRuntime.registry.inspectInstances(extConfig, "en-US");
-  cachedLanguageModelSelectors = listResolvedLanguageModelSelectors(inspectedInstances);
-
-  const targetRef = configReadError ? undefined : (input.modelRef ?? extConfig.activeModel);
   if (configReadError) {
     unconfiguredReason = `Invalid configuration: ${configReadError}`;
   } else if (!targetRef || isEmptyModelRef(targetRef)) {
     unconfiguredReason = "No active model configured.";
+  } else if (targetRef.instanceHash && instanceHash && targetRef.instanceHash !== instanceHash) {
+    unconfiguredError = new Error("The selected provider changed. Select the model again.");
+    unconfiguredReason = unconfiguredError.message;
   } else {
     let inspected = inspectedInstances.find((inst) => inst.id === targetRef.providerId);
     if (
@@ -234,7 +255,6 @@ export async function resolveProviderSessionBinding(
       } else {
         await providerRuntime.registry.refreshCatalog(extConfig, inspected.id);
         inspectedInstances = await providerRuntime.registry.inspectInstances(extConfig, "en-US");
-        cachedLanguageModelSelectors = listResolvedLanguageModelSelectors(inspectedInstances);
         inspected = inspectedInstances.find((inst) => inst.id === targetRef.providerId);
       }
     }
@@ -260,28 +280,59 @@ export async function resolveProviderSessionBinding(
         unconfiguredReason = unconfiguredError.message;
       } else {
         const defaultDisplayName = inspected.contribution?.defaultDisplayName ?? inspected.id;
-        const prefs = inspectedModel.preferences;
-        const selection: ModelKnobSelection = {
-          ...(prefs?.effort !== undefined ? { effort: prefs.effort } : {}),
-          ...(prefs?.thinkingEnabled !== undefined
-            ? { thinkingEnabled: prefs.thinkingEnabled }
-            : {}),
-          ...(prefs?.serviceTier !== undefined ? { serviceTier: prefs.serviceTier } : {}),
-          ...(prefs?.mode !== undefined ? { mode: prefs.mode } : {}),
-          ...(input.effort !== undefined ? { effort: input.effort } : {}),
+        const selection = {
+          ...modelKnobSelection(inspectedModel.preferences),
+          ...targetRef.options,
         };
-        extensionBinding = {
-          config: extConfig,
-          extensionId: inspected.extensionId,
-          providerId: inspected.provider,
-          instanceId: inspected.id,
-          modelName: inspectedModel.name,
-          defaultDisplayName,
-          profile: inspectedModel.profile,
-          selection,
-          webFetchEnabled,
-        };
-        hostPromptProviderId = defaultDisplayName;
+        if (targetRef.selectedByThread) {
+          // A saved selection can become incompatible while the thread is closed.
+          // Keep its history readable without silently dropping the selected options.
+          try {
+            validateThreadModel(
+              targetRef,
+              inspectedModel.profile,
+              inspected.modelCapabilities,
+              selection,
+              getLatestInputTokens(),
+            );
+          } catch (error) {
+            unconfiguredError = error instanceof Error ? error : new Error(String(error));
+            unconfiguredReason = unconfiguredError.message;
+          }
+        }
+        const directOperation = resolveDirectModelCapability(
+          inspectedModel.profile,
+          inspected.modelCapabilities,
+        );
+        if (input.dreamCollector && directOperation) {
+          throw new Error("The source model no longer supports conversation turns.");
+        }
+        if (
+          !supportsConversationModel(inspectedModel, {
+            capabilities: inspected.contribution?.capabilities ?? [],
+            modelCapabilities: inspected.modelCapabilities,
+          })
+        ) {
+          unconfiguredError = new Error(
+            `Model "${targetRef.name}" has no enabled conversation or generation capability.`,
+          );
+          unconfiguredReason = unconfiguredError.message;
+        }
+        if (!unconfiguredError) {
+          extensionBinding = {
+            ...(directOperation ? { directOperation } : {}),
+            config: extConfig,
+            extensionId: inspected.extensionId,
+            providerId: inspected.provider,
+            instanceId: inspected.id,
+            modelName: inspectedModel.name,
+            defaultDisplayName,
+            profile: inspectedModel.profile,
+            selection,
+            webFetchEnabled,
+          };
+          hostPromptProviderId = defaultDisplayName;
+        }
       }
     }
   }
@@ -310,13 +361,15 @@ export async function resolveProviderSessionBinding(
   }
 
   const promptCacheKey = input.promptCacheKey ?? deriveSessionPromptCacheKey(sessionId);
-  let latest: ComposerPredictionContext | undefined;
+  const dreamKnobs = input.dreamCollector?.knobs;
+  let latest: ForkRequestContext | undefined;
+  let pendingFork: ((context?: ForkRequestContext) => void) | undefined;
   const chat: ProviderChatCapability = extensionBinding
     ? {
         streamTurn(req) {
           // Capture before asset paths are rebound to request-scoped handles.
-          const snapshot: ComposerPredictionContext | undefined =
-            req.purpose === "agent"
+          const snapshot: ForkRequestContext | undefined =
+            req.purpose === "agent" && !input.dreamCollector
               ? {
                   model: req.model,
                   knobs: req.knobs,
@@ -329,7 +382,6 @@ export async function resolveProviderSessionBinding(
                   ...(req.promptCacheKey ? { promptCacheKey: req.promptCacheKey } : {}),
                 }
               : undefined;
-          if (snapshot) latest = snapshot;
           const bound = allowMessageAssets(req.messages, (assetInput) =>
             providerRuntime.assets.allowRequestAsset(assetInput),
           );
@@ -337,8 +389,9 @@ export async function resolveProviderSessionBinding(
           const stream = providerRuntime.registry.streamChatTurn(extensionBinding.config, {
             instanceId: extensionBinding.instanceId,
             modelName: req.model.name,
-            purpose: req.purpose,
-            ...(req.purpose === "composer-prediction"
+            purpose:
+              req.purpose === "agent" && input.dreamCollector ? "dream-collector" : req.purpose,
+            ...(req.purpose !== "utility" && (req.purpose !== "agent" || dreamKnobs)
               ? { resolvedModel: { profile: req.model.profile, knobs: req.knobs } }
               : {}),
             ...(snapshot
@@ -357,32 +410,44 @@ export async function resolveProviderSessionBinding(
             ...(latestInputTokens !== undefined ? { lastInputTokens: latestInputTokens } : {}),
             ...(req.purpose === "utility"
               ? { knobsOverride: {} }
-              : input.effort !== undefined
+              : targetRef?.options !== undefined
                 ? { knobsOverride: extensionBinding.selection }
                 : {}),
             signal: req.signal,
           });
+          // Wait for the first provider event before reusing a submitted prefix. This
+          // pins the resolved model and lets the foreground request populate the cache.
+          const ready = snapshot && pendingFork;
+          if (snapshot) latest = snapshot;
           return (async function* () {
             try {
               for await (const chunk of stream) {
+                if (ready && ready === pendingFork) {
+                  ready(chunk.type === "error" ? undefined : snapshot);
+                }
                 if (
                   snapshot &&
+                  latest === snapshot &&
                   chunk.type === "finish" &&
                   !chunk.result.assistant.toolCalls?.length
                 ) {
-                  snapshot.messages = [
-                    ...req.messages,
-                    {
-                      ...chunk.result.assistant,
-                      ...(chunk.result.providerState
-                        ? { providerState: chunk.result.providerState }
-                        : {}),
-                    },
-                  ];
+                  latest = {
+                    ...snapshot,
+                    messages: [
+                      ...req.messages,
+                      {
+                        ...chunk.result.assistant,
+                        ...(chunk.result.providerState
+                          ? { providerState: chunk.result.providerState }
+                          : {}),
+                      },
+                    ],
+                  };
                 }
                 yield chunk;
               }
             } finally {
+              if (ready && ready === pendingFork) ready();
               bound.release();
             }
           })();
@@ -410,14 +475,16 @@ export async function resolveProviderSessionBinding(
     model: extensionBinding?.modelName ?? targetRef?.name ?? "",
     providerDisplayName: extensionBinding?.defaultDisplayName ?? targetRef?.providerId ?? "",
     profile: extensionBinding?.profile,
-    resolveKnobs: extensionBinding
-      ? (inputTokens) =>
-          resolveEffectiveKnobs({
-            profile: extensionBinding.profile,
-            selection: extensionBinding.selection,
-            ...(inputTokens !== undefined ? { lastInputTokens: inputTokens } : {}),
-          })
-      : () => ({}),
+    resolveKnobs: dreamKnobs
+      ? () => dreamKnobs
+      : extensionBinding
+        ? (inputTokens) =>
+            resolveEffectiveKnobs({
+              profile: extensionBinding.profile,
+              selection: extensionBinding.selection,
+              ...(inputTokens !== undefined ? { lastInputTokens: inputTokens } : {}),
+            })
+        : () => ({}),
     chat,
     ...(promptCacheKey !== undefined ? { promptCacheKey } : {}),
     webFetchEnabled,
@@ -432,6 +499,7 @@ export async function resolveProviderSessionBinding(
     : undefined;
 
   return {
+    ...(targetRef && !isEmptyModelRef(targetRef) ? { modelRef: targetRef } : {}),
     extConfig,
     webFetchEnabled,
     ...(extensionBinding ? { extensionBinding } : {}),
@@ -440,11 +508,60 @@ export async function resolveProviderSessionBinding(
     ...(unconfiguredReason ? { unconfiguredReason } : {}),
     ...(unconfiguredError ? { unconfiguredError } : {}),
     transportConfig,
+    async needsRebind(config) {
+      if (!extensionBinding || !targetRef || !instance) return false;
+      const next = config?.providers.find((entry) => entry.id === targetRef.providerId);
+      const revision = providerRuntime.stateRevision;
+      if (revision === checkedRevision && isDeepStrictEqual(next, checkedInstance)) return false;
+      if (!config || !next || computeInstanceConfigHash(next) !== targetRef.instanceHash)
+        throw new Error("The selected provider changed. Select the model again.");
+
+      // A catalog update can change the operation without changing the provider or model ID.
+      // Inspect just the selected provider and leave unrelated updates off the rebind path.
+      const [provider] = await providerRuntime.registry.inspectInstances(
+        { ...config, providers: [next] },
+        "en-US",
+      );
+      const model = provider?.models.find((item) => item.name === targetRef.name);
+      if (
+        !provider ||
+        !model ||
+        !evaluateProviderModelReadiness([provider], targetRef).ready ||
+        !isDeepStrictEqual(model.profile, extensionBinding.profile) ||
+        !isDeepStrictEqual(
+          resolveDirectModelCapability(model.profile, provider.modelCapabilities),
+          extensionBinding.directOperation,
+        ) ||
+        !isDeepStrictEqual(
+          { ...modelKnobSelection(model.preferences), ...targetRef.options },
+          extensionBinding.selection,
+        )
+      )
+        return true;
+      checkedRevision = revision;
+      checkedInstance = next;
+      return false;
+    },
     lastAgentRequest: () => latest,
-    getLanguageModelSelectors: () => cachedLanguageModelSelectors,
-    refreshLanguageModelSelectors,
-    clearLanguageModelSelectors: () => {
-      cachedLanguageModelSelectors = [];
+    clearAgentRequest() {
+      latest = undefined;
+    },
+    nextAgentRequest(signal) {
+      if (signal.aborted) return Promise.resolve(undefined);
+      pendingFork?.();
+      return new Promise((resolve) => {
+        const cancel = () => finish();
+        const finish = (context?: ForkRequestContext) => {
+          signal.removeEventListener("abort", cancel);
+          pendingFork = undefined;
+          resolve(context);
+        };
+        pendingFork = finish;
+        signal.addEventListener("abort", cancel, { once: true });
+      });
+    },
+    cancelPendingRequestFork() {
+      pendingFork?.();
     },
   };
 }

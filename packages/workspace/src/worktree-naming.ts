@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { isSpiritBranchName, isSpiritWorktreeName } from "./git-workspace.js";
 
 export interface GeneratedWorktreeNames {
@@ -5,25 +6,10 @@ export interface GeneratedWorktreeNames {
   branchName: string;
 }
 
-export function buildWorktreeNamingPrompt(input: {
-  userPrompt: string;
-  baseBranch: string;
-  repoRoot: string;
-}): string {
-  return [
-    "Generate Git worktree and branch names for the user task below.",
-    'Return JSON only: {"worktreeName":"...","branchName":"..."}. No Markdown, no explanations, no extra keys.',
-    "Naming rules:",
-    '- worktreeName must use kebab-case segments and start with "spirit-", e.g. spirit-add-worktree-ui',
-    '- branchName must start with "spirit/" and use kebab-case segments after the slash, e.g. spirit/add-worktree-ui',
-    "- Both names should summarize the user task in short English tokens.",
-    "",
-    `repository: ${input.repoRoot}`,
-    `baseBranch: ${input.baseBranch}`,
-    "",
-    "[user task]",
-    input.userPrompt.trim() || "(empty)",
-  ].join("\n");
+/** A thread without a language model can still open its own worktree. */
+export function localWorktreeNames(): GeneratedWorktreeNames {
+  const slug = `thread-${randomBytes(6).toString("hex")}`;
+  return { worktreeName: `spirit-${slug}`, branchName: `spirit/${slug}` };
 }
 
 export function normalizeGeneratedWorktreeNames(value: {

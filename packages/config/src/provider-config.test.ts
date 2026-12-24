@@ -71,7 +71,6 @@ test("validateExtensionProviderConfigShell accepts catalog-only instances withou
       },
     ],
     activeModel: { providerId: "catalog-only-instance", name: "discovered-later" },
-    secondaryLanguageModel: { providerId: "demo-1", name: "historical-catalog-model" },
     webHost: { enabled: true, port: 7788 },
     permission: { defaultAction: "ask" },
   });
@@ -82,10 +81,6 @@ test("validateExtensionProviderConfigShell accepts catalog-only instances withou
   assert.deepEqual(validated.activeModel, {
     providerId: "catalog-only-instance",
     name: "discovered-later",
-  });
-  assert.deepEqual(validated.secondaryLanguageModel, {
-    providerId: "demo-1",
-    name: "historical-catalog-model",
   });
   assert.deepEqual(validated["webHost"], { enabled: true, port: 7788 });
   assert.deepEqual(validated["permission"], { defaultAction: "ask" });
@@ -147,7 +142,7 @@ test("validateExtensionProviderConfigShell rejects unknown fields, duplicate IDs
       validateExtensionProviderConfigShell({
         schemaVersion: 1,
         providers: [],
-        secondaryLanguageModel: { providerId: "missing", name: "m1" },
+        activeModel: { providerId: "missing", name: "m1" },
       }),
     SpiritConfigSchemaError,
   );

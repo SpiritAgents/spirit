@@ -59,9 +59,6 @@ export interface ExtensionSpiritConfigCore {
   schemaVersion: typeof SPIRIT_CONFIG_SCHEMA_VERSION;
   providers: ProviderInstanceConfigEntry[];
   activeModel?: ModelRef;
-  secondaryLanguageModel?: ModelRef;
-  imageGenerationModel?: ModelRef;
-  videoGenerationModel?: ModelRef;
 }
 
 /** Preserve unrelated top-level sections when updating provider settings. */
@@ -160,13 +157,6 @@ const MODEL_SERVICE_TIER_ALLOWED_KEYS: ReadonlySet<string> = new Set([
 ]);
 const MODEL_EXAMPLE_PRICING_KEYS = ["imageExamplePricing", "videoExamplePricing"] as const;
 const MODEL_REF_ALLOWED_KEYS: ReadonlySet<string> = new Set(["providerId", "name"]);
-
-const ROLE_MODEL_REF_KEYS = [
-  "activeModel",
-  "secondaryLanguageModel",
-  "imageGenerationModel",
-  "videoGenerationModel",
-] as const;
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -745,28 +735,26 @@ function validateInstanceEntry(
   };
 }
 
-function validateRoleModelRef(
+function validateActiveModel(
   value: unknown,
-  key: string,
   instanceIds: ReadonlySet<string>,
 ): ModelRef | undefined {
   if (value === undefined) {
     return undefined;
   }
   if (!isPlainRecord(value)) {
-    throw new SpiritConfigSchemaError(
-      `config.json: ${JSON.stringify(key)} must be a ModelRef object.`,
-    );
+    throw new SpiritConfigSchemaError('config.json: "activeModel" must be a ModelRef object.');
   }
-  assertAllowedKeys(value, MODEL_REF_ALLOWED_KEYS, `config.json.${key}`);
-  if (key === "activeModel" && value["providerId"] === "" && value["name"] === "") {
-    return undefined;
+  const context = "config.json.activeModel";
+  assertAllowedKeys(value, MODEL_REF_ALLOWED_KEYS, context);
+  if (value["providerId"] === "" && value["name"] === "") {
+    return { providerId: "", name: "" };
   }
-  const providerId = assertRequiredNonBlankString(value, "providerId", `config.json.${key}`);
-  const name = assertRequiredNonBlankString(value, "name", `config.json.${key}`);
+  const providerId = assertRequiredNonBlankString(value, "providerId", context);
+  const name = assertRequiredNonBlankString(value, "name", context);
   if (!instanceIds.has(providerId)) {
     throw new SpiritConfigSchemaError(
-      `config.json.${key}: provider instance ${JSON.stringify(providerId)} does not exist in "providers".`,
+      `${context}: provider instance ${JSON.stringify(providerId)} does not exist in "providers".`,
     );
   }
   return { providerId, name };
@@ -781,7 +769,7 @@ export interface ValidateExtensionProviderConfigOptions {
 }
 
 /**
- * Validate provider instance IDs and role references here. Provider Host resolves model
+ * Validate provider instance IDs and the active model reference here. Provider Host resolves model
  * availability from catalogs and manual models. Extension IDs and provider-specific config
  * remain opaque.
  */
@@ -816,18 +804,11 @@ export function validateExtensionProviderConfigShell(
     validatedProviders.push(validated);
   });
 
-  const validatedRoles: Partial<Record<(typeof ROLE_MODEL_REF_KEYS)[number], ModelRef>> = {};
-  for (const roleKey of ROLE_MODEL_REF_KEYS) {
-    const ref = validateRoleModelRef(raw[roleKey], roleKey, instanceIds);
-    if (ref !== undefined) {
-      validatedRoles[roleKey] = ref;
-    }
-  }
-
+  const activeModel = validateActiveModel(raw["activeModel"], instanceIds);
   return {
     ...raw,
     schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION,
     providers: validatedProviders,
-    ...validatedRoles,
+    ...(activeModel ? { activeModel } : {}),
   };
 }

@@ -11,7 +11,7 @@ import {
 import { setSpiritDataDirOverride } from "@spiritagent/sessions/host/storage";
 
 import { closeSessionStore, createDaemonData } from "../../server/test/daemon-data.js";
-import { jsonSchemaResponse, response } from "../../server/test/model-responses.js";
+import { isTitleRequest, titleResponse, response } from "../../server/test/model-responses.js";
 import { DesktopHostService } from "../src/host/service.js";
 
 export interface ScriptedToolCall {
@@ -91,9 +91,9 @@ export async function startDaemonHost(
   setSpiritDataDirOverride(dataDir);
   setLlmFetchTransportOverrideForTests(async (url, init) => {
     const request = JSON.parse(String(init?.body)) as ScriptedModelRequest;
-    if (request.stream !== true) {
+    if (isTitleRequest(request)) {
       // An empty title preserves the seed from the first user message.
-      return jsonSchemaResponse({ title: harness.title });
+      return titleResponse(harness.title);
     }
     harness.modelRequests.push(request);
     harness.modelRequestUrls.push(String(url));

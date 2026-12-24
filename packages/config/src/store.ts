@@ -21,9 +21,6 @@ const VALIDATED_CORE_CONFIG_SECTIONS: ReadonlySet<string> = new Set([
   "schemaVersion",
   "providers",
   "activeModel",
-  "secondaryLanguageModel",
-  "imageGenerationModel",
-  "videoGenerationModel",
 ]);
 
 interface CachedConfigEntry {

@@ -104,6 +104,6 @@
     }
   },
   "error": {
-    "secondaryLanguageModelNotConfigured": "次要语言模型不可用。"
+    "sessionModelUnavailable": "当前对话的语言模型不可用。"
   }
 }
