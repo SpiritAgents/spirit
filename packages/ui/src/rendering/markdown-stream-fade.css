@@ -1,0 +1,10 @@
+@keyframes spirit-stream-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Duration and delay are inline: a fade resumes at its elapsed time when its span remounts. */
+[data-stream-fade] {
+  animation: spirit-stream-fade ease-out both;
+}

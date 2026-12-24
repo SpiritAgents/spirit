@@ -260,6 +260,7 @@
     "./rendering/tool-call-diff-view.css": "./src/rendering/tool-call-diff-view.css",
     "./rendering/animated-count.css": "./src/rendering/animated-count.css",
     "./rendering/dock-clip.css": "./src/rendering/dock-clip.css",
+    "./rendering/markdown-stream-fade.css": "./src/rendering/markdown-stream-fade.css",
     "./rendering/rules.css": "./src/rendering/rules.css"
   },
   "publishConfig": {
@@ -300,6 +301,7 @@
     "react-i18next": "17.0.8",
     "rehype-sanitize": "6.0.0",
     "remark-breaks": "4.0.0",
+    "remend": "1.3.0",
     "shiki": "3.23.0",
     "sonner": "2.0.7",
     "streamdown": "2.5.0",
@@ -333,6 +335,7 @@
     "react-i18next": ">=17.0.8",
     "rehype-sanitize": ">=6.0.0",
     "remark-breaks": ">=4.0.0",
+    "remend": ">=1.3.0",
     "shiki": ">=3.23.0",
     "sonner": ">=2.0.0",
     "streamdown": ">=2.5.0",
@@ -353,6 +356,9 @@
       "optional": true
     },
     "@streamdown/mermaid": {
+      "optional": true
+    },
+    "remend": {
       "optional": true
     },
     "streamdown": {

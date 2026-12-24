@@ -2,109 +2,105 @@
 
 import "./setup";
 
-import { fireEvent, render, waitFor } from "@testing-library/react";
-import { expect, test, vi } from "vitest";
+import { act, fireEvent, render, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { AgentMarkdownMessage } from "@/components/agent-markdown-message";
 import { AgentLinkPreviewProvider } from "@/components/agent-link-preview-context";
+import { STREAM_FADE_DURATION_MS } from "@spiritagent/ui/rendering/markdown-stream-fade";
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
 
 vi.mock("@/hooks/useAppearance", () => ({
   useAppearance: () => ({ resolvedDark: false }),
 }));
 
-let reducedMotionReads = 0;
-
 vi.mock("@/hooks/use-prefers-reduced-motion", () => ({
-  usePrefersReducedMotion: () => {
-    reducedMotionReads += 1;
-    return false;
-  },
+  usePrefersReducedMotion: () => prefersReducedMotion,
 }));
 
-function animatedSpans(block: Element) {
-  const spans: { element: Element; offset: number; duration: string }[] = [];
-  const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
-  let offset = 0;
-  while (walker.nextNode()) {
-    const text = walker.currentNode as Text;
-    const element = text.parentElement?.closest("[data-sd-animate]");
-    if (element) {
-      spans.push({
-        element,
-        offset,
-        duration: (element as HTMLElement).style.getPropertyValue("--sd-duration"),
-      });
-    }
-    offset += text.data.length;
-  }
-  return spans;
+let prefersReducedMotion = false;
+
+const FADE_SELECTOR = "[data-stream-fade]";
+
+function message(content: string, streaming = true) {
+  return (
+    <TooltipProvider>
+      <AgentMarkdownMessage content={content} streaming={streaming} />
+    </TooltipProvider>
+  );
 }
 
-test("streaming Markdown preserves old blocks and animates only newly appended characters", async () => {
-  const firstBlock = "First paragraph should remain stable.";
-  const secondBlock = "Second paragraph";
-  const initialContent = `${firstBlock}\n\n${secondBlock}`;
-  const { container, rerender } = render(
-    <TooltipProvider>
-      <AgentMarkdownMessage content={initialContent} streaming />
-    </TooltipProvider>,
-  );
+function fadingTexts(root: Element) {
+  return [...root.querySelectorAll(FADE_SELECTOR)].map((span) => span.textContent);
+}
 
-  await waitFor(() => {
-    expect(container.querySelectorAll("p")).toHaveLength(2);
-    expect(container.querySelectorAll("[data-sd-animate]").length).toBeGreaterThan(0);
+/** Lets React effects and the fade clock advance together. */
+function advance(ms: number) {
+  act(() => {
+    vi.advanceTimersByTime(ms);
   });
-  const initialParagraphs = container.querySelectorAll("p");
-  const initialFirstTailSpan = animatedSpans(initialParagraphs[1]!)[0]?.element;
+}
 
-  const secondAppend = " starts";
-  rerender(
-    <TooltipProvider>
-      <AgentMarkdownMessage content={`${initialContent}${secondAppend}`} streaming />
-    </TooltipProvider>,
-  );
-  await waitFor(() => expect(container.textContent).toContain("Second paragraph starts"));
+describe("streamed text fade", () => {
+  beforeEach(() => {
+    prefersReducedMotion = false;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
-  const paragraphsAfterAppend = container.querySelectorAll("p");
-  expect(paragraphsAfterAppend[0]).toBe(initialParagraphs[0]);
-  expect(paragraphsAfterAppend[1]).toBe(initialParagraphs[1]);
-  expect(paragraphsAfterAppend[0]!.querySelector("[data-sd-animate]")).toBeNull();
-  const secondSpans = animatedSpans(paragraphsAfterAppend[1]!);
-  expect(secondSpans[0]?.element).toBe(initialFirstTailSpan);
-  for (const span of secondSpans) {
-    expect(span.duration).toBe(span.offset < secondBlock.length ? "0ms" : "160ms");
-  }
-  expect(secondSpans.some((span) => span.offset >= secondBlock.length)).toBe(true);
+  test("later deltas and blocks do not restart or cut short a running fade", () => {
+    const { container, rerender } = render(message("First"));
+    const firstSpan = container.querySelector(FADE_SELECTOR)!;
+    const paragraph = container.querySelector("p")!;
+    expect(fadingTexts(container)).toEqual(["First"]);
 
-  const thirdBlock = "Third paragraph";
-  const withThirdBlock = `${initialContent}${secondAppend}\n\n${thirdBlock}`;
-  rerender(
-    <TooltipProvider>
-      <AgentMarkdownMessage content={withThirdBlock} streaming />
-    </TooltipProvider>,
-  );
-  await waitFor(() => expect(container.querySelectorAll("p")).toHaveLength(3));
-  const paragraphsWithThird = container.querySelectorAll("p");
-  expect(paragraphsWithThird[0]).toBe(initialParagraphs[0]);
-  expect(paragraphsWithThird[1]).toBe(initialParagraphs[1]);
-  for (const span of animatedSpans(paragraphsWithThird[2]!)) {
-    expect(span.duration).toBe("160ms");
-  }
+    advance(33);
+    rerender(message("First second"));
+    expect(fadingTexts(paragraph)).toEqual(["First", " second"]);
+    const secondSpan = container.querySelectorAll(FADE_SELECTOR)[1]!;
 
-  rerender(
-    <TooltipProvider>
-      <AgentMarkdownMessage content={`${withThirdBlock} arrives`} streaming />
-    </TooltipProvider>,
-  );
-  await waitFor(() => expect(container.textContent).toContain("Third paragraph arrives"));
-  const finalParagraphs = container.querySelectorAll("p");
-  expect(finalParagraphs[0]).toBe(initialParagraphs[0]);
-  expect(finalParagraphs[1]).toBe(initialParagraphs[1]);
-  expect(finalParagraphs[2]).toBe(paragraphsWithThird[2]);
-  for (const span of animatedSpans(finalParagraphs[2]!)) {
-    expect(span.duration).toBe(span.offset < thirdBlock.length ? "0ms" : "160ms");
-  }
+    advance(33);
+    rerender(message("First second\n\nNext block"));
+    expect(container.querySelectorAll("p")).toHaveLength(2);
+    expect(container.querySelector("p")).toBe(paragraph);
+    expect([...paragraph.querySelectorAll(FADE_SELECTOR)]).toEqual([firstSpan, secondSpan]);
+
+    // Dropping the finished first batch must not remount the one still fading behind it.
+    advance(STREAM_FADE_DURATION_MS - 50);
+    rerender(message("First second\n\nNext block grows"));
+    expect(paragraph.contains(secondSpan)).toBe(true);
+
+    advance(STREAM_FADE_DURATION_MS);
+    expect(container.querySelector(FADE_SELECTOR)).toBeNull();
+    expect(container.querySelector("p")).toBe(paragraph);
+    expect(container.textContent).toBe("First secondNext block grows");
+  });
+
+  test("text after a link still fades although its Markdown source is longer than its text", () => {
+    const link = "[Docs](https://docs.example.com/a/long/path/that/is/not/rendered)";
+    const { container, rerender } = render(message(link));
+    advance(STREAM_FADE_DURATION_MS);
+    rerender(message(`${link} then`));
+    expect(fadingTexts(container)).toEqual([" then"]);
+  });
+
+  test("a message that mounts mid-stream only fades text appended afterwards", () => {
+    const { container, rerender } = render(message("Old block\n\nTail"));
+    expect(container.querySelectorAll("p")[0]!.querySelector(FADE_SELECTOR)).toBeNull();
+    advance(STREAM_FADE_DURATION_MS);
+    rerender(message("Old block\n\nTail grows"));
+    expect(fadingTexts(container)).toEqual([" grows"]);
+  });
+
+  test("reduced motion renders streamed text without fades", () => {
+    prefersReducedMotion = true;
+    const { container, rerender } = render(message("First"));
+    rerender(message("First second"));
+    expect(container.textContent).toBe("First second");
+    expect(container.querySelector(FADE_SELECTOR)).toBeNull();
+  });
 });
 
 test("streaming defers link preview requests until the final URL and hover or focus intent", async () => {
@@ -225,30 +221,4 @@ test("streaming enables hover/focus previews on completed links while deferring 
   fireEvent.focus(document.querySelectorAll("a")[2]!);
   await waitFor(() => expect(fetchDocument).toHaveBeenCalledTimes(3));
   expect(fetchDocument).toHaveBeenNthCalledWith(3, { url: "https://third.example/info" });
-});
-
-test("streaming deltas execute AgentMarkdownMessage once per update without render-time setState", () => {
-  reducedMotionReads = 0;
-  const { rerender } = render(
-    <TooltipProvider>
-      <AgentMarkdownMessage content="Hello" streaming />
-    </TooltipProvider>,
-  );
-  expect(reducedMotionReads).toBe(1);
-
-  for (let i = 1; i <= 5; i += 1) {
-    rerender(
-      <TooltipProvider>
-        <AgentMarkdownMessage content={`Hello${" token".repeat(i)}`} streaming />
-      </TooltipProvider>,
-    );
-  }
-  expect(reducedMotionReads).toBe(6);
-
-  rerender(
-    <TooltipProvider>
-      <AgentMarkdownMessage content={`Hello${" token".repeat(5)}`} streaming={false} />
-    </TooltipProvider>,
-  );
-  expect(reducedMotionReads).toBe(7);
 });

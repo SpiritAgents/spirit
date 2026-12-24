@@ -1,6 +1,7 @@
 import {
   createContext,
   createElement,
+  memo,
   startTransition,
   useContext,
   useEffect,
@@ -31,6 +32,12 @@ import {
 } from "./markdown-message-components.js";
 import { createCompletedMarkdownUrlsScanner } from "./markdown-completed-urls.js";
 import { createSpiritRemarkPluginsForStreamdown } from "./markdown-remark-plugins.js";
+import { createStreamBlockParser } from "./markdown-stream-blocks.js";
+import {
+  StreamFadeBlock,
+  StreamFadeInitialTailContext,
+  streamFadeComponents,
+} from "./markdown-stream-fade.js";
 import { streamdownRehypePlugins } from "./markdown-streamdown-plugins.js";
 import { streamdownUrlTransform } from "./markdown-url-transform.js";
 import {
@@ -65,9 +72,11 @@ export type SpiritStreamdownMarkdownProps = {
   readLocalVideoPreviewUrl?: ReadLocalVideoPreview;
   localImageBaseDir?: string;
   localImageAllowedRootDir?: string;
-  BlockComponent?: ComponentType<BlockProps>;
-  isAnimating?: boolean;
-  animated?: ComponentProps<typeof Streamdown>["animated"];
+  /**
+   * Fades in text as it streams. Keep the value stable for the lifetime of a message: changing it
+   * remounts every block. Requires `rendering/markdown-stream-fade.css`.
+   */
+  fadeStreamedText?: boolean;
   linkComponent?: ComponentType<MarkdownLinkComponentProps>;
   enableMermaid?: boolean;
   enableMath?: boolean;
@@ -102,7 +111,10 @@ function createCommittedContentTracker(initialContent: string) {
 
 const StreamdownBlockComponentContext = createContext<ComponentType<BlockProps>>(Block);
 
-function DirectionAwareStreamdownBlock(props: BlockProps) {
+/** Memoized so a delta re-renders only the blocks it changed, not every block of a long message. */
+const DirectionAwareStreamdownBlock = memo(function DirectionAwareStreamdownBlock(
+  props: BlockProps,
+) {
   const inheritedDir = useDirection();
   const innerBlock = useContext(StreamdownBlockComponentContext);
   // Strip `dir` before handing off to Streamdown's Block so it does not wrap each block in a
@@ -117,7 +129,7 @@ function DirectionAwareStreamdownBlock(props: BlockProps) {
       </MarkdownBlockDirectionContext.Provider>
     </DirectionProvider>
   );
-}
+});
 
 export function SpiritStreamdownMarkdown({
   resolvedDark,
@@ -134,9 +146,7 @@ export function SpiritStreamdownMarkdown({
   readLocalVideoPreviewUrl,
   localImageBaseDir,
   localImageAllowedRootDir,
-  BlockComponent,
-  isAnimating = false,
-  animated = false,
+  fadeStreamedText = false,
   linkComponent,
   enableMermaid = true,
   enableMath = true,
@@ -151,6 +161,7 @@ export function SpiritStreamdownMarkdown({
   const [streamingLatch] = useState(() => createStreamingLatch(streaming));
   const [contentTracker] = useState(() => createCommittedContentTracker(content));
   const [completedUrlsScanner] = useState(() => createCompletedMarkdownUrlsScanner());
+  const [blockParser] = useState(createStreamBlockParser);
   const streamdownMode = streamingLatch.isActive(streaming) ? "streaming" : "static";
   useLayoutEffect(() => {
     streamingLatch.commit(streaming);
@@ -222,6 +233,7 @@ export function SpiritStreamdownMarkdown({
     );
     return {
       ...rest,
+      ...(fadeStreamedText ? streamFadeComponents : {}),
       code: createSpiritStreamdownCodeComponent(
         spiritStreamdownCodePlugin,
         inlineCode,
@@ -231,6 +243,7 @@ export function SpiritStreamdownMarkdown({
   }, [
     allowHtml,
     enableMermaid,
+    fadeStreamedText,
     localImageAllowedRootDir,
     localImageBaseDir,
     onMarkdownLinkClick,
@@ -251,27 +264,35 @@ export function SpiritStreamdownMarkdown({
       <MarkdownThemeContext.Provider value={resolvedDark}>
         <MarkdownStreamingContext.Provider value={linkStreaming}>
           <MarkdownCompletedUrlsContext.Provider value={completedUrls}>
-            <StreamdownBlockComponentContext.Provider value={BlockComponent ?? Block}>
-              <DirectionProvider dir={resolvedStaticDir ?? inheritedDir}>
-                <Streamdown
-                  dir={dir}
-                  className={markdownMessageRootClassName(tone, className, size)}
-                  mode={streamdownMode}
-                  plugins={streamdownPlugins}
-                  remarkPlugins={remarkPlugins}
-                  components={components}
-                  urlTransform={streamdownUrlTransform}
-                  rehypePlugins={streamdownRehypePlugins}
-                  controls={spiritStreamdownControls}
-                  lineNumbers={false}
-                  parseIncompleteMarkdown={streaming}
-                  isAnimating={isAnimating}
-                  animated={animated}
-                  BlockComponent={DirectionAwareStreamdownBlock}
-                >
-                  {content}
-                </Streamdown>
-              </DirectionProvider>
+            <StreamdownBlockComponentContext.Provider
+              value={fadeStreamedText ? StreamFadeBlock : Block}
+            >
+              <StreamFadeInitialTailContext.Provider value={blockParser.initialTailIndex}>
+                <DirectionProvider dir={resolvedStaticDir ?? inheritedDir}>
+                  <Streamdown
+                    dir={dir}
+                    className={markdownMessageRootClassName(tone, className, size)}
+                    mode={streamdownMode}
+                    plugins={streamdownPlugins}
+                    remarkPlugins={remarkPlugins}
+                    components={components}
+                    urlTransform={streamdownUrlTransform}
+                    rehypePlugins={streamdownRehypePlugins}
+                    controls={spiritStreamdownControls}
+                    lineNumbers={false}
+                    // Streamdown would repair the entire message on every delta. The block parser
+                    // repairs only the block that is still growing.
+                    parseIncompleteMarkdown={false}
+                    parseMarkdownIntoBlocksFn={
+                      streaming ? blockParser.parseStreaming : blockParser.parseComplete
+                    }
+                    isAnimating={streaming}
+                    BlockComponent={DirectionAwareStreamdownBlock}
+                  >
+                    {content}
+                  </Streamdown>
+                </DirectionProvider>
+              </StreamFadeInitialTailContext.Provider>
             </StreamdownBlockComponentContext.Provider>
           </MarkdownCompletedUrlsContext.Provider>
         </MarkdownStreamingContext.Provider>

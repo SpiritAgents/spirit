@@ -13,6 +13,7 @@
 @import "./styles/floating-action-button.css";
 @import "@spiritagent/ui/rendering/animated-count.css";
 @import "@spiritagent/ui/rendering/dock-clip.css";
+@import "@spiritagent/ui/rendering/markdown-stream-fade.css";
 
 @custom-variant motion-reduce (&:is(html.spirit-reduce-motion *));
 

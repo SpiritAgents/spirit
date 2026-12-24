@@ -92,6 +92,7 @@
     "remark-breaks": "4.0.0",
     "remark-gfm": "4.0.1",
     "remark-parse": "11.0.0",
+    "remend": "1.3.0",
     "shiki": "3.23.0",
     "sonner": "2.0.7",
     "streamdown": "2.5.0",
