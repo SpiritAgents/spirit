@@ -50,7 +50,9 @@ const SPIRIT_ACCESS_RESOLVE_RESULT = z.union([
   z.object({ skip: z.literal(true) }),
   z.object({
     skip: z.literal(false).optional(),
+    requireConfirmation: z.literal(true).optional(),
     title: z.string().trim().min(1),
+    primaryText: z.string().optional(),
     body: z.string().optional(),
     requestedApprovalLevel: z.enum(["default", "bypass-approval"]).optional(),
     notificationBody: z.string().trim().optional(),
@@ -348,6 +350,8 @@ export class SdkMcpConnection {
     return {
       skip: false,
       title: result.title.trim(),
+      ...(result.requireConfirmation ? { requireConfirmation: true } : {}),
+      ...(result.primaryText?.trim() ? { primaryText: result.primaryText } : {}),
       ...(body ? { body } : {}),
       ...(result.requestedApprovalLevel
         ? { requestedApprovalLevel: result.requestedApprovalLevel }

@@ -22,6 +22,11 @@
     },
     "sendMessage": {
       "title": "이 메시지를 “{{thread}}”에 보내시겠습니까?"
+    },
+    "changeProvider": {
+      "title": "“{{thread}}”을(를) {{provider}}의 {{model}}(으)로 전환할까요?",
+      "sendTitle": "“{{thread}}”을(를) {{provider}}의 {{model}}(으)로 전환하고 이 메시지를 보낼까요?",
+      "notice": "이 스레드의 기록이 새 제공업체와 공유됩니다."
     }
   }
 }

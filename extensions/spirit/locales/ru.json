@@ -22,6 +22,11 @@
     },
     "sendMessage": {
       "title": "Отправить это сообщение в «{{thread}}»?"
+    },
+    "changeProvider": {
+      "title": "Переключить «{{thread}}» на {{model}} от {{provider}}?",
+      "sendTitle": "Переключить «{{thread}}» на {{model}} от {{provider}} и отправить это сообщение?",
+      "notice": "История обсуждения будет передана новому поставщику."
     }
   }
 }

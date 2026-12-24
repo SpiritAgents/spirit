@@ -20,13 +20,7 @@ import type {
   ProviderInspectedModelDto,
   UpdateConfigRequest,
 } from "@spiritagent/api/types";
-import {
-  modelSupportsImageGeneration,
-  modelSupportsLanguageModel,
-  modelSupportsVideoGeneration,
-  normalizeSlotModelRef,
-  resolveModelProfile,
-} from "./model-config-access.js";
+import { resolveModelProfile } from "./model-config-access.js";
 import { callDesktopRemoteControl } from "./remote-control-client.js";
 import {
   deferRuntimeRefreshWhileBusy,
@@ -46,6 +40,7 @@ interface HostModelState {
 }
 
 interface HostModelBundle {
+  runtime?: { readonly threadModel?: ModelRef };
   activeModel?: ModelRef;
   deferredRuntimeRefreshWhileBusy?: DeferredRuntimeRefreshIntent;
 }
@@ -56,7 +51,7 @@ export interface HostModelCommandContext {
   requireState(): HostModelState;
   activeBundle(): HostModelBundle;
   isRuntimeBusy(): boolean;
-  refreshRuntime(): Promise<void>;
+  refreshRuntime(options?: { refreshDaemonConfig?: boolean }): Promise<void>;
   refreshActiveModelTransportConfig(): Promise<void>;
   flushDeferredRuntimeRefreshIfIdle(): Promise<void>;
   persistCurrentSessionIfNeeded(): Promise<void>;
@@ -86,9 +81,6 @@ export async function updateConfigCommand(
     const state = ctx.requireState();
     const wasBusy = ctx.isRuntimeBusy();
     const prevActiveModel = state.config.activeModel;
-    const prevSecondaryLanguageModel = state.config.secondaryLanguageModel;
-    const prevImageGenerationModel = state.config.imageGenerationModel;
-    const prevVideoGenerationModel = state.config.videoGenerationModel;
     const prevLspEnabled = state.config.agents.lsp.enabled;
     const prevWebFetchEnabled = state.config.agents.webFetch.enabled;
     const prevActiveModelProfile = resolveModelProfile(state.config, state.config.activeModel);
@@ -101,7 +93,7 @@ export async function updateConfigCommand(
         }
       : undefined;
 
-    const activeRef = request.activeModel;
+    const activeRef = request.activeModel ?? prevActiveModel;
     const requestedEffort = request.effort ?? request.reasoningEffort;
     const reasoningMode = request.reasoningMode;
     const thinkingEnabled = request.thinkingEnabled;
@@ -220,112 +212,6 @@ export async function updateConfigCommand(
     }
 
     state.config.uiLocale = request.uiLocale?.trim() || undefined;
-    if (request.imageGenerationModel !== undefined) {
-      if (isEmptyModelRef(request.imageGenerationModel)) {
-        delete state.config.imageGenerationModel;
-      } else {
-        const ref = {
-          providerId: request.imageGenerationModel.providerId.trim(),
-          name: request.imageGenerationModel.name.trim(),
-        };
-        if (modelRefsEqual(ref, prevImageGenerationModel)) {
-          state.config.imageGenerationModel = ref;
-        } else {
-          const inspected = ctx.resolveInspectedModel
-            ? await ctx.resolveInspectedModel(ref)
-            : undefined;
-          const imageRef = ctx.resolveInspectedModel
-            ? inspected &&
-              (inspected.profile === undefined ||
-                inspected.profile.capabilities.includes("imageGeneration"))
-              ? ref
-              : undefined
-            : normalizeSlotModelRef(
-                ref,
-                state.config,
-                (profile) =>
-                  profile.capabilities === undefined || modelSupportsImageGeneration(profile),
-              );
-          if (!imageRef) {
-            throw new Error(
-              i18n.t("error.imageGenModelNotFound", {
-                model: request.imageGenerationModel.name,
-              }),
-            );
-          }
-          state.config.imageGenerationModel = imageRef;
-        }
-      }
-    }
-    if (request.videoGenerationModel !== undefined) {
-      if (isEmptyModelRef(request.videoGenerationModel)) {
-        delete state.config.videoGenerationModel;
-      } else {
-        const ref = {
-          providerId: request.videoGenerationModel.providerId.trim(),
-          name: request.videoGenerationModel.name.trim(),
-        };
-        if (modelRefsEqual(ref, prevVideoGenerationModel)) {
-          state.config.videoGenerationModel = ref;
-        } else {
-          const inspected = ctx.resolveInspectedModel
-            ? await ctx.resolveInspectedModel(ref)
-            : undefined;
-          const videoRef = ctx.resolveInspectedModel
-            ? inspected &&
-              (inspected.profile === undefined ||
-                inspected.profile.capabilities.includes("videoGeneration"))
-              ? ref
-              : undefined
-            : normalizeSlotModelRef(
-                ref,
-                state.config,
-                (profile) =>
-                  profile.capabilities === undefined || modelSupportsVideoGeneration(profile),
-              );
-          if (!videoRef) {
-            throw new Error(
-              i18n.t("error.videoGenModelNotFound", {
-                model: request.videoGenerationModel.name,
-              }),
-            );
-          }
-          state.config.videoGenerationModel = videoRef;
-        }
-      }
-    }
-    if (request.secondaryLanguageModel !== undefined) {
-      if (isEmptyModelRef(request.secondaryLanguageModel)) {
-        delete state.config.secondaryLanguageModel;
-      } else {
-        const ref = {
-          providerId: request.secondaryLanguageModel.providerId.trim(),
-          name: request.secondaryLanguageModel.name.trim(),
-        };
-        if (modelRefsEqual(ref, prevSecondaryLanguageModel)) {
-          state.config.secondaryLanguageModel = ref;
-        } else {
-          const inspected = ctx.resolveInspectedModel
-            ? await ctx.resolveInspectedModel(ref)
-            : undefined;
-          const languageModelRef = ctx.resolveInspectedModel
-            ? inspected &&
-              (inspected.profile === undefined ||
-                inspected.profile.capabilities.includes("languageModel"))
-              ? ref
-              : undefined
-            : normalizeSlotModelRef(ref, state.config, modelSupportsLanguageModel);
-          if (!languageModelRef) {
-            throw new Error(
-              i18n.t("error.secondaryLanguageModelNotFound", {
-                model: request.secondaryLanguageModel.name,
-              }),
-            );
-          }
-          state.config.secondaryLanguageModel = languageModelRef;
-        }
-      }
-    }
     if (request.translucency !== undefined) {
       state.config.translucency = parseTranslucencyPreference(request.translucency);
     }
@@ -362,14 +248,10 @@ export async function updateConfigCommand(
       state.config.webHost = (await loadConfig()).webHost;
     }
     if (request.dreams !== undefined) {
-      const nextDreamConfig = {
+      state.config.dreams = normalizeDreamConfig({
         ...state.config.dreams,
         ...request.dreams,
-      };
-      if (request.dreams.clearCollectorModel === true) {
-        delete nextDreamConfig.collectorModel;
-      }
-      state.config.dreams = normalizeDreamConfig(nextDreamConfig, state.config.providers);
+      });
     }
     if (request.agents?.lsp !== undefined) {
       state.config.agents = normalizeAgentsConfig({
@@ -404,17 +286,11 @@ export async function updateConfigCommand(
         },
       });
     }
-    await saveConfig(state.config);
+    const modelChanged = !modelRefsEqual(state.config.activeModel, prevActiveModel);
+    await saveConfig(state.config, { preserveActiveModel: !modelChanged });
 
     const lspEnabledChanged = state.config.agents.lsp.enabled !== prevLspEnabled;
     const webToolExposureChanged = state.config.agents.webFetch.enabled !== prevWebFetchEnabled;
-    const modelChanged = !modelRefsEqual(state.config.activeModel, prevActiveModel);
-    const imageGenerationModelChanged =
-      state.config.imageGenerationModel !== prevImageGenerationModel &&
-      !modelRefsEqual(state.config.imageGenerationModel, prevImageGenerationModel);
-    const videoGenerationModelChanged =
-      state.config.videoGenerationModel !== prevVideoGenerationModel &&
-      !modelRefsEqual(state.config.videoGenerationModel, prevVideoGenerationModel);
 
     if (lspEnabledChanged) {
       await ctx.disposeAllLspServices();
@@ -433,27 +309,27 @@ export async function updateConfigCommand(
       ctx.activeBundle().activeModel = state.config.activeModel;
     }
 
-    const transportChanged =
-      modelChanged || imageGenerationModelChanged || videoGenerationModelChanged;
     const activeModelProfile = resolveModelProfile(state.config, state.config.activeModel);
     const inferencePreferenceOnlyUpdate =
-      !transportChanged &&
+      !modelChanged &&
       !lspEnabledChanged &&
       activeModelProfile !== null &&
       prevActiveModelInference !== undefined &&
-      modelRefsEqual(state.config.activeModel, prevActiveModel) &&
-      (activeModelProfile.effort !== prevActiveModelInference.effort ||
+      ((hasModelKnobUpdate && !!ctx.activeBundle().runtime?.threadModel) ||
+        activeModelProfile.effort !== prevActiveModelInference.effort ||
         activeModelProfile.reasoningMode !== prevActiveModelInference.reasoningMode ||
         activeModelProfile.thinkingEnabled !== prevActiveModelInference.thinkingEnabled ||
         activeModelProfile.serviceTier !== prevActiveModelInference.serviceTier);
-    const deferRuntimeRefresh = wasBusy && transportChanged;
+    const deferRuntimeRefresh = wasBusy && modelChanged;
 
     if (deferRuntimeRefresh) {
-      deferRuntimeRefreshWhileBusy(ctx.activeBundle());
+      deferRuntimeRefreshWhileBusy(ctx.activeBundle(), { refreshDaemonConfig: true });
     } else if (inferencePreferenceOnlyUpdate) {
       await ctx.refreshActiveModelTransportConfig();
     } else {
-      await ctx.refreshRuntime();
+      await ctx.refreshRuntime(
+        modelChanged || hasModelKnobUpdate ? { refreshDaemonConfig: true } : undefined,
+      );
     }
 
     if (!inferencePreferenceOnlyUpdate) {

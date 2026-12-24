@@ -9,6 +9,7 @@ import type {
 } from "@spiritagent/agent-core";
 import type { WorkLocationKind } from "@spiritagent/api/work-location";
 import type { ModelRef } from "@spiritagent/config";
+import type { EffectiveModelKnobs, ModelKnobSelection } from "@spiritagent/provider";
 import type { HostRecordedFileChange } from "@spiritagent/workspace";
 
 import type {
@@ -16,6 +17,7 @@ import type {
   RuntimePresentationState,
 } from "../runtime-presentation.js";
 import type {
+  SessionRequestSource,
   StoredSessionKind,
   StoredSessionOrigin,
   StoredSessionTitleSource,
@@ -43,6 +45,21 @@ export interface StoredComposerPrediction {
   suggestion?: string | null;
 }
 
+/** Only explicit thread overrides are stored. Other settings follow the model preferences. */
+export interface StoredSessionModel extends ModelRef {
+  /** Daemon-only identity of the connection authorized to receive this session's history. */
+  instanceHash?: string;
+  options?: ModelKnobSelection;
+  generationOptions?: import("@spiritagent/provider").JsonObject;
+  /** A thread tool selected this model. Passive clients must adopt the daemon selection. */
+  selectedByThread?: true;
+}
+
+export interface StoredRequestSource extends SessionRequestSource {
+  knobs: EffectiveModelKnobs;
+  instanceHash: string;
+}
+
 export interface StoredSession {
   id: string;
   kind: StoredSessionKind;
@@ -53,7 +70,8 @@ export interface StoredSession {
   workLocation?: WorkLocationKind;
   worktreePath?: string;
   worktreeBranch?: string;
-  modelRef?: ModelRef;
+  modelRef?: StoredSessionModel;
+  requestSource?: StoredRequestSource;
   approvalLevel?: StoredSessionApprovalLevel;
   pinnedAtUnixMs?: number;
   createdAtUnixMs: number;
@@ -76,7 +94,7 @@ export interface CreateStoredSessionInput {
   workLocation?: WorkLocationKind;
   worktreePath?: string;
   worktreeBranch?: string;
-  modelRef?: ModelRef;
+  modelRef?: StoredSessionModel;
   approvalLevel?: StoredSessionApprovalLevel;
   pinnedAtUnixMs?: number;
   createdAtUnixMs?: number;
@@ -95,7 +113,7 @@ export interface StoredSessionPatch {
   workLocation?: WorkLocationKind | null;
   worktreePath?: string | null;
   worktreeBranch?: string | null;
-  modelRef?: ModelRef | null;
+  modelRef?: StoredSessionModel | null;
   approvalLevel?: StoredSessionApprovalLevel | null;
   pinnedAtUnixMs?: number | null;
   updatedAtUnixMs?: number;
@@ -172,7 +190,9 @@ export interface SessionLease {
 }
 
 export interface StoredSessionExport {
-  session: StoredSession;
+  session: Omit<StoredSession, "requestSource" | "modelRef"> & {
+    modelRef?: Omit<StoredSessionModel, "instanceHash">;
+  };
   archive: ChatArchive;
   presentation: RuntimePresentationState;
   timeline?: StoredTimeline;
@@ -197,7 +217,8 @@ const MAX_CONCURRENT_BLOB_READS = 16;
 
 const SESSION_COLUMNS = `id, kind, workspace_root, title, title_source, git_branch, work_location,
   worktree_path, worktree_branch, model_ref, approval_level,
-  pinned_at, created_at, updated_at, origin, initialized, client_state`;
+  pinned_at, created_at, updated_at, origin, initialized, client_state,
+  json_extract(runtime_state, '$.requestSource') AS request_source`;
 
 function hashText(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("base64url").slice(0, 22);
@@ -238,6 +259,18 @@ function parseJson<T>(value: SqlValue | undefined): T | undefined {
   return typeof value === "string" ? (JSON.parse(value) as T) : undefined;
 }
 
+// A client archive can neither export provider configuration fingerprints nor
+// assert that an arbitrary conversation was previously sent to a given model.
+function archiveRuntimeState(value: SqlValue | undefined) {
+  const state = parseJson<ChatArchive>(value);
+  return {
+    ...(state?.backgroundTaskNotifications
+      ? { backgroundTaskNotifications: state.backgroundTaskNotifications }
+      : {}),
+    ...(state?.nestedAgentsSeen ? { nestedAgentsSeen: state.nestedAgentsSeen } : {}),
+  };
+}
+
 function optionalText(value: SqlValue | undefined): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
@@ -275,7 +308,8 @@ function sessionFromRow(row: SqlRow): StoredSession {
   const workLocation = optionalText(row.work_location) as WorkLocationKind | undefined;
   const worktreePath = optionalText(row.worktree_path);
   const worktreeBranch = optionalText(row.worktree_branch);
-  const modelRef = parseJson<ModelRef>(row.model_ref);
+  const modelRef = parseJson<StoredSessionModel>(row.model_ref);
+  const requestSource = parseJson<StoredRequestSource>(row.request_source);
   const approvalLevel = optionalText(row.approval_level) as StoredSessionApprovalLevel | undefined;
   const pinnedAtUnixMs = optionalNumber(row.pinned_at);
   const origin = parseJson<StoredSessionOrigin>(row.origin);
@@ -291,6 +325,7 @@ function sessionFromRow(row: SqlRow): StoredSession {
     ...(worktreePath ? { worktreePath } : {}),
     ...(worktreeBranch ? { worktreeBranch } : {}),
     ...(modelRef ? { modelRef } : {}),
+    ...(requestSource ? { requestSource } : {}),
     ...(approvalLevel ? { approvalLevel } : {}),
     ...(pinnedAtUnixMs !== undefined ? { pinnedAtUnixMs } : {}),
     createdAtUnixMs: Number(row.created_at),
@@ -698,10 +733,7 @@ export class SessionStore {
 
   readArchive(sessionId: string): ChatArchive {
     const row = this.sessionRow(sessionId, "history_head, approval_level, runtime_state");
-    const runtimeState =
-      parseJson<Pick<ChatArchive, "backgroundTaskNotifications" | "nestedAgentsSeen">>(
-        row.runtime_state,
-      ) ?? {};
+    const runtimeState = archiveRuntimeState(row.runtime_state);
     const approvalLevel = optionalText(row.approval_level) as
       | StoredSessionApprovalLevel
       | undefined;
@@ -725,7 +757,7 @@ export class SessionStore {
   }
 
   /** Persists a runtime archive, writing only history entries the session does not hold yet. */
-  saveArchive(sessionId: string, archive: ChatArchive): void {
+  saveArchive(sessionId: string, archive: ChatArchive, requestSource?: StoredRequestSource): void {
     try {
       this.database.transaction(() => {
         const row = this.sessionRow(sessionId, "history_head");
@@ -781,6 +813,7 @@ export class SessionStore {
         }
 
         const runtimeState = {
+          ...(requestSource ? { requestSource } : {}),
           ...(archive.backgroundTaskNotifications?.length
             ? { backgroundTaskNotifications: archive.backgroundTaskNotifications }
             : {}),
@@ -1298,9 +1331,7 @@ export class SessionStore {
         ...(JSON.parse(child.state) as Omit<SubagentSessionArchiveEntry, "llmHistory">),
         llmHistory: this.readHistory(child.historyHead),
       })),
-      ...parseJson<Pick<ChatArchive, "backgroundTaskNotifications" | "nestedAgentsSeen">>(
-        state.runtimeState,
-      ),
+      ...archiveRuntimeState(state.runtimeState),
     };
     return { archive, todos: state.todos, sequence: Number(checkpoint.sequence) };
   }
@@ -1851,8 +1882,14 @@ export class SessionStore {
   /** Everything stored for a session, for export and debugging. */
   async exportSession(sessionId: string): Promise<StoredSessionExport> {
     const timeline = this.readTimeline(sessionId);
+    const { requestSource: _requestSource, modelRef, ...session } = this.requireSession(sessionId);
+    const exported: StoredSessionExport["session"] = session;
+    if (modelRef) {
+      const { instanceHash: _instanceHash, ...publicModel } = modelRef;
+      exported.modelRef = publicModel;
+    }
     return {
-      session: this.requireSession(sessionId),
+      session: exported,
       archive: this.readArchive(sessionId),
       presentation: this.readPresentation(sessionId),
       ...(timeline ? { timeline } : {}),

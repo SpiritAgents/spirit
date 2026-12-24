@@ -22,6 +22,11 @@
     },
     "sendMessage": {
       "title": "هل تريد إرسال هذه الرسالة إلى «{{thread}}»؟"
+    },
+    "changeProvider": {
+      "title": "هل تريد تبديل «{{thread}}» إلى {{model}} من {{provider}}؟",
+      "sendTitle": "هل تريد تبديل «{{thread}}» إلى {{model}} من {{provider}} وإرسال هذه الرسالة؟",
+      "notice": "ستتم مشاركة سجل هذه المحادثة مع المزوّد الجديد."
     }
   }
 }

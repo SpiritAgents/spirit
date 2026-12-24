@@ -34,10 +34,15 @@ export function buildApprovalPromptText(
       // Some ACP clients only display the title. Keep the requested level visible there.
       return {
         title: level ? `[${level}] ${request.title}` : request.title,
-        body: [hookMessage, request.body].filter(Boolean).join("\n"),
+        body: [hookMessage, request.primaryText, request.body].filter(Boolean).join("\n"),
       };
     }
-    const body = [request.title, request.body, level ? `Run approval: ${level}` : undefined]
+    const body = [
+      request.title,
+      request.primaryText,
+      request.body,
+      level ? `Run approval: ${level}` : undefined,
+    ]
       .filter(Boolean)
       .join("\n");
     return { title: body, body };

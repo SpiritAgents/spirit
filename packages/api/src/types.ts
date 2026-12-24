@@ -85,10 +85,8 @@ export interface CheckoutGitBranchRequest {
 }
 
 export interface UpdateConfigRequest {
-  activeModel: ModelRef;
-  imageGenerationModel?: ModelRef;
-  videoGenerationModel?: ModelRef;
-  secondaryLanguageModel?: ModelRef;
+  /** Omit to keep the host's selection. An empty ref clears the selection. */
+  activeModel?: ModelRef;
   reasoningEffort?: DesktopModelReasoningEffort;
   effort?: EffortToken;
   reasoningMode?: DesktopModelReasoningMode;
@@ -174,8 +172,6 @@ export interface DesktopWebHostConfigUpdate {
 
 export interface DesktopDreamConfigUpdate {
   enabled?: boolean;
-  collectorModel?: ModelRef;
-  clearCollectorModel?: boolean;
   debugMode?: boolean;
 }
 
@@ -1182,6 +1178,7 @@ export interface PaneSessionSlice {
   workspaceBinding?: DesktopWorkspaceBinding;
   git?: DesktopGitSnapshot;
   activeModel?: ModelRef;
+  activeApiKeyConfigured?: boolean;
 }
 
 export interface QueuedUserTurnRequest {
@@ -1542,9 +1539,6 @@ export interface DesktopConfigSnapshot {
   providers: DesktopProviderConfigEntry[];
   models: ModelProfileSnapshot[];
   activeModel: ModelRef;
-  imageGenerationModel?: ModelRef;
-  videoGenerationModel?: ModelRef;
-  secondaryLanguageModel?: ModelRef;
   uiLocale?: string;
   activeApiKeyConfigured: boolean;
   /** Monotonic revision bumped when provider config or catalog models change in the Daemon. */
@@ -1564,7 +1558,6 @@ export interface DesktopConfigSnapshot {
 
 export interface DesktopDreamSettingsSnapshot {
   enabled: boolean;
-  collectorModel?: ModelRef;
   debugMode: boolean;
 }
 
@@ -1703,10 +1696,6 @@ export interface ModelProfileSnapshot {
   thinkingEnabled?: boolean;
   /** Presence-only capability marker: the model's provider entry declares `providerTools`. */
   hasProviderTools?: boolean;
-  /** Declared image API shape name from the provider entry (`imageApi`); feeds generation sub-configs. */
-  imageApi?: string;
-  /** Declared video API shape name from the provider entry (`videoApi`); feeds generation sub-configs. */
-  videoApi?: string;
 }
 
 export interface DiscoverySummary {
@@ -1756,6 +1745,7 @@ export interface ComposerPrediction {
 }
 
 export interface ConversationSnapshot {
+  threadModel?: ModelRef & { options?: import("@spiritagent/provider").ModelKnobSelection };
   composerPrediction?: ComposerPrediction;
   /** Monotonic per session bundle; bumps on rewind restore so stale poll snapshots are ignored. */
   revision: number;
@@ -1816,6 +1806,8 @@ export interface FileRewindWarning {
 }
 
 export interface ToolBlockSnapshot {
+  /** The card's native preview, resolved from the contributing extension. */
+  artifact?: "image" | "video";
   delay?: ToolExecutionHostUi["delay"];
   toolCallId?: string;
   backgroundTask?: BackgroundTaskRecord;
@@ -1891,6 +1883,7 @@ export interface MessageAuxSnapshot {
 }
 
 export interface PendingToolApprovalSnapshot {
+  primaryText?: string;
   requestId?: string;
   toolName: string;
   prompt: string;

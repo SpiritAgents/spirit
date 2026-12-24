@@ -22,6 +22,11 @@
     },
     "sendMessage": {
       "title": "Send this message to “{{thread}}”?"
+    },
+    "changeProvider": {
+      "title": "Switch “{{thread}}” to {{model}} from {{provider}}?",
+      "sendTitle": "Switch “{{thread}}” to {{model}} from {{provider}} and send this message?",
+      "notice": "This thread’s history will be shared with the new provider."
     }
   }
 }

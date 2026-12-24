@@ -47,7 +47,7 @@ export function mapPendingToolApproval(input: {
   rememberTarget?: PermissionMemoryTarget;
   subagentSessionId?: string;
 }): PendingToolApprovalSnapshot {
-  const { title, body, hookMessage, requestedApprovalLevel } = buildApprovalPromptView(
+  const { title, primaryText, body, hookMessage, requestedApprovalLevel } = buildApprovalPromptView(
     input.prompt,
     input.toolName,
     i18n.t,
@@ -72,6 +72,7 @@ export function mapPendingToolApproval(input: {
   return {
     toolName: hookShellReason ?? title,
     ...(input.requestId ? { requestId: input.requestId } : {}),
+    ...(primaryText ? { primaryText } : {}),
     prompt: body,
     ...(shellCommand !== undefined ? { shellCommand } : {}),
     ...(mcpToolCallArgumentsJson !== undefined ? { mcpToolCallArgumentsJson } : {}),

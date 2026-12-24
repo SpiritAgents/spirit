@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
+import { llmMessageTextContent } from "@spiritagent/agent-core";
 import { SPIRIT_CONFIG_SCHEMA_VERSION } from "@spiritagent/config";
 import type { ExtensionSpiritConfigFile } from "@spiritagent/config/provider-config";
 import {
@@ -11,7 +12,7 @@ import {
   computeInstanceConfigHash,
 } from "@spiritagent/provider-host";
 
-import { resolveProviderSessionBinding } from "../src/runtime-factory/provider-binding.js";
+import { closeSessionStore, openSessionStore } from "@spiritagent/sessions/store/session-store";
 import { SessionManager } from "../src/session-manager.js";
 
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -85,7 +86,13 @@ export function activate() {
           return {
             describeModel(name) {
               if (name === "dynamic-chat") {
-                return { name, capabilities: ["languageModel"], contextLength: 64000 };
+                return {
+                  name, capabilities: ["languageModel", "video"], contextLength: 64000,
+                  effort: { values: ["low", "high"] },
+                  thinking: { switchable: true, blockedEfforts: ["high"] },
+                  serviceTiers: [{ id: "standard" }, {id: "fast"}],
+                  modes: ["brief", "detailed"],
+                };
               }
               if (name === "dynamic-image") {
                 return { name, capabilities: ["imageGeneration"] };
@@ -94,7 +101,7 @@ export function activate() {
             },
             chat: {
               async *streamTurn(req) {
-                const text = "ok:" + req.model.name;
+                const text = "ok:" + req.model.name + ":" + JSON.stringify(req.knobs);
                 yield { type: "text-delta", delta: text };
                 yield {
                   type: "finish",
@@ -120,8 +127,8 @@ export function activate() {
   return extDir;
 }
 
-describe("subagent model selector resolution parity", () => {
-  it("matches subagent option listing and delegation acceptance across describeModel, stale archives, manual overrides, non-language models, and disabled/uncredentialed instances", async () => {
+describe("thread model catalog and binding", () => {
+  it("discovers ready instances, validates the selected profile and preserves thread overrides across resume", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "f8-"));
     const dataDir = path.join(root, "d");
     const workspaceRoot = path.join(root, "w");
@@ -145,8 +152,10 @@ describe("subagent model selector resolution parity", () => {
             { name: "dynamic-image" },
             { name: "manual-chat", profile: { capabilities: ["languageModel"] } },
             { name: "unknown-model" },
+            { name: "manual::with-separator", profile: { capabilities: ["languageModel"] } },
           ],
           modelPreferences: {
+            "dynamic-chat": { effort: "high", thinkingEnabled: true, mode: "brief" },
             "overridden-to-image": { profile: { capabilities: ["imageGeneration"] } },
           },
         },
@@ -156,7 +165,7 @@ describe("subagent model selector resolution parity", () => {
           provider: "dynamic",
           config: {},
           credentials: { apiKey: { value: "new-secret-v2" } },
-          manualModels: [{ name: "stale-archive-chat" }],
+          manualModels: [{ name: "current-manual" }],
         },
         {
           id: "disabled-inst",
@@ -187,9 +196,12 @@ describe("subagent model selector resolution parity", () => {
       broadcastTrustRequest: () => {},
       broadcastFileChange: () => {},
     });
-    cleanups.push(() => manager.shutdown());
+    cleanups.push(
+      () => closeSessionStore(dataDir),
+      () => manager.shutdown(),
+    );
 
-    const providerRuntime = (manager as any).providerRuntime;
+    const providerRuntime = manager["providerRuntime"];
     const extDir = await writeDynamicProviderExtension(srcDir);
     await providerRuntime.registry.extensionManager.installPreparedDirectory({
       preparedDirectoryPath: extDir,
@@ -223,49 +235,116 @@ describe("subagent model selector resolution parity", () => {
 
     await providerRuntime.registry.getInstance(config, "live-inst");
 
-    const binding = await resolveProviderSessionBinding({
-      sessionId: "parent-binding",
-      providerRuntime,
-      getLatestInputTokens: () => undefined,
+    const host = manager.extensionHostBridge.createHostProxy("fixture");
+    const catalog = await host.models!.list();
+    expect(catalog.map((entry) => entry.id).sort()).toEqual(
+      [
+        "live-inst::dynamic-chat",
+        "live-inst::dynamic-image",
+        "live-inst::manual-chat",
+        "live-inst::manual::with-separator",
+        "live-inst::overridden-to-image",
+        "live-inst::unknown-model",
+        "live-inst::valid-catalog-chat",
+        "stale-inst::current-manual",
+      ].sort(),
+    );
+    expect(catalog.find((entry) => entry.id === "live-inst::dynamic-chat")).toMatchObject({
+      profile: { contextLength: 64000, capabilities: ["languageModel", "video"] },
+      preferences: { effort: "high", thinkingEnabled: true, mode: "brief" },
     });
-    const expectedSelectors = [
-      "live-inst::dynamic-chat",
-      "live-inst::manual-chat",
-      "live-inst::valid-catalog-chat",
-    ];
-    assert.deepEqual(binding.getLanguageModelSelectors(), expectedSelectors);
-
-    await binding.refreshLanguageModelSelectors(config);
-    assert.deepEqual(binding.getLanguageModelSelectors(), expectedSelectors);
-
     const parent = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
-    const allCandidates = [
-      "live-inst::dynamic-chat",
-      "live-inst::dynamic-image",
-      "live-inst::valid-catalog-chat",
-      "live-inst::overridden-to-image",
+    const request = { kind: "user" as const, message: "Start", title: "Model check" };
+    for (const model of [
       "live-inst::manual-chat",
+      "live-inst::manual::with-separator",
       "live-inst::unknown-model",
+      "live-inst::valid-catalog-chat",
+    ]) {
+      const child = await manager.createThread(parent.sessionId, model, { ...request, model });
+      expect(manager.getSession(child.sessionId)?.model).toBe(model.slice("live-inst::".length));
+    }
+    for (const model of [
+      "live-inst::dynamic-image",
+      "live-inst::overridden-to-image",
       "stale-inst::stale-archive-chat",
       "disabled-inst::disabled-chat",
       "no-creds-inst::unauth-chat",
-    ];
+      "dynamic-chat",
+    ])
+      await assert.rejects(
+        manager.createThread(parent.sessionId, model, { ...request, model }),
+        /model|thread/iu,
+      );
 
-    const acceptedByDelegation: string[] = [];
-    for (const [index, selector] of allCandidates.entries()) {
-      try {
-        await manager.createThread(parent.sessionId, "call-" + index, {
-          kind: "subagent",
-          message: "Test selector " + selector,
-          model: selector,
-          title: "Model check",
-        });
-        acceptedByDelegation.push(selector);
-      } catch (error) {
-        assert.match(String(error), /Invalid language model selector/);
-      }
-    }
-
-    assert.deepEqual(acceptedByDelegation.sort(), binding.getLanguageModelSelectors());
+    await assert.rejects(
+      manager.createThread(parent.sessionId, "bad", { ...request, effort: "medium" }),
+      /effort/i,
+    );
+    await assert.rejects(
+      manager.createThread(parent.sessionId, "bad", { ...request, thinking: false }),
+      /thinking/i,
+    );
+    await assert.rejects(
+      manager.createThread(parent.sessionId, "bad", { ...request, service_tier: "unknown" }),
+      /tier/i,
+    );
+    await assert.rejects(
+      manager.createThread(parent.sessionId, "bad", { ...request, mode: "unknown" }),
+      /mode/i,
+    );
+    await assert.rejects(
+      manager.createThread(parent.sessionId, "bad", { ...request, generation_options: {} }),
+      /generation_options/,
+    );
+    const child = await manager.createThread(parent.sessionId, "valid", {
+      ...request,
+      effort: "low",
+      thinking: false,
+      service_tier: "fast",
+      mode: "detailed",
+    });
+    const stored = openSessionStore(dataDir);
+    const options = {
+      effort: "low",
+      thinkingEnabled: false,
+      serviceTier: "fast",
+      mode: "detailed",
+    };
+    const reply = (sessionId: string) => {
+      const prefix = "ok:dynamic-chat:";
+      const message = stored
+        .readArchive(sessionId)
+        .llmHistory.slice()
+        .reverse()
+        .find((item) => item.role === "assistant");
+      const text = message && llmMessageTextContent(message.content);
+      return text?.startsWith(prefix) ? JSON.parse(text.slice(prefix.length)) : undefined;
+    };
+    const knobs = { effort: "low", thinking: false, serviceTier: "fast", mode: "detailed" };
+    await expect.poll(() => reply(child.sessionId)).toMatchObject(knobs);
+    expect(stored.getSession(child.sessionId)?.modelRef).toMatchObject({ options });
+    const nested = await manager.createThread(child.sessionId, "inherit", request);
+    await expect.poll(() => reply(nested.sessionId)).toMatchObject(knobs);
+    await manager.closeSession(child.sessionId);
+    await manager.resumeSession(child.sessionId, workspaceRoot, "desktop");
+    await manager.replaceConfig(
+      child.sessionId,
+      { providerId: "live-inst", name: "manual-chat" },
+      true,
+    );
+    expect(stored.getSession(child.sessionId)?.modelRef).toMatchObject({
+      name: "dynamic-chat",
+      options,
+    });
+    await manager.sendMessage(parent.sessionId, child.sessionId, "Continue", { mode: "brief" });
+    await expect
+      .poll(() => stored.getSession(child.sessionId)?.modelRef?.options)
+      .toEqual({ ...options, mode: "brief" });
+    await expect.poll(() => reply(child.sessionId)).toMatchObject({ ...knobs, mode: "brief" });
+    expect(
+      (await host.models!.list()).find((item) => item.id === "live-inst::dynamic-chat")
+        ?.preferences,
+    ).toEqual({ effort: "high", thinkingEnabled: true, mode: "brief" });
   });
 });

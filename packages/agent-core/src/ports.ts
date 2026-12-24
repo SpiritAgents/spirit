@@ -661,6 +661,8 @@ export type ToolApprovalRequest =
       server: string;
       /** Localized primary approval headline returned by `spirit/access/resolve`. */
       title: string;
+      /** Verbatim content being approved, displayed above the secondary detail. */
+      primaryText?: string;
       /** Optional localized secondary detail body returned by `spirit/access/resolve`. */
       body?: string;
       /** Approval level the new resource will use. This is display metadata only. */

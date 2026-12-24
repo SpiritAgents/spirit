@@ -21,7 +21,12 @@
       "title": "是否允許 {{product.name}} 將此工作階段移動到無工作區？"
     },
     "sendMessage": {
-      "title": "要將這則訊息傳送到「{{thread}}」嗎？"
+      "title": "將此訊息傳送到「{{thread}}」？"
+    },
+    "changeProvider": {
+      "title": "將「{{thread}}」切換到來自 {{provider}} 的 {{model}}？",
+      "sendTitle": "將「{{thread}}」切換到來自 {{provider}} 的 {{model}} 並傳送此訊息？",
+      "notice": "此執行緒的歷史記錄將分享給新提供者。"
     }
   }
 }

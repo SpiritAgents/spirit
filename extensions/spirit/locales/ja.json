@@ -22,6 +22,11 @@
     },
     "sendMessage": {
       "title": "このメッセージを「{{thread}}」に送信しますか？"
+    },
+    "changeProvider": {
+      "title": "「{{thread}}」を {{provider}} の {{model}} に切り替えますか？",
+      "sendTitle": "「{{thread}}」を {{provider}} の {{model}} に切り替えて、このメッセージを送信しますか？",
+      "notice": "このスレッドの履歴が新しいプロバイダーと共有されます。"
     }
   }
 }

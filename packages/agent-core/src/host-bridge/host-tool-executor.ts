@@ -11,8 +11,6 @@ import { describeError } from "../errors.js";
 import { isJsonObject } from "../json-guards.js";
 import type {
   AuthorizationDecision,
-  GeneratedImageFile,
-  GeneratedImageSaveRequest,
   JsonValue,
   McpStatusSnapshot,
   PermissionMemoryTarget,
@@ -81,10 +79,6 @@ export interface LocalHostToolService {
   describeApproval?(request: JsonValue): Promise<ToolApprovalRequest | undefined>;
   rememberApproval(target: PermissionMemoryTarget, scope: "session" | "config"): Promise<void>;
   execute(request: JsonValue): Promise<ToolExecutionOutput | string>;
-  saveGeneratedImage?(request: GeneratedImageSaveRequest): Promise<GeneratedImageFile>;
-  saveGeneratedVideo?(
-    request: import("../ports.js").GeneratedVideoSaveRequest,
-  ): Promise<import("../ports.js").GeneratedVideoFile>;
   attachRequestMetadata?(request: JsonValue, metadata: ToolRequestExecutionMetadata): JsonValue;
   shouldExecuteInBackground?(request: JsonValue): boolean;
   backgroundStatusText?(request: JsonValue): string | undefined;
@@ -116,8 +110,6 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     | import("@spiritagent/provider").ResolvedModelProfile
     | undefined;
   private webFetchEnabledOverride: boolean | undefined;
-  private languageModelSelectorResolver: (() => readonly string[]) | undefined;
-  private languageModelSelectors: readonly string[] = [];
   private mcpCatalogRevision = -1;
   private toolDefinitionsDirty = true;
   private lastLspProviderKey = "";
@@ -170,12 +162,6 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
   codeModeToolDescriptors(): readonly CodeModeToolDescriptor[] {
     this.ensureMergedToolDefinitionsFresh();
     return this.codeModeToolDescriptorsCache;
-  }
-
-  /** Resolve the current provider catalog whenever model-visible tool definitions are read. */
-  setLanguageModelSelectorResolver(resolver: (() => readonly string[]) | undefined): void {
-    this.languageModelSelectorResolver = resolver;
-    this.toolDefinitionsDirty = true;
   }
 
   setLocalHostService(service: LocalHostToolService | undefined): void {
@@ -873,22 +859,28 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
         }
         alreadyGranted = this.mcpAccessGrants.has(target.server, access.grant.scope, key);
       }
-      if (previewOnly || (!alreadyGranted && this.approvalLevel !== "bypass-approval")) {
+      const bypass = this.approvalLevel === "bypass-approval";
+      const resolveInBypass = access.grant.kind === "per-call" && access.grant.resolveInBypass;
+      if (previewOnly || (!alreadyGranted && (!bypass || resolveInBypass))) {
         const resolved =
           pending.resolution ??
           (await this.mcp.resolveAccess(target.server, target.tool, args, {
             locale: this.resolveLocale(),
             ...(this.activeSession ? { activeSession: this.activeSession } : {}),
           }));
-        pending.resolution = resolved;
-        if (!resolved.skip) {
+        // Only an actual approval may carry a preview token into an extension call.
+        if (resolved.skip || previewOnly || !bypass || resolved.requireConfirmation)
+          pending.resolution = resolved;
+        if (!resolved.skip && pending.resolution) {
           const titles = this.mcp.lookupToolDisplayTitles(target.server, target.tool);
           approvals.push({
             kind: "need-approval",
             approval: {
               kind: "mcp_access",
               server: target.server,
+              ...(resolved.requireConfirmation ? { requireConfirmation: true } : {}),
               title: resolved.title,
+              ...(resolved.primaryText ? { primaryText: resolved.primaryText } : {}),
               ...(resolved.body ? { body: resolved.body } : {}),
               ...(resolved.requestedApprovalLevel
                 ? { requestedApprovalLevel: resolved.requestedApprovalLevel }
@@ -974,7 +966,6 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
       }
       return;
     }
-    this.refreshLanguageModelSelectors();
     const lspKey = this.currentLspToolDefinitionsKey();
     if (
       this.toolDefinitionsDirty ||
@@ -1001,8 +992,6 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
       return;
     }
     let hostDefinitions = this.hostToolDefinitionsCache;
-    hostDefinitions = filterToolDefinitionByName(hostDefinitions, "generate_image");
-    hostDefinitions = filterToolDefinitionByName(hostDefinitions, "generate_video");
     const webFetchDisabled = this.webFetchEnabledOverride === false;
     if (webFetchDisabled) {
       hostDefinitions = filterToolDefinitionByName(hostDefinitions, "web_fetch");
@@ -1030,7 +1019,6 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
 
     this.codeModeToolDescriptorsCache = buildCodeModeToolDescriptors({
       nonLazyFunctionDefinitions: localSandboxDefinitions,
-      languageModels: this.languageModelSelectors,
       mcpToolIndex: this.mcp.toolIndexEntries({ activeProvider: this.activeProvider }),
       builtInLazyTools: this.builtInLazyToolsCache,
     });
@@ -1044,19 +1032,6 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
         backgroundTasksEnabled: this.backgroundTasksEnabled,
       }),
     ];
-  }
-
-  private refreshLanguageModelSelectors(): void {
-    const resolved = this.languageModelSelectorResolver?.() ?? [];
-    const next = [...new Set(resolved.map((selector) => selector.trim()).filter(Boolean))].sort();
-    if (
-      next.length === this.languageModelSelectors.length &&
-      next.every((selector, index) => selector === this.languageModelSelectors[index])
-    ) {
-      return;
-    }
-    this.languageModelSelectors = next;
-    this.toolDefinitionsDirty = true;
   }
 
   private async executeLspDiagnosticsTool(

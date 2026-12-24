@@ -181,6 +181,8 @@ export type SpiritMcpAccessResolveResult =
       requireConfirmation?: true;
       /** Localized primary approval headline shown across Desktop, Web, CLI, ACP, and OS notifications. */
       title: string;
+      /** Verbatim content being approved, displayed above the secondary detail. */
+      primaryText?: string;
       /** Optional localized secondary detail body shown beneath the title. */
       body?: string;
       /** Approval level the new resource will use. This is display metadata only. */

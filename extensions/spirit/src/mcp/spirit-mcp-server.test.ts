@@ -7,12 +7,13 @@ import {
   SPIRIT_ACCESS_RESOLVE_METHOD,
   SPIRIT_SESSION_KEY,
   type SpiritDesktopActionHost,
+  type SpiritCatalogModel,
   type SpiritMoveSessionWorkspaceResult,
   type SpiritSessionInfo,
   type SpiritWorkspaceEntry,
   type SpiritWorkspaceTarget,
 } from "@spiritagent/extension-sdk";
-import { test, vi } from "vitest";
+import { test, vi, expect } from "vitest";
 
 import { resolveSpiritLocale } from "../locales.js";
 import {
@@ -23,6 +24,7 @@ import {
 } from "./spirit-mcp-server.js";
 
 interface HarnessOptions {
+  listModels?: () => Promise<SpiritCatalogModel[]>;
   initialWorkspaces?: SpiritWorkspaceEntry[];
   session?: SpiritSessionInfo;
   productName?: string;
@@ -42,6 +44,7 @@ async function connectHarness(options: HarnessOptions = {}) {
 
   let listCalls = 0;
   const host = {
+    models: { list: options.listModels ?? (async () => []) },
     workspaces: {
       list: async () => {
         listCalls += 1;
@@ -798,4 +801,120 @@ test("normalizeWorkspacePathKey preserves platform case semantics and root paths
     normalizeWorkspacePathKey("C:\\Repos\\Alpha\\", "win32"),
     normalizeWorkspacePathKey("c:/repos/alpha", "win32"),
   );
+});
+
+test("models searches effective capabilities and pages after filtering without loading a catalog at registration", async () => {
+  const listModels = vi.fn(async (): Promise<SpiritCatalogModel[]> => [
+    {
+      id: "local::chat",
+      ref: { providerId: "local", name: "chat" },
+      providerDisplayName: "Local",
+      preferences: { thinkingEnabled: false },
+      profile: {
+        name: "chat",
+        displayName: "Studio",
+        source: "catalog",
+        capabilities: ["languageModel", "image"],
+        contextLength: 12000,
+        outputLimit: 4000,
+        thinking: { switchable: true },
+        effort: { values: ["low", "high"] },
+        modes: ["short", "full"],
+        serviceTiers: [{ id: "fast", maxInputTokens: 6000 }],
+        pricing: { inputPerTokenUsd: "0.0001" },
+      },
+    },
+    {
+      id: "local::render",
+      ref: { providerId: "local", name: "render" },
+      providerDisplayName: "Local",
+      preferences: {},
+      profile: {
+        name: "render",
+        source: "described",
+        description: "Studio renderer",
+        capabilities: ["image", "render"],
+      },
+      operations: [
+        {
+          id: "render",
+          output: "image",
+          displayName: "Render",
+          description: "Render an image",
+          tool: { server: "render-tool", name: "create", jsPath: "render_tool_2.create" },
+          optionsSchema: {
+            type: "object",
+            properties: { size: { type: "string", enum: ["small", "large"] } },
+          },
+        },
+      ],
+    },
+    {
+      id: "local::manual",
+      ref: { providerId: "local", name: "manual" },
+      providerDisplayName: "Local",
+      preferences: {},
+      profile: undefined,
+    },
+  ]);
+  const harness = await connectHarness({ listModels });
+  try {
+    await harness.request("tools/list");
+    assert.equal(listModels.mock.calls.length, 0);
+    const query = async (args: Record<string, unknown>) => {
+      const reply = await harness.request("tools/call", { name: "models", arguments: args });
+      return (reply.result as { structuredContent: unknown }).structuredContent;
+    };
+    const first = await query({ capability: "image", query: "STUDIO", limit: 1 });
+    assert.deepEqual(first, {
+      total: 2,
+      offset: 0,
+      next_offset: 1,
+      models: [
+        {
+          id: "local::chat",
+          display_name: "Studio",
+          provider: "Local",
+          source: "catalog",
+          capabilities: ["languageModel", "image"],
+          context_length: 12000,
+          output_limit: 4000,
+          options: {
+            effort: { values: ["low", "high"] },
+            thinking: { switchable: true },
+            mode: ["short", "full"],
+            service_tier: [{ id: "fast", maxInputTokens: 6000 }],
+          },
+          preferences: { thinking: false },
+          pricing: { inputPerTokenUsd: "0.0001" },
+        },
+      ],
+    });
+    expect(await query({ capability: "image", offset: 1 })).toMatchObject({
+      total: 2,
+      offset: 1,
+      models: [
+        {
+          id: "local::render",
+          operations: [
+            {
+              tool: "tools.render_tool_2.create",
+              optionsSchema: { properties: { size: { enum: ["small", "large"] } } },
+            },
+          ],
+        },
+      ],
+    });
+    expect(await query({ capability: "render" })).toMatchObject({
+      total: 1,
+      models: [{ id: "local::render" }],
+    });
+    expect(await query({ capability: "languageModel" })).toMatchObject({
+      total: 2,
+      models: [{ id: "local::chat" }, { id: "local::manual" }],
+    });
+    assert.deepEqual(await query({ query: "missing" }), { total: 0, offset: 0, models: [] });
+  } finally {
+    await harness.close();
+  }
 });

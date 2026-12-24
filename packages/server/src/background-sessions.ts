@@ -200,7 +200,10 @@ export class BackgroundSessions implements SpiritHostBackground {
             ),
           );
         }
-      } else if (!state.bypass) {
+      } else if (
+        !state.bypass ||
+        (event.kind === "approval-requested" && event.requireConfirmation)
+      ) {
         state.block();
       } else if (++rounds > MAX_INTERACTIONS) {
         finish(failure("Background session exceeded the interaction limit."));

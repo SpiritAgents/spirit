@@ -1,6 +1,5 @@
 import type { ChatArchive } from "@spiritagent/agent-core";
 import type { WorkLocationKind } from "@spiritagent/api/work-location";
-import type { ModelRef } from "@spiritagent/config";
 
 import type { RuntimePresentationState } from "../runtime-presentation.js";
 import {
@@ -9,12 +8,15 @@ import {
   type StoredSessionApprovalLevel,
   type StoredSessionKind,
   type StoredSessionOrigin,
+  type StoredSessionModel,
+  type StoredRequestSource,
 } from "./session-store.js";
 
 export interface RuntimeSessionState {
   sessionId: string;
   workspaceRoot: string;
-  modelRef?: ModelRef;
+  modelRef?: StoredSessionModel;
+  requestSource?: StoredRequestSource;
   title?: string;
   kind: StoredSessionKind;
   origin?: StoredSessionOrigin;
@@ -47,6 +49,7 @@ export class RuntimeSessionStore {
       sessionId: session.id,
       workspaceRoot: session.workspaceRoot,
       ...(session.modelRef ? { modelRef: session.modelRef } : {}),
+      ...(session.requestSource ? { requestSource: session.requestSource } : {}),
       ...(session.title ? { title: session.title } : {}),
       kind: session.kind,
       ...(session.origin ? { origin: session.origin } : {}),
@@ -83,7 +86,7 @@ export class RuntimeSessionStore {
         worktreeBranch: state.worktreeBranch ?? null,
         initialized: state.initialized,
       });
-      this.store.saveArchive(this.sessionId, state.archive);
+      this.store.saveArchive(this.sessionId, state.archive, state.requestSource);
       if (state.presentation) {
         this.store.savePresentation(this.sessionId, state.presentation);
       }

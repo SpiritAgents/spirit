@@ -40,6 +40,7 @@ export function buildPaneSessionSlice(input: {
   };
   paneModel?: {
     activeModel: ModelRef;
+    activeApiKeyConfigured: boolean;
   };
 }): PaneSessionSlice {
   const { bundle } = input;
@@ -83,6 +84,7 @@ export function buildPaneSessionSlice(input: {
     ...(input.pendingQuestions
       ? { pendingQuestions: mapPendingQuestions(input.pendingQuestions) }
       : {}),
+    ...(bundle.runtime?.threadModel ? { threadModel: bundle.runtime.threadModel } : {}),
     ...(bundle.runtime?.composerPrediction
       ? { composerPrediction: bundle.runtime.composerPrediction }
       : {}),
@@ -106,8 +108,6 @@ export function buildPaneSessionSlice(input: {
           git: input.paneWorkspace.git,
         }
       : {}),
-    ...(input.paneModel && !input.isForegroundActive
-      ? { activeModel: input.paneModel.activeModel }
-      : {}),
+    ...(input.paneModel && !input.isForegroundActive ? input.paneModel : {}),
   };
 }

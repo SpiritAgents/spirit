@@ -792,12 +792,14 @@ export class DesktopRuntimeEventOrchestrator {
         const fileToolDiffArgumentsJson = FILE_DIFF_TOOL_NAMES.has(approval.toolName)
           ? serializeFileToolDiffArgumentsJson(approval.request)
           : undefined;
-        const { hookMessage, body, requestedApprovalLevel } = buildApprovalPromptView(
+        const { hookMessage, primaryText, body, requestedApprovalLevel } = buildApprovalPromptView(
           approval.prompt,
           approval.toolName,
           i18n.t,
         );
-        const detailLines = [hookMessage, body].filter((line): line is string => Boolean(line));
+        const detailLines = [hookMessage, primaryText, body].filter((line): line is string =>
+          Boolean(line),
+        );
         if (requestedApprovalLevel) {
           detailLines.push(
             i18n.t(

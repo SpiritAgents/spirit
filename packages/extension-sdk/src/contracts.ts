@@ -535,9 +535,8 @@ export interface SpiritThreadMessage extends SpiritThreadModelSelection {
 export interface SpiritMessageTarget {
   sameTree: boolean;
   title?: string;
-  changesProvider?: boolean;
-  /** Exact destination ID for a provider change, including an implicitly resolved model. */
-  model?: string;
+  /** Display labels for a connection change. The approval token binds the exact destination. */
+  providerChange?: { provider: string; model: string };
   approvalToken?: string;
 }
 

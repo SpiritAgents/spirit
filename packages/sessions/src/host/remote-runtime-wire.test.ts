@@ -8,30 +8,115 @@ import {
 } from "./remote-runtime.js";
 import { configureServerConnector, resetServerConnectorForTests } from "./server-connector.js";
 
-it("preserves a managed turn's model and revoked approval on attach, then syncs when idle", async () => {
-  let locked = true;
+it.each(["managed", "ordinary"])(
+  "preserves a busy %s turn's model and revoked approval on attach, then syncs when idle",
+  async (kind) => {
+    let busy = true;
+    let deferred = 0;
+    const replacements: unknown[] = [];
+    const approvals: unknown[] = [];
+    const sessionId = "session";
+    const workspaceRoot = "/workspace";
+    const archive = { messages: [], assistantAux: [], llmHistory: [] };
+    const call = (method: string, params?: unknown) => {
+      const snapshot = { isBusy: busy, approvalLevel: "default", childSessions: [] };
+      switch (method) {
+        case "session.create":
+          return { sessionId };
+        case "session.attach":
+          return {
+            session: {
+              sessionId,
+              workspaceRoot,
+              isBusy: busy,
+              model: "running",
+              ...(kind === "managed" && busy ? { configLocked: true } : {}),
+            },
+            snapshot,
+          };
+        case "session.exportArchive":
+          return archive;
+        case "session.replaceConfig":
+          replacements.push(params);
+          return { ok: true };
+        case "session.setApprovalLevel":
+          approvals.push(params);
+          return { ok: true };
+        case "session.poll":
+          return { snapshot };
+        default:
+          return {};
+      }
+    };
+    configureServerConnector(async () => ({
+      client: {
+        call: async <T>(method: string, params?: unknown) => call(method, params) as T,
+        onDisconnect: () => () => {},
+        onNotification: () => () => {},
+        close: () => {},
+      },
+    }));
+    onTestFinished(async () => {
+      await closeSharedDesktopServerClient();
+      resetServerConnectorForTests();
+    });
+    const modelRef = { providerId: "fixture", name: "selected" };
+    const attach = () =>
+      openRemoteDesktopRuntime({
+        dataDir: "/data",
+        sessionId,
+        workspaceRoot,
+        archive,
+        modelRef,
+        approvalLevel: "bypass-approval",
+        refreshDaemonConfig: true,
+        onConfigDeferred: () => {
+          deferred++;
+        },
+      });
+    const viewer = await attach();
+    expect(viewer.isBusy()).toBe(true);
+    expect(deferred).toBe(1);
+    expect(replacements).toEqual([]);
+    expect(approvals).toEqual([]);
+    await viewer.setApprovalLevel("bypass-approval");
+    expect(approvals).toEqual([{ sessionId, approvalLevel: "bypass-approval" }]);
+    await viewer.close();
+    busy = false;
+    const idle = await attach();
+    expect(deferred).toBe(1);
+    expect(replacements).toEqual([{ sessionId, modelRef }]);
+    expect(approvals).toHaveLength(2);
+    await idle.close();
+  },
+);
+
+it("adopts a thread selection on passive attach, preserves its options on refresh and allows deliberate edits", async () => {
   const replacements: unknown[] = [];
-  const approvals: unknown[] = [];
-  const sessionId = "session";
+  const sessionId = "thread";
   const workspaceRoot = "/workspace";
   const archive = { messages: [], assistantAux: [], llmHistory: [] };
+  const selected = { providerId: "other", name: "chosen" };
+  const threadModel = { ...selected, options: { thinkingEnabled: false, serviceTier: "fast" } };
+  const snapshot = { isBusy: false, approvalLevel: "default", childSessions: [], threadModel };
   const call = (method: string, params?: unknown) => {
-    const snapshot = { isBusy: locked, approvalLevel: "default", childSessions: [] };
     switch (method) {
       case "session.create":
         return { sessionId };
       case "session.attach":
         return {
-          session: { sessionId, workspaceRoot, configLocked: locked, model: "running" },
+          session: {
+            sessionId,
+            workspaceRoot,
+            model: selected.name,
+            providerId: selected.providerId,
+          },
           snapshot,
         };
       case "session.exportArchive":
         return archive;
       case "session.replaceConfig":
         replacements.push(params);
-        return { ok: true };
-      case "session.setApprovalLevel":
-        approvals.push(params);
         return { ok: true };
       case "session.poll":
         return { snapshot };
@@ -51,29 +136,45 @@ it("preserves a managed turn's model and revoked approval on attach, then syncs 
     await closeSharedDesktopServerClient();
     resetServerConnectorForTests();
   });
-  const modelRef = { providerId: "fixture", name: "selected" };
-  const attach = () =>
-    openRemoteDesktopRuntime({
-      dataDir: "/data",
-      sessionId,
-      workspaceRoot,
-      archive,
-      modelRef,
-      approvalLevel: "bypass-approval",
-      refreshDaemonConfig: true,
-    });
-  const viewer = await attach();
-  expect(viewer.isBusy()).toBe(true);
+  const modelRef = { providerId: "primary", name: "default" };
+  const options = {
+    dataDir: "/data",
+    sessionId,
+    workspaceRoot,
+    archive,
+    modelRef,
+    approvalLevel: "default" as const,
+  };
+  const viewer = await openRemoteDesktopRuntime(options);
+  expect(viewer.threadModel).toEqual(threadModel);
   expect(replacements).toEqual([]);
-  expect(approvals).toEqual([]);
-  await viewer.setApprovalLevel("bypass-approval");
-  expect(approvals).toEqual([{ sessionId, approvalLevel: "bypass-approval" }]);
   await viewer.close();
-  locked = false;
-  const idle = await attach();
-  expect(replacements).toEqual([{ sessionId, modelRef }]);
-  expect(approvals).toHaveLength(2);
-  await idle.close();
+  // The daemon may have switched a stored thread since the viewer last saw it.
+  const stalePreferenceEdit = await openRemoteDesktopRuntime({
+    ...options,
+    refreshDaemonConfig: true,
+    resetThreadOptions: true,
+  });
+  expect(stalePreferenceEdit.threadModel).toEqual(threadModel);
+  expect(replacements).toEqual([]);
+  await stalePreferenceEdit.close();
+  for (const edit of [
+    { modelRef: selected },
+    { modelRef: selected, resetThreadOptions: true },
+    { modelRef },
+  ]) {
+    const runtime = await openRemoteDesktopRuntime({
+      ...options,
+      refreshDaemonConfig: true,
+      ...edit,
+    });
+    await runtime.close();
+  }
+  expect(replacements).toEqual([
+    { sessionId, modelRef: selected, preserveThreadModel: true },
+    { sessionId, modelRef: selected },
+    { sessionId, modelRef },
+  ]);
 });
 
 describe("parseSessionTurnFinishedNotification", () => {
