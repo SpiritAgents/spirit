@@ -310,7 +310,7 @@ export function renderScoreChartSvg(summary: EvalRunSummary): string {
   const height = 820;
   const o = summary.overall;
 
-  const p1 = { x: 90, y: 105, w: 680, h: 280 };
+  const p1 = { x: 90, y: 124, w: 680, h: 261 };
   const yForScore = (score: number) =>
     p1.y + p1.h - (Math.max(0, Math.min(100, score)) / 100) * p1.h;
 
@@ -383,7 +383,7 @@ export function renderScoreChartSvg(summary: EvalRunSummary): string {
     })
     .join("\n");
 
-  const p2 = { x: 90, y: 485, w: 1140, h: 255 };
+  const p2 = { x: 90, y: 494, w: 1140, h: 246 };
   const y2ForScore = (score: number) =>
     p2.y + p2.h - (Math.max(0, Math.min(100, score)) / 100) * p2.h;
   const grid2 = [0, 25, 50, 75, 100]
@@ -397,6 +397,11 @@ export function renderScoreChartSvg(summary: EvalRunSummary): string {
   const scenarioCount = Math.max(1, summary.scenarios.length);
   const slotWidth = p2.w / scenarioCount;
   const barWidth = Math.min(72, Math.max(24, Math.floor(slotWidth * 0.48)));
+  const sharedCategory = summary.scenarios.every(
+    (sc) => sc.category === summary.scenarios[0]?.category,
+  )
+    ? summary.scenarios[0]?.category
+    : undefined;
   const scenarioBars = summary.scenarios
     .map((sc, sIdx) => {
       const stats = summary.byScenario[sc.id];
@@ -408,9 +413,9 @@ export function renderScoreChartSvg(summary: EvalRunSummary): string {
       const shortId = sc.id.length > 26 ? `${sc.id.slice(0, 25)}…` : sc.id;
       return `<rect x="${bx}" y="${by}" width="${barWidth}" height="${bh}" rx="5" fill="#10B981" />
       <text x="${labelCenter}" y="${by - 7}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0F172A">${val.toFixed(1)}</text>
-      <text x="${labelCenter}" y="${p2.y + p2.h + 22}" text-anchor="middle" font-size="11.5" font-weight="600" fill="#1E293B">${escapeXml(sc.category)}</text>
-      <text x="${labelCenter}" y="${p2.y + p2.h + 38}" text-anchor="middle" font-size="10" fill="#64748B">${escapeXml(shortId)}</text>
-      <text x="${labelCenter}" y="${p2.y + p2.h + 52}" text-anchor="middle" font-size="9.5" fill="#94A3B8">${escapeXml(`${stats?.avgDurationSec ?? 0}s | ${stats?.avgRounds ?? 0}r`)}</text>`;
+      <text x="${labelCenter}" y="${p2.y + p2.h + 22}" text-anchor="middle" font-size="${sharedCategory ? 9.5 : 11.5}" font-weight="600" fill="#1E293B">${escapeXml(sharedCategory ? shortId : sc.category)}</text>
+      <text x="${labelCenter}" y="${p2.y + p2.h + 38}" text-anchor="middle" font-size="10" fill="#64748B">${sharedCategory ? "" : escapeXml(shortId)}</text>
+      <text x="${labelCenter}" y="${p2.y + p2.h + (sharedCategory ? 38 : 52)}" text-anchor="middle" font-size="9.5" fill="#94A3B8">${escapeXml(`${stats?.avgDurationSec ?? 0}s | ${stats?.avgRounds ?? 0}r`)}</text>`;
     })
     .join("\n");
 
@@ -425,7 +430,7 @@ export function renderScoreChartSvg(summary: EvalRunSummary): string {
     ${modelBars}
     ${meanLine}
     ${kpiCards}
-    <text x="90" y="462" font-size="15" font-weight="700" fill="#0F172A">Per-Scenario Mean Score Breakdown</text>
+    <text x="90" y="462" font-size="15" font-weight="700" fill="#0F172A">Per-Scenario Mean Score Breakdown${sharedCategory ? ` · ${escapeXml(sharedCategory)}` : ""}</text>
     ${grid2}
     ${scenarioBars}
   </g>

@@ -504,9 +504,12 @@ async function startDryRunFakeServer(): Promise<{ server: Server; apiBase: strin
     const hasExecute = tools.some((t) => t.function?.name === "execute");
     const lastMsg = body.messages?.[body.messages.length - 1];
     const isToolReply = lastMsg?.role === "tool";
+    const prediction =
+      lastMsg?.role === "user" && JSON.stringify(lastMsg).includes("application-generated request");
+    const answer = prediction ? JSON.stringify({ suggestion: null }) : "Dry run stream complete.";
 
     if (body.stream !== true) {
-      if (!isToolReply && hasExecute) {
+      if (!prediction && !isToolReply && hasExecute) {
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(
           JSON.stringify({
@@ -552,7 +555,7 @@ async function startDryRunFakeServer(): Promise<{ server: Server; apiBase: strin
           choices: [
             {
               index: 0,
-              message: { role: "assistant", content: "Dry run completed." },
+              message: { role: "assistant", content: answer },
               finish_reason: "stop",
             },
           ],
@@ -563,7 +566,7 @@ async function startDryRunFakeServer(): Promise<{ server: Server; apiBase: strin
     }
 
     res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
-    if (!isToolReply && hasExecute) {
+    if (!prediction && !isToolReply && hasExecute) {
       const argsJson = JSON.stringify({
         code: "const files = await tools.glob({ pattern: '**/*' }); return { files };",
       });
@@ -641,9 +644,7 @@ async function startDryRunFakeServer(): Promise<{ server: Server; apiBase: strin
         object: "chat.completion.chunk",
         created: 0,
         model: body.model,
-        choices: [
-          { index: 0, delta: { content: "Dry run stream complete." }, finish_reason: null },
-        ],
+        choices: [{ index: 0, delta: { content: answer }, finish_reason: null }],
       })}\n\n`,
     );
     res.write(

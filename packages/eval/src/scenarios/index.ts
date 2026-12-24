@@ -11,7 +11,9 @@ import { realBugDiagnosisAndFixScenario } from "./real-bug-diagnosis-and-fix.js"
 
 export { buildMcpConfigForScenario } from "./helpers.js";
 
+import { composerScenarios } from "./composer-predictions.js";
 export const EVAL_SCENARIOS: EvalScenario[] = [
+  ...composerScenarios,
   highDensityEscapeEditScenario,
   multiFileCrossModuleRefactorScenario,
   largeMcpConditionalOrchestrationScenario,

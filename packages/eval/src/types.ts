@@ -23,6 +23,7 @@ export interface EvalModelSpec {
 }
 
 export interface EvalRoundUsage {
+  cacheWriteTokens?: number;
   round: number;
   atMs: number;
   inputTokens?: number;
@@ -119,7 +120,16 @@ export interface EvalScenarioSetupContext {
   dreamScope?: EvalDreamScope;
 }
 
+export interface EvalPrediction {
+  outcome: string;
+  suggestion: string | null;
+  durationMs: number;
+  usage?: EvalRoundUsage;
+  source: "completed" | "cancelled" | "failed" | "compacted" | "background";
+}
+
 export interface EvalScenarioEvaluateContext {
+  prediction?: EvalPrediction;
   dataDir: string;
   stateDir: string;
   dreamScope?: EvalDreamScope;
@@ -129,6 +139,7 @@ export interface EvalScenarioEvaluateContext {
 }
 
 export interface EvalScenario {
+  predictionSource?: EvalPrediction["source"];
   id: string;
   title: string;
   category: string;
@@ -182,6 +193,7 @@ export interface EvalGitMetadata {
 }
 
 export interface EvalCellArtifact {
+  prediction?: EvalPrediction;
   cellId: string;
   runIndex?: number;
   modelId: string;
