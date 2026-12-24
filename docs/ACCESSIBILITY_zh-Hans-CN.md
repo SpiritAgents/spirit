@@ -1,6 +1,6 @@
 # Spirit 无障碍说明
 
-最后更新：2026-11-18
+最后更新：2026-12-24
 
 [English (United States)](../ACCESSIBILITY.md) · [繁體中文（台灣）](ACCESSIBILITY_zh-Hant-TW.md) · [日本語](ACCESSIBILITY_ja.md) · [한국어](ACCESSIBILITY_ko.md) · [Deutsch](ACCESSIBILITY_de.md) · [Français](ACCESSIBILITY_fr.md) · [Español](ACCESSIBILITY_es.md) · [Português (Brasil)](ACCESSIBILITY_pt-BR.md) · [Русский](ACCESSIBILITY_ru.md)
 
@@ -17,6 +17,8 @@ Spirit 当前的无障碍工作优先关注共享 React Workbench 中的键盘�
 - 已覆盖的复合列表仅保留一个主要 Tab 入口，同时仍可切换到当前行的动作。
 - 共享 Tooltip 实现可随键盘焦点显示项目详情，在失焦或按 Escape 时关闭，并通过 `aria-describedby` 关联描述。
 - 焦点指示样式与指针悬停样式相互独立，包括侧栏行和行内动作。
+
+编辑器预测会保持输入框的无障碍名称不变。按 Tab 可将焦点移到接受按钮。在空输入框中，按右方向键（移动端为空格键）可插入预测内容并继续编辑，按 Esc 可忽略本次预测。
 
 Workbench 还提供“减少动态效果”偏好设置，可选择“系统”“开”或“关”。[实现代码](../apps/web/src/lib/reduce-motion.ts) 在“系统”模式下遵循操作系统的 `prefers-reduced-motion` 设置，并提供供动态样式和行为共用的文档状态。
 

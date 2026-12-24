@@ -95,7 +95,7 @@ export function mergeAdjacentTextSegments(segs: RichSegment[]): RichSegment[] {
       if (prev?.kind === "text") {
         prev.value += seg.value;
       } else {
-        out.push({ kind: "text", value: seg.value });
+        out.push({ ...seg });
       }
     } else {
       out.push(seg);
@@ -142,6 +142,10 @@ export function segmentsToAttachments(segs: RichSegment[]): BrowserElementAttach
 
 export function hasSkillSegment(segs: RichSegment[]): boolean {
   return segs.some((s) => s.kind === "skill");
+}
+
+export function isLiteralComposerDraft(segments: readonly RichSegment[]): boolean {
+  return segments.some((segment) => segment.kind === "text" && segment.literal);
 }
 
 export function hasInlineAttachmentChipSegments(segs: RichSegment[]): boolean {
@@ -293,7 +297,7 @@ export function segmentsEqual(a: RichSegment[], b: RichSegment[]): boolean {
     const other = b[i];
     if (seg.kind !== other.kind) return false;
     if (seg.kind === "text" && other.kind === "text") {
-      return seg.value === other.value;
+      return seg.value === other.value && seg.literal === other.literal;
     }
     if (seg.kind === "element" && other.kind === "element") {
       return seg.attachment.id === other.attachment.id;

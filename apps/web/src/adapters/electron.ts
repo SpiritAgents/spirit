@@ -71,6 +71,7 @@ const ELECTRON_PASSTHROUGH_METHODS = [
   "moveToBackground",
   "continueAssistantCompletion",
   "rewindAndSubmitMessage",
+  "setComposerPredictionInterest",
   "forkSession",
   "reorderQueuedUserTurn",
   "sendQueuedUserTurnNow",

@@ -20,6 +20,7 @@ import {
   type AtReferenceMenuView,
   type ComposerSuggestionMenuState,
   emptySegments,
+  isLiteralComposerDraft,
   normalizeComposerPlain,
   segmentsToPlainText,
   skillSlashAlias,
@@ -105,7 +106,8 @@ export function useComposerSuggestions({
     [composerCursorCodeUnits, composerSegments, composerText],
   );
   const queryKey = query ? `${query.start}:${query.raw}` : "";
-  const activeQuery = dismissedKey === queryKey ? undefined : query;
+  const literal = isLiteralComposerDraft(composerSegments);
+  const activeQuery = literal || dismissedKey === queryKey ? undefined : query;
   const slashQuery = activeQuery?.raw.startsWith("/") ? activeQuery : undefined;
   const activeFileReferenceQuery = activeQuery?.raw.startsWith("@") ? activeQuery : undefined;
 

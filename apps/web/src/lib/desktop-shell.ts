@@ -133,7 +133,7 @@ export function syncLaunchSplashChromeToDocument(phase: ShellOverlayPhase): void
  * Distinguished from macOS by `maxTouchPoints`: macOS browsers report 0 even with a
  * trackpad, while iPad reports a multi-touch screen.
  */
-function isIosOrIpadOsNavigator(): boolean {
+export function isIosOrIpadOsNavigator(): boolean {
   if (typeof navigator === "undefined") {
     return false;
   }

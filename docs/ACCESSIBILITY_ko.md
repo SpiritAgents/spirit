@@ -1,6 +1,6 @@
 # Spirit 접근성
 
-최종 업데이트: 2026-11-18
+최종 업데이트: 2026-12-24
 
 [English (United States)](../ACCESSIBILITY.md) · [简体中文（中国）](ACCESSIBILITY_zh-Hans-CN.md) · [繁體中文（台灣）](ACCESSIBILITY_zh-Hant-TW.md) · [日本語](ACCESSIBILITY_ja.md) · [Deutsch](ACCESSIBILITY_de.md) · [Français](ACCESSIBILITY_fr.md) · [Español](ACCESSIBILITY_es.md) · [Português (Brasil)](ACCESSIBILITY_pt-BR.md) · [Русский](ACCESSIBILITY_ru.md)
 
@@ -17,6 +17,8 @@ Spirit의 현재 접근성 작업은 Desktop과 선택적 웹 호스트가 공�
 - 해당 복합 목록에는 주요 Tab 진입점을 하나만 유지하면서 현재 행의 작업도 키보드로 접근할 수 있습니다.
 - 공유 Tooltip 구현에서 키보드 포커스에 따라 항목 세부 정보를 표시하고, 포커스를 잃거나 Escape를 누르면 닫으며, `aria-describedby`로 설명을 연결합니다.
 - 사이드바 행과 인라인 작업을 포함하여 포인터 호버 스타일과 구분되는 포커스 표시.
+
+입력창 예측이 표시되어도 입력창의 접근성 이름은 유지됩니다. Tab 키로 수락 버튼에 포커스를 옮길 수 있습니다. 빈 입력창에서 오른쪽 화살표 키(모바일에서는 스페이스바)를 누르면 제안을 삽입해 편집할 수 있고 Esc 키를 누르면 제안을 닫을 수 있습니다.
 
 Workbench에는 시스템, 켜기, 끄기 중 선택할 수 있는 동작 줄이기 기본 설정도 있습니다. [구현](../apps/web/src/lib/reduce-motion.ts)은 시스템 모드에서 운영체제의 `prefers-reduced-motion` 설정을 따르며, 동작 인식 스타일과 동작이 공유하는 문서 상태를 제공합니다.
 

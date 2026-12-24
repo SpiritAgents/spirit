@@ -78,7 +78,8 @@ export interface FileSnippetAttachment {
 }
 
 export type RichSegment =
-  | { kind: "text"; value: string }
+  // A predicted draft stays literal even if its text matches an editor command.
+  | { kind: "text"; value: string; literal?: true }
   | { kind: "element"; attachment: BrowserElementAttachment }
   | { kind: "prDiff"; attachment: PrDiffAttachment }
   | { kind: "gitCommit"; attachment: GitCommitAttachment }

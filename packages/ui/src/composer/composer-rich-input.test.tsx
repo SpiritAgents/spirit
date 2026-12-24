@@ -361,3 +361,137 @@ it("reports the caret against the committed text after the composer rerenders", 
   expect(input.current!.getSegments()).toEqual([{ kind: "text", value: "a @" }]);
   expect(onSelectionChange).toHaveBeenLastCalledWith(3);
 });
+
+function predictionHarness(spaceLabel?: string) {
+  const originalRect = Range.prototype.getBoundingClientRect;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+  onTestFinished(() => {
+    Range.prototype.getBoundingClientRect = originalRect;
+  });
+  const input = createRef<ComposerRichInputHandle>();
+  const onChange = vi.fn();
+  const onDismiss = vi.fn();
+  const suggestion = "/compact";
+  const renderInput = (visible: boolean) =>
+    render(
+      <ComposerRichInput
+        ref={input}
+        segments={[{ kind: "text", value: "" }]}
+        onSegmentsChange={onChange}
+        onElementAttachmentsChange={() => {}}
+        placeholder="Message"
+        prediction={
+          visible
+            ? { suggestion, onDismiss, acceptLabel: "Accept Prediction", spaceLabel }
+            : undefined
+        }
+      />,
+    );
+  const container = renderInput(true);
+  const editor = container.querySelector<HTMLElement>('[contenteditable="true"]')!;
+  const key = async (key: string, init?: KeyboardEventInit) => {
+    const event = new KeyboardEvent("keydown", { key, cancelable: true, bubbles: true, ...init });
+    await act(async () => {
+      editor.dispatchEvent(event);
+    });
+    return event.defaultPrevented;
+  };
+  return { editor, input, key, container, onChange, onDismiss, suggestion };
+}
+
+it("keeps predictions outside the editor until explicit acceptance and preserves literal commands", async () => {
+  const { editor, input, key, container, onChange, suggestion } = predictionHarness();
+  await act(async () => editor.focus());
+  expect(editor.textContent).toBe("");
+  expect(editor.getAttribute("aria-label")).toBe("Message");
+  expect(document.getElementById(editor.getAttribute("aria-describedby")!)?.textContent).toBe(
+    suggestion,
+  );
+  expect(await key("Tab")).toBe(false);
+  expect(await key("ArrowRight", { shiftKey: true })).toBe(false);
+  expect(await key("ArrowRight", { isComposing: true })).toBe(false);
+  expect(await key(" ")).toBe(false);
+  expect(onChange).not.toHaveBeenCalled();
+  expect(await key("ArrowRight")).toBe(true);
+  expect(input.current!.getSegments()).toEqual([
+    { kind: "text", value: suggestion, literal: true },
+  ]);
+  expect(onChange).toHaveBeenCalledTimes(1);
+  expect(container.querySelector("button")).toBeNull();
+  expect(editor.textContent).toBe(suggestion);
+  await act(async () => input.current!.setSegments([{ kind: "text", value: "" }]));
+  expect(container.querySelector("button")).not.toBeNull();
+});
+
+it("keeps an edited prediction literal until the draft is cleared or replaced", async () => {
+  const { editor, input, key, onChange, suggestion } = predictionHarness();
+  await act(async () => editor.focus());
+  await key("ArrowRight");
+  await act(async () => {
+    const text = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT).nextNode()!;
+    text.textContent = suggestion + " ";
+    document.getSelection()!.collapse(text, text.textContent.length);
+    editor.dispatchEvent(
+      new InputEvent("input", { inputType: "insertText", data: " ", bubbles: true }),
+    );
+  });
+  expect(onChange).toHaveBeenLastCalledWith([
+    { kind: "text", value: suggestion + " ", literal: true },
+  ]);
+  await act(async () => input.current!.setSegments([{ kind: "text", value: suggestion }]));
+  expect(input.current!.getSegments()).toEqual([{ kind: "text", value: suggestion }]);
+  await act(async () => input.current!.setSegments([]));
+  await key("ArrowRight");
+  await act(async () => {
+    const text = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT).nextNode()!;
+    text.textContent = "";
+    document.getSelection()!.collapse(text, 0);
+    editor.dispatchEvent(
+      new InputEvent("input", { inputType: "deleteContentBackward", bubbles: true }),
+    );
+  });
+  expect(input.current!.getSegments()).toEqual([{ kind: "text", value: "" }]);
+  await act(async () => input.current!.insertPlainTextAtCaret(suggestion));
+  expect(input.current!.getSegments()).toEqual([{ kind: "text", value: suggestion }]);
+});
+
+it("dismisses the prediction before Escape reaches the host and returns button focus to the editor", async () => {
+  const { editor, key, container, onDismiss, onChange } = predictionHarness();
+  await act(async () => editor.focus());
+  expect(await key("Escape")).toBe(true);
+  expect(document.activeElement).toBe(editor);
+  const button = container.querySelector("button")!;
+  await act(async () => {
+    button.focus();
+    button.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+  });
+  expect(onDismiss).toHaveBeenCalledTimes(2);
+  expect(document.activeElement).toBe(editor);
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+it("accepts mobile insertText space, leaving composition and paste alone", async () => {
+  const { editor, key, input, onChange, suggestion } = predictionHarness("Space");
+  await act(async () => editor.focus());
+  expect(await key("ArrowRight")).toBe(false);
+  const before = async (inputType: string, isComposing = false) => {
+    const event = new InputEvent("beforeinput", {
+      bubbles: true,
+      cancelable: true,
+      inputType,
+      isComposing,
+      data: " ",
+    });
+    await act(async () => {
+      editor.dispatchEvent(event);
+    });
+    return event.defaultPrevented;
+  };
+  await before("insertText", true);
+  await before("insertFromPaste");
+  expect(onChange).not.toHaveBeenCalled();
+  expect(await before("insertText")).toBe(true);
+  expect(input.current!.getSegments()[0]).toMatchObject({ value: suggestion });
+});

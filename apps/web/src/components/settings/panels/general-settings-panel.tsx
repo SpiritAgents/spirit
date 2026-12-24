@@ -26,64 +26,86 @@ export function GeneralSettingsPanel({
   const platform = desktopShellPlatform();
   const trayPlatform = isStatusTrayPlatform(platform) ? platform : undefined;
   return (
-    <div
-      className={cn(
-        DESKTOP_SETTINGS_CARD_SURFACE,
-        "divide-y divide-settings-card-divider px-4 sm:px-5",
-      )}
-    >
-      <SettingsRow
-        {...settingsItem("uiLocale", t)}
-        description={t("settings.uiLocaleDescription")}
-        htmlFor="settings-locale"
+    <div className="space-y-6">
+      <div
+        className={cn(
+          DESKTOP_SETTINGS_CARD_SURFACE,
+          "divide-y divide-settings-card-divider px-4 sm:px-5",
+        )}
       >
-        <SelectField
-          value={isLanguagePreference(settings.uiLocale) ? settings.uiLocale : SYSTEM_LANGUAGE}
-          onValueChange={(value) => {
-            void changeLanguage(value).then((committed) => {
-              if (committed) {
-                void onSavePatch({ uiLocale: value });
+        <SettingsRow
+          {...settingsItem("uiLocale", t)}
+          description={t("settings.uiLocaleDescription")}
+          htmlFor="settings-locale"
+        >
+          <SelectField
+            value={isLanguagePreference(settings.uiLocale) ? settings.uiLocale : SYSTEM_LANGUAGE}
+            onValueChange={(value) => {
+              void changeLanguage(value).then((committed) => {
+                if (committed) {
+                  void onSavePatch({ uiLocale: value });
+                }
+              });
+            }}
+            id="settings-locale"
+            className={generalSelectTriggerClassName}
+            items={LANGUAGE_PREFERENCE_OPTIONS.map((lang) => ({
+              value: lang,
+              label: t(LOCALE_LABEL_KEYS[lang]),
+            }))}
+          />
+        </SettingsRow>
+        {isSettingsItemAvailable("systemNotifications") ? (
+          <SettingsRow
+            {...settingsItem("systemNotifications", t)}
+            description={t("settings.systemNotificationsDescription")}
+            htmlFor="settings-system-notifications"
+          >
+            <div className="flex justify-end">
+              <Switch
+                id="settings-system-notifications"
+                checked={settings.systemNotifications}
+                onCheckedChange={(value) =>
+                  void onSavePatch({ systemNotifications: value === true })
+                }
+              />
+            </div>
+          </SettingsRow>
+        ) : null}
+        {trayPlatform ? (
+          <SettingsRow
+            {...settingsItem("trayIcon", t)}
+            description={t(`settings.trayIconDescription.${trayPlatform}`)}
+            htmlFor="settings-tray-icon"
+          >
+            <div className="flex justify-end">
+              <Switch
+                id="settings-tray-icon"
+                checked={settings.trayIcon}
+                onCheckedChange={(value) => void onSavePatch({ trayIcon: value === true })}
+              />
+            </div>
+          </SettingsRow>
+        ) : null}
+      </div>
+      <section className="space-y-3">
+        <h2 className="text-xs text-muted-foreground">{t("settings.composerSection")}</h2>
+        <div className={cn(DESKTOP_SETTINGS_CARD_SURFACE, "px-4 sm:px-5")}>
+          <SettingsRow
+            {...settingsItem("composerPredictions", t)}
+            description={t("settings.composerPredictionsDescription")}
+            htmlFor="settings-composer-predictions"
+          >
+            <Switch
+              id="settings-composer-predictions"
+              checked={settings.composerPredictions !== false}
+              onCheckedChange={(checked) =>
+                void onSavePatch({ composerPredictions: checked === true })
               }
-            });
-          }}
-          id="settings-locale"
-          className={generalSelectTriggerClassName}
-          items={LANGUAGE_PREFERENCE_OPTIONS.map((lang) => ({
-            value: lang,
-            label: t(LOCALE_LABEL_KEYS[lang]),
-          }))}
-        />
-      </SettingsRow>
-      {isSettingsItemAvailable("systemNotifications") ? (
-        <SettingsRow
-          {...settingsItem("systemNotifications", t)}
-          description={t("settings.systemNotificationsDescription")}
-          htmlFor="settings-system-notifications"
-        >
-          <div className="flex justify-end">
-            <Switch
-              id="settings-system-notifications"
-              checked={settings.systemNotifications}
-              onCheckedChange={(value) => void onSavePatch({ systemNotifications: value === true })}
             />
-          </div>
-        </SettingsRow>
-      ) : null}
-      {trayPlatform ? (
-        <SettingsRow
-          {...settingsItem("trayIcon", t)}
-          description={t(`settings.trayIconDescription.${trayPlatform}`)}
-          htmlFor="settings-tray-icon"
-        >
-          <div className="flex justify-end">
-            <Switch
-              id="settings-tray-icon"
-              checked={settings.trayIcon}
-              onCheckedChange={(value) => void onSavePatch({ trayIcon: value === true })}
-            />
-          </div>
-        </SettingsRow>
-      ) : null}
+          </SettingsRow>
+        </div>
+      </section>
     </div>
   );
 }

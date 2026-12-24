@@ -1,6 +1,6 @@
 # Acessibilidade no Spirit
 
-Última atualização: 2026-11-18
+Última atualização: 2026-12-24
 
 [English (United States)](../ACCESSIBILITY.md) · [简体中文（中国）](ACCESSIBILITY_zh-Hans-CN.md) · [繁體中文（台灣）](ACCESSIBILITY_zh-Hant-TW.md) · [日本語](ACCESSIBILITY_ja.md) · [한국어](ACCESSIBILITY_ko.md) · [Deutsch](ACCESSIBILITY_de.md) · [Français](ACCESSIBILITY_fr.md) · [Español](ACCESSIBILITY_es.md) · [Русский](ACCESSIBILITY_ru.md)
 
@@ -17,6 +17,8 @@ O [PR nº 437: fix(web): improve keyboard navigation and focus indicators](https
 - Um único ponto de entrada principal por Tab para as listas compostas cobertas, mantendo as ações da linha atual acessíveis pelo teclado.
 - Detalhes de itens acionados pelo foco do teclado na implementação compartilhada de tooltip, incluindo fechamento ao perder o foco ou pressionar Escape e associação das descrições por `aria-describedby`.
 - Indicadores de foco distintos do estilo de hover do ponteiro, incluindo linhas da barra lateral e ações embutidas.
+
+O campo de entrada mantém seu nome acessível quando uma sugestão aparece. Tab move o foco para o botão de aceitar. No campo vazio, pressione a seta para a direita (Espaço em dispositivos móveis) para inserir e editar a sugestão ou Esc para descartá-la.
 
 O Workbench também tem uma preferência de redução de movimento com as opções Sistema, Ativado e Desativado. A [implementação](../apps/web/src/lib/reduce-motion.ts) segue a configuração `prefers-reduced-motion` do sistema operacional no modo Sistema e fornece um estado de documento compartilhado por estilos e comportamentos sensíveis a movimento.
 

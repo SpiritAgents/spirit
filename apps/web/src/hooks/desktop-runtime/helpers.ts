@@ -162,6 +162,7 @@ export function updateConfigFromSettingsForm(
     videoGenerationModel: s.videoGenerationModel,
     secondaryLanguageModel: s.secondaryLanguageModel,
     translucency: s.translucency,
+    composerPredictions: s.composerPredictions !== false,
     systemNotifications: s.systemNotifications,
     trayIcon: s.trayIcon,
     onboardingCompleted: s.onboardingCompleted,

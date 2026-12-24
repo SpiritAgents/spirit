@@ -1,6 +1,6 @@
 # Barrierefreiheit bei Spirit
 
-Zuletzt aktualisiert: 2026-11-18
+Zuletzt aktualisiert: 2026-12-24
 
 [English (United States)](../ACCESSIBILITY.md) · [简体中文（中国）](ACCESSIBILITY_zh-Hans-CN.md) · [繁體中文（台灣）](ACCESSIBILITY_zh-Hant-TW.md) · [日本語](ACCESSIBILITY_ja.md) · [한국어](ACCESSIBILITY_ko.md) · [Français](ACCESSIBILITY_fr.md) · [Español](ACCESSIBILITY_es.md) · [Português (Brasil)](ACCESSIBILITY_pt-BR.md) · [Русский](ACCESSIBILITY_ru.md)
 
@@ -17,6 +17,8 @@ Die aktuelle Arbeit an Barrierefreiheit konzentriert sich auf Tastaturbedienung,
 - Ein einziger Haupt-Tab-Einstiegspunkt für abgedeckte zusammengesetzte Listen, während Aktionen der aktuellen Zeile weiterhin per Tastatur erreichbar bleiben.
 - Per Tastatur fokussierte Elementdetails in der gemeinsamen Tooltip-Implementierung, einschließlich Schließen bei Fokusverlust oder Escape und Verknüpfung von Beschreibungen über `aria-describedby`.
 - Fokusindikatoren, die vom Hover-Stil des Zeigers getrennt bleiben, einschließlich Seitenleistenzeilen und Inline-Aktionen.
+
+Bei Vorschlägen bleibt der zugängliche Name des Eingabefelds gleich. Mit Tab gelangt der Fokus auf die Schaltfläche zum Übernehmen. Im leeren Feld fügt die rechte Pfeiltaste (auf Mobilgeräten die Leertaste) den Vorschlag zur Bearbeitung ein. Esc verwirft ihn.
 
 Die Workbench bietet außerdem eine Einstellung für reduzierte Bewegung mit den Optionen System, Ein und Aus. Die [Implementierung](../apps/web/src/lib/reduce-motion.ts) folgt im Systemmodus der Betriebssystemeinstellung `prefers-reduced-motion` und stellt einen gemeinsamen Dokumentzustand für bewegungsabhängige Stile und Verhalten bereit.
 
