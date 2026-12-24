@@ -51,7 +51,6 @@ type WorkspaceSessionGroupCollapsibleProps = {
   onSelectSession(sessionId: string): void;
   onLoadMore(groupId: string, total: number): void;
   onNewThreadInWorkspace?: (workspaceRoot: string) => void;
-  newThreadBusy?: boolean;
   renamingSessionId?: string | null;
   renameValue?: string;
   onRenameValueChange?: (value: string) => void;
@@ -81,7 +80,6 @@ export const WorkspaceSessionGroupCollapsible = memo(function WorkspaceSessionGr
   onSelectSession,
   onLoadMore,
   onNewThreadInWorkspace,
-  newThreadBusy = false,
   renamingSessionId = null,
   renameValue = "",
   onRenameValueChange,
@@ -100,8 +98,7 @@ export const WorkspaceSessionGroupCollapsible = memo(function WorkspaceSessionGr
   const splitDrag = useOptionalConversationSplitSidebarDrag();
   const groupNodeInnerRef = useRef<HTMLDivElement | null>(null);
   const workspaceRoot = group.rootPath?.trim() ?? "";
-  const workspaceNewThreadDragEnabled =
-    Boolean(splitDrag) && Boolean(workspaceRoot) && !disabled && !newThreadBusy;
+  const workspaceNewThreadDragEnabled = Boolean(splitDrag) && Boolean(workspaceRoot) && !disabled;
   const [workspaceRowHovered, setWorkspaceRowHovered] = useState(false);
   const [plusTooltipAnchorLocked, setPlusTooltipAnchorLocked] = useState(false);
   const showWorkspaceRowHoverChrome = workspaceRowHovered || isDragging || isPressing;
@@ -269,7 +266,7 @@ export const WorkspaceSessionGroupCollapsible = memo(function WorkspaceSessionGr
                       sidebarItemHoverClass(translucency),
                       DESKTOP_INSET_SURFACE_FLUSH,
                     )}
-                    disabled={disabled || newThreadBusy}
+                    disabled={disabled}
                     aria-label={t("threadSidebar.newThreadInWorkspace", { workspace: group.label })}
                     onClick={() => onNewThreadInWorkspace(workspaceRoot)}
                     onDragStart={(event) => {

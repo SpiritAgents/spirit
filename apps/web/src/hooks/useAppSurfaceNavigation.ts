@@ -15,6 +15,7 @@ import {
   useState,
   type MutableRefObject,
 } from "react";
+import { flushSync } from "react-dom";
 
 import { getElectronShellBridge } from "@/adapters/electron";
 import type { ThreadSidebarChromeApi } from "@/contexts/thread-sidebar-chrome-context";
@@ -61,6 +62,7 @@ type PendingSessionNav = SessionNavTarget & {
 type PendingHistorySession = {
   traversalId: number;
   sessionId: string | null;
+  direction?: AppNavigationHistoryDirection;
 };
 
 type ConversationSyncSignature = {
@@ -98,7 +100,6 @@ type ReconcileNavSyncInputs = {
   currentConversationSessionId: string | null;
   effectiveActiveSessionId: string | null;
   isEmptySession: boolean;
-  newThreadBusy: boolean;
   runtimeBusyAction: DesktopRuntime["busyAction"];
   hasSessionNavTarget: boolean;
 };
@@ -321,7 +322,6 @@ function reconcileNavHistorySyncState(
   const nextEmptyDraftSessionId =
     inputs.activeSurface === "conversation" &&
     inputs.isEmptySession &&
-    !inputs.newThreadBusy &&
     inputs.runtimeBusyAction !== "session" &&
     inputs.runtimeBusyAction !== "reset" &&
     !inputs.hasSessionNavTarget &&
@@ -350,6 +350,27 @@ function reconcileNavHistorySyncState(
   };
 }
 
+/** Back/Forward moves the cursor before the session opens; a failed open puts it back. */
+function undoConversationTraversal(
+  state: AppNavigationHistoryState,
+  sessionId: string | null,
+  direction: AppNavigationHistoryDirection | undefined,
+): AppNavigationHistoryState {
+  const currentEntry = getCurrentNavigationHistoryEntry(state);
+  if (
+    !direction ||
+    currentEntry?.surface !== "conversation" ||
+    currentEntry.sessionId !== sessionId
+  ) {
+    return state;
+  }
+  const index =
+    direction === "back"
+      ? Math.min(state.entries.length - 1, state.index + 1)
+      : Math.max(0, state.index - 1);
+  return { entries: state.entries, index };
+}
+
 export type UseAppSurfaceNavigationOptions = {
   runtime: DesktopRuntime;
   snapshot: DesktopSnapshot | null;
@@ -360,9 +381,9 @@ export type UseAppSurfaceNavigationOptions = {
   longConversationListDemoActive: boolean;
   approvalPreviewDemoActive: boolean;
   toolCardPreviewDemoActive: boolean;
-  newThreadBusy: boolean;
   composerControlsRef?: MutableRefObject<FocusedPaneComposerControls | null>;
-  onBeforeNewThreadNavigation?: () => void;
+  /** Called in the update that brings a new thread on screen. */
+  onEnterNewThread?: () => void;
 };
 
 export function useAppSurfaceNavigation({
@@ -375,9 +396,8 @@ export function useAppSurfaceNavigation({
   longConversationListDemoActive,
   approvalPreviewDemoActive,
   toolCardPreviewDemoActive,
-  newThreadBusy,
   composerControlsRef,
-  onBeforeNewThreadNavigation,
+  onEnterNewThread,
 }: UseAppSurfaceNavigationOptions) {
   const [activeSurface, setActiveSurface] = useState<AppSurface>("conversation");
   const [composerFocusRequestId, setComposerFocusRequestId] = useState(0);
@@ -530,7 +550,6 @@ export function useAppSurfaceNavigation({
     longConversationListDemoActive,
     approvalPreviewDemoActive,
     toolCardPreviewDemoActive,
-    newThreadBusy,
   });
 
   const runtimeBusyAction = runtime.busyAction;
@@ -603,7 +622,6 @@ export function useAppSurfaceNavigation({
     currentConversationSessionId,
     effectiveActiveSessionId,
     isEmptySession,
-    newThreadBusy,
     runtimeBusyAction,
     hasSessionNavTarget: effectiveSessionNavTarget !== null,
   });
@@ -616,16 +634,26 @@ export function useAppSurfaceNavigation({
     pendingHistorySessionRef.current = navSync.pendingHistorySession;
   }, [navSync.history, navSync.pendingHistorySession]);
 
+  /**
+   * A new thread freezes the current page, like opening a session does, because only the host
+   * knows its approval level, model and draft. Call this once the new session's snapshot has
+   * been applied: flushing here keeps the page switch in the same frame as that snapshot.
+   */
+  const enterNewThread = useCallback(() => {
+    flushSync(() => {
+      onEnterNewThread?.();
+      setLastNonSettingsSurface("conversation");
+      setActiveSurface("conversation");
+      requestComposerFocus();
+    });
+  }, [onEnterNewThread, requestComposerFocus]);
+
   const startNewThread = useCallback(
     async (composerSeed?: string) => {
       if (runtimeBusyAction === "reset") return;
-      if (composerSeed !== undefined) onBeforeNewThreadNavigation?.();
-      requestComposerFocus();
       updateSessionNavTarget(null);
       const traversalId = ++historyTraversalIdRef.current;
       setPendingHistorySession({ traversalId, sessionId: null });
-      setLastNonSettingsSurface("conversation");
-      setActiveSurface("conversation");
       let resetOk = false;
       try {
         resetOk = await (composerSeed === undefined
@@ -638,6 +666,7 @@ export function useAppSurfaceNavigation({
         if (historyTraversalIdRef.current === traversalId) {
           if (resetOk) {
             recordHistoryEntry({ surface: "conversation", sessionId: null });
+            enterNewThread();
             if (composerSeed !== undefined) {
               composerControlsRef?.current?.setSlashSelectedIndex(-1);
               queueMicrotask(() => {
@@ -657,9 +686,8 @@ export function useAppSurfaceNavigation({
     },
     [
       composerControlsRef,
-      onBeforeNewThreadNavigation,
+      enterNewThread,
       recordHistoryEntry,
-      requestComposerFocus,
       runtimeBusyAction,
       runtimeResetSession,
       setPendingHistorySession,
@@ -673,16 +701,13 @@ export function useAppSurfaceNavigation({
   const handleNewThreadInWorkspace = useCallback(
     async (workspaceRoot: string) => {
       const trimmed = workspaceRoot.trim();
-      if (!trimmed) {
+      if (!trimmed || runtimeBusyAction === "reset") {
         return;
       }
 
-      requestComposerFocus();
       updateSessionNavTarget(null);
       const traversalId = ++historyTraversalIdRef.current;
       setPendingHistorySession({ traversalId, sessionId: null });
-      setLastNonSettingsSurface("conversation");
-      setActiveSurface("conversation");
 
       let resetOk = false;
       try {
@@ -707,6 +732,7 @@ export function useAppSurfaceNavigation({
         if (historyTraversalIdRef.current === traversalId) {
           if (resetOk) {
             recordHistoryEntry({ surface: "conversation", sessionId: null });
+            enterNewThread();
           } else if (activeSurfaceRef.current === "conversation") {
             recordHistoryEntry({
               surface: "conversation",
@@ -717,8 +743,9 @@ export function useAppSurfaceNavigation({
       }
     },
     [
+      enterNewThread,
       recordHistoryEntry,
-      requestComposerFocus,
+      runtimeBusyAction,
       runtimeResetSession,
       runtimeSwitchWorkspaceRoot,
       setPendingHistorySession,
@@ -804,21 +831,8 @@ export function useAppSurfaceNavigation({
             intent.traversalId !== undefined &&
             historyTraversalIdRef.current === intent.traversalId
           ) {
-            let baseState = historyStateRef.current;
-            const currentEntry = getCurrentNavigationHistoryEntry(baseState);
-            if (
-              intent.direction &&
-              currentEntry?.surface === "conversation" &&
-              currentEntry.sessionId === sessionId
-            ) {
-              const restoredIndex =
-                intent.direction === "back"
-                  ? Math.min(baseState.entries.length - 1, baseState.index + 1)
-                  : Math.max(0, baseState.index - 1);
-              baseState = { entries: baseState.entries, index: restoredIndex };
-            }
             commitPrunedHistory(
-              baseState,
+              undoConversationTraversal(historyStateRef.current, sessionId, intent.direction),
               (entry) => entry.surface !== "conversation" || entry.sessionId !== sessionId,
             );
           }
@@ -956,7 +970,8 @@ export function useAppSurfaceNavigation({
   }, [recordHistoryEntry]);
 
   const cancelSessionNavigationForPage = useCallback(() => {
-    const direction = sessionNavTargetRef.current?.direction;
+    const direction =
+      sessionNavTargetRef.current?.direction ?? pendingHistorySessionRef.current?.direction;
     if (direction && activeSurfaceRef.current === "extension-page") {
       // Back/Forward moves the history cursor before the session opens. A page
       // action should push or replace relative to the route still on screen.
@@ -1082,25 +1097,32 @@ export function useAppSurfaceNavigation({
           const hadInFlightSessionNav = sessionNavTargetRef.current !== null;
           const hadPendingHistorySession = pendingHistorySessionRef.current !== null;
           if (target.sessionId === null) {
-            requestComposerFocus();
             updateSessionNavTarget(null);
-            setPendingHistorySession({ traversalId, sessionId: null });
-            onBeforeNewThreadNavigation?.();
-            setLastNonSettingsSurface("conversation");
-            setActiveSurface("conversation");
             if (
               currentConversationSessionIdRef.current !== null ||
               hadInFlightSessionNav ||
               hadPendingHistorySession ||
               runtimeBusyAction === "session"
             ) {
-              void runtimeResetSession().finally(() => {
+              setPendingHistorySession({ traversalId, sessionId: null, direction });
+              void runtimeResetSession().then((resetOk) => {
                 if (pendingHistorySessionRef.current?.traversalId === traversalId) {
                   setPendingHistorySession(null);
+                }
+                if (historyTraversalIdRef.current !== traversalId) {
+                  return;
+                }
+                if (resetOk) {
+                  enterNewThread();
+                } else {
+                  commitHistoryState(
+                    undoConversationTraversal(historyStateRef.current, null, direction),
+                  );
                 }
               });
             } else {
               setPendingHistorySession(null);
+              enterNewThread();
             }
             return;
           }
@@ -1147,9 +1169,9 @@ export function useAppSurfaceNavigation({
       }
     },
     [
+      commitHistoryState,
+      enterNewThread,
       navigateToSession,
-      onBeforeNewThreadNavigation,
-      requestComposerFocus,
       runtimeBusyAction,
       runtimeResetSession,
       setPendingHistorySession,

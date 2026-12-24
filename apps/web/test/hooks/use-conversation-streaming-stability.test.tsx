@@ -151,7 +151,6 @@ describe("streaming callback and context stability", () => {
       const pane = useConversationPaneController({
         runtime: {
           busyAction: "",
-          navigationDoodleVariant: null,
           pendingQuestions: null,
           paneSendBusySessionId: null,
           summary: { canInterrupt: true },
@@ -197,7 +196,6 @@ describe("streaming callback and context stability", () => {
           start: vi.fn(),
           stop: toolCardStop,
         },
-        newThreadBusy: false,
         splitPaneCount: 1,
         workspaceTools: { openEditorFile, openGitTab } as never,
         t,

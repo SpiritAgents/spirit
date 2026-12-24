@@ -2,11 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { CSSProperties } from "react";
 import type { TFunction } from "i18next";
 
-import {
-  normalizeDoodleSessionKey,
-  resolveDoodle,
-  resolveDoodleVariantForSession,
-} from "@/lib/doodle";
+import { resolveDoodle, resolveDoodleVariantForSession } from "@/lib/doodle";
 import { resolveWorkspaceDisplayLabel } from "@spiritagent/ui/chrome/workspace-display-label";
 import { resolveConversationListScopeKey } from "@/lib/conversation-list-scope";
 import { buildConversationRenderItems } from "@/lib/conversation-process-groups";
@@ -245,23 +241,14 @@ export function useConversationViewState({
       ),
     [snapshot?.availableWorkspaces, workspace?.workspaceBinding, workspace?.workspaceRoot],
   );
-  const includeWorkspaceDoodleVariants = workspaceDisplayLabel !== null;
-  const doodleText = useMemo(() => {
-    const sessionKey = normalizeDoodleSessionKey(sessionId);
-    const navigationVariant = runtime.navigationDoodleVariant;
-    const variantId =
-      navigationVariant ??
-      resolveDoodleVariantForSession(sessionKey, {
-        includeWorkspaceVariants: includeWorkspaceDoodleVariants,
-      });
-    return resolveDoodle(t, variantId, workspaceDisplayLabel);
-  }, [
-    sessionId,
-    includeWorkspaceDoodleVariants,
-    runtime.navigationDoodleVariant,
-    workspaceDisplayLabel,
+  // Not memoized: a new thread can roll a new variant for the same draft session ID.
+  const doodleText = resolveDoodle(
     t,
-  ]);
+    resolveDoodleVariantForSession(sessionId, {
+      includeWorkspaceVariants: workspaceDisplayLabel !== null,
+    }),
+    workspaceDisplayLabel,
+  );
 
   const sessionMessages = snapshot?.conversation.messages ?? EMPTY_MESSAGES;
   const rawMessages = subagentViewActive
@@ -393,7 +380,6 @@ export function useConversationViewState({
     longConversationListDemoActive: effectiveLongConversationListDemoActive,
     approvalPreviewDemoActive: effectiveApprovalPreviewDemoActive,
     toolCardPreviewDemoActive: effectiveToolCardPreviewDemoActive,
-    newThreadBusy: false,
   });
   const { ref: composerDockRef, heightPx: composerDockHeightPx } =
     useElementBoxHeight<HTMLDivElement>(composerLayoutHero);

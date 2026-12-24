@@ -1,12 +1,7 @@
 import { useCallback, useState, type Dispatch, type SetStateAction } from "react";
 import { isCompactSlashComposerRequest, isExportSessionSlashInput } from "@spiritagent/ui/composer";
 import type { ComposerDraftStore } from "@/hooks/composer-draft-store";
-import {
-  beginDoodleNavigation,
-  cancelDoodleNavigation,
-  commitDoodleNavigation,
-  type DoodleVariantId,
-} from "@/lib/doodle";
+import { rerollDoodleVariantForSession } from "@/lib/doodle";
 import i18n from "@/lib/i18n";
 import { resolvePaneDesktopSnapshot } from "@/lib/pane-desktop-snapshot";
 import { isSubagentToolCallPending } from "@/lib/subagent-viewer-pending";
@@ -74,28 +69,9 @@ export function useSessionRuntime({
   } = core;
 
   const [layoutNavigationPending, setLayoutNavigationPendingState] = useState(false);
-  const [navigationDoodleVariant, setNavigationDoodleVariant] = useState<DoodleVariantId | null>(
-    null,
-  );
 
   const setLayoutNavigationPending = useCallback((pending: boolean) => {
     setLayoutNavigationPendingState((current) => (current === pending ? current : pending));
-  }, []);
-
-  const beginNavigationDoodle = useCallback(
-    (navGeneration: number) => {
-      const variant = beginDoodleNavigation(navGeneration, {
-        includeWorkspaceVariants: snapshotIncludesWorkspaceDoodleVariants(snapshotRef.current),
-      });
-      setNavigationDoodleVariant(variant);
-      return variant;
-    },
-    [snapshotRef],
-  );
-
-  const finishNavigationDoodle = useCallback((navGeneration: number) => {
-    cancelDoodleNavigation(navGeneration);
-    setNavigationDoodleVariant(null);
   }, []);
 
   const sendMessage = useCallback(
@@ -1029,30 +1005,31 @@ export function useSessionRuntime({
       }
 
       const navGeneration = advanceSessionNavigationGeneration();
-      beginNavigationDoodle(navGeneration);
       setBusyAction("reset");
       const run = (async () => {
         try {
           stashSessionUi(snapshotRef.current);
           const next = await api.resetSession();
           if (navGeneration !== sessionNavigationGenerationRef.current) {
-            finishNavigationDoodle(navGeneration);
             return false;
           }
           if (isRemoteWebHostClient(api.kind)) {
             syncWebViewingSessionId(next.activeSession?.sessionId);
           }
+          const nextSessionId = next.activeSession?.sessionId ?? "";
+          if (nextSessionId !== snapshotRef.current?.activeSession?.sessionId) {
+            rerollDoodleVariantForSession(nextSessionId, {
+              includeWorkspaceVariants: snapshotIncludesWorkspaceDoodleVariants(next),
+            });
+          }
           applySnapshot(next, { navGeneration });
           restoreSessionUi(next);
-          commitDoodleNavigation(navGeneration, next.activeSession?.sessionId ?? "");
-          setNavigationDoodleVariant(null);
           const draftBlocked =
             options?.composerSeed !== undefined && !applyComposerSeed(options.composerSeed, next);
           setRuntimeError(draftBlocked ? i18n.t("error.draftAlreadyExists") : "");
           void refreshSessions();
           return true;
         } catch (error) {
-          finishNavigationDoodle(navGeneration);
           setRuntimeError(describeError(error));
           return false;
         } finally {
@@ -1073,8 +1050,6 @@ export function useSessionRuntime({
       api,
       applyComposerSeed,
       applySnapshot,
-      beginNavigationDoodle,
-      finishNavigationDoodle,
       pendingSessionNavigationRef,
       refreshSessions,
       restoreSessionUi,
@@ -1090,7 +1065,6 @@ export function useSessionRuntime({
   return {
     layoutNavigationPending,
     setLayoutNavigationPending,
-    navigationDoodleVariant,
     sendMessage,
     abortConversation,
     abortShell,

@@ -17,7 +17,6 @@ import type { SettingsFormState } from "@/components/settings/types";
 import type { ComposerDraftStore } from "@/hooks/composer-draft-store";
 import type { ComposerDraftEntry } from "@/lib/composer-draft-store";
 import type { HostApi } from "@/host-api";
-import type { DoodleVariantId } from "@/lib/doodle";
 import type {
   AbortConversationRequest,
   AddMarketplaceSourceRequest,
@@ -319,7 +318,6 @@ export interface DesktopRuntime {
   pushGitBranch: () => Promise<boolean>;
   continueAssistantCompletion: (messageId: number) => Promise<boolean>;
   openSession: (sessionId: string) => Promise<boolean>;
-  navigationDoodleVariant: DoodleVariantId | null;
   beginSplitPaneSession: (
     paneId: string,
     options?: { deferSnapshot?: boolean },

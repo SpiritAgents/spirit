@@ -48,7 +48,6 @@ export type ConversationPaneHostProps = {
   longConversationListDemo: LongConversationListDemo;
   approvalPreviewDemo: ApprovalPreviewDemo;
   toolCardPreviewDemo: ToolCardPreviewDemo;
-  newThreadBusy: boolean;
   onNewThread?: () => void;
   deleteSessionBusy?: boolean;
   onDeleteSession?: (sessionId: string) => void | Promise<void>;
@@ -279,7 +278,6 @@ export const ConversationPaneHost = memo(function ConversationPaneHost({
         subagentViewActive={pane.subagentViewActive}
         onExitSubagentViewer={pane.onExitSubagentViewer}
         onNewThread={controllerInput.onNewThread}
-        newThreadBusy={controllerInput.newThreadBusy}
         showDeleteSession={!pane.paneIsEmptySession && Boolean(controllerInput.onDeleteSession)}
         deleteSessionId={sessionId}
         deleteSessionDisplayName={pane.paneSnapshot?.activeSession?.displayName ?? null}

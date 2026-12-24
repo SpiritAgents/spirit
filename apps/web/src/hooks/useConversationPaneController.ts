@@ -47,7 +47,6 @@ export type UseConversationPaneControllerOptions = {
   longConversationListDemo: LongConversationListDemo;
   approvalPreviewDemo: ApprovalPreviewDemo;
   toolCardPreviewDemo: ToolCardPreviewDemo;
-  newThreadBusy: boolean;
   splitPaneCount: number;
   onNewThread?: () => void;
   onBeginSideChat?: () => void;
@@ -71,7 +70,6 @@ export function useConversationPaneController({
   longConversationListDemo,
   approvalPreviewDemo,
   toolCardPreviewDemo,
-  newThreadBusy,
   splitPaneCount,
   onNewThread,
   onBeginSideChat,
@@ -111,11 +109,8 @@ export function useConversationPaneController({
       longConversationListDemoActive: paneLongConversationListDemoActive,
       approvalPreviewDemoActive: paneApprovalPreviewDemoActive,
       toolCardPreviewDemoActive: paneToolCardPreviewDemoActive,
-      newThreadBusy: isFocused && splitPaneCount <= 1 ? newThreadBusy : false,
     });
   }, [
-    isFocused,
-    newThreadBusy,
     paneApprovalPreviewDemoActive,
     paneCompactionDemoActive,
     paneContentPending,
@@ -123,7 +118,6 @@ export function useConversationPaneController({
     paneSnapshot?.conversation.messages.length,
     paneSubagentViewActive,
     paneToolCardPreviewDemoActive,
-    splitPaneCount,
   ]);
 
   const paneShowWorkspaceBindingControls = (useIsolatedPane || isAnchorPane) && paneIsEmptySession;

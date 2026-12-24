@@ -139,27 +139,11 @@ export default function App() {
     longConversationListDemoActive: longConversationListDemo.active,
     approvalPreviewDemoActive: approvalPreviewDemo.active,
     toolCardPreviewDemoActive: toolCardPreviewDemo.active,
-    newThreadBusy,
     composerControlsRef,
-    onBeforeNewThreadNavigation: dismissWorkspaceToolsForNewThread,
+    onEnterNewThread: dismissWorkspaceToolsForNewThread,
   });
 
-  const surfaceHandleNewThread = surfaceNav.handleNewThread;
-  const surfaceHandleNewThreadInWorkspace = surfaceNav.handleNewThreadInWorkspace;
-  const beginSessionNavigation = surfaceNav.beginSessionNavigation;
-  // Every new-thread path (chrome bar, sidebar, keyboard shortcut, app menu) funnels through
-  // these wrappers so a full-screen tools panel never lingers into the new thread's space.
-  const handleNewThread = useCallback(() => {
-    dismissWorkspaceToolsForNewThread();
-    surfaceHandleNewThread();
-  }, [dismissWorkspaceToolsForNewThread, surfaceHandleNewThread]);
-  const handleNewThreadInWorkspace = useCallback(
-    (workspaceRoot: string) => {
-      dismissWorkspaceToolsForNewThread();
-      void surfaceHandleNewThreadInWorkspace(workspaceRoot);
-    },
-    [dismissWorkspaceToolsForNewThread, surfaceHandleNewThreadInWorkspace],
-  );
+  const { beginSessionNavigation, handleNewThread, handleNewThreadInWorkspace } = surfaceNav;
 
   const conversation = useConversationViewState({
     runtime,
@@ -432,7 +416,6 @@ export default function App() {
                             conversationSurfaceActive={conversationSurfaceActive}
                             focusComposerReady={focusComposerReady}
                             focusComposerEnabled={focusComposerEnabled}
-                            newThreadBusy={newThreadBusy}
                             sessionMutationBusy={sessionMutationBusy}
                             font={font}
                             onFontChange={setFont}

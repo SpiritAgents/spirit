@@ -29,7 +29,6 @@ export interface AppConversationSurfaceProps {
   longConversationListDemo: ReturnType<typeof useLongConversationListDemo>;
   approvalPreviewDemo: ReturnType<typeof useApprovalPreviewDemo>;
   toolCardPreviewDemo: ReturnType<typeof useToolCardPreviewDemo>;
-  newThreadBusy: boolean;
   sessionMutationBusy: boolean;
   onNewThread: () => void;
   t: TFunction;
@@ -49,7 +48,6 @@ export function AppConversationSurface({
   longConversationListDemo,
   approvalPreviewDemo,
   toolCardPreviewDemo,
-  newThreadBusy,
   sessionMutationBusy,
   onNewThread,
   t,
@@ -105,7 +103,6 @@ export function AppConversationSurface({
                 longConversationListDemo={longConversationListDemo}
                 approvalPreviewDemo={approvalPreviewDemo}
                 toolCardPreviewDemo={toolCardPreviewDemo}
-                newThreadBusy={newThreadBusy}
                 onNewThread={onNewThread}
                 deleteSessionBusy={sessionMutationBusy}
                 onDeleteSession={(sessionId) => runtime.deleteSession(sessionId)}

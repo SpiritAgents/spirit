@@ -56,7 +56,6 @@ export interface AppMainFrameProps {
   conversationSurfaceActive: boolean;
   focusComposerReady: boolean;
   focusComposerEnabled: boolean;
-  newThreadBusy: boolean;
   sessionMutationBusy: boolean;
   font: FontPreference;
   onFontChange: (next: FontPreference) => void;
@@ -123,7 +122,6 @@ export function AppMainFrame({
   conversationSurfaceActive,
   focusComposerReady,
   focusComposerEnabled,
-  newThreadBusy,
   sessionMutationBusy,
   font,
   onFontChange,
@@ -281,7 +279,6 @@ export function AppMainFrame({
                   settingsSearchAutoFocus={!surfaceNav.settingsRevealRequest?.anchor}
                   onSettingsSearchSelect={surfaceNav.handleOpenSettingsTarget}
                   translucency={useTranslucency}
-                  newThreadBusy={newThreadBusy}
                   deleteSessionBusy={sessionMutationBusy}
                   onDeleteSession={runtime.deleteSession}
                   renameSessionBusy={sessionMutationBusy}
@@ -343,7 +340,6 @@ export function AppMainFrame({
                     longConversationListDemo={longConversationListDemo}
                     approvalPreviewDemo={approvalPreviewDemo}
                     toolCardPreviewDemo={toolCardPreviewDemo}
-                    newThreadBusy={newThreadBusy}
                     sessionMutationBusy={sessionMutationBusy}
                     onNewThread={onNewThread}
                     t={t}

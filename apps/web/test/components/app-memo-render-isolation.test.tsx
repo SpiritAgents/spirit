@@ -185,6 +185,53 @@ test("a live push before React commits a new thread keeps the accepted draft in 
   expect(result.current.snapshot?.conversation.messages).toEqual([]);
 });
 
+test("a new thread never renders with the previous thread's approval level or prediction", async () => {
+  const previous = createBaseSnapshot();
+  previous.conversation = {
+    ...previous.conversation,
+    isBusy: false,
+    approvalLevel: "bypass-approval",
+    composerPrediction: { sourceTurnId: "turn-1", suggestion: "Run the tests" },
+  };
+  fakeApiBase.bootstrap.mockResolvedValueOnce(previous);
+  const draft = createBaseSnapshot();
+  draft.activeSession = { ...draft.activeSession!, sessionId: "draft", draft: true };
+  draft.conversation = { ...draft.conversation, revision: 0, isBusy: false, messages: [] };
+  const pending = Promise.withResolvers<DesktopSnapshot>();
+  fakeApiBase.resetSession.mockReturnValueOnce(pending.promise);
+
+  const pages: string[] = [];
+  const { result } = renderHook(() => {
+    const runtime = useDesktopRuntime();
+    const { snapshot } = runtime;
+    const navigation = useAppSurfaceNavigation({
+      runtime,
+      snapshot,
+      sessionMessages: snapshot?.conversation.messages ?? EMPTY_MESSAGES,
+      subagentViewActive: false,
+      compactionDemoActive: false,
+      longConversationListDemoActive: false,
+      approvalPreviewDemoActive: false,
+      toolCardPreviewDemoActive: false,
+    });
+    const page = [
+      navigation.isEmptySession ? "new" : "thread",
+      snapshot?.conversation.approvalLevel,
+      snapshot?.conversation.composerPrediction?.suggestion ?? "no prediction",
+    ].join(" / ");
+    if (snapshot && pages.at(-1) !== page) pages.push(page);
+    return { runtime, navigation };
+  });
+  await waitFor(() => expect(result.current.runtime.snapshot).toBe(previous));
+  act(() => result.current.navigation.handleNewThread());
+  expect(result.current.runtime.busyAction).toBe("reset");
+  await act(async () => pending.resolve(draft));
+  expect(pages).toEqual([
+    "thread / bypass-approval / Run the tests",
+    "new / default / no prediction",
+  ]);
+});
+
 test.each(["existing-draft", "fresh-draft"])(
   "an extension's new-thread text reaches only the target pane when the host returns %s",
   async (targetId) => {
@@ -228,7 +275,6 @@ test.each(["existing-draft", "fresh-draft"])(
         longConversationListDemoActive: false,
         approvalPreviewDemoActive: false,
         toolCardPreviewDemoActive: false,
-        newThreadBusy: runtime.busyAction === "reset",
       });
       const options = { runtime, pendingQuestions: null, subscribeComposerDraft: true };
       const pane = useComposerDraftState({ ...options, paneSessionId: activeSessionId });
@@ -436,7 +482,6 @@ test("ThreadSidebar and WorkspaceToolsDock do not re-render during 30Hz streamin
       longConversationListDemoActive: false,
       approvalPreviewDemoActive: false,
       toolCardPreviewDemoActive: false,
-      newThreadBusy: runtime.busyAction === "reset",
     });
 
     const handleSelectSession = useCallback(

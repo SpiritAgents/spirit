@@ -65,7 +65,6 @@ export function DesktopLayoutChromeBar({
   subagentPromptText,
   onExitSubagentViewer,
   onNewThread,
-  newThreadBusy = false,
   onSplit,
   onSideChat,
   onSplitVertical,
@@ -102,7 +101,6 @@ export function DesktopLayoutChromeBar({
   subagentPromptText?: string | null;
   onExitSubagentViewer?: () => void;
   onNewThread?: () => void;
-  newThreadBusy?: boolean;
   onSplit?: () => void;
   onSideChat?: () => void;
   onSplitVertical?: () => void;
@@ -406,7 +404,6 @@ export function DesktopLayoutChromeBar({
       showThreadSidebarToggle={showThreadSidebarToggle}
       leadingInset={showThreadSidebarToggle}
       onNewThread={onNewThread}
-      newThreadBusy={newThreadBusy}
       newThreadAriaLabel={t("threadSidebar.newThread")}
       newThreadTooltipContent={
         <>

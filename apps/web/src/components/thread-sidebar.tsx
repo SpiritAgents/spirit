@@ -48,7 +48,6 @@ function ThreadSidebarInner({
   settingsSearchAutoFocus = true,
   onSettingsSearchSelect,
   translucency,
-  newThreadBusy = false,
   deleteSessionBusy = false,
   onDeleteSession,
   renameSessionBusy = false,
@@ -96,10 +95,9 @@ function ThreadSidebarInner({
     (sessionId: string) =>
       !marketplaceActive &&
       !activeExtensionPage &&
-      !newThreadBusy &&
       activeSessionId !== null &&
       sessionId === activeSessionId,
-    [activeSessionId, activeExtensionPage, marketplaceActive, newThreadBusy],
+    [activeSessionId, activeExtensionPage, marketplaceActive],
   );
 
   const isActiveSessionInSidebar =
@@ -110,7 +108,7 @@ function ThreadSidebarInner({
   // window — busy state never factors in, or the indicator would die at click
   // time while the page is still frozen on the previous content.
   const newThreadNavActive =
-    !marketplaceActive && !activeExtensionPage && (newThreadBusy || !isActiveSessionInSidebar);
+    !marketplaceActive && !activeExtensionPage && !isActiveSessionInSidebar;
 
   const settingsSearch = useSettingsSearch({
     enabled: settingsMode && !narrow,
@@ -171,7 +169,6 @@ function ThreadSidebarInner({
           narrow={narrow}
           translucency={translucency}
           disabled={disabled}
-          newThreadBusy={newThreadBusy}
           newThreadNavActive={newThreadNavActive}
           activeExtensionPage={activeExtensionPage}
           marketplaceActive={marketplaceActive}
@@ -217,7 +214,6 @@ function ThreadSidebarInner({
               actions={actions}
               disabled={disabled}
               translucency={translucency}
-              newThreadBusy={newThreadBusy}
               renameSessionBusy={renameSessionBusy}
               deleteSessionBusy={deleteSessionBusy}
               removeWorkspaceBusy={removeWorkspaceBusy}

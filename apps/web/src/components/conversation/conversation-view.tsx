@@ -199,7 +199,6 @@ export type ConversationViewProps = {
   subagentViewActive: boolean;
   onExitSubagentViewer: (() => void) | undefined;
   onNewThread: (() => void) | undefined;
-  newThreadBusy: boolean;
   compactionDemoActive: boolean;
   onCompactionDemoStop: () => void;
   longConversationListDemoActive: boolean;
@@ -275,7 +274,6 @@ export function ConversationView({
   subagentViewActive,
   onExitSubagentViewer,
   onNewThread,
-  newThreadBusy,
   compactionDemoActive,
   onCompactionDemoStop,
   longConversationListDemoActive,
@@ -737,7 +735,6 @@ export function ConversationView({
           subagentPromptText={subagentViewActive ? snapshot?.subagentViewer?.promptText : null}
           onExitSubagentViewer={onExitSubagentViewer}
           onNewThread={isEmptySession ? undefined : onNewThread}
-          newThreadBusy={newThreadBusy}
           showDeleteSession={showDeleteSession}
           deleteSessionId={deleteSessionId}
           deleteSessionDisplayName={deleteSessionDisplayName}

@@ -156,7 +156,6 @@ function buildProps(overrides?: {
     subagentViewActive: false,
     onExitSubagentViewer: vi.fn(),
     onNewThread: vi.fn(),
-    newThreadBusy: false,
     compactionDemoActive: false,
     onCompactionDemoStop: vi.fn(),
     longConversationListDemoActive: false,

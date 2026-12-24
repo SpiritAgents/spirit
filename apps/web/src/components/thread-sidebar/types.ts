@@ -50,7 +50,6 @@ export type ThreadSidebarProps = {
   onSettingsSearchSelect?: (target: SettingsSearchTarget) => void;
   /** Windows Mica: the sidebar needs translucency + blur so content behind the window does not show through and look smeared */
   translucency?: boolean;
-  newThreadBusy?: boolean;
   deleteSessionBusy?: boolean;
   onDeleteSession?: (sessionId: string) => void | Promise<void>;
   renameSessionBusy?: boolean;

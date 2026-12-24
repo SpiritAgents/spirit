@@ -27,42 +27,19 @@ export function pickDoodleVariant(options: {
 
 const doodleVariantBySessionKey = new Map<string, DoodleVariantId>();
 
-type PendingNavDoodle = {
-  navGeneration: number;
-  variantId: DoodleVariantId;
-};
-
-let pendingNavDoodle: PendingNavDoodle | null = null;
-
-export function normalizeDoodleSessionKey(sessionKey: string): string {
+function normalizeDoodleSessionKey(sessionKey: string): string {
   return sessionKey.trim() || "__no-session__";
 }
 
-/** Roll and retain a doodle for in-flight session navigation before the snapshot session changes. */
-export function beginDoodleNavigation(
-  navGeneration: number,
+/** Rolls again for a new thread, since the host may reuse the session ID of an empty draft. */
+export function rerollDoodleVariantForSession(
+  sessionKey: string,
   options: {
     includeWorkspaceVariants: boolean;
     random?: () => number;
   },
-): DoodleVariantId {
-  const variantId = pickDoodleVariant(options);
-  pendingNavDoodle = { navGeneration, variantId };
-  return variantId;
-}
-
-export function commitDoodleNavigation(navGeneration: number, sessionKey: string): void {
-  if (pendingNavDoodle?.navGeneration !== navGeneration) {
-    return;
-  }
-  doodleVariantBySessionKey.set(normalizeDoodleSessionKey(sessionKey), pendingNavDoodle.variantId);
-  pendingNavDoodle = null;
-}
-
-export function cancelDoodleNavigation(navGeneration: number): void {
-  if (pendingNavDoodle?.navGeneration === navGeneration) {
-    pendingNavDoodle = null;
-  }
+): void {
+  doodleVariantBySessionKey.set(normalizeDoodleSessionKey(sessionKey), pickDoodleVariant(options));
 }
 
 /** Stable per-session variant; shared across hook instances so panes do not re-roll independently. */

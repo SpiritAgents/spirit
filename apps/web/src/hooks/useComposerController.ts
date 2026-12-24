@@ -149,6 +149,7 @@ export function useComposerController({
     draft.composerHasPayload &&
     !activeSessionReadOnly &&
     runtime.busyAction !== "session" &&
+    runtime.busyAction !== "reset" &&
     !pendingApproval &&
     !pendingQuestions &&
     snapshot?.config.activeApiKeyConfigured === true &&

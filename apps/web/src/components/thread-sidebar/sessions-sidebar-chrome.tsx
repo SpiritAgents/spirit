@@ -31,7 +31,6 @@ type SessionsSidebarHeaderProps = {
   narrow: boolean;
   translucency?: boolean;
   disabled?: boolean;
-  newThreadBusy: boolean;
   newThreadNavActive: boolean;
   activeExtensionPage?: ThreadSidebarProps["activeExtensionPage"];
   marketplaceActive: boolean;
@@ -45,7 +44,6 @@ export function SessionsSidebarHeader({
   narrow,
   translucency,
   disabled,
-  newThreadBusy,
   newThreadNavActive,
   activeExtensionPage,
   marketplaceActive,
@@ -56,8 +54,7 @@ export function SessionsSidebarHeader({
 }: SessionsSidebarHeaderProps) {
   const { t } = useTranslation();
   const split = useOptionalConversationSplit();
-  const newThreadDragEnabled =
-    Boolean(split) && !disabled && !(newThreadBusy && !newThreadNavActive);
+  const newThreadDragEnabled = Boolean(split) && !disabled;
 
   return (
     <div
@@ -82,7 +79,7 @@ export function SessionsSidebarHeader({
           "[--spirit-inset-surface-y:3px]",
           narrow ? "w-8 h-[38px] shrink-0" : "group h-[38px] w-full justify-start gap-2",
         )}
-        disabled={disabled || (newThreadBusy && !newThreadNavActive)}
+        disabled={disabled}
         onClick={onNewThread}
         onDragStart={(event) => {
           if (!split || !newThreadDragEnabled) {

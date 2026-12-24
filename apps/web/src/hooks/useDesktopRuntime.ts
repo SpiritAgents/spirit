@@ -1406,7 +1406,6 @@ export function useDesktopRuntime(): DesktopRuntime {
     pushGitBranch: git.pushGitBranch,
     continueAssistantCompletion: session.continueAssistantCompletion,
     openSession: session.openSession,
-    navigationDoodleVariant: session.navigationDoodleVariant,
     beginSplitPaneSession: session.beginSplitPaneSession,
     beginSideChatPaneSession: session.beginSideChatPaneSession,
     forkSessionIntoSideChat: session.forkSessionIntoSideChat,

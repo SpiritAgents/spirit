@@ -7,6 +7,7 @@ import { StrictMode, useLayoutEffect } from "react";
 import { expect, test, vi } from "vitest";
 
 import { useConversationViewState } from "@/hooks/useConversationViewState";
+import { rerollDoodleVariantForSession } from "@/lib/doodle";
 import type {
   ConversationMessageSnapshot,
   DesktopSnapshot,
@@ -27,7 +28,6 @@ function createHarness() {
     close: vi.fn(),
   };
   const runtime = {
-    navigationDoodleVariant: null,
     busyAction: "",
     paneSendBusySessionId: null,
     summary: { canInterrupt: false },
@@ -66,7 +66,10 @@ test("the workspace doodle follows the pane selection before the host snapshot c
   const { noopDemo, subagentViewer, runtime } = createHarness();
   const snapshot = makeSnapshot([]);
   snapshot.availableWorkspaces = [{ path: "/next", label: "Target" }];
-  runtime.navigationDoodleVariant = "doSomethingIn";
+  rerollDoodleVariantForSession("session-1", {
+    includeWorkspaceVariants: true,
+    random: () => 0.99,
+  });
   const t = ((key: string, options?: { workspace: string }) =>
     options?.workspace ?? key) as unknown as ReturnType<typeof createHarness>["t"];
   const { result, rerender } = renderHook(() =>

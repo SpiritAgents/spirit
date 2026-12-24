@@ -22,7 +22,6 @@ type SessionsSidebarContentProps = {
   actions: SidebarActionsAndDialogsState;
   disabled?: boolean;
   translucency?: boolean;
-  newThreadBusy: boolean;
   renameSessionBusy: boolean;
   deleteSessionBusy: boolean;
   removeWorkspaceBusy: boolean;
@@ -72,7 +71,6 @@ export function SessionsSidebarContent({
   actions,
   disabled,
   translucency,
-  newThreadBusy,
   renameSessionBusy,
   deleteSessionBusy,
   removeWorkspaceBusy,
@@ -229,7 +227,6 @@ export function SessionsSidebarContent({
                   onSelectSession={onSelectSession}
                   onLoadMore={model.loadMoreWorkspaceGroupSessions}
                   onNewThreadInWorkspace={onNewThreadInWorkspace}
-                  newThreadBusy={newThreadBusy}
                   renamingSessionId={isRenamingInGroup ? rename.renamingSessionId : null}
                   renameValue={isRenamingInGroup ? rename.renameValue : undefined}
                   onRenameValueChange={isRenamingInGroup ? rename.setRenameValue : undefined}

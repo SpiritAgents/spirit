@@ -57,7 +57,11 @@ function makeRuntime(overrides?: Partial<DesktopRuntime>): DesktopRuntime {
   } as unknown as DesktopRuntime;
 }
 
-function renderPageNavigation(runtime: DesktopRuntime, initialSnapshot: DesktopSnapshot | null) {
+function renderPageNavigation(
+  runtime: DesktopRuntime,
+  initialSnapshot: DesktopSnapshot | null,
+  onEnterNewThread?: () => void,
+) {
   return renderHook(
     (snapshot: DesktopSnapshot | null) =>
       useAppSurfaceNavigation({
@@ -69,7 +73,7 @@ function renderPageNavigation(runtime: DesktopRuntime, initialSnapshot: DesktopS
         longConversationListDemoActive: false,
         approvalPreviewDemoActive: false,
         toolCardPreviewDemoActive: false,
-        newThreadBusy: false,
+        onEnterNewThread,
       }),
     { initialProps: initialSnapshot },
   );
@@ -135,7 +139,6 @@ describe("useAppSurfaceNavigation history", () => {
           longConversationListDemoActive: false,
           approvalPreviewDemoActive: false,
           toolCardPreviewDemoActive: false,
-          newThreadBusy: false,
         }),
       { initialProps: { snapshot: currentSnapshot, runtime: currentRuntime } },
     );
@@ -302,7 +305,6 @@ describe("useAppSurfaceNavigation history", () => {
           longConversationListDemoActive: false,
           approvalPreviewDemoActive: false,
           toolCardPreviewDemoActive: false,
-          newThreadBusy: false,
         }),
       { initialProps: { snap: snapshot } },
     );
@@ -359,7 +361,6 @@ describe("useAppSurfaceNavigation history", () => {
           longConversationListDemoActive: false,
           approvalPreviewDemoActive: false,
           toolCardPreviewDemoActive: false,
-          newThreadBusy: false,
         }),
       { initialProps: { snap: snapshot, rt: runtime } },
     );
@@ -398,7 +399,6 @@ describe("useAppSurfaceNavigation history", () => {
           longConversationListDemoActive: false,
           approvalPreviewDemoActive: false,
           toolCardPreviewDemoActive: false,
-          newThreadBusy: false,
         }),
       { initialProps: { snap: emptySnapshot } },
     );
@@ -432,7 +432,6 @@ describe("useAppSurfaceNavigation history", () => {
           longConversationListDemoActive: false,
           approvalPreviewDemoActive: false,
           toolCardPreviewDemoActive: false,
-          newThreadBusy: false,
         }),
       { initialProps: { snap: emptySnapshot } },
     );
@@ -480,7 +479,6 @@ describe("useAppSurfaceNavigation history", () => {
           longConversationListDemoActive: false,
           approvalPreviewDemoActive: false,
           toolCardPreviewDemoActive: false,
-          newThreadBusy: false,
         }),
       { initialProps: { snap: snapshot, rt: runtime } },
     );
@@ -556,7 +554,6 @@ describe("useAppSurfaceNavigation history", () => {
           longConversationListDemoActive: false,
           approvalPreviewDemoActive: false,
           toolCardPreviewDemoActive: false,
-          newThreadBusy: false,
         }),
       { initialProps: { snap: snapshot, rt: runtime } },
     );
@@ -649,7 +646,6 @@ describe("useAppSurfaceNavigation history", () => {
         longConversationListDemoActive: false,
         approvalPreviewDemoActive: false,
         toolCardPreviewDemoActive: false,
-        newThreadBusy: false,
       }),
     );
 
@@ -668,6 +664,66 @@ describe("useAppSurfaceNavigation history", () => {
     expect(resetSession).toHaveBeenCalledTimes(1);
     expect(result.current.canGoBack).toBe(false);
     expect(result.current.canGoForward).toBe(false);
+  });
+
+  test("a new thread keeps the current page on screen until the host returns it", async () => {
+    const pending = Promise.withResolvers<boolean>();
+    const runtime = makeRuntime({ resetSession: vi.fn(() => pending.promise) });
+    const onEnterNewThread = vi.fn();
+    const { result, rerender } = renderPageNavigation(
+      runtime,
+      makeSnapshot("session-a"),
+      onEnterNewThread,
+    );
+    act(() => result.current.handleOpenMarketplace());
+    act(() => result.current.handleNewThread());
+    expect(result.current.activeSurface).toBe("marketplace");
+    expect(result.current.isEmptySession).toBe(false);
+    expect(result.current.composerFocusRequestId).toBe(0);
+    expect(onEnterNewThread).not.toHaveBeenCalled();
+
+    rerender(makeSnapshot("draft", { hasMessages: false }));
+    await act(async () => pending.resolve(true));
+    expect(result.current.activeSurface).toBe("conversation");
+    expect(result.current.isEmptySession).toBe(true);
+    expect(result.current.composerFocusRequestId).toBe(1);
+    expect(onEnterNewThread).toHaveBeenCalledOnce();
+  });
+
+  test("a new thread that lands late does not pull the user off a page opened meanwhile", async () => {
+    const pending = Promise.withResolvers<boolean>();
+    const runtime = makeRuntime({ resetSession: vi.fn(() => pending.promise) });
+    const { result, rerender } = renderPageNavigation(runtime, makeSnapshot("session-a"));
+    act(() => result.current.handleNewThread());
+    act(() => result.current.handleOpenSettings());
+    rerender(makeSnapshot("draft", { hasMessages: false }));
+    await act(async () => pending.resolve(true));
+    expect(result.current.activeSurface).toBe("settings");
+  });
+
+  test("returning to New Thread through history restores the cursor when the host fails", async () => {
+    let resetOk = true;
+    const runtime = makeRuntime({ resetSession: vi.fn(async () => resetOk) });
+    const { result, rerender } = renderPageNavigation(
+      runtime,
+      makeSnapshot("draft", { hasMessages: false }),
+    );
+    rerender(makeSnapshot("session-a"));
+    act(() => result.current.handleOpenMarketplace());
+    rerender(makeSnapshot("session-b"));
+    await act(async () => void result.current.goBack());
+    rerender(makeSnapshot("session-a"));
+    expect(result.current.activeSurface).toBe("conversation");
+
+    resetOk = false;
+    await act(async () => void result.current.goBack());
+    expect(runtime.resetSession).toHaveBeenCalledOnce();
+    expect(result.current.canGoBack).toBe(true);
+    expect(result.current.canGoForward).toBe(true);
+    resetOk = true;
+    await act(async () => void result.current.goBack());
+    expect(runtime.resetSession).toHaveBeenCalledTimes(2);
+    expect(result.current.canGoBack).toBe(false);
   });
 
   test("keeps history pointer anchored on Settings when goBack openSession fails", async () => {
@@ -692,7 +748,6 @@ describe("useAppSurfaceNavigation history", () => {
           longConversationListDemoActive: false,
           approvalPreviewDemoActive: false,
           toolCardPreviewDemoActive: false,
-          newThreadBusy: false,
         }),
       { initialProps: { snap: snapshot } },
     );
@@ -762,7 +817,6 @@ describe("useAppSurfaceNavigation history", () => {
           longConversationListDemoActive: false,
           approvalPreviewDemoActive: false,
           toolCardPreviewDemoActive: false,
-          newThreadBusy: false,
         }),
       { initialProps: { snap: snapshot, rt: runtime } },
     );
@@ -830,7 +884,6 @@ describe("useAppSurfaceNavigation history", () => {
           longConversationListDemoActive: false,
           approvalPreviewDemoActive: false,
           toolCardPreviewDemoActive: false,
-          newThreadBusy: false,
         }),
       { initialProps: { snap: snapshot } },
     );
@@ -898,7 +951,6 @@ describe("useAppSurfaceNavigation history", () => {
           longConversationListDemoActive: false,
           approvalPreviewDemoActive: false,
           toolCardPreviewDemoActive: false,
-          newThreadBusy: false,
         });
         if (recordingSessionDelete) {
           observedCanGoBackAfterSessionDelete.push(nav.canGoBack);
@@ -977,7 +1029,6 @@ describe("useAppSurfaceNavigation history", () => {
           longConversationListDemoActive: false,
           approvalPreviewDemoActive: false,
           toolCardPreviewDemoActive: false,
-          newThreadBusy: false,
         }),
       { initialProps: loading },
     );
@@ -1041,7 +1092,6 @@ describe("useAppSurfaceNavigation history", () => {
           longConversationListDemoActive: false,
           approvalPreviewDemoActive: false,
           toolCardPreviewDemoActive: false,
-          newThreadBusy: false,
         }),
       {
         initialProps: { snap: makeSnapshot("draft-1", { hasMessages: false }) },
@@ -1106,7 +1156,6 @@ describe("useAppSurfaceNavigation history", () => {
           longConversationListDemoActive: false,
           approvalPreviewDemoActive: false,
           toolCardPreviewDemoActive: false,
-          newThreadBusy: false,
         }),
       );
 

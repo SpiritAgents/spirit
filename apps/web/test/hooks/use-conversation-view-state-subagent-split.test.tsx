@@ -18,7 +18,6 @@ function createBaseHarness() {
     stop: vi.fn(),
   };
   const runtime = {
-    navigationDoodleVariant: null,
     busyAction: "",
     paneSendBusySessionId: null,
     summary: { canInterrupt: true },
