@@ -79,7 +79,10 @@ test("catalog recovery resumes catch-up for interested clients without renewing 
       suggestion: "Run the tests.",
     }),
   );
-  expect(store.readComposerPredictionSource(sessionId)).toEqual(source);
+  expect(store.readComposerPredictionSource(sessionId)).toEqual({
+    ...source,
+    suggestion: "Run the tests.",
+  });
   published.mockClear();
   await manager.replaceConfig(sessionId, modelRef);
   await vi.waitFor(() =>
@@ -91,10 +94,19 @@ test("catalog recovery resumes catch-up for interested clients without renewing 
     ),
   );
   expect(requests).toBe(2);
-  expect(store.readComposerPredictionSource(sessionId)).toEqual(source);
+  expect(store.readComposerPredictionSource(sessionId)).toEqual({
+    ...source,
+    suggestion: "Run the tests.",
+  });
+  published.mockClear();
   await manager.replaceConfig(sessionId, { providerId: "fixture", name: "next-model" });
-  expect(store.readComposerPredictionSource(sessionId)).toBeUndefined();
-  expect(published).toHaveBeenLastCalledWith(sessionId, null);
+  await vi.waitFor(() =>
+    expect(published).toHaveBeenCalledWith(sessionId, {
+      sourceTurnId: source.sourceTurnId,
+      suggestion: "Run the tests.",
+    }),
+  );
+  expect(requests).toBe(2);
 });
 
 test("prediction metadata failures leave the live turn scheduler usable", async () => {
@@ -118,7 +130,29 @@ test("prediction metadata failures leave the live turn scheduler usable", async 
   expect(manager.getSession(sessionId)?.isBusy).toBe(false);
 });
 
-test("replay checks the setting and clears expired suggestions without resampling", async () => {
+test("archive replacement clears a stored suggestion after a failed read on resume", async () => {
+  const { workspaceRoot, dataDir } = await sessionFixture();
+  const { manager, turn } = turnManager(dataDir);
+  setLlmFetchTransportOverrideForTests(async () => response("Done."));
+  const { sessionId } = await manager.createSession({
+    workspaceRoot,
+    hostKind: "cli",
+    title: "Example",
+  });
+  await turn(sessionId, { text: "Prepare a draft" });
+  await manager.closeSession(sessionId);
+  const store = openSessionStore(dataDir);
+  const source = store.readComposerPredictionSource(sessionId)!;
+  store.setComposerPredictionSource(sessionId, { ...source, suggestion: "Review the draft." });
+  vi.spyOn(store, "readComposerPredictionSource").mockImplementationOnce(() => {
+    throw new Error("Metadata temporarily unavailable");
+  });
+  await manager.resumeSession(sessionId, workspaceRoot, "cli");
+  await manager.replaceFromArchive(sessionId, { messages: [], assistantAux: [], llmHistory: [] });
+  expect(store.readComposerPredictionSource(sessionId)).toBeUndefined();
+});
+
+test("replay checks the setting and keeps resolved suggestions beyond three days", async () => {
   const now = Date.now();
   const clock = vi.spyOn(Date, "now").mockReturnValue(now);
   const publish = vi.fn();
@@ -151,7 +185,7 @@ test("replay checks the setting and clears expired suggestions without resamplin
     clock.mockReturnValue(now + 3 * 86_400_000 + 1);
     service.interest("web", true);
     await tick();
-    expect(publish).toHaveBeenCalledWith(null);
+    expect(publish).toHaveBeenCalledWith({ sourceTurnId: "source", suggestion: "Run the tests." });
     expect(sample).toHaveBeenCalledTimes(1);
   } finally {
     clock.mockRestore();
@@ -217,5 +251,68 @@ test.each(["same-model refresh", "new turn"])(
         sourceTurnId: "source",
         suggestion: "Fresh",
       });
+  },
+);
+
+test.each(["Run the tests.", null])(
+  "a cold session reuses %j without another request, then invalidates on send",
+  async (suggestion) => {
+    const { workspaceRoot, dataDir } = await sessionFixture();
+    const published = vi.fn();
+    const { manager, turn } = turnManager(dataDir, { broadcastComposerPrediction: published });
+    const store = openSessionStore(dataDir);
+    let requests = 0;
+    setLlmFetchTransportOverrideForTests(async (_url, init) => {
+      if (!JSON.parse(String(init?.body)).stream) return jsonSchemaResponse({ title: "Example" });
+      return response(++requests === 2 ? JSON.stringify({ suggestion }) : "Done.");
+    });
+    const { sessionId } = await manager.createSession({
+      workspaceRoot,
+      hostKind: "cli",
+      title: "Example",
+    });
+    await turn(sessionId, { text: "Make the change" });
+    manager.setComposerPredictionInterest(sessionId, "first", true);
+    await vi.waitFor(() =>
+      expect(store.readComposerPredictionSource(sessionId)?.suggestion).toBe(suggestion),
+    );
+    const source = store.readComposerPredictionSource(sessionId)!;
+    await manager.closeSession(sessionId);
+    published.mockClear();
+    await manager.resumeSession(sessionId, workspaceRoot, "cli");
+    manager.setComposerPredictionInterest(sessionId, "second", true);
+    await vi.waitFor(() =>
+      expect(published).toHaveBeenCalledWith(
+        sessionId,
+        suggestion === null ? null : { sourceTurnId: source.sourceTurnId, suggestion },
+      ),
+    );
+    expect(requests).toBe(2);
+    manager.setComposerPredictionInterest(sessionId, "second", false);
+    await turn(sessionId, { text: "Another change" });
+    const next = store.readComposerPredictionSource(sessionId)!;
+    expect(next.sourceTurnId).not.toBe(source.sourceTurnId);
+    expect(next.suggestion).toBeUndefined();
+    expect(requests).toBe(3);
+  },
+);
+
+test.each(["invalid", "failed", "tool", "cancelled"] as const)(
+  "an unsuccessful sample (%s) is not a durable abstention",
+  async (outcome) => {
+    const writeSource = vi.fn();
+    const sample = vi.fn(async () => ({ outcome, suggestion: null }));
+    const service = new ComposerPredictionService({
+      readSource: () => ({ sourceTurnId: "turn", endedAt: Date.now() }),
+      writeSource,
+      ready: () => true,
+      enabled: async () => true,
+      publish: vi.fn(),
+      sample,
+    });
+    service.interest("client", true);
+    await tick();
+    expect(sample).toHaveBeenCalledTimes(1);
+    expect(writeSource).not.toHaveBeenCalled();
   },
 );

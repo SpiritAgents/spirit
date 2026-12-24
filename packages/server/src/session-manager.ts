@@ -909,14 +909,14 @@ export class SessionManager {
       predictions: new ComposerPredictionService({
         readSource: () => this.store.readComposerPredictionSource(sessionId),
         writeSource: (source) => this.store.setComposerPredictionSource(sessionId, source),
-        ready: () =>
+        ready: (needsModel) =>
           !session.closing &&
           !session.pendingConfigChanges &&
           !session.turns.isBusy() &&
           !session.turns.queuedCount() &&
           !session.turns.hasPendingInput() &&
           !session.runtimeResult.runtime.hasPendingBackgroundTaskNotifications() &&
-          !session.runtimeResult.unconfiguredReason &&
+          (!needsModel || !session.runtimeResult.unconfiguredReason) &&
           session.runtimeResult.runtime.history().length > 0,
         enabled: async () => {
           const config = await this.providerRuntime.readConfig();
@@ -3258,12 +3258,6 @@ export class SessionManager {
       });
       this.attachDesktopMcpUiOpener(sessionId, fresh, session.createParams.hostKind);
       this.bindSessionAccess(session, fresh);
-      if (
-        old.transportConfig.instanceId !== fresh.transportConfig.instanceId ||
-        old.transportConfig.model !== fresh.transportConfig.model
-      ) {
-        session.predictions.invalidate();
-      }
       session.runtimeResult = fresh;
       session.info.model = fresh.transportConfig.model;
       if (fresh.transportConfig.instanceId) {

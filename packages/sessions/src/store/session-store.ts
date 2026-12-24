@@ -36,6 +36,13 @@ export type { StoredSessionKind, StoredSessionOrigin } from "@spiritagent/api/st
 
 export type StoredSessionApprovalLevel = "default" | "bypass-approval";
 
+export interface StoredComposerPrediction {
+  sourceTurnId: string;
+  endedAt: number;
+  /** Absent while pending, null for an explicit model abstention. */
+  suggestion?: string | null;
+}
+
 export interface StoredSession {
   id: string;
   kind: StoredSessionKind;
@@ -1093,33 +1100,44 @@ export class SessionStore {
     }
   }
 
-  setComposerPredictionSource(
-    sessionId: string,
-    source: { sourceTurnId: string; endedAt: number } | null,
-  ): void {
+  setComposerPredictionSource(sessionId: string, source: StoredComposerPrediction | null): void {
     if (!source) {
       this.database.run("DELETE FROM composer_prediction_sources WHERE session_id = ?", sessionId);
+      return;
+    }
+    if (source.suggestion !== undefined) {
+      // A late sample must never replace a newer turn or resurrect a rewound one.
+      this.database.run(
+        "UPDATE composer_prediction_sources SET resolved = 1, suggestion = ? WHERE session_id = ? AND source_turn_id = ?",
+        source.suggestion,
+        sessionId,
+        source.sourceTurnId,
+      );
       return;
     }
     this.database.run(
       `INSERT INTO composer_prediction_sources (session_id, source_turn_id, ended_at)
        VALUES (?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET
-       source_turn_id = excluded.source_turn_id, ended_at = excluded.ended_at`,
+       source_turn_id = excluded.source_turn_id, ended_at = excluded.ended_at, resolved = 0, suggestion = NULL`,
       sessionId,
       source.sourceTurnId,
       source.endedAt,
     );
   }
 
-  readComposerPredictionSource(
-    sessionId: string,
-  ): { sourceTurnId: string; endedAt: number } | undefined {
+  readComposerPredictionSource(sessionId: string): StoredComposerPrediction | undefined {
     const row = this.database.get(
-      "SELECT source_turn_id, ended_at FROM composer_prediction_sources WHERE session_id = ?",
+      "SELECT source_turn_id, ended_at, resolved, suggestion FROM composer_prediction_sources WHERE session_id = ?",
       sessionId,
     );
     return row
-      ? { sourceTurnId: String(row.source_turn_id), endedAt: Number(row.ended_at) }
+      ? {
+          sourceTurnId: String(row.source_turn_id),
+          endedAt: Number(row.ended_at),
+          ...(row.resolved === 1
+            ? { suggestion: row.suggestion === null ? null : String(row.suggestion) }
+            : {}),
+        }
       : undefined;
   }
 

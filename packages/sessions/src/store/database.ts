@@ -151,7 +151,9 @@ const MIGRATIONS: readonly string[] = [
   CREATE TABLE composer_prediction_sources (
     session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
     source_turn_id TEXT NOT NULL,
-    ended_at INTEGER NOT NULL
+    ended_at INTEGER NOT NULL,
+    suggestion TEXT,
+    resolved INTEGER NOT NULL DEFAULT 0 CHECK (resolved IN (0, 1) AND (resolved = 1 OR suggestion IS NULL))
   ) STRICT;
   `,
 ];

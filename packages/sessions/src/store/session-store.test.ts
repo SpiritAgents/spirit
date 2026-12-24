@@ -528,6 +528,31 @@ it("lets one runtime hold a session and hands a dead owner's lease over", async 
   (await store.acquireLease(id, { id: "third", pid: 3 }, async () => true)).release();
 });
 
+it("persists suggestions and abstentions across reopen and ignores stale results", async () => {
+  const { store, dataDir } = await fixture();
+  const first = newSession(store),
+    second = newSession(store);
+  const source = { sourceTurnId: "first", endedAt: 100 };
+  store.setComposerPredictionSource(first, source);
+  store.setComposerPredictionSource(second, source);
+  store.setComposerPredictionSource(first, { ...source, suggestion: "Check both paths." });
+  store.setComposerPredictionSource(second, { ...source, suggestion: null });
+  store.close();
+  const reopened = new SessionStore(dataDir);
+  cleanups.push(() => reopened.close());
+  expect(reopened.readComposerPredictionSource(first)).toEqual({
+    ...source,
+    suggestion: "Check both paths.",
+  });
+  expect(reopened.readComposerPredictionSource(second)).toEqual({ ...source, suggestion: null });
+  const next = { sourceTurnId: "second", endedAt: 200 };
+  reopened.setComposerPredictionSource(first, next);
+  reopened.setComposerPredictionSource(first, { ...source, suggestion: "Stale" });
+  expect(reopened.readComposerPredictionSource(first)).toEqual(next);
+  await reopened.deleteSession(second);
+  expect(reopened.readComposerPredictionSource(second)).toBeUndefined();
+});
+
 it("keeps data across reopen and refuses a database from a newer version", async () => {
   const { dataDir, store } = await fixture();
   const id = newSession(store);
