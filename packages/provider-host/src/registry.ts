@@ -16,7 +16,9 @@ import {
   isProviderContractError,
   ProviderContractError,
   resolveEffectiveKnobs,
+  resolveModelOperations,
   validateProviderConfigAgainstSchema,
+  validateModelCapabilityOptions,
   type EffectiveModelKnobs,
   type JsonObject,
   type ModelKnobSelection,
@@ -24,8 +26,10 @@ import {
   type ProviderAssetsAccessor,
   type ProviderCredentialsAccessor,
   type ProviderError,
-  type ProviderImageGenerationRequest,
-  type ProviderImageGenerationResult,
+  isCoreModelCapability,
+  type ProviderModelCapabilityRequest,
+  type ProviderGeneratedMediaItem,
+  type ResolvedModelCapability,
   type ProviderImplementation,
   type ProviderInstance,
   type ProviderInstanceContext,
@@ -34,19 +38,17 @@ import {
   type ProviderJsonSchemaRequest,
   type ProviderJsonSchemaResult,
   type ProviderLogger,
-  type ProviderManifestCapability,
   type ProviderMessage,
   type ProviderStreamEvent,
   type ProviderToolDefinition,
   type ProviderTurnPurpose,
-  type ProviderVideoGenerationRequest,
-  type ProviderVideoGenerationResult,
   type ResolvedModelProfile,
 } from "@spiritagent/provider";
 
 import { decorateProviderBuiltinToolStream } from "./builtin-tool-presentation.js";
 import {
   buildProviderContributionSummary,
+  resolveProviderModelCapability,
   isExplicitEnglishProviderLocale,
   listProviderContributions,
   parseCatalogTtlMs,
@@ -140,6 +142,7 @@ export interface InspectedProviderInstance {
   unavailableReason?: ProviderInstanceUnavailableReason;
   unavailableDetail?: string;
   contribution?: ProviderContributionSummary;
+  modelCapabilities?: ResolvedModelCapability[];
   credentialsConfigured: boolean;
   configErrors: string[];
   models: InspectedProviderModel[];
@@ -156,6 +159,13 @@ export interface LiveProviderInstanceHandle {
   readonly configHash: string;
   readonly installedAtUnixMs: number;
   readonly signal: AbortSignal;
+}
+
+function requireLanguageModel(instanceId: string, profile: ResolvedModelProfile | undefined): void {
+  // Manual chat endpoints can lack a profile. An explicit empty list grants no operations.
+  if (profile && !profile.capabilities.includes("languageModel")) {
+    throw new ProviderCapabilityUnsupportedError(instanceId, "languageModel");
+  }
 }
 
 export interface RegistryStreamChatTurnRequest {
@@ -192,19 +202,13 @@ export interface RegistryGenerateJsonSchemaRequest {
   signal?: AbortSignal;
 }
 
-export interface RegistryGenerateImageRequest extends Omit<
-  ProviderImageGenerationRequest,
-  "signal"
+export interface RegistryModelCapabilityRequest extends Omit<
+  ProviderModelCapabilityRequest,
+  "signal" | "profile"
 > {
   instanceId: string;
-  signal?: AbortSignal;
-}
-
-export interface RegistryGenerateVideoRequest extends Omit<
-  ProviderVideoGenerationRequest,
-  "signal"
-> {
-  instanceId: string;
+  capability: string;
+  ownerExtensionId: string;
   signal?: AbortSignal;
 }
 
@@ -261,8 +265,11 @@ interface RecordedActivationFailure {
 function findMissingDeclaredCapabilities(
   contribution: HostExtensionProviderContribution,
   instance: ProviderInstance,
-): ProviderManifestCapability[] {
-  const missing: ProviderManifestCapability[] = [];
+): string[] {
+  const missing: string[] = [];
+  for (const id of Object.keys(contribution.modelCapabilities ?? {})) {
+    if (typeof instance.modelCapabilities?.[id]?.invoke !== "function") missing.push(id);
+  }
   for (const capability of contribution.capabilities) {
     switch (capability) {
       case "chat":
@@ -270,12 +277,6 @@ function findMissingDeclaredCapabilities(
         break;
       case "jsonSchema":
         if (typeof instance.jsonSchema?.generate !== "function") missing.push(capability);
-        break;
-      case "imageGeneration":
-        if (typeof instance.imageGeneration?.generate !== "function") missing.push(capability);
-        break;
-      case "videoGeneration":
-        if (typeof instance.videoGeneration?.generate !== "function") missing.push(capability);
         break;
       case "catalog":
         if (typeof instance.catalog?.list !== "function") missing.push(capability);
@@ -427,6 +428,7 @@ export class ProviderHostRegistry {
     entry: ProviderInstanceConfigEntry,
     extFromList: HostInstalledExtension | undefined,
     defaultDisplayNames: ReadonlyMap<string, string>,
+    installed: ReadonlyMap<string, HostInstalledExtension>,
   ): Promise<InspectedProviderInstance> {
     const enabled = entry.enabled !== false;
     const resolution = resolveProviderContributionFromExtension(
@@ -480,6 +482,7 @@ export class ProviderHostRegistry {
             ext,
             contribution,
             defaultDisplayNames.get(`${ext.id}\0${contribution.id}`) ?? contribution.displayName,
+            installed,
           )
         : Promise.resolve(undefined),
       this.archive.read(entry.id, fingerprint, configHash),
@@ -508,6 +511,23 @@ export class ProviderHostRegistry {
       ...(describeModel !== undefined ? { describeModel } : {}),
       supportsCatalog,
     });
+
+    const modelCapabilities = contributionSummary?.modelCapabilities;
+    const available = new Set(modelCapabilities?.map(({ id }) => id));
+    for (const model of models) {
+      // Preserve an explicit empty capability list when a pure operation is disabled.
+      // Missing profile metadata, by contrast, supports manual chat endpoints.
+      if (model.profile?.capabilities) {
+        model.profile = {
+          ...model.profile,
+          capabilities: model.profile.capabilities.filter((id) =>
+            isCoreModelCapability(id)
+              ? id !== "languageModel" || contribution?.capabilities.includes("chat")
+              : available.has(id),
+          ),
+        };
+      }
+    }
 
     let catalog: ProviderCatalogStatus | undefined;
     if (supportsCatalog) {
@@ -541,6 +561,7 @@ export class ProviderHostRegistry {
       ...(unavailableReason !== undefined ? { unavailableReason } : {}),
       ...(unavailableDetail !== undefined ? { unavailableDetail } : {}),
       ...(contributionSummary !== undefined ? { contribution: contributionSummary } : {}),
+      ...(modelCapabilities ? { modelCapabilities } : {}),
       credentialsConfigured,
       configErrors,
       models,
@@ -577,7 +598,24 @@ export class ProviderHostRegistry {
       }
     }
 
-    return this.inspectEntry(entry, localizedExt, defaultDisplayNames);
+    const ownerIds = new Set(
+      Object.values(
+        localizedExt?.manifest.contributes?.providers?.find(
+          (provider) => provider.id === entry.provider,
+        )?.modelCapabilities ?? {},
+      ).map(({ extensionId }) => extensionId),
+    );
+    const installed = new Map<string, HostInstalledExtension>();
+    await Promise.all(
+      Array.from(ownerIds, async (id) => {
+        const owner =
+          id === localizedExt?.id
+            ? localizedExt
+            : await this.extensionManager.get(id, locale ? { locale } : undefined);
+        if (owner) installed.set(id, owner);
+      }),
+    );
+    return this.inspectEntry(entry, localizedExt, defaultDisplayNames, installed);
   }
 
   /**
@@ -614,7 +652,12 @@ export class ProviderHostRegistry {
 
     return Promise.all(
       config.providers.map((entry) =>
-        this.inspectEntry(entry, installedById.get(entry.extensionId), defaultDisplayNames),
+        this.inspectEntry(
+          entry,
+          installedById.get(entry.extensionId),
+          defaultDisplayNames,
+          installedById,
+        ),
       ),
     );
   }
@@ -1174,6 +1217,7 @@ export class ProviderHostRegistry {
           ...(request.signal !== undefined ? { signal: request.signal } : {}),
         }));
 
+      requireLanguageModel(request.instanceId, profile);
       const signal = combineSignals(handle.signal, request.signal);
       request.onResolvedModel?.({ profile, knobs });
       const messages = isolateHistoryProviderState(request.messages, request.instanceId);
@@ -1232,6 +1276,7 @@ export class ProviderHostRegistry {
         },
       );
 
+      requireLanguageModel(request.instanceId, profile);
       const signal = combineSignals(handle.signal, request.signal);
       if (signal.aborted) {
         throw new ProviderContractError({
@@ -1267,51 +1312,42 @@ export class ProviderHostRegistry {
     }
   }
 
-  async generateImage(
+  async invokeModelCapability(
     config: ExtensionSpiritConfigCore,
-    request: RegistryGenerateImageRequest,
-  ): Promise<ProviderImageGenerationResult> {
-    const handle = await this.getInstance(config, request.instanceId);
-    if (!handle.instance.imageGeneration) {
-      throw new ProviderCapabilityUnsupportedError(request.instanceId, "imageGeneration");
+    request: RegistryModelCapabilityRequest,
+  ): Promise<ProviderGeneratedMediaItem[]> {
+    const { instanceId, capability, ownerExtensionId, signal: callerSignal, ...input } = request;
+    callerSignal?.throwIfAborted();
+    const handle = await this.getInstance(config, instanceId);
+    const operation = handle.instance.modelCapabilities?.[capability];
+    const binding = handle.contribution.modelCapabilities?.[capability];
+    if (!operation || binding?.extensionId !== ownerExtensionId) {
+      throw new ProviderCapabilityUnsupportedError(instanceId, capability);
     }
     const releaseOperation = this.acquireOperation(handle.instance);
     try {
-      await this.resolveEffectiveModelForExecution(config, handle, request.model, request.signal);
-      const signal = combineSignals(handle.signal, request.signal);
-      const { instanceId: _id, signal: _sig, ...rest } = request;
-      try {
-        return await handle.instance.imageGeneration.generate({ ...rest, signal });
-      } catch (error) {
-        if (isProviderContractError(error)) {
-          throw error;
-        }
-        throw new ProviderContractError(toBoundaryProviderError(error, signal), { cause: error });
+      const signal = combineSignals(handle.signal, callerSignal);
+      const model = await this.resolveEffectiveModelForExecution(
+        config,
+        handle,
+        input.model,
+        signal,
+      );
+      const owner = await this.extensionManager.get(ownerExtensionId);
+      const declared = resolveProviderModelCapability(capability, binding, owner);
+      const definition = declared && resolveModelOperations(model.profile, [declared])[0];
+      if (!definition || !model.profile) {
+        throw new ProviderCapabilityUnsupportedError(instanceId, capability);
       }
-    } finally {
-      releaseOperation();
-    }
-  }
-
-  async generateVideo(
-    config: ExtensionSpiritConfigCore,
-    request: RegistryGenerateVideoRequest,
-  ): Promise<ProviderVideoGenerationResult> {
-    const handle = await this.getInstance(config, request.instanceId);
-    if (!handle.instance.videoGeneration) {
-      throw new ProviderCapabilityUnsupportedError(request.instanceId, "videoGeneration");
-    }
-    const releaseOperation = this.acquireOperation(handle.instance);
-    try {
-      await this.resolveEffectiveModelForExecution(config, handle, request.model, request.signal);
-      const signal = combineSignals(handle.signal, request.signal);
-      const { instanceId: _id, signal: _sig, ...rest } = request;
+      validateModelCapabilityOptions(definition, input.options);
+      if (input.references.length > (definition.referenceImages?.maxItems ?? 0)) {
+        throw new Error(`Too many reference images for ${capability}.`);
+      }
+      signal.throwIfAborted();
       try {
-        return await handle.instance.videoGeneration.generate({ ...rest, signal });
+        return await operation.invoke({ ...input, profile: model.profile, signal });
       } catch (error) {
-        if (isProviderContractError(error)) {
-          throw error;
-        }
+        if (isProviderContractError(error)) throw error;
         throw new ProviderContractError(toBoundaryProviderError(error, signal), { cause: error });
       }
     } finally {

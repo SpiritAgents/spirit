@@ -42,6 +42,8 @@ export interface SpiritMcpToolCardHeadline {
  * authorization, tool identity, expansion, or what the model sees.
  */
 export interface SpiritMcpToolCard {
+  /** Render a native media activity card with host-authorized artifact previews. */
+  artifact?: "image" | "video";
   /** Built-in CRUD action verb. Required unless `headline` is declared. */
   action?: "create" | "edit" | "delete";
   /** Default phase-aware headline (typically English). Takes precedence over `action` when set. */
@@ -73,7 +75,7 @@ const VALID_SESSION_KINDS: ReadonlySet<string> = new Set<SpiritSessionKind>([
   "side-chat",
 ]);
 
-/** Opt extension tools into the initial Code Mode catalog or bind a language model argument. */
+/** Opt extension tools into the initial Code Mode catalog. */
 export const SPIRIT_CODE_MODE_KEY = "spirit/codeMode" as const;
 
 /** Keep execution-only authorization separate from the stable caller identity used at approval. */
@@ -140,6 +142,8 @@ export type SpiritMcpAccessDeclaration =
     }
   | {
       perCall: true;
+      /** Resolve sensitive calls even in bypass mode, so the server can require confirmation. */
+      resolveInBypass?: true;
       paths?: SpiritMcpAccessPathDeclaration[];
     }
   | {
@@ -173,6 +177,8 @@ export type SpiritMcpAccessResolveResult =
     }
   | {
       skip?: false;
+      /** Sensitive operations can require explicit approval regardless of the current level. */
+      requireConfirmation?: true;
       /** Localized primary approval headline shown across Desktop, Web, CLI, ACP, and OS notifications. */
       title: string;
       /** Optional localized secondary detail body shown beneath the title. */

@@ -24,21 +24,75 @@ export function normalizeEffortToken(value: unknown): EffortToken | undefined {
   return EFFORT_TOKEN_SET.has(normalized) ? (normalized as EffortToken) : undefined;
 }
 
-export const MODEL_CAPABILITIES = [
-  "languageModel",
-  "image",
-  "audio",
-  "video",
-  "imageGeneration",
-  "videoGeneration",
-] as const;
+/** The host owns chat and input modalities. Extensions declare additional operations. */
+export const CORE_MODEL_CAPABILITIES = ["languageModel", "image", "audio", "video"] as const;
+export type CoreModelCapability = (typeof CORE_MODEL_CAPABILITIES)[number];
+export type ModelCapability = string;
 
-export type ModelCapability = (typeof MODEL_CAPABILITIES)[number];
+const CORE_CAPABILITIES: ReadonlySet<string> = new Set(CORE_MODEL_CAPABILITIES);
 
-const MODEL_CAPABILITY_SET: ReadonlySet<string> = new Set(MODEL_CAPABILITIES);
+export function isCoreModelCapability(value: string): value is CoreModelCapability {
+  return CORE_CAPABILITIES.has(value);
+}
 
+/** Config and catalog archives can outlive the extension that owns a capability. */
 export function isModelCapability(value: unknown): value is ModelCapability {
-  return typeof value === "string" && MODEL_CAPABILITY_SET.has(value);
+  return (
+    typeof value === "string" &&
+    /^[a-z][a-zA-Z0-9_.-]{0,95}$/u.test(value) &&
+    value !== "constructor" &&
+    value !== "prototype" &&
+    value !== "document"
+  );
+}
+
+/** Intersect adapter declarations with the selected model, including its input modalities. */
+export function resolveModelOperations<T extends { id: string; referenceImages?: unknown }>(
+  profile: { capabilities?: readonly string[] } | undefined,
+  definitions: readonly T[] | undefined,
+): T[] {
+  const ids = profile?.capabilities;
+  if (!ids || !definitions?.length) return [];
+  const operations: T[] = [];
+  for (const id of ids) {
+    const definition = definitions.find((entry) => entry.id === id);
+    if (!definition) continue;
+    if (definition.referenceImages && !ids.includes("image")) {
+      const operation = { ...definition };
+      delete operation.referenceImages;
+      operations.push(operation);
+    } else {
+      operations.push(definition);
+    }
+  }
+  return operations;
+}
+
+/** Generative models with chat support still use a normal conversation by default. */
+export function resolveDirectModelCapability<T extends { id: string }>(
+  profile: { capabilities?: readonly string[] } | undefined,
+  definitions: readonly T[] | undefined,
+): T | undefined {
+  if (profile?.capabilities?.includes("languageModel")) return undefined;
+  return resolveModelOperations(profile, definitions)[0];
+}
+
+/** Conversation pickers accept chat and installed direct operations. Only a manual chat
+ * endpoint can be used without a profile. An explicit empty capability list is authoritative. */
+export function supportsConversationModel(
+  model: { profile?: { capabilities?: readonly string[] } | undefined; isManual?: boolean },
+  provider: {
+    capabilities: readonly string[];
+    modelCapabilities?: readonly { id: string }[] | undefined;
+  },
+): boolean {
+  const chat = provider.capabilities.includes("chat");
+  const ids = model.profile?.capabilities;
+  if (!ids) return chat && model.isManual === true;
+  return (
+    (chat && ids.includes("languageModel")) ||
+    resolveModelOperations(model.profile, provider.modelCapabilities).length > 0
+  );
 }
 
 export type ModelThinkingProfile =

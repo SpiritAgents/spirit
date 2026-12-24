@@ -8,6 +8,7 @@ import {
   assertNoSelfConsumption,
   EXTENSION_DUMP_FILE_NAME,
   isContributionPointId,
+  MARKETPLACE_EXTENSION_NAME_PATTERN,
   normalizeManifestConsumes,
   parseContributionPointDefinitions,
   parseExtensionDumpText,
@@ -24,6 +25,10 @@ import { isSpiritIconName } from "@spiritagent/icons/names";
 import { SPIRIT_DIR_NAME } from "@spiritagent/instructions/storage";
 import {
   CONNECT_FORM_FIELD_KINDS,
+  isModelCapability,
+  isCoreModelCapability,
+  type ModelCapabilityDefinition,
+  type ProviderModelCapabilityBinding,
   PROVIDER_MANIFEST_CAPABILITIES,
   type ConnectFormVisibleWhen,
   type JsonPrimitive,
@@ -292,6 +297,12 @@ async function parseExtensionManifestFields(
   if (requiresExtensionSecretStorage && !requestedCapabilities.includes("secret-storage")) {
     throw new Error("Authorization contributions require the secret-storage capability.");
   }
+  if (
+    contributes?.modelCapabilities?.length &&
+    (!requestedCapabilities.includes("models") || !requestedCapabilities.includes("sessions"))
+  ) {
+    throw new Error("Model capabilities require models and sessions access.");
+  }
   const hasProviderContribution = (contributes?.providers?.length ?? 0) > 0;
   const hasProviderCapability = requestedCapabilities.includes("provider");
   if (hasProviderContribution && !hasProviderCapability) {
@@ -488,6 +499,13 @@ async function optionalContributionSetField(
     value.mcp === undefined
       ? []
       : parseMcpContributionPresentations(value.mcp, `${fieldPrefix}.mcp`, text);
+  const modelCapabilities = parseModelCapabilities(
+    value.modelCapabilities,
+    `${fieldPrefix}.modelCapabilities`,
+    mcp,
+    text,
+    allLocaleTexts,
+  );
   const hooks =
     value.hooks === undefined
       ? []
@@ -520,6 +538,7 @@ async function optionalContributionSetField(
     ...(ui ? { ui } : {}),
     ...(cli ? { cli } : {}),
     ...(providers.length > 0 ? { providers } : {}),
+    ...(modelCapabilities.length ? { modelCapabilities } : {}),
     ...(mcp.length > 0 ? { mcp } : {}),
     ...(hooks.length > 0 ? { hooks } : {}),
     ...(skills.length > 0 ? { skills } : {}),
@@ -771,6 +790,171 @@ function optionalProvidersField(
 
 const PROVIDER_BUILTIN_TOOL_PATH_PATTERN = /^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*$/u;
 
+function parseToolHeadlines(
+  headline: unknown,
+  entryField: string,
+  allLocaleTexts: ExtensionAllLocalesField,
+): LocalizedToolCardHeadlines {
+  if (!isRecord(headline)) {
+    throw new Error(`Extension field ${entryField}.headline must be an object.`);
+  }
+  const defaultByLocale = allLocaleTexts(headline.default, `${entryField}.headline.default`);
+  const runningByLocale =
+    headline.running === undefined
+      ? undefined
+      : allLocaleTexts(headline.running, `${entryField}.headline.running`);
+  const succeededByLocale =
+    headline.succeeded === undefined
+      ? undefined
+      : allLocaleTexts(headline.succeeded, `${entryField}.headline.succeeded`);
+
+  const headlines: LocalizedToolCardHeadlines = {};
+  for (const [loc, defaultText] of Object.entries(defaultByLocale)) {
+    const base = defaultText.trim();
+    if (!base) {
+      throw new Error(
+        `Extension field ${entryField}.headline.default must be non-empty for locale ${loc}.`,
+      );
+    }
+    const running = runningByLocale?.[loc]?.trim();
+    const succeeded = succeededByLocale?.[loc]?.trim();
+    const copy: ToolCardHeadlineCopy = {
+      default: base,
+      ...(running && running !== base ? { running } : {}),
+      ...(succeeded && succeeded !== base ? { succeeded } : {}),
+    };
+    headlines[loc] = copy;
+  }
+
+  return headlines;
+}
+
+function extensionModelCapabilityId(value: unknown, field: string): string {
+  if (!isModelCapability(value) || isCoreModelCapability(value)) {
+    throw new Error(`Invalid extension model capability in ${field}.`);
+  }
+  return value;
+}
+
+function parseModelCapabilities(
+  value: unknown,
+  field: string,
+  servers: readonly { name: string; transport: string }[],
+  text: ExtensionLocalizedField,
+  allLocaleTexts: ExtensionAllLocalesField,
+): ModelCapabilityDefinition[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new Error(`Extension field ${field} must be an array.`);
+  const ids = new Set<string>();
+  const tools = new Set<string>();
+  return value.map((entry, index) => {
+    const path = `${field}[${index}]`;
+    if (!isRecord(entry) || !isRecord(entry.tool)) throw new Error(`Missing ${path}.tool.`);
+    const id = extensionModelCapabilityId(entry.id, `${path}.id`);
+    const server = stringField(entry.tool.server, `${path}.tool.server`);
+    const name = stringField(entry.tool.name, `${path}.tool.name`);
+    if (
+      !servers.some((item) => item.name === server && item.transport === "extension") ||
+      !EXTENSION_SECRET_SLOT_KEY_PATTERN.test(name)
+    ) {
+      throw new Error(`${path}.tool must reference an extension MCP server and tool.`);
+    }
+    const key = `${server}\0${name}`;
+    if (ids.has(id) || tools.has(key))
+      throw new Error(`Duplicate model capability or tool at ${path}.`);
+    ids.add(id);
+    tools.add(key);
+    let referenceImages: ModelCapabilityDefinition["referenceImages"];
+    if (entry.referenceImages !== undefined) {
+      const refs = entry.referenceImages;
+      if (
+        !isRecord(refs) ||
+        typeof refs.argument !== "string" ||
+        !/^[a-z][a-z_0-9]*$/u.test(refs.argument) ||
+        ["prompt", "model", "constructor", "prototype"].includes(refs.argument) ||
+        typeof refs.maxItems !== "number" ||
+        !Number.isSafeInteger(refs.maxItems) ||
+        refs.maxItems < 1
+      ) {
+        throw new Error(`Invalid ${path}.referenceImages.`);
+      }
+      referenceImages = { argument: refs.argument, maxItems: refs.maxItems };
+    }
+    const optionsSchema =
+      entry.optionsSchema === undefined
+        ? undefined
+        : parseProviderConfigSchema(entry.optionsSchema, `${path}.optionsSchema`);
+    for (const reserved of ["prompt", "model", referenceImages?.argument]) {
+      if (reserved && optionsSchema?.properties?.[reserved] !== undefined) {
+        throw new Error(`Reserved model tool argument ${reserved} at ${path}.`);
+      }
+    }
+    return {
+      id,
+      displayName: text(entry.displayName, `${path}.displayName`),
+      description: text(entry.description, `${path}.description`),
+      output: enumField(entry.output, `${path}.output`, ["image", "video"] as const),
+      tool: { server, name },
+      headlines: parseToolHeadlines(entry.headline, path, allLocaleTexts),
+      ...(optionsSchema ? { optionsSchema } : {}),
+      ...(referenceImages ? { referenceImages } : {}),
+    };
+  });
+}
+
+function parseProviderModelCapabilities(
+  value: unknown,
+  field: string,
+): Record<string, ProviderModelCapabilityBinding> | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value))
+    throw new Error(`Extension field ${field} must map capability IDs to bindings.`);
+  const owners: Record<string, ProviderModelCapabilityBinding> = {};
+  for (const [key, raw] of Object.entries(value)) {
+    const id = extensionModelCapabilityId(key, field);
+    const path = `${field}.${key}`;
+    if (!isRecord(raw)) throw new Error(`Invalid model capability binding at ${path}.`);
+    const extensionId = stringField(raw.extensionId, `${path}.extensionId`);
+    // User-added marketplaces use case-sensitive base64url locator IDs.
+    const [sourceId, name, extra] = extensionId.split("/");
+    if (
+      !sourceId ||
+      !/^[A-Za-z0-9_-]+$/u.test(sourceId) ||
+      !name ||
+      !MARKETPLACE_EXTENSION_NAME_PATTERN.test(name) ||
+      extra !== undefined
+    ) {
+      throw new Error(`Invalid owner of ${path}. Expected source/name.`);
+    }
+    if (
+      !Array.isArray(raw.options) ||
+      !raw.options.every(
+        (key) =>
+          typeof key === "string" &&
+          /^[a-z][A-Za-z0-9_]*$/u.test(key) &&
+          !["constructor", "prototype", "model", "prompt"].includes(key),
+      )
+    ) {
+      throw new Error(`${path}.options must be an array of option names.`);
+    }
+    const { maxReferenceImages } = raw;
+    if (
+      maxReferenceImages !== undefined &&
+      (typeof maxReferenceImages !== "number" ||
+        !Number.isSafeInteger(maxReferenceImages) ||
+        maxReferenceImages < 1)
+    ) {
+      throw new Error(`${path}.maxReferenceImages must be a positive integer.`);
+    }
+    owners[id] = {
+      extensionId,
+      options: [...new Set<string>(raw.options)],
+      ...(maxReferenceImages ? { maxReferenceImages } : {}),
+    };
+  }
+  return Object.keys(owners).length ? owners : undefined;
+}
+
 function parseProviderBuiltinTools(
   value: unknown,
   fieldPrefix: string,
@@ -793,40 +977,7 @@ function parseProviderBuiltinTools(
     if (!isRecord(rawEntry)) {
       throw new Error(`Extension field ${entryField} must be an object.`);
     }
-    if (!isRecord(rawEntry.headline)) {
-      throw new Error(`Extension field ${entryField}.headline must be an object.`);
-    }
-    const defaultByLocale = allLocaleTexts(
-      rawEntry.headline.default,
-      `${entryField}.headline.default`,
-    );
-    const runningByLocale =
-      rawEntry.headline.running === undefined
-        ? undefined
-        : allLocaleTexts(rawEntry.headline.running, `${entryField}.headline.running`);
-    const succeededByLocale =
-      rawEntry.headline.succeeded === undefined
-        ? undefined
-        : allLocaleTexts(rawEntry.headline.succeeded, `${entryField}.headline.succeeded`);
-
-    const headlines: LocalizedToolCardHeadlines = {};
-    for (const [loc, defaultText] of Object.entries(defaultByLocale)) {
-      const base = defaultText.trim();
-      if (!base) {
-        throw new Error(
-          `Extension field ${entryField}.headline.default must be non-empty for locale ${loc}.`,
-        );
-      }
-      const running = runningByLocale?.[loc]?.trim();
-      const succeeded = succeededByLocale?.[loc]?.trim();
-      const copy: ToolCardHeadlineCopy = {
-        default: base,
-        ...(running && running !== base ? { running } : {}),
-        ...(succeeded && succeeded !== base ? { succeeded } : {}),
-      };
-      headlines[loc] = copy;
-    }
-
+    const headlines = parseToolHeadlines(rawEntry.headline, entryField, allLocaleTexts);
     let detailArguments: string[] | undefined;
     if (rawEntry.detailArguments !== undefined) {
       if (!Array.isArray(rawEntry.detailArguments)) {
@@ -877,7 +1028,14 @@ function parseProviderContribution(
   }
   const featured = value.featured;
 
-  if (!Array.isArray(value.capabilities) || value.capabilities.length === 0) {
+  const modelCapabilities = parseProviderModelCapabilities(
+    value.modelCapabilities,
+    `${field}.modelCapabilities`,
+  );
+  if (
+    !Array.isArray(value.capabilities) ||
+    (!modelCapabilities && value.capabilities.length === 0)
+  ) {
     throw new Error(`Extension field ${field}.capabilities must be a non-empty array.`);
   }
   const capabilities: ProviderManifestCapability[] = [];
@@ -929,6 +1087,7 @@ function parseProviderContribution(
     icon,
     ...(featured !== undefined ? { featured } : {}),
     capabilities,
+    ...(modelCapabilities ? { modelCapabilities } : {}),
     models,
     credentialSlots,
     ...(configSchema ? { configSchema } : {}),
@@ -1124,6 +1283,9 @@ function parseProviderConfigSchemaProperty(
   }
   return {
     type,
+    ...(value.description !== undefined
+      ? { description: stringField(value.description, `${field}.description`) }
+      : {}),
     ...(enumValues !== undefined ? { enum: enumValues } : {}),
     ...(defaultValue !== undefined ? { default: defaultValue } : {}),
     ...(minLength !== undefined ? { minLength } : {}),

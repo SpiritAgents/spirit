@@ -1,4 +1,5 @@
-import type { AuthorizationStep } from "./connect-form.js";
+import type { LocalizedToolCardHeadlines } from "./tool-card.js";
+import type { AuthorizationStep, ProviderConfigSchema } from "./connect-form.js";
 import type { EffectiveModelKnobs, ModelProfile, ResolvedModelProfile } from "./profile.js";
 import type {
   JsonObject,
@@ -14,8 +15,9 @@ import type {
   ProviderUsage,
 } from "./types.js";
 
-/** Composer predictions inherit agent settings but must never expose provider-executed tools. */
-export type ProviderTurnPurpose = "agent" | "utility" | "composer-prediction";
+/** Read-only forks inherit agent settings but must never expose provider-executed tools. */
+export type ProviderForkPurpose = "composer-prediction" | "session-title" | "worktree-naming";
+export type ProviderTurnPurpose = "agent" | "utility" | "dream-collector" | ProviderForkPurpose;
 
 export interface ProviderTurnRequest {
   purpose: ProviderTurnPurpose;
@@ -81,20 +83,33 @@ export interface ProviderJsonSchemaResult {
   usage?: ProviderUsage;
 }
 
-/** Structured output capability facet used for titles, worktree names, and approval review. */
+/** Structured output for independent requests with a provider-enforced JSON schema. */
 export interface ProviderJsonSchemaCapability {
   generate(request: ProviderJsonSchemaRequest): Promise<ProviderJsonSchemaResult>;
 }
 
-export interface ProviderImageGenerationRequest {
-  model: string;
-  prompt: string;
-  size?: string;
-  aspectRatio?: string;
-  count?: number;
-  outputFormat?: string;
-  referenceImages?: ProviderAssetRef[];
-  signal: AbortSignal;
+/** The owner supplies the shared model vocabulary and presentation for its operation. */
+export interface ModelCapabilityDefinition {
+  id: string;
+  displayName: string;
+  description: string;
+  tool: { server: string; name: string };
+  output: "image" | "video";
+  optionsSchema?: ProviderConfigSchema;
+  headlines: LocalizedToolCardHeadlines;
+  referenceImages?: { argument: string; maxItems: number };
+}
+
+/** Declare the subset of an operation implemented by a provider adapter. */
+export interface ProviderModelCapabilityBinding {
+  extensionId: string;
+  options: string[];
+  maxReferenceImages?: number;
+}
+
+/** A provider opts into the exact owner of an operation. The host resolves enabled owners only. */
+export interface ResolvedModelCapability extends ModelCapabilityDefinition {
+  extensionId: string;
 }
 
 export interface ProviderGeneratedMediaItem {
@@ -102,30 +117,18 @@ export interface ProviderGeneratedMediaItem {
   revisedPrompt?: string;
 }
 
-export interface ProviderImageGenerationResult {
-  images: ProviderGeneratedMediaItem[];
-}
-
-export interface ProviderImageGenerationCapability {
-  generate(request: ProviderImageGenerationRequest): Promise<ProviderImageGenerationResult>;
-}
-
-export interface ProviderVideoGenerationRequest {
+/** The owning extension validates options and adapts this invocation to its typed provider API. */
+export interface ProviderModelCapabilityRequest {
   model: string;
+  profile?: ResolvedModelProfile;
   prompt: string;
-  durationSeconds?: number;
-  aspectRatio?: string;
-  resolution?: string;
-  referenceImages?: ProviderAssetRef[];
+  options: JsonObject;
+  references: ProviderAssetRef[];
   signal: AbortSignal;
 }
 
-export interface ProviderVideoGenerationResult {
-  videos: ProviderGeneratedMediaItem[];
-}
-
-export interface ProviderVideoGenerationCapability {
-  generate(request: ProviderVideoGenerationRequest): Promise<ProviderVideoGenerationResult>;
+export interface ProviderModelCapability {
+  invoke(request: ProviderModelCapabilityRequest): Promise<ProviderGeneratedMediaItem[]>;
 }
 
 /** Model catalog capability facet (stateless; caching/dedup/TTL live in host). */
@@ -185,8 +188,7 @@ export interface ProviderAuthorizationContext {
 export interface ProviderInstance {
   chat?: ProviderChatCapability;
   jsonSchema?: ProviderJsonSchemaCapability;
-  imageGeneration?: ProviderImageGenerationCapability;
-  videoGeneration?: ProviderVideoGenerationCapability;
+  modelCapabilities?: Record<string, ProviderModelCapability>;
   catalog?: ProviderCatalogCapability;
   describeModel?(name: string): ModelProfile | undefined;
   testConnection?(signal: AbortSignal): Promise<void>;

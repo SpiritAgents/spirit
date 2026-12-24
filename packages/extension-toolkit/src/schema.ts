@@ -579,6 +579,14 @@ function assertDeclarationConsistency(
   }
   const hasUiContribution = contributes?.["ui"] !== undefined;
   const hasCliContribution = contributes?.["cli"] !== undefined;
+  if (
+    contributes?.["modelCapabilities"] !== undefined &&
+    (!capabilities.has("models") || !capabilities.has("sessions") || !capabilities.has("mcp"))
+  ) {
+    throw new Error(
+      `${fieldName}.contributes.modelCapabilities requires models, sessions and mcp access.`,
+    );
+  }
   const hasProviderContribution = contributes?.["providers"] !== undefined;
   if (hasUiContribution !== capabilities.has("ui")) {
     throw new Error(
@@ -1058,6 +1066,20 @@ function assertManifestPresentationFields(value: unknown, fieldName: string): vo
         );
       }
     }
+    forEachRecord(
+      contributes.modelCapabilities,
+      `${fieldName}.contributes.modelCapabilities`,
+      (entry, field) => {
+        parseLocalizableText(entry.displayName, `${field}.displayName`);
+        parseLocalizableText(entry.description, `${field}.description`);
+        if (isRecord(entry.headline)) {
+          for (const phase of ["default", "running", "succeeded"]) {
+            if (entry.headline[phase] !== undefined)
+              parseLocalizableText(entry.headline[phase], `${field}.headline.${phase}`);
+          }
+        }
+      },
+    );
     forEachRecord(contributes.providers, `${fieldName}.contributes.providers`, (entry, field) => {
       parseLocalizableText(entry.displayName, `${field}.displayName`);
       if (isRecord(entry.connectForm)) {

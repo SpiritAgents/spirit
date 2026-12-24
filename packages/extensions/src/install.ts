@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import { existsSync, watch, type Dirent, type FSWatcher } from "node:fs";
-import { access, cp, mkdir, mkdtemp, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -46,6 +46,8 @@ const MAX_CONCURRENT_MANIFEST_READS = 16;
 const MAX_WATCHED_EXTENSION_DIRS = 32;
 /** Safety TTL when an OS watcher is active; mutations and watcher events invalidate immediately. */
 const WATCHED_CACHE_TTL_MS = 30_000;
+/** Recursive watchers may miss in-place edits without reporting an error. */
+const DUMP_CHECK_INTERVAL_MS = 1_000;
 /** Short fallback TTL if OS-native fs.watch is unavailable on the host filesystem. */
 const UNWATCHED_CACHE_TTL_MS = 2_000;
 
@@ -53,6 +55,9 @@ interface ExtensionManifestIndexCacheEntry {
   headerKey: string;
   extensions: readonly HostInstalledExtension[];
   byId: ReadonlyMap<string, HostInstalledExtension>;
+  dumpSignatures: Array<{ path: string; sig: string }>;
+  checkedAtMs: number;
+  checking?: Promise<boolean>;
   cachedAtMs: number;
 }
 
@@ -151,7 +156,9 @@ function ensureDirectoryWatcher(normalizedDir: string, dirIno: number | undefine
     entry = { watcher, dirIno };
     watcher.on("error", () => {
       if (dirWatchers.get(normalizedDir) === entry) {
-        invalidateBucketsForDirectory(normalizedDir, true);
+        // Registration can also fail asynchronously. Keep in-flight scans usable under
+        // the same short TTL as a synchronous watch failure.
+        closeDirectoryWatcher(normalizedDir);
       }
     });
     watcher.on("close", () => {
@@ -203,15 +210,16 @@ export function findInstalledExtensionById(
 
 async function readPathSignature(
   filePath: string,
-): Promise<{ sig: string; ino: number | undefined }> {
+): Promise<{ sig: string; ino: number | undefined; missing?: boolean }> {
   try {
     const info = await stat(filePath);
     return {
       sig: `${info.ino}:${info.mtimeMs}:${info.ctimeMs}:${info.size}:${info.mode}`,
       ino: info.ino,
     };
-  } catch {
-    return { sig: "-1", ino: undefined };
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return { sig: "-1", ino: undefined, missing: code === "ENOENT" || code === "ENOTDIR" };
   }
 }
 
@@ -225,7 +233,7 @@ async function readExtensionHeaderSignature(
   ]);
   return {
     headerKey: `${registry.sig}\0${state.sig}\0${dir.sig}`,
-    dirMissing: dir.sig === "-1",
+    dirMissing: dir.missing === true,
     dirIno: dir.ino,
   };
 }
@@ -337,7 +345,23 @@ export async function listInstalledExtensions(
     const hasMatchingWatcher = watcherEntry !== undefined && watcherEntry.dirIno === dirIno;
     const ttl = hasMatchingWatcher ? WATCHED_CACHE_TTL_MS : UNWATCHED_CACHE_TTL_MS;
     if (now - cached.cachedAtMs < ttl) {
-      return cached.extensions;
+      if (now - cached.checkedAtMs < DUMP_CHECK_INTERVAL_MS) return cached.extensions;
+      cached.checking ??= mapWithConcurrency(
+        cached.dumpSignatures,
+        MAX_CONCURRENT_MANIFEST_READS,
+        async (dump) => (await readPathSignature(dump.path)).sig === dump.sig,
+      ).then((matches) => matches.every(Boolean));
+      const unchanged = await cached.checking;
+      // A watcher event or another caller may have invalidated all locales while checking.
+      if (extensionManifestIndexCache.get(bucketKey) !== cached) {
+        return listInstalledExtensions(context);
+      }
+      if (unchanged) {
+        delete cached.checking;
+        cached.checkedAtMs = now;
+        return cached.extensions;
+      }
+      invalidateBucketsForDirectory(normalizedDir, false);
     }
   }
 
@@ -398,6 +422,7 @@ export async function listInstalledExtensions(
     );
 
     const candidates = candidatesBySource.flat();
+    const dumpSignatures: ExtensionManifestIndexCacheEntry["dumpSignatures"] = [];
 
     interface CandidateLoadOutcome {
       extension: HostInstalledExtension;
@@ -408,14 +433,9 @@ export async function listInstalledExtensions(
       candidates,
       MAX_CONCURRENT_MANIFEST_READS,
       async (candidate): Promise<CandidateLoadOutcome | undefined> => {
-        try {
-          await access(candidate.dumpPath);
-        } catch (error) {
-          const code = (error as NodeJS.ErrnoException).code;
-          if (code === "ENOENT" || code === "ENOTDIR") {
-            return undefined;
-          }
-        }
+        const dump = await readPathSignature(candidate.dumpPath);
+        dumpSignatures.push({ path: candidate.dumpPath, sig: dump.sig });
+        if (dump.missing) return undefined;
 
         try {
           const manifest = await readInstalledExtensionDump(
@@ -523,11 +543,14 @@ export async function listInstalledExtensions(
       globalInvalidationCounter === scanGlobalGen &&
       getDirectoryGeneration(normalizedDir) === scanDirGen
     ) {
+      const cachedAtMs = Date.now();
       extensionManifestIndexCache.set(bucketKey, {
         headerKey,
         extensions: frozen,
         byId,
-        cachedAtMs: Date.now(),
+        dumpSignatures,
+        checkedAtMs: cachedAtMs,
+        cachedAtMs,
       });
     }
     return frozen;

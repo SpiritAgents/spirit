@@ -295,8 +295,21 @@ test("daemon capabilities are enforced on activation and MCP hosts, and expire o
   const manager = createHostExtensionManager({ spiritDataDir });
   const signals: AbortSignal[] = [];
   let holds = 0;
+  const catalog = [
+    {
+      id: "local::primary",
+      ref: { providerId: "local", name: "primary" },
+      providerDisplayName: "Local",
+      preferences: {},
+      profile: undefined,
+    },
+  ];
   const proxy = {
-    models: { getDefault: async () => ({ modelRef: { providerId: "local", name: "primary" } }) },
+    models: {
+      invoke: async () => assert.fail("An unprivileged extension reached a provider."),
+      list: async () => catalog,
+      getSessionModel: async () => ({ modelRef: catalog[0]!.ref }),
+    },
     storage: { getDataDirectory: () => spiritDataDir },
     notifications: { show: async () => true },
     background: {
@@ -338,13 +351,19 @@ test("daemon capabilities are enforced on activation and MCP hosts, and expire o
   }
   try {
     for (const host of (await connect("restricted", [])).hosts) {
-      await assert.rejects(host.models.getDefault("primary"), /"models" capability/);
+      await assert.rejects(host.models.invoke("session", "call"), /"models" capability/);
+      await assert.rejects(host.models.getSessionModel("session"), /"models" capability/);
+      await assert.rejects(host.models.list(), /"models" capability/);
       assert.throws(() => host.storage.getDataDirectory(), /"storage" capability/);
       await assert.rejects(host.notifications.show(message), /"notifications" capability/);
       await assert.rejects(host.background.start(request), /"background-sessions" capability/);
       assert.throws(() => host.background.keepAlive(), /"background-sessions" capability/);
     }
     assert.equal(signals.length, 0);
+    for (const host of (await connect("session-reader", ["models", "sessions"])).hosts) {
+      await assert.rejects(host.models.invoke("session", "call"), /contribute a model capability/);
+      assert.deepEqual((await host.models.getSessionModel("session"))?.modelRef, request.modelRef);
+    }
     const allowed = await connect("worker", [
       "models",
       "storage",
@@ -352,7 +371,10 @@ test("daemon capabilities are enforced on activation and MCP hosts, and expire o
       "notifications",
     ]);
     for (const host of allowed.hosts) {
-      assert.deepEqual((await host.models.getDefault("secondary"))?.modelRef, request.modelRef);
+      await assert.rejects(host.models.invoke("session", "call"), /"sessions" capability/);
+      await assert.rejects(host.models.getSessionModel("session"), /"sessions" capability/);
+      await assert.rejects(host.models.list("session"), /"sessions" capability/);
+      assert.deepEqual(await host.models.list(), catalog);
       assert.equal(host.storage.getDataDirectory(), spiritDataDir);
       assert.equal(await host.notifications.show(message), true);
       await assert.rejects(
@@ -379,6 +401,8 @@ test("daemon capabilities are enforced on activation and MCP hosts, and expire o
     assert.equal(holds, 0);
     assert.ok(signals.every((signal) => signal.aborted));
     for (const host of allowed.hosts) {
+      await assert.rejects(host.models.invoke("session", "call"), { name: "AbortError" });
+      await assert.rejects(host.models.list(), { name: "AbortError" });
       await assert.rejects(host.background.start(request), { name: "AbortError" });
       assert.throws(() => host.background.keepAlive(), { name: "AbortError" });
       await assert.rejects(host.notifications.show(message), { name: "AbortError" });

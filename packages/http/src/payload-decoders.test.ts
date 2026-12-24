@@ -160,7 +160,10 @@ describe("domain payload decoders", () => {
     const unassigned = { activeModel: { providerId: "", name: "" }, uiLocale: "en-US" };
     expect(decodeUpdateConfigRequest(unassigned)).toEqual(unassigned);
 
-    expectBadRequest(() => decodeUpdateConfigRequest({}), /activeModel/);
+    expect(decodeUpdateConfigRequest({ composerPredictions: false })).toStrictEqual({
+      composerPredictions: false,
+    });
+    expectBadRequest(() => decodeUpdateConfigRequest({ activeModel: null }), /activeModel/);
     expectBadRequest(
       () =>
         decodeUpdateConfigRequest({
@@ -328,7 +331,11 @@ describe("domain payload decoders", () => {
       /contextLength/,
     );
     expectBadRequest(
-      () => decodeProviderManualModelEntry({ name: "m", profile: { capabilities: ["telepathy"] } }),
+      () =>
+        decodeProviderManualModelEntry({
+          name: "m",
+          profile: { capabilities: ["invalid capability"] },
+        }),
       /capabilities/,
     );
     expectBadRequest(

@@ -50,6 +50,14 @@ export interface HostExtensionMcpServerOwnership {
   viewIds: string[];
   /** True only for in-process `extension`-transport MCP servers whose owning extension declared `"sessions"`. */
   sessionContext?: boolean;
+  /** Presentation is bound to the winning in-process server, never to a tool name alone. */
+  modelTools?: Record<
+    string,
+    {
+      artifact: "image" | "video";
+      headlines: import("@spiritagent/provider").LocalizedToolCardHeadlines;
+    }
+  >;
 }
 
 export interface HostExtensionInstructionContributions {
@@ -196,6 +204,18 @@ export async function collectEnabledExtensionInstructionContributions(
           const sessionContext =
             candidate.server.transport.type === "extension" &&
             candidate.extension.manifest.requestedCapabilities?.includes("sessions") === true;
+          const operations = candidate.extension.manifest.contributes?.modelCapabilities?.filter(
+            ({ tool }) => tool.server === name,
+          );
+          const modelTools =
+            operations?.length && sessionContext
+              ? Object.fromEntries(
+                  operations.map(({ tool, output, headlines }) => [
+                    tool.name,
+                    { artifact: output, headlines },
+                  ]),
+                )
+              : undefined;
           winner = {
             extensionId: candidate.extension.id,
             server: resolvedServer,
@@ -205,6 +225,7 @@ export async function collectEnabledExtensionInstructionContributions(
                 (view) => view.id,
               ),
               ...(sessionContext ? { sessionContext: true } : {}),
+              ...(modelTools ? { modelTools } : {}),
             },
           };
         } catch (error) {

@@ -1,15 +1,45 @@
 import type { ModelRef } from "@spiritagent/config";
+import {
+  CORE_MODEL_CAPABILITIES,
+  supportsConversationModel,
+  type CoreModelCapability,
+  type ResolvedModelCapability,
+} from "@spiritagent/provider";
 
 import type {
+  ProviderContributionSummaryDto,
   ProviderInspectedInstanceDto,
+  ProviderInspectedModelDto,
   ProviderUnavailableReasonDto,
 } from "./provider-types.js";
 
+export { resolveDirectModelCapability, supportsConversationModel } from "@spiritagent/provider";
+export type { CoreModelCapability, ResolvedModelCapability };
+
+/** Present the same provider-specific manual model choices in every setup client. */
+export function manualModelCapabilityChoices(
+  contribution: Pick<ProviderContributionSummaryDto, "capabilities" | "modelCapabilities">,
+): Array<{ id: CoreModelCapability } | ResolvedModelCapability> {
+  return [
+    ...CORE_MODEL_CAPABILITIES.filter(
+      (id) => id !== "languageModel" || contribution.capabilities.includes("chat"),
+    ).map((id) => ({ id })),
+    ...(contribution.modelCapabilities ?? []),
+  ];
+}
+
 export type ProviderModelReadinessInput = Pick<
   ProviderInspectedInstanceDto,
-  "id" | "enabled" | "status" | "credentialsConfigured" | "unavailableReason" | "unavailableDetail"
+  | "id"
+  | "enabled"
+  | "status"
+  | "credentialsConfigured"
+  | "unavailableReason"
+  | "unavailableDetail"
+  | "modelCapabilities"
 > & {
-  models: ReadonlyArray<{ name: string }>;
+  contribution?: Pick<ProviderContributionSummaryDto, "capabilities">;
+  models: ReadonlyArray<Pick<ProviderInspectedModelDto, "name" | "isManual" | "profile">>;
 };
 
 export type ProviderModelReadinessResult =
@@ -24,6 +54,7 @@ export type ProviderModelReadinessResult =
         | "empty-model-ref"
         | "instance-missing"
         | "model-missing"
+        | "model-unsupported"
         | "instance-disabled"
         | "instance-unavailable"
         | "credentials-missing";
@@ -48,7 +79,8 @@ export function evaluateProviderModelReadiness(
   if (!instance) {
     return { ready: false, reason: "instance-missing" };
   }
-  if (!instance.models.some((model) => model.name === modelName)) {
+  const model = instance.models.find((entry) => entry.name === modelName);
+  if (!model) {
     return { ready: false, reason: "model-missing" };
   }
   if (!instance.enabled) {
@@ -75,6 +107,14 @@ export function evaluateProviderModelReadiness(
   }
   if (instance.credentialsConfigured !== true) {
     return { ready: false, reason: "credentials-missing" };
+  }
+  if (
+    !supportsConversationModel(model, {
+      capabilities: instance.contribution?.capabilities ?? [],
+      modelCapabilities: instance.modelCapabilities,
+    })
+  ) {
+    return { ready: false, reason: "model-unsupported" };
   }
 
   return { ready: true, instanceId: instance.id, modelName };

@@ -14,6 +14,8 @@ import type {
   ConnectFormFieldKind,
   ConnectFormVisibleWhen,
   JsonPrimitive,
+  ModelCapabilityDefinition,
+  ProviderModelCapabilityBinding,
   ProviderBuiltinToolDeclaration,
   ProviderConfigSchema,
   ProviderCredentialSlotDeclaration,
@@ -137,6 +139,8 @@ export interface HostExtensionProviderContribution {
   icon: { type: "file"; path: string; monochrome?: boolean };
   featured?: boolean;
   capabilities: ProviderManifestCapability[];
+  /** Maps each operation to its exact extension owner. */
+  modelCapabilities?: Record<string, ProviderModelCapabilityBinding>;
   models: { catalog: boolean; manual: boolean };
   credentialSlots: ProviderCredentialSlotDeclaration[];
   configSchema?: ProviderConfigSchema;
@@ -199,6 +203,7 @@ export interface HostExtensionContributionSet {
   ui?: HostExtensionUiContributionSet;
   cli?: HostExtensionCliContributionSet;
   providers?: HostExtensionProviderContribution[];
+  modelCapabilities?: ModelCapabilityDefinition[];
   /** Declared agent MCP contribution; files live at the package-root mcp.json. */
   mcp?: Array<{
     name: string;

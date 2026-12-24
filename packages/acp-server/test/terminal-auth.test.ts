@@ -30,6 +30,19 @@ function makeInstance(
     enabled: true,
     status: "ready",
     credentialsConfigured: true,
+    contribution: {
+      extensionId: "built-in/synth",
+      providerId: "synth",
+      displayName: "Synth",
+      defaultDisplayName: "Synth",
+      iconMonochrome: false,
+      featured: false,
+      capabilities: ["chat", "catalog"],
+      models: { catalog: true, manual: false },
+      credentialSlots: [],
+      connectForm: { fields: [] },
+      catalogTtlMs: 60_000,
+    },
     configErrors: [],
     catalog: { state: "ready", refreshing: false },
     models: [],
@@ -44,7 +57,7 @@ test("preflight allows catalog hydration only for ready credentialed instances",
     name: "cat-1",
     inCatalog: true,
     isManual: false,
-    profile: undefined,
+    profile: { name: "cat-1", source: "catalog" as const, capabilities: ["languageModel"] },
     profileSource: "catalog" as const,
   };
   const check = (overrides: Partial<ProviderInspectedInstanceDto>, activeName = "cat-1"): boolean =>
@@ -64,6 +77,27 @@ test("preflight allows catalog hydration only for ready credentialed instances",
   );
   assert.equal(check({ models: [catalogModel] }, "retired-model"), false);
   assert.equal(check({ catalog: { state: "empty", refreshing: false } }), false);
+
+  const unsupported = {
+    ...catalogModel,
+    name: "disabled",
+    profile: { ...catalogModel.profile, name: "disabled", capabilities: [] },
+  };
+  const loading = { state: "loading", refreshing: true } as const;
+  assert.equal(check({ models: [unsupported], catalog: loading }, unsupported.name), false);
+  assert.equal(check({ models: [unsupported], catalog: loading }, "unknown"), true);
+  assert.equal(
+    isProviderInstancesResponseReady({
+      instances: [makeInstance({ models: [unsupported], catalog: loading })],
+    }),
+    false,
+  );
+  assert.equal(
+    isProviderInstancesResponseReady({
+      instances: [makeInstance({ models: [unsupported, catalogModel] })],
+    }),
+    true,
+  );
 });
 
 test("logout allows authenticate to restore session creation via Spirit Server daemon", async () => {

@@ -14,6 +14,7 @@ import {
   mergeModelProfileOverride,
   ModelKnobValidationError,
   resolveEffectiveKnobs,
+  supportsConversationModel,
   type KnobValidationField,
   type ModelProfile,
   type ModelProfileOverride,
@@ -537,7 +538,7 @@ function buildEffectiveProviderModel(params: {
 
 /**
  * Single canonical effective model resolver shared by static inspection, runtime execution,
- * model listing, default role resolution, and subagent candidate discovery:
+ * model listing, default model resolution, and tool catalog discovery:
  *
  * `Effective Models = Valid Catalog Models + Explicit Manual Models + User Preference Overlay`
  *
@@ -608,63 +609,16 @@ export function resolveEffectiveProviderModel(
   });
 }
 
-/**
- * Picks the initial default language model for a newly connected provider when `activeModel` is
- * unset: prefers the first effective model declaring `"languageModel"`, then the first unknown
- * (manual) model, falling back to the first effective model.
- */
+/** Prefer a declared language model, then a manual chat endpoint, then a direct operation. */
 export function pickDefaultActiveModelName(
-  models: readonly Pick<EffectiveProviderModel, "name" | "profile">[],
+  models: readonly Pick<EffectiveProviderModel, "name" | "profile" | "isManual">[],
+  provider: { capabilities: readonly string[]; modelCapabilities?: readonly { id: string }[] },
 ): string | undefined {
-  const languageModel = models.find((model) =>
-    model.profile?.capabilities.includes("languageModel"),
-  );
-  if (languageModel) {
-    return languageModel.name;
+  if (provider.capabilities.includes("chat")) {
+    const language = models.find((model) => model.profile?.capabilities.includes("languageModel"));
+    if (language) return language.name;
+    const manual = models.find((model) => model.isManual && !model.profile);
+    if (manual) return manual.name;
   }
-  const unknownCapability = models.find((model) => model.profile === undefined);
-  if (unknownCapability) {
-    return unknownCapability.name;
-  }
-  return models[0]?.name;
-}
-
-export interface InspectedSubagentModelInput {
-  name: string;
-  profile: Pick<ResolvedModelProfile, "capabilities"> | undefined;
-}
-
-export interface InspectedSubagentInstanceInput {
-  id: string;
-  enabled?: boolean;
-  status?: "ready" | "unavailable";
-  credentialsConfigured?: boolean;
-  models: readonly InspectedSubagentModelInput[];
-}
-
-/**
- * Pure filter over already-inspected provider instances (`registry.inspectInstances`):
- * returns sorted `instanceId::modelName` selectors ONLY for enabled, ready, credentialed
- * instances whose inspected `models[].profile` is known (never `undefined`) AND includes
- * `"languageModel"`.
- */
-export function listResolvedLanguageModelSelectors(
-  instances: readonly InspectedSubagentInstanceInput[],
-): string[] {
-  const selectors = new Set<string>();
-  for (const instance of instances) {
-    if (
-      instance.enabled === false ||
-      instance.status === "unavailable" ||
-      instance.credentialsConfigured === false
-    ) {
-      continue;
-    }
-    for (const model of instance.models) {
-      if (model.profile && model.profile.capabilities.includes("languageModel")) {
-        selectors.add(`${instance.id}::${model.name}`);
-      }
-    }
-  }
-  return [...selectors].sort();
+  return models.find((model) => supportsConversationModel(model, provider))?.name;
 }

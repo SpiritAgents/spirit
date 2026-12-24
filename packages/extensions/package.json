@@ -49,6 +49,7 @@
     "@spiritagent/hugging-face": "workspace:*",
     "@spiritagent/i18n": "workspace:*",
     "@spiritagent/icons": "workspace:*",
+    "@spiritagent/image-generate": "workspace:*",
     "@spiritagent/instructions": "workspace:*",
     "@spiritagent/linear": "workspace:*",
     "@spiritagent/notion": "workspace:*",
@@ -93,6 +94,7 @@
     "@spiritagent/provider-z-ai": "workspace:*",
     "@spiritagent/provider-zhipu-ai": "workspace:*",
     "@spiritagent/vercel": "workspace:*",
+    "@spiritagent/video-generate": "workspace:*",
     "@types/node": "26.6.6",
     "typescript": "7.0.2",
     "vitest": "^5.1.0"

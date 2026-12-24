@@ -1,12 +1,6 @@
 import type { JsonObject, JsonPrimitive, JsonValue } from "./types.js";
 
-export const PROVIDER_MANIFEST_CAPABILITIES = [
-  "chat",
-  "jsonSchema",
-  "imageGeneration",
-  "videoGeneration",
-  "catalog",
-] as const;
+export const PROVIDER_MANIFEST_CAPABILITIES = ["chat", "jsonSchema", "catalog"] as const;
 
 export type ProviderManifestCapability = (typeof PROVIDER_MANIFEST_CAPABILITIES)[number];
 
@@ -71,6 +65,7 @@ export interface ProviderCredentialSlotDeclaration {
 
 /** Static JSON-Schema subset for validating instance `config` without activating the extension. */
 export interface ProviderConfigSchemaProperty {
+  description?: string;
   type: "string" | "boolean" | "number" | "integer" | "object" | "array";
   enum?: readonly JsonPrimitive[];
   default?: JsonValue;
@@ -245,6 +240,18 @@ export function isConnectFormFieldVisible(
   return true;
 }
 
+/** Validate extension options before updating a thread or contacting the selected provider. */
+export function validateModelCapabilityOptions(
+  capability: { id: string; optionsSchema?: ProviderConfigSchema },
+  options: JsonObject,
+): void {
+  const errors = validateProviderConfigAgainstSchema(
+    capability.optionsSchema ?? { type: "object", additionalProperties: false },
+    options,
+  );
+  if (errors.length) throw new Error(`Invalid options for ${capability.id}. ${errors.join(" ")}`);
+}
+
 /** Validates an opaque instance `config` object against a static `ProviderConfigSchema`. */
 export function validateProviderConfigAgainstSchema(
   schema: ProviderConfigSchema | undefined,
@@ -268,7 +275,7 @@ export function validateProviderConfigAgainstSchema(
     if (value === undefined) {
       continue;
     }
-    const prop = properties[key];
+    const prop = Object.hasOwn(properties, key) ? properties[key] : undefined;
     if (!prop) {
       if (schema.additionalProperties === false) {
         errors.push(`Unknown config field "${key}".`);
