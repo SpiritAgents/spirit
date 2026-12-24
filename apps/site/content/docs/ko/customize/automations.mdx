@@ -5,7 +5,7 @@ description: 예약 작업(매시간, 매일, 매주)과 GitHub 활동 같은 �
 
 기본 제공 **자동화** 확장 기능(`built-in/automation`)은 일정이나 이벤트에 따라 작업 공간에서 에이전트 작업을 실행합니다. 공유 데몬이 실행되는 동안에는 관리 페이지를 닫아도 매분 일정과 새 이벤트를 확인합니다.
 
-Desktop, Web Host, CLI, ACP에서 에이전트에게 현재 작업 공간의 자동화를 만들어 달라고 요청할 수 있습니다. `tools.automation.create_automation` 도구는 설정된 [보조 언어 모델](../config.mdx)을 사용합니다.
+Desktop, Web Host, CLI, ACP에서 에이전트에게 현재 작업 공간의 자동화를 만들어 달라고 요청할 수 있습니다. `tools.automation.create_automation`은 현재 스레드의 언어 모델과 추론 강도를 사용합니다.
 
 ## 트리거
 

@@ -6,7 +6,7 @@ description: Scheduled jobs (hourly, daily, weekly) and extension-provided event
 
 The built-in **Automation** extension (`built-in/automation`) runs agent tasks in a workspace on a schedule or in response to events. While the shared daemon is running, the extension checks schedules and polls for events every minute. You can close the management page.
 
-On Desktop, Web Host, CLI, or ACP, ask the agent to create an automation for the current workspace. The `tools.automation.create_automation` tool uses the [secondary language model](../config.mdx) you configured.
+On Desktop, Web Host, CLI, or ACP, ask the agent to create an automation for the current workspace. `tools.automation.create_automation` uses the current thread’s language model and reasoning effort.
 
 ## Triggers
 

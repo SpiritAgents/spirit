@@ -17,15 +17,18 @@ description: 智能体可以调用的工具。
 | `web_fetch`       | 抓取 `http` 或 `https` URL，返回可读 Markdown 或受支持的图片。宿主工具，不是提供商搜索                                                    |
 | `delay`           | 启用后台任务时暴露。等待指定时长（`seconds`）或直到某个后台任务（`task_id`）完成                                                          |
 | `stop_task`       | 启用后台任务时暴露。停止正在运行的后台任务（`task_id`）                                                                                   |
-| `generate_image`  | 在 **设置 → 模型** 指定了生图模型后才暴露。生成 1–10 张图片或编辑参考图片。 |
-| `generate_video`  | 在 **设置 → 模型** 指定了生视频模型后才暴露。生成一小段视频。 |
+| `tools.image.generate` | 生成 1–10 张图片或编辑参考图片。 |
+| `tools.video.generate` | 生成一小段视频。 |
 | `get_diagnostics` | 启用 LSP 且语言服务器就绪时才暴露。传入 `paths`，返回错误和警告。 |
 | `ask_questions`   | 结构化问卷，挂起直到你答完。见[提问](./ask-questions.mdx)                                                                                 |
-| `spirit.create_thread`, `spirit.send_message` | 创建线程并互发消息。 [子智能体](./subagents.mdx) |
+| `tools.spirit.models` | 查询模型 ID、能力、限制、可选参数和定价。 |
+| `tools.spirit.create_thread`, `tools.spirit.send_message` | 创建线程并互发消息。 [子智能体](./subagents.mdx) |
 | `todo_list`       | 列出当前线程的待办                                                                                                                        |
 | `todo_write`      | 替换当前会话的整份待办列表                                                                                                                |
 | `dream_list`      | Desktop 上 [梦境](../customize/dreams.mdx) 可用时，列出当前工作区与 Git 分支下未过期的摘要                                                |
 | `dream_read`      | 按 id 读一条完整梦境。写入工具（`dream_record`、`dream_update`、`dream_delete`）属于后台收集器，不进对话                                  |
+
+生成图片或视频时，用 `tools.spirit.models` 按 `imageGeneration` 或 `videoGeneration` 筛选模型，将返回的完整 `id` 传给 `model`。 通过 `operations[].optionsSchema` 确认该模型支持的参数。支持参考图时，`operations[].referenceImages` 会给出数量上限。
 
 默认审批下，编辑和删除会等你[批准](./approvals.mdx)。`shell` 同样先给你看再执行。
 

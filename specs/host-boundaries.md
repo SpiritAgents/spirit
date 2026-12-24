@@ -144,6 +144,32 @@ fallbacks unless the user explicitly requests them. Domain errors use
 `DomainError { code, params?, message }`; JSON-RPC carries the stable domain
 error in `error.data.domainError`. Unknown system errors remain system errors.
 
+#### Model Selection, Forks, And Generation
+
+The Provider host projects one catalog from configured instances, model
+profiles, and active capability contributions. Model discovery, thread
+selection, and generation resolve the same exact `instance::model` IDs.
+Only the calling session can supply an executable Code Mode tool path. The
+Daemon checks that the active MCP server still belongs to the capability
+owner before advertising that path.
+
+A thread selection persists on the recipient. Before a message can switch
+the recipient's provider or connection, the Daemon requires confirmation
+bound to both endpoints and checks the selection again at delivery. A
+background task cannot grant that confirmation. Auxiliary requests fork
+the answering model and its options. Title, prediction, and worktree
+sampling retain the request prefix and never execute tools. Dream
+collectors keep their own instructions and restricted tools. An unavailable
+source cannot redirect these jobs to another provider.
+
+An operation extension owns its capability definition, option schema,
+typed binding, MCP tool, and localized tool card. Provider extensions
+declare their supported options and implement the network protocol.
+Media-only composer and thread turns dispatch through the same provider
+operation as authorized MCP calls. The Daemon validates reference files
+and records managed references in history. Desktop, Web, and the TUI
+render the declared card and artifacts separately from model input.
+
 ### Workbench, HTTP, And Web
 
 - `packages/workbench` is the Workbench composition root. It creates and

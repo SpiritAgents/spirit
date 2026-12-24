@@ -17,15 +17,18 @@ description: Herramientas que el agente puede llamar.
 | `web_fetch`       | Obtiene una URL `http` o `https` y devuelve Markdown legible o una imagen admitida. Es una herramienta del host, no una búsqueda del proveedor                                            |
 | `delay`           | Se expone cuando las tareas en segundo plano están habilitadas. Espera una duración (`seconds`) o hasta que finalice una tarea en segundo plano (`task_id`)                               |
 | `stop_task`       | Se expone cuando las tareas en segundo plano están habilitadas. Detiene una tarea en segundo plano en ejecución (`task_id`)                                                               |
-| `generate_image`  | Se expone después de que asignas un modelo de imagen en **Configuración → Modelos**. Genera de 1 a 10 imágenes o edita imágenes de referencia. |
-| `generate_video`  | Se expone después de que asignas un modelo de video en **Configuración → Modelos**. Genera un video corto. |
+| `tools.image.generate` | Genera de 1 a 10 imágenes o edita imágenes de referencia. |
+| `tools.video.generate` | Genera un video corto. |
 | `get_diagnostics` | Se expone cuando LSP está habilitado y un servidor de lenguaje está listo. Pasa `paths`; devuelve errores y advertencias. |
 | `ask_questions`   | Preguntas estructuradas; el turno espera hasta que respondas. Ver [Hacer preguntas](./ask-questions.mdx)                                                                                  |
-| `spirit.create_thread`, `spirit.send_message` | Crea hilos e intercambia mensajes. [Subagentes](./subagents.mdx) |
+| `tools.spirit.models` | Consultar ID, capacidades, límites, opciones y precios de los modelos. |
+| `tools.spirit.create_thread`, `tools.spirit.send_message` | Crea hilos e intercambia mensajes. [Subagentes](./subagents.mdx) |
 | `todo_list`       | Lista las tareas pendientes del hilo actual                                                                                                                                               |
 | `todo_write`      | Reemplaza la lista completa de tareas pendientes de la sesión actual                                                                                                                      |
 | `dream_list`      | Cuando [Dreams](../customize/dreams.mdx) está disponible en Desktop, lista los resúmenes no expirados para el espacio de trabajo y la rama de Git actuales                                |
 | `dream_read`      | Lee un dream completo por id. Las herramientas de escritura (`dream_record`, `dream_update`, `dream_delete`) pertenecen al recolector en segundo plano, no a la conversación              |
+
+Para generar imágenes o videos, filtra `tools.spirit.models` por `imageGeneration` o `videoGeneration` y pasa el `id` exacto en `model`. Consulta las opciones del modelo en `operations[].optionsSchema` y, si admite imágenes de referencia, el límite en `operations[].referenceImages`.
 
 Las ediciones y eliminaciones esperan la [aprobación](./approvals.mdx) en el nivel predeterminado. `shell` también espera.
 

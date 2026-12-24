@@ -5,7 +5,7 @@ description: 定时任务（每小时、每天、每周）以及由扩展提供�
 
 内置的**自动化**扩展（`built-in/automation`）可以按计划或在事件发生时，让智能体在工作区中执行任务。共享守护进程运行期间，扩展每分钟检查一次定时计划和新事件。关闭管理页面后，任务仍会继续运行。
 
-在 Desktop、Web Host、CLI 或 ACP 中，你都可以让智能体为当前工作区创建自动化。`tools.automation.create_automation` 工具会使用你配置的[辅助语言模型](../config.mdx)。
+在 Desktop、Web Host、CLI 或 ACP 中，你都可以让智能体为当前工作区创建自动化。`tools.automation.create_automation` 会沿用当前线程的语言模型和推理强度。
 
 ## 触发器
 

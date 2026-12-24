@@ -89,14 +89,14 @@ Agent Core는 단일 런타임 뒤에서 여러 추론 트랜스포트를 라우
 
 ### 호스트 도구 계약
 
-내장 도구는 Agent Core에서 한 번 정의(이름, 설명, JSON Schema)하고 호스트가 실행합니다:
+Agent Core와 기본 제공 확장이 도구를 제공합니다. 각 도구는 이름, 설명, JSON Schema를 정의합니다.
 
 - **Workspace** — `read_file`, `write_file` / `create_file` / `edit_file` / `delete_file`, `apply_patch`(지원 트랜스포트에서 V4A), `glob`, `grep`, `ls`
 - **Shell** — 호스트 제어 승인이 있는 `shell`
 - **Web** — `web_fetch`; 검색은 프로바이더 도구 또는 구성된 호스트 검색
-- **Delegation** — `spirit.create_thread`, `spirit.send_message`
+- **Delegation** — `tools.spirit.models`, `tools.spirit.create_thread`, `tools.spirit.send_message`
 - **Planning** — 세션 TODO 도구(`todo_list`, `todo_write`)
-- **Multimodal** — `generate_image`, `generate_video`
+- **Multimodal** — `tools.image.generate`, `tools.video.generate`
 - **Dreams** — 워크스페이스 메모리 요약용 `dream_list`, `dream_read`, `dream_record`, `dream_update`, `dream_delete`
 - **LSP** — 편집 후 언어 서버 진단
 

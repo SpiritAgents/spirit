@@ -142,7 +142,7 @@ my-extension/
 | `workspaces`               | `host.workspaces.list()` возвращает список известных рабочих пространств в виде объектов `{ path, label }`. `host.workspaces.onChange(listener)` возвращает функцию отписки. |
 | `sessions`                 | `host.sessions.get(id)` читает метаданные активного сеанса. `host.sessions.moveWorkspace(id, target)` меняет или снимает привязку к рабочему пространству. |
 | `storage`                  | Получение пути к общему каталогу данных                                                                                          |
-| `models`                   | Определение моделей по умолчанию и уровня усилий для каждой из них                                                               |
+| `models`                   | Чтение каталога и определение модели сессии |
 | `background-sessions`      | Выполнение одного хода в новом сеансе или поддержание работы демона                                                              |
 | `notifications`            | Запрос системных уведомлений                                                                                                     |
 
@@ -461,6 +461,7 @@ MCP-сервер, который должен быть доступен толь
 | `{ "scope": "tab", "argument": "tabId" }`              | Вызов использует ресурс, указанный этим строковым аргументом. Первый вызов с ключом запрашивает подтверждение; после этого все инструменты сервера с тем же scope и ключом выполняются без запроса |
 | `{ "scope": "tab", "creates": true }`                  | Каждый вызов запрашивает подтверждение. Ключи, перечисленные в результате в `_meta["spirit/access"].granted`, подтверждаются на всю сессию                             |
 | `{ "perCall": true }`                                | Каждый вызов запрашивает подтверждение (если не включён обход подтверждений или `spirit/access/resolve` не вернул `{ "skip": true }`)                  |
+| `{ "perCall": true, "resolveInBypass": true }` | Проверяет доступ даже в режиме без подтверждений. Верните `{ requireConfirmation: true, title }`, чтобы запросить явное разрешение. |
 | `"paths": [{ "argument": "paths", "access": "read" }]` | Аргументы путей в виде строки или массива строк авторизуются как в `read_file` и передаются как канонические абсолютные пути                                           |
 
 Прежде чем спрашивать пользователя, {{product.name|mdx}} отправляет запрос `spirit/access/resolve` с `{ name, arguments, locale }` (и `_meta["spirit/session"]` для серверов с транспортом `extension`, чьё расширение объявило возможность `sessions`). Верните `{ title, body?, requestedApprovalLevel?, notificationBody?, approvalToken? }` с локализованным текстом подтверждения, `{ skip: true }`, чтобы разрешить вызов без запроса, или ошибку при некорректном запросе; тогда вызов завершается неудачей без запроса. Подтверждения хранятся в памяти для корневой сессии и доступны её субагентам. Вызов, которому одновременно потребовалось бы несколько подтверждений (новый ресурс и файл вне рабочей области), отклоняется.
@@ -502,10 +503,44 @@ MCP-сервер, который должен быть доступен толь
 
 Требует возможность `provider`. Каждый провайдер моделей в {{product.name|mdx}} — встроенный (`built-in/<id>`) или сторонний — является обычным расширением без хостовых привилегий:
 
-- **Статические метаданные и кросс-клиентская форма:** Объявите `capabilities` (`chat`, `jsonSchema`, `imageGeneration`, `videoGeneration`, `catalog`), `models` (`{ catalog, manual }`), `credentialSlots`, статическую `configSchema` и декларативную `connectForm` (`string`, `secret`, `select`, `boolean`, `number`, `url`, `text` с необязательным `visibleWhen`). Открытие выбора провайдера не исполняет JS расширений. Необязательная `setupView` (`contributes.ui.views[].id`) работает на Desktop и Web Host, но `connectForm` всегда обязательна для Rust CLI и ACP `--setup`.
-- **Контракт среды выполнения (`@spiritagent/provider`):** Верните `providers: { [providerId]: ProviderImplementation }` из `activate()`. Импортируйте типы контракта из корня без зависимостей `@spiritagent/provider`, а при необходимости подключайте `@spiritagent/provider/presets/*` (`chat-completions`, `responses`, `messages`, `openai-images`) или `@spiritagent/provider/model-knowledge`. Всегда передавайте `ctx.fetch` в HTTP-клиенты/SDK и пользуйтесь `ctx.assets` вместо прямого чтения путей рабочей области.
+- **Статические метаданные и кросс-клиентская форма:** Объявите `capabilities` (`chat`, `jsonSchema`, `catalog`), `models` (`{ catalog, manual }`), `credentialSlots`, статическую `configSchema` и декларативную `connectForm` (`string`, `secret`, `select`, `boolean`, `number`, `url`, `text` с необязательным `visibleWhen`). Открытие выбора провайдера не исполняет JS расширений. Необязательная `setupView` (`contributes.ui.views[].id`) работает на Desktop и Web Host, но `connectForm` всегда обязательна для Rust CLI и ACP `--setup`.
+- **Контракт среды выполнения (`@spiritagent/provider`):** Верните `providers: { [providerId]: ProviderImplementation }` из `activate()`. Импортируйте типы контракта из корня без зависимостей `@spiritagent/provider`, а при необходимости подключайте `@spiritagent/provider/presets/*` (`chat-completions`, `responses`, `messages`) или `@spiritagent/provider/model-knowledge`. Всегда передавайте `ctx.fetch` в HTTP-клиенты/SDK и пользуйтесь `ctx.assets` вместо прямого чтения путей рабочей области.
 - **Запрет `onStartup`:** Расширениям провайдеров запрещено объявлять `onStartup` (отклоняется при сборке и установке) — они активируются только лениво по требованию.
 - **Запрет нативных аддонов `.node` и самодостаточный бандл:** ABI Node/V8 демона зависит от запускающей стороны, поэтому нативные модули `.node` запрещены. Собирайте каждое расширение провайдера как минифицированный самодостаточный ESM-бандл с `node:*` в качестве единственных external-зависимостей.
+
+### `contributes.modelCapabilities`
+
+Расширению, определяющему операцию, нужны права `mcp`, `models` и `sessions`. Поле `tool` ссылается на инструмент MCP-сервера расширения. Поле `output` (`image` или `video`) задаёт тип предпросмотра, а `headline` — локализованные заголовки карточки. В `optionsSchema` укажите только дополнительные параметры. Хост обрабатывает `model`, `prompt` и `referenceImages.argument`.
+
+Сопоставьте каждый идентификатор в `contributes.providers[].modelCapabilities` с расширением, которое его определяет. Укажите идентификатор в `capabilities` совместимых моделей и реализуйте HTTP-запрос в расширении провайдера.
+
+В `extensionId` укажите ID расширения, которое определяет возможность. В `options` перечислите только поддерживаемые параметры в формате `snake_case`. Если их нет, укажите `[]`. Добавляйте `maxReferenceImages` только при поддержке эталонных изображений.
+
+```json
+{
+  "modelCapabilities": {
+    "imageGeneration": {
+      "extensionId": "built-in/image-generate",
+      "options": ["size", "aspect_ratio", "count"],
+      "maxReferenceImages": 10
+    },
+    "videoGeneration": {
+      "extensionId": "built-in/video-generate",
+      "options": ["duration", "aspect_ratio", "resolution"]
+    }
+  }
+}
+```
+
+```ts
+import { bindImageGeneration } from "@spiritagent/image-generate/provider";
+import { bindVideoGeneration } from "@spiritagent/video-generate/provider";
+
+const modelCapabilities = {
+  imageGeneration: bindImageGeneration({ generate: generateImages }),
+  videoGeneration: bindVideoGeneration({ generate: generateVideo }),
+};
+```
 
 ### `contributionPoints`
 
@@ -671,7 +706,9 @@ export function activate(ctx) {
 
 ### `host.models`
 
-`await host.models.getDefault("primary")` возвращает `{ modelRef: { providerId, name }, effort? }` для активной модели или `undefined`, если она недоступна. Для `"secondary"` хост сначала проверяет настроенную дополнительную языковую модель, затем подходящую резервную и, наконец, основную. Учётные данные остаются на хосте.
+С правом `models` вызов `await host.models.list()` возвращает идентификаторы, профили и настройки моделей доступных провайдеров. Учетные данные остаются на хосте. Вызов `await host.models.getSessionModel(sessionId)` требует также `sessions` и возвращает `{ modelRef: { providerId, name }, effort? }` или `undefined`, если языковая модель сессии недоступна.
+
+Расширение, определяющее операцию, вызывает `await host.models.invoke(sessionId, callToken)` с токеном из `readSpiritSessionCallToken(meta)`. Хост использует разрешённые аргументы вызова MCP и возвращает `{ model, assets: [{ ref, mimeType?, revisedPrompt? }] }`.
 
 ### `host.background`
 

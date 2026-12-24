@@ -24,7 +24,7 @@ spirit
 spirit -p "your prompt here"
 ```
 
-只有最終的助手文字會輸出到 stdout。將 `-m`、`-a` 和 `-l` 放在 `-p` **之前**。如果某個呼叫需要核准或 [ask_questions](./agent/ask-questions.mdx)，程序會失敗。無頭模式會在 30 分鐘後逾時。
+CLI 會將助理的最終回覆寫入標準輸出。直接產生圖片或影片時，標準輸出會列出常駐程式所在主機上的檔案路徑，每行一個。將 `-m`、`-a` 和 `-l` 放在 `-p` **之前**。如果某個呼叫需要核准或 [ask_questions](./agent/ask-questions.mdx)，程序會失敗。無頭模式會在 30 分鐘後逾時。
 
 ## 環境
 
@@ -51,7 +51,7 @@ spirit skill
 spirit session list [--json]
 spirit session export <id> --json
 spirit model list|add|remove|use|current
-spirit config show|set-base|set-image-model|clear-image-model|set-video-model|clear-video-model
+spirit config show|set-base
 spirit mcp list|show|init|enable|disable|inspect|tools|call-tool|resources|prompts|read-resource|get-prompt
 spirit hook list|validate
 spirit permission check --shell <command>|--read-file <path>

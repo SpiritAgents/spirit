@@ -51,4 +51,4 @@ Der Hintergrundsammler untersucht Sitzungen und pflegt Dreams mit drei zusätzli
 | `dream_update` | Bestehenden Dream anhand der `id` aktualisieren (verlängert den 5-Tage-Ablauf); dem Erstellen von Duplikaten vorzuziehen |
 | `dream_delete` | Bestehenden Dream anhand der `id` mit erforderlichem `reason` soft-löschen, wenn veraltet, irreführend oder überholt     |
 
-Aktiviere oder deaktiviere die Sammlung auf dem Desktop unter **Einstellungen → Dreams**. Die Hintergrundsammlung verwendet das sekundäre Sprachmodell. CLI und ACP unterstützen Dreams noch nicht.
+Aktiviere oder deaktiviere die Sammlung auf dem Desktop unter **Einstellungen → Dreams**. Die Hintergrundsammlung verwendet das Sprachmodell des jeweiligen Threads und überspringt Threads, deren Modell nicht verfügbar ist. CLI und ACP unterstützen Dreams noch nicht.

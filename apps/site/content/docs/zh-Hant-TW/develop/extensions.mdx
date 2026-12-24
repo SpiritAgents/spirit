@@ -141,7 +141,7 @@ my-extension/
 | `workspaces`               | `host.workspaces.list()` 傳回已知工作區的 `{ path, label }` 清單。`host.workspaces.onChange(listener)` 傳回取消訂閱的函式。 |
 | `sessions`                 | `host.sessions.get(id)` 讀取使用中工作階段的中繼資料，`host.sessions.moveWorkspace(id, target)` 變更或解除工作區繫結。 |
 | `storage`                  | 取得共用資料目錄的路徑                                                                        |
-| `models`                   | 解析預設模型及其推理強度                                                                      |
+| `models`                   | 查詢模型目錄與工作階段使用的模型 |
 | `background-sessions`      | 在新的工作階段中執行一個回合，或讓常駐程式持續執行                                            |
 | `notifications`            | 要求傳送系統通知                                                                              |
 
@@ -460,6 +460,7 @@ export const mcpServers = {
 | `{ "scope": "tab", "argument": "tabId" }`              | 呼叫作用於該字串參數指定的資源。同一個鍵首次呼叫時詢問；之後該伺服器所有相同 scope、相同鍵的工具都不再詢問 |
 | `{ "scope": "tab", "creates": true }`                  | 每次呼叫都詢問。結果在 `_meta["spirit/access"].granted` 中列出的鍵在本工作階段內獲准                        |
 | `{ "perCall": true }`                                | 每次呼叫都詢問（除非啟用略過核准或 `spirit/access/resolve` 回傳 `{ "skip": true }`）                                                                    |
+| `{ "perCall": true, "resolveInBypass": true }` | 即使啟用免核准模式也會解析存取要求。傳回 `{ requireConfirmation: true, title }` 可要求明確核准。 |
 | `"paths": [{ "argument": "paths", "access": "read" }]` | 字串或字串陣列形式的路徑參數依 `read_file` 規則授權，並以正規化的絕對路徑轉送                                |
 
 詢問前，{{product.name|mdx}} 會傳送請求 `spirit/access/resolve`（`{ name, arguments, locale }`；對於宣告了 `sessions` 能力的 `extension` 傳輸伺服器還會附帶 `_meta["spirit/session"]`）。伺服器回傳在地化的核准文案 `{ title, body?, requestedApprovalLevel?, notificationBody?, approvalToken? }`，或回傳 `{ skip: true }` 直接放行而不詢問（例如無需變更的空操作），或回傳錯誤使呼叫直接失敗而不詢問。核准記錄保存在根工作階段的記憶體中，並與其子智慧體共用。一次呼叫若同時需要多項核准（新資源加工作區外檔案）會被拒絕。
@@ -501,10 +502,44 @@ export const mcpServers = {
 
 需要 `provider` 能力。{{product.name|mdx}} 中的每個模型供應商（內建 `built-in/<id>` 或第三方）皆為不具任何主機特權的標準擴充功能：
 
-- **靜態中繼資料與跨端表單：** 宣告 `capabilities`（`chat`、`jsonSchema`、`imageGeneration`、`videoGeneration`、`catalog`）、`models`（`{ catalog, manual }`）、`credentialSlots`、靜態 `configSchema` 與宣告式 `connectForm`（`string`、`secret`、`select`、`boolean`、`number`、`url`、`text`，支援 `visibleWhen`）。開啟連線選擇器不執行任何擴充功能 JS。選填的 `setupView` 參照 `contributes.ui.views[].id` 並於 Desktop 與 Web Host 皆可用，但仍必須同時提供 `connectForm` 以支援 Rust CLI 與 ACP `--setup`。
-- **執行階段契約（`@spiritagent/provider`）：** 從 `activate()` 回傳 `providers: { [providerId]: ProviderImplementation }`。零執行階段相依的根套件 `@spiritagent/provider` 提供契約型別，並可按需選用 `@spiritagent/provider/presets/*`（`chat-completions`、`responses`、`messages`、`openai-images`）或 `@spiritagent/provider/model-knowledge`。務必將 `ctx.fetch` 傳入 HTTP 客戶端或 SDK，並透過 `ctx.assets` 讀寫附件，不得直接讀取工作區路徑。
+- **靜態中繼資料與跨端表單：** 宣告 `capabilities`（`chat`、`jsonSchema`、`catalog`）、`models`（`{ catalog, manual }`）、`credentialSlots`、靜態 `configSchema` 與宣告式 `connectForm`（`string`、`secret`、`select`、`boolean`、`number`、`url`、`text`，支援 `visibleWhen`）。開啟連線選擇器不執行任何擴充功能 JS。選填的 `setupView` 參照 `contributes.ui.views[].id` 並於 Desktop 與 Web Host 皆可用，但仍必須同時提供 `connectForm` 以支援 Rust CLI 與 ACP `--setup`。
+- **執行階段契約（`@spiritagent/provider`）：** 從 `activate()` 回傳 `providers: { [providerId]: ProviderImplementation }`。零執行階段相依的根套件 `@spiritagent/provider` 提供契約型別，並可按需選用 `@spiritagent/provider/presets/*`（`chat-completions`、`responses`、`messages`）或 `@spiritagent/provider/model-knowledge`。務必將 `ctx.fetch` 傳入 HTTP 客戶端或 SDK，並透過 `ctx.assets` 讀寫附件，不得直接讀取工作區路徑。
 - **禁止 `onStartup`：** 供應商擴充功能不得宣告 `onStartup`（建置與安裝驗證會拒絕），一律按需延遲啟用。
 - **禁止原生 `.node` 套件並自包含封裝：** 守護程式的 Node/V8 ABI 取決於啟動方，建置檢查禁止供應商擴充功能攜帶原生 `.node` 模組；請封裝為壓縮後的自包含 ESM bundle（僅將 `node:*` 設為 external）。
+
+### `contributes.modelCapabilities`
+
+定義操作的擴充套件需要 `mcp`、`models` 和 `sessions` 權限。`tool` 指向該擴充套件 MCP 伺服器上的工具。`output` 取 `image` 或 `video`，決定預覽類型。`headline` 提供在地化卡片標題。`optionsSchema` 只宣告額外選項，`model`、`prompt` 和 `referenceImages.argument` 指定的參數由主機處理。
+
+供應商擴充套件在 `contributes.providers[].modelCapabilities` 中將能力 ID 對應至定義它的擴充套件，在支援該能力的模型 `capabilities` 中列出 ID，並自行實作 HTTP 請求。
+
+`extensionId` 填入定義該能力的擴充套件 ID。`options` 只列出供應商支援的 `snake_case` 參數名稱，沒有選用參數時填 `[]`。僅當供應商支援參考圖片時才填寫 `maxReferenceImages`。
+
+```json
+{
+  "modelCapabilities": {
+    "imageGeneration": {
+      "extensionId": "built-in/image-generate",
+      "options": ["size", "aspect_ratio", "count"],
+      "maxReferenceImages": 10
+    },
+    "videoGeneration": {
+      "extensionId": "built-in/video-generate",
+      "options": ["duration", "aspect_ratio", "resolution"]
+    }
+  }
+}
+```
+
+```ts
+import { bindImageGeneration } from "@spiritagent/image-generate/provider";
+import { bindVideoGeneration } from "@spiritagent/video-generate/provider";
+
+const modelCapabilities = {
+  imageGeneration: bindImageGeneration({ generate: generateImages }),
+  videoGeneration: bindVideoGeneration({ generate: generateVideo }),
+};
+```
 
 ### `contributionPoints`
 
@@ -670,7 +705,9 @@ export function activate(ctx) {
 
 ### `host.models`
 
-`await host.models.getDefault("primary")` 傳回目前模型的 `{ modelRef: { providerId, name }, effort? }`，無法使用時傳回 `undefined`。`"secondary"` 依序嘗試已設定的次要語言模型、相符的備用模型和主要模型。認證資料保留在主機端。
+具備 `models` 權限時，`await host.models.list()` 會傳回就緒供應商的模型 ID、設定檔與偏好，認證資料保留在主機端。`await host.models.getSessionModel(sessionId)` 另需 `sessions` 權限，傳回 `{ modelRef: { providerId, name }, effort? }`。工作階段的語言模型無法使用時會傳回 `undefined`。
+
+定義操作的擴充套件透過 `readSpiritSessionCallToken(meta)` 取得權杖後呼叫 `await host.models.invoke(sessionId, callToken)`。主機使用已授權的 MCP 呼叫參數，傳回 `{ model, assets: [{ ref, mimeType?, revisedPrompt? }] }`。
 
 ### `host.background`
 

@@ -49,11 +49,10 @@ CLI 二进制使用 `SPIRIT_HOME`。在 Unix 上，Stable 安装与共享数据�
 
 - `providers` — 已连接的提供商实例（仅存用户意图：扩展绑定、连接配置、凭据通道、可选的 `manualModels` 以及稀疏的 `modelPreferences` 用于保存语义旋钮与可选的 `profile` 覆盖）
 - `activeModel`
-- `imageGenerationModel` / `videoGenerationModel` / `secondaryLanguageModel`
 - `permission` — 权限允许列表规则
 - `webHost` — [远程控制](./customize/remote-control.mdx)宿主配置与已配对设备记录
 
-`activeModel` 等模型槽位是模型引用：`{ "providerId": "…", "name": "…" }`，其中 `providerId` 是某个 `providers[].id`（实例 ID），`name` 会按该实例的提供商目录或 `manualModels` 进行解析。
+`activeModel` 的格式为 `{ "providerId": "…", "name": "…" }`，其中 `providerId` 是某个 `providers[].id`（实例 ID），`name` 会按该实例的提供商目录或 `manualModels` 进行解析。
 
 `config.json` 中未知的顶层键在分节合并与写入时会被原样保留（pass-through），确保其他工具或未来的配置项在更新后不会丢失。
 
@@ -165,8 +164,8 @@ CLI 二进制使用 `SPIRIT_HOME`。在 Unix 上，Stable 安装与共享数据�
 - **有效模型集合：** 有效的目录模型 + 显式声明的 `manualModels`，再叠加 `modelPreferences` 偏好。
 - **目录刷新永不回写 `config.json`。** 上游目录新增模型后，刷新即可自动可用（在线客户端通过守护进程通知同步更新），无需写入 `config.json`。合法的空目录会清空目录成员，同时保留 `manualModels`。
 - **档案解析顺序：** `modelPreferences[name].profile`（用户覆盖）→ 档案库目录档案 → `manualModels[].profile` → 扩展 `describeModel(name)` → 显式 `unknown`（能力未知）状态。
-- **目录移除模型与偏好保留：** 当上游目录停止列出某个模型时，该模型会从可选列表中消失，其 `modelPreferences` 仍会被保留并在该模型重新上架时自动恢复；引用该模型的历史角色槽位和会话保持可读，并提示模型不可用，而不会静默切换模型。
-- **能力未知（`unknown`）** 是显式状态：UI 显示徽标、不发送任何语义旋钮、不做媒体剥离，且不进入子智能体可选模型列表。
+- **目录移除模型与偏好保留：** 当上游目录停止列出某个模型时，该模型会从可选列表中消失，其 `modelPreferences` 仍会被保留并在该模型重新上架时自动恢复；引用该模型的历史会话保持可读，并提示模型不可用，而不会静默切换模型。
+- **能力未知（`unknown`）** 界面会为没有档案的模型显示徽标。请求会保留媒体内容并省略模型专属参数。手动添加且没有档案的模型可用于对话。有档案的模型须声明 `languageModel` 才能用于对话。
 
 ### 远程控制（`webHost`）
 

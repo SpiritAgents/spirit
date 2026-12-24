@@ -17,15 +17,18 @@ description: Outils que l'agent peut appeler.
 | `web_fetch`       | Récupérer une URL `http` ou `https` et renvoyer du Markdown lisible ou une image prise en charge. Un outil hôte, pas une recherche de fournisseur                                                |
 | `delay`           | Exposé lorsque les tâches en arrière-plan sont activées. Attendre une durée (`seconds`) ou la fin d'une tâche en arrière-plan (`task_id`)                                                        |
 | `stop_task`       | Exposé lorsque les tâches en arrière-plan sont activées. Arrêter une tâche en arrière-plan en cours (`task_id`)                                                                                  |
-| `generate_image`  | Exposé après avoir attribué un modèle d'image dans **Paramètres → Modèles**. Génère 1 à 10 images ou modifie des images de référence. |
-| `generate_video`  | Exposé après avoir attribué un modèle vidéo dans **Paramètres → Modèles**. Génère une courte vidéo. |
+| `tools.image.generate` | Génère 1 à 10 images ou modifie des images de référence. |
+| `tools.video.generate` | Génère une courte vidéo. |
 | `get_diagnostics` | Exposé lorsque LSP est activé et qu'un serveur de langage est prêt. Passez `paths` ; renvoie les erreurs et avertissements. |
 | `ask_questions`   | Questions structurées ; le tour attend jusqu'à ce que vous répondiez. Voir [Poser des questions](./ask-questions.mdx)                                                                            |
-| `spirit.create_thread`, `spirit.send_message` | Créer des fils et échanger des messages. [Sous-agents](./subagents.mdx) |
+| `tools.spirit.models` | Rechercher les identifiants, capacités, limites, options et tarifs des modèles. |
+| `tools.spirit.create_thread`, `tools.spirit.send_message` | Créer des fils et échanger des messages. [Sous-agents](./subagents.mdx) |
 | `todo_list`       | Lister les tâches à faire pour le fil en cours                                                                                                                                                   |
 | `todo_write`      | Remplacer la liste complète des tâches à faire pour la session en cours                                                                                                                          |
 | `dream_list`      | Lorsque [Dreams](../customize/dreams.mdx) est disponible sur Desktop, lister les résumés non expirés pour l'espace de travail et la branche Git actuels                                          |
 | `dream_read`      | Lire un Dream complet par son identifiant. Les outils d'écriture (`dream_record`, `dream_update`, `dream_delete`) appartiennent au collecteur en arrière-plan, pas à la conversation             |
+
+Pour générer une image ou une vidéo, filtrez `tools.spirit.models` par `imageGeneration` ou `videoGeneration` et transmettez la valeur exacte de `id` dans `model`. Consultez `operations[].optionsSchema` pour connaître les options du modèle. Si le modèle accepte les images de référence, `operations[].referenceImages` en précise le nombre maximal.
 
 Les modifications et suppressions attendent [approbation](./approvals.mdx) au niveau par défaut. `shell` attend aussi.
 

@@ -16,3 +16,7 @@ await tools.spirit.send_message({ thread_id, message: "Also check the setup hook
 Envoyez les questions et résultats à `dispatched_from_thread_id` avec `send_message`. La réponse finale reste dans son fil. Les messages passent directement au sein du même arbre. Entre arbres, les règles d’approbation en vigueur s’appliquent. Un fil occupé reçoit le message après la réponse du modèle et tous les résultats des outils.
 
 Pour changer le modèle hérité, indiquez `model` au format `providerId::modelId`. Avec `worktree: true`, examinez et fusionnez séparément les modifications Git isolées.
+
+`tools.spirit.models` accepte les paramètres facultatifs `query`, `capability`, `limit` et `offset`. Les deux outils de fil acceptent l’`id` renvoyé pour `model` et les options prises en charge parmi `effort`, `thinking`, `mode` et `service_tier`. Pour les modèles dédiés aux médias, renseignez `generation_options` selon `operations[].optionsSchema`. Les fichiers générés restent dans le fil.
+
+Un nouveau fil hérite du modèle et des options de l’appelant. Les choix explicites dans `send_message` deviennent les valeurs par défaut du destinataire au tour suivant. Changer de fournisseur exige toujours une approbation pour partager l’historique, y compris dans le même arbre et en mode sans approbation.

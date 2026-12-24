@@ -24,7 +24,7 @@ Sitzungen werden automatisch gespeichert, während das Gespräch fortschreitet; 
 spirit -p "your prompt here"
 ```
 
-Nur der endgültige Assistententext gelangt nach stdout. Setzen Sie `-m`, `-a` und `-l` **vor** `-p`. Der Prozess schlägt fehl, wenn ein Aufruf eine Genehmigung oder [ask_questions](./agent/ask-questions.mdx) benötigt. Headless läuft nach 30 Minuten in einen Timeout.
+Die letzte Antwort des Assistenten erscheint auf stdout. Bei direkter Bild- oder Videogenerierung steht dort pro Zeile ein Dateipfad auf dem Host. Setzen Sie `-m`, `-a` und `-l` **vor** `-p`. Der Prozess schlägt fehl, wenn ein Aufruf eine Genehmigung oder [ask_questions](./agent/ask-questions.mdx) benötigt. Headless läuft nach 30 Minuten in einen Timeout.
 
 ## Umgebung
 
@@ -51,7 +51,7 @@ spirit skill
 spirit session list [--json]
 spirit session export <id> --json
 spirit model list|add|remove|use|current
-spirit config show|set-base|set-image-model|clear-image-model|set-video-model|clear-video-model
+spirit config show|set-base
 spirit mcp list|show|init|enable|disable|inspect|tools|call-tool|resources|prompts|read-resource|get-prompt
 spirit hook list|validate
 spirit permission check --shell <command>|--read-file <path>

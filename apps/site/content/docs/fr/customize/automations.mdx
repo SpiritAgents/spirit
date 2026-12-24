@@ -5,7 +5,7 @@ description: Tâches planifiées (horaires, quotidiennes, hebdomadaires) et déc
 
 L’extension intégrée **Automatisation** (`built-in/automation`) exécute des tâches d’agent dans un espace de travail selon un calendrier ou en réponse à des événements. Tant que le démon partagé fonctionne, elle vérifie les horaires et les nouveaux événements chaque minute, même si vous fermez la page de gestion.
 
-Sur Desktop, Web Host, CLI ou ACP, demandez à l’agent de créer une automatisation dans l’espace de travail actuel. L’outil `tools.automation.create_automation` utilise le [modèle de langage secondaire](../config.mdx) que vous avez configuré.
+Sur Desktop, Web Host, CLI ou ACP, demandez à l’agent de créer une automatisation dans l’espace de travail actuel. `tools.automation.create_automation` reprend le modèle de langage et le niveau de raisonnement du fil actuel.
 
 ## Déclencheurs
 

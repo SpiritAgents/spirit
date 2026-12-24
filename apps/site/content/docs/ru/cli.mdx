@@ -24,7 +24,7 @@ spirit
 spirit -p "your prompt here"
 ```
 
-Только окончательный текст ассистента выводится в stdout. Поместите `-m`, `-a` и `-l` **перед** `-p`. Процесс завершается с ошибкой, если вызов требует подтверждения или [ask_questions](./agent/ask-questions.mdx). В автономном режиме происходит тайм-аут через 30 минут.
+В stdout выводится итоговый ответ ассистента. Если модель напрямую создаёт изображения или видео, в каждой строке выводится путь к одному файлу на хосте. Поместите `-m`, `-a` и `-l` **перед** `-p`. Процесс завершается с ошибкой, если вызов требует подтверждения или [ask_questions](./agent/ask-questions.mdx). В автономном режиме происходит тайм-аут через 30 минут.
 
 ## Переменные окружения
 
@@ -51,7 +51,7 @@ spirit skill
 spirit session list [--json]
 spirit session export <id> --json
 spirit model list|add|remove|use|current
-spirit config show|set-base|set-image-model|clear-image-model|set-video-model|clear-video-model
+spirit config show|set-base
 spirit mcp list|show|init|enable|disable|inspect|tools|call-tool|resources|prompts|read-resource|get-prompt
 spirit hook list|validate
 spirit permission check --shell <command>|--read-file <path>

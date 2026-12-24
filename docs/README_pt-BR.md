@@ -89,14 +89,14 @@ Capacidades nativas do provedor (busca web no Open Responses, busca e interpreta
 
 ### Contratos de ferramentas do host
 
-Ferramentas embutidas são definidas uma vez no Agent Core (nome, descrição, JSON Schema). Os hosts executam:
+O Agent Core e as extensões integradas fornecem ferramentas. Cada ferramenta declara um nome, uma descrição e um esquema JSON.
 
 - **Workspace** — `read_file`, `write_file` / `create_file` / `edit_file` / `delete_file`, `apply_patch` (V4A em transportes suportados), `glob`, `grep`, `ls`
 - **Shell** — `shell` com aprovação controlada pelo host
 - **Web** — `web_fetch`; busca via ferramentas do provedor ou busca do host configurada
-- **Delegation** — `spirit.create_thread`, `spirit.send_message`
+- **Delegation** — `tools.spirit.models`, `tools.spirit.create_thread`, `tools.spirit.send_message`
 - **Planning** — ferramentas TODO de sessão (`todo_list`, `todo_write`)
-- **Multimodal** — `generate_image`, `generate_video`
+- **Multimodal** — `tools.image.generate`, `tools.video.generate`
 - **Dreams** — `dream_list`, `dream_read`, `dream_record`, `dream_update`, `dream_delete` para resumos de memória do workspace
 - **LSP** — diagnósticos do language server após edições
 

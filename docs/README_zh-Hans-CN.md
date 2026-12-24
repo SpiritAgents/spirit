@@ -89,14 +89,14 @@ Agent Core 在统一运行时背后路由多种推理传输层：
 
 ### 宿主工具契约
 
-内置工具在 Agent Core 中统一定义（名称、描述、JSON Schema），由宿主负责执行：
+Agent Core 和内置扩展共同提供工具。每个工具声明自己的名称、描述和 JSON Schema。
 
 - **工作区** — `read_file`、`write_file` / `create_file` / `edit_file` / `delete_file`、`apply_patch`（在支持的传输层上使用 V4A）、`glob`、`grep`、`ls`
 - **Shell** — `shell`，由宿主控制审批
 - **Web** — `web_fetch`；搜索通过提供商工具或已配置的宿主搜索实现
-- **委派** — `spirit.create_thread`, `spirit.send_message`
+- **委派** — `tools.spirit.models`, `tools.spirit.create_thread`, `tools.spirit.send_message`
 - **规划** — 会话 TODO 工具（`todo_list`、`todo_write`）
-- **多模态** — `generate_image`、`generate_video`
+- **多模态** — `tools.image.generate`、`tools.video.generate`
 - **Dreams** — `dream_list`、`dream_read`、`dream_record`、`dream_update`、`dream_delete`，用于工作区记忆摘要
 - **LSP** — 编辑后展示语言服务器诊断信息
 

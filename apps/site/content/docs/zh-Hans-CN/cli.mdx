@@ -24,7 +24,7 @@ spirit
 spirit -p "your prompt here"
 ```
 
-只有最终助手文本进 stdout。`-m`、`-a`、`-l` 要写在 `-p` **前面**。若调用需要审批或 [ask_questions](./agent/ask-questions.mdx)，进程会失败。非交互 30 分钟超时。
+CLI 将助手的最终回复写入标准输出。直接生成图片或视频时，标准输出会列出守护进程所在主机上的文件路径，每行一个。`-m`、`-a`、`-l` 要写在 `-p` **前面**。若调用需要审批或 [ask_questions](./agent/ask-questions.mdx)，进程会失败。非交互 30 分钟超时。
 
 ## 环境变量
 
@@ -51,7 +51,7 @@ spirit skill
 spirit session list [--json]
 spirit session export <id> --json
 spirit model list|add|remove|use|current
-spirit config show|set-base|set-image-model|clear-image-model|set-video-model|clear-video-model
+spirit config show|set-base
 spirit mcp list|show|init|enable|disable|inspect|tools|call-tool|resources|prompts|read-resource|get-prompt
 spirit hook list|validate
 spirit permission check --shell <command>|--read-file <path>

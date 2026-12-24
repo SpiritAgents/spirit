@@ -73,8 +73,6 @@ const MESSAGE_PATHS: Record<string, string> = {
   "settings.capabilityLanguageModelLabel": "desktop.models.heading",
   "settings.capabilityImageLabel": "desktop.models.heading",
   "settings.capabilityVideoLabel": "desktop.models.heading",
-  "settings.capabilityImageGenerationLabel": "desktop.models.heading",
-  "settings.capabilityVideoGenerationLabel": "desktop.models.heading",
   "workspace.files": "desktop.tools.filesTab",
   "workspace.terminal": "desktop.tools.terminalTab",
   "workspace.gitTab": "desktop.tools.gitTab",

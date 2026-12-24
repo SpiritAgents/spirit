@@ -27,11 +27,13 @@ description: 通过统一表单与无头 OAuth 连接内置或第三方提供商
 
 按实例保存在 `{spiritDataDir}/provider-models/<instanceId>.json` 中的提供商目录（默认 TTL 24 小时，凭据指纹变化时自动失效）是目录驱动模型的单一事实来源，决定其成员、名称、顺序与客观元数据——`capabilities`（`languageModel`、`image`、`audio`、`video`、`imageGeneration`、`videoGeneration`）、`contextLength`、`outputLimit`、支持的语义旋钮、`applyPatch` 及仅用于展示的 `pricing`。
 
+`built-in/image-generate` 和 `built-in/video-generate` 定义生成能力与工具，提供商扩展负责发送 HTTP 请求。手动添加模型时，可为提供商支持的每项能力各传一次 `--capability <id>`。
+
 - **目录刷新永不回写 `config.json`。** `config.json` 只存放你的用户意图：实例清单、扩展连接配置、凭据通道、可选的 `manualModels`（仅手动或混合提供商上显式声明的模型）以及稀疏的 `modelPreferences`（各模型的语义旋钮与可选的 `profile` 覆盖）。有效模型集合等于实时目录加上 `manualModels`，再叠加 `modelPreferences`。见[配置](./config.mdx)。
 - **实时目录可用性：** 上游目录新增模型后，目录刷新即可自动可用（在线客户端通过守护进程通知同步更新），无需导入到 `config.json`。合法的空目录会清空目录成员并保持 `manualModels` 不变。移除模型仅作用于 `manualModels`——目录模型无法通过配置移除或隐藏。
 - **档案解析顺序：** `modelPreferences[name].profile` → 档案库目录档案 → `manualModels[].profile` → 扩展 `describeModel(name)` → 显式 `unknown`。
-- **目录移除模型与偏好保留：** 当上游目录不再列出某个模型时，它会从可选列表中消失，但对应的 `modelPreferences` 会被保留，若该模型重新出现则自动恢复；引用该模型的历史角色槽位与会话保持可读，并显示不可用提示，而不会静默切换模型。
-- **能力未知（`unknown`）：** 缺乏已知档案的模型会在 UI 上显示显式徽标、不发送任何语义旋钮、不做媒体剥离，且不会出现在子智能体可选模型列表中。
+- **目录移除模型与偏好保留：** 当上游目录不再列出某个模型时，它会从可选列表中消失，但对应的 `modelPreferences` 会被保留，若该模型重新出现则自动恢复；引用该模型的历史会话保持可读，并显示不可用提示，而不会静默切换模型。
+- **能力未知（`unknown`）** 界面会为没有档案的模型显示徽标。请求会保留媒体内容并省略模型专属参数。手动添加且没有档案的模型可用于对话。有档案的模型须声明 `languageModel` 才能用于对话。
 
 ## 统一语义旋钮
 

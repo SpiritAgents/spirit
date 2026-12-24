@@ -17,15 +17,18 @@ description: 智慧體可以呼叫的工具。
 | `web_fetch`       | 取得 `http` 或 `https` URL 並傳回可讀的 Markdown 或支援的圖片。這是主機工具，不是提供者搜尋                                                     |
 | `delay`           | 啟用背景任務時顯示。等待一段時間（`seconds`）或直到某個背景任務（`task_id`）完成                                                                |
 | `stop_task`       | 啟用背景任務時顯示。停止正在執行的背景任務（`task_id`）                                                                                         |
-| `generate_image`  | 在你在**設定 → 模型**指派圖像模型後顯示。產生 1–10 張圖像或編輯參照圖像。 |
-| `generate_video`  | 在你在**設定 → 模型**指派影片模型後顯示。產生一部短片。 |
+| `tools.image.generate` | 產生 1–10 張圖像或編輯參照圖像。 |
+| `tools.video.generate` | 產生一部短片。 |
 | `get_diagnostics` | 當 LSP 已啟用且語言伺服器就緒時顯示。傳入 `paths`；傳回錯誤和警告。 |
 | `ask_questions`   | 結構化問題；回合會等你回答。請參閱[詢問問題](./ask-questions.mdx)                                                                               |
-| `spirit.create_thread`, `spirit.send_message` | 建立對話串並互傳訊息。 [子智慧體](./subagents.mdx) |
+| `tools.spirit.models` | 查詢模型 ID、能力、限制、選項及定價。 |
+| `tools.spirit.create_thread`, `tools.spirit.send_message` | 建立對話串並互傳訊息。 [子智慧體](./subagents.mdx) |
 | `todo_list`       | 列出目前執行緒的待辦事項                                                                                                                        |
 | `todo_write`      | 取代目前工作階段的整個待辦事項清單                                                                                                              |
 | `dream_list`      | 當 Desktop 上可使用[夢境](../customize/dreams.mdx)時，列出目前工作區和 Git 分支的未過期摘要                                                     |
 | `dream_read`      | 依 id 讀取完整的 dream。寫入工具（`dream_record`、`dream_update`、`dream_delete`）屬於背景收集器，不屬於對話                                    |
+
+產生圖像或影片時，用 `tools.spirit.models` 依 `imageGeneration` 或 `videoGeneration` 篩選模型，將傳回的完整 `id` 傳給 `model`。 透過 `operations[].optionsSchema` 確認該模型支援的參數。支援參考圖片時，`operations[].referenceImages` 會列出數量上限。
 
 在預設等級上，編輯和刪除會等待[核准](./approvals.mdx)。`shell` 也會等待。
 

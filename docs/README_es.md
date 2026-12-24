@@ -89,14 +89,14 @@ Las capacidades nativas del proveedor (búsqueda web en Open Responses, búsqued
 
 ### Contratos de herramientas del host
 
-Las herramientas integradas se definen una vez en Agent Core (nombre, descripción, JSON Schema). Los hosts ejecutan:
+Agent Core y las extensiones integradas proporcionan herramientas. Cada herramienta declara un nombre, una descripción y un esquema JSON.
 
 - **Workspace** — `read_file`, `write_file` / `create_file` / `edit_file` / `delete_file`, `apply_patch` (V4A en transportes compatibles), `glob`, `grep`, `ls`
 - **Shell** — `shell` con aprobación controlada por el host
 - **Web** — `web_fetch`; búsqueda vía herramientas del proveedor o búsqueda del host configurada
-- **Delegation** — `spirit.create_thread`, `spirit.send_message`
+- **Delegation** — `tools.spirit.models`, `tools.spirit.create_thread`, `tools.spirit.send_message`
 - **Planning** — herramientas TODO de sesión (`todo_list`, `todo_write`)
-- **Multimodal** — `generate_image`, `generate_video`
+- **Multimodal** — `tools.image.generate`, `tools.video.generate`
 - **Dreams** — `dream_list`, `dream_read`, `dream_record`, `dream_update`, `dream_delete` para resúmenes de memoria del workspace
 - **LSP** — diagnósticos del language server tras ediciones
 

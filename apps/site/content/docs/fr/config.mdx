@@ -50,11 +50,10 @@ Champs principaux de premier niveau :
 
 - `providers` — instances de fournisseurs connectées (uniquement l'intention utilisateur : liaison d'extension, configuration de connexion, canaux d'identifiants, `manualModels` facultatifs et `modelPreferences` clairsemés pour les réglages sémantiques et les surcharges `profile` facultatives)
 - `activeModel`
-- `imageGenerationModel` / `videoGenerationModel` / `secondaryLanguageModel`
 - `permission` — règles de la liste d'autorisations des permissions
 - `webHost` — paramètres d'hôte de [Contrôle à distance](./customize/remote-control.mdx) et enregistrements d'appareils appairés
 
-`activeModel` et les autres emplacements de modèle sont des références de modèle : `{ "providerId": "…", "name": "…" }`, où `providerId` est un `providers[].id` (l'identifiant d'instance) et `name` est résolu dans le catalogue du fournisseur ou les `manualModels` de cette instance.
+`activeModel` contient une référence de modèle au format `{ "providerId": "…", "name": "…" }`, où `providerId` est un `providers[].id` (l'identifiant d'instance) et `name` est résolu dans le catalogue du fournisseur ou les `manualModels` de cette instance.
 
 Les clés de premier niveau inconnues dans `config.json` sont préservées (pass-through) à travers les fusions et écritures de sections, afin que les réglages d'autres outils ou futurs survivent aux mises à jour.
 
@@ -166,8 +165,8 @@ Les catalogues de fournisseurs par instance dans `{spiritDataDir}/provider-model
 - **Modèles effectifs :** modèles valides du catalogue + `manualModels` explicites, surchargés par `modelPreferences`.
 - **L'actualisation du catalogue ne modifie jamais `config.json`.** Lorsqu'un catalogue amont ajoute un modèle, il devient automatiquement disponible à l'actualisation (les clients connectés se mettent à jour via les notifications du démon) sans écrire dans `config.json`. Un catalogue vide valide vide les membres du catalogue tout en conservant `manualModels`.
 - **Ordre de résolution du profil :** `modelPreferences[name].profile` (surcharge utilisateur) → profil archivé du catalogue → `manualModels[].profile` → `describeModel(name)` de l'extension → état explicite `unknown`.
-- **Modèles retirés du catalogue et conservation des préférences :** Lorsqu'un catalogue amont cesse de lister un modèle, il disparaît des listes sélectionnables, tandis que son entrée `modelPreferences` est conservée et automatiquement restaurée si le modèle revient. Les emplacements de rôle et sessions historiques qui référencent ce modèle restent lisibles et affichent un message d'indisponibilité au lieu de basculer silencieusement vers un autre modèle.
-- **Capacités inconnues (`unknown`)** constitue un état explicite : l'interface affiche un badge, aucun réglage sémantique n'est envoyé, le filtrage média est ignoré et le modèle est exclu des listes de modèles sélectionnables pour les sous-agents.
+- **Modèles retirés du catalogue et conservation des préférences :** Lorsqu'un catalogue amont cesse de lister un modèle, il disparaît des listes sélectionnables, tandis que son entrée `modelPreferences` est conservée et automatiquement restaurée si le modèle revient. Les sessions existantes qui référencent ce modèle restent lisibles et affichent un message d'indisponibilité au lieu de basculer silencieusement vers un autre modèle.
+- **Capacités inconnues (`unknown`)** L’interface affiche un badge pour les modèles sans profil. Les requêtes conservent les médias et omettent les options propres au modèle. Les modèles ajoutés manuellement sans profil peuvent servir au dialogue. Un profil existant doit déclarer `languageModel` pour prendre en charge le dialogue.
 
 ### Contrôle à distance (`webHost`)
 

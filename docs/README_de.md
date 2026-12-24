@@ -89,14 +89,14 @@ Anbieter-native Fähigkeiten (z. B. Websuche bei Open Responses, Alibaba-Suche u
 
 ### Host-Tool-Verträge
 
-Eingebaute Tools werden einmal in Agent Core definiert (Name, Beschreibung, JSON Schema). Hosts führen aus:
+Agent Core und die integrierten Erweiterungen stellen Werkzeuge bereit. Jede Definition enthält einen Namen, eine Beschreibung und ein JSON Schema.
 
 - **Workspace** — `read_file`, `write_file` / `create_file` / `edit_file` / `delete_file`, `apply_patch` (V4A auf unterstützten Transports), `glob`, `grep`, `ls`
 - **Shell** — `shell` mit hostgesteuerter Freigabe
 - **Web** — `web_fetch`; Suche über Anbieter-Tools oder konfigurierte Host-Suche
-- **Delegation** — `spirit.create_thread`, `spirit.send_message`
+- **Delegation** — `tools.spirit.models`, `tools.spirit.create_thread`, `tools.spirit.send_message`
 - **Planning** — Session-TODO-Tools (`todo_list`, `todo_write`)
-- **Multimodal** — `generate_image`, `generate_video`
+- **Multimodal** — `tools.image.generate`, `tools.video.generate`
 - **Dreams** — `dream_list`, `dream_read`, `dream_record`, `dream_update`, `dream_delete` für Workspace-Gedächtniszusammenfassungen
 - **LSP** — Language-Server-Diagnosen nach Bearbeitungen
 

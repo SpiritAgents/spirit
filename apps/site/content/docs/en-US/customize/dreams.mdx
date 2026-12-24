@@ -51,4 +51,4 @@ The background collector inspects sessions and maintains dreams with three addit
 | `dream_update` | Update an existing dream by `id` (extending its 5-day expiry); preferred over creating duplicates        |
 | `dream_delete` | Soft-delete an existing dream by `id` with a required `reason` when stale, misleading, or superseded     |
 
-Turn collection on or off on Desktop under **Settings → Dreams**. Background collection uses the secondary language model. CLI and ACP do not wire Dreams yet.
+Turn collection on or off on Desktop under **Settings → Dreams**. Background collection uses each thread’s language model and skips threads whose model is unavailable. CLI and ACP do not wire Dreams yet.

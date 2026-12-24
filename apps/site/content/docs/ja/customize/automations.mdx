@@ -5,7 +5,7 @@ description: スケジュール実行（毎時、毎日、毎週）および Git
 
 組み込みの**自動化**拡張機能（`built-in/automation`）は、スケジュールやイベントに応じてワークスペースでエージェントのタスクを実行します。共有デーモンの動作中は、管理ページを閉じても毎分スケジュールと新しいイベントを確認します。
 
-Desktop、Web Host、CLI、ACP のいずれでも、現在のワークスペースに自動化を作成するようエージェントに依頼できます。`tools.automation.create_automation` ツールは設定済みの[セカンダリ言語モデル](../config.mdx)を使用します。
+Desktop、Web Host、CLI、ACP のいずれでも、現在のワークスペースに自動化を作成するようエージェントに依頼できます。`tools.automation.create_automation` は現在のスレッドの言語モデルと推論の強度を引き継ぎます。
 
 ## トリガー
 

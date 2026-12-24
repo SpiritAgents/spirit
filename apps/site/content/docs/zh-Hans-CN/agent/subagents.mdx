@@ -16,3 +16,7 @@ await tools.spirit.send_message({ thread_id, message: "Also check the setup hook
 用 `send_message` 向 `dispatched_from_thread_id` 指向的线程提问或回报结果。最终答复只留在当前线程。同一协作树内直接投递，跨树沿用当前审批模式。接收方忙碌时，消息会在当前模型输出结束且所有工具结果返回后插入。
 
 默认沿用创建者的模型，也可用 `model` 指定 `providerId::modelId`。需要隔离 Git 改动时设置 `worktree: true`，之后单独审查和合并。
+
+用 `tools.spirit.models` 查询目录，可传入 `query`、`capability`、`limit` 和 `offset`。两个线程工具都接受返回的 `id` 作为 `model`，并支持该模型可用的 `effort`、`thinking`、`mode` 和 `service_tier`。选择纯媒体生成模型时，按 `operations[].optionsSchema` 填写 `generation_options`，生成的文件保存在接收线程中。
+
+新线程继承创建者的模型和参数。通过 `send_message` 指定模型或参数时，接收线程会在新一轮开始时更新默认值。切换提供商前必须获得共享历史的批准，同一协作树内或开启免审批时也一样。
