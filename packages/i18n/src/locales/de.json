@@ -1188,8 +1188,6 @@
     "asked_other": "{{count}} Gefragt",
     "diagnosed_one": "1 Diagnostiziert",
     "diagnosed_other": "{{count}} Diagnostiziert",
-    "generated_one": "1 Generiert",
-    "generated_other": "{{count}} Generiert",
     "ran_one": "1 Ausgeführt",
     "ran_other": "{{count}} Ausgeführt",
     "delegated_one": "1 Delegiert",

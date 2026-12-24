@@ -19,7 +19,6 @@ const CATEGORY_I18N_KEY: Record<ProcessToolCategory, string> = {
   delete: "process.deleted",
   ask: "process.asked",
   diagnose: "process.diagnosed",
-  generate: "process.generated",
   run: "process.ran",
   delegate: "process.delegated",
   other: "process.other",

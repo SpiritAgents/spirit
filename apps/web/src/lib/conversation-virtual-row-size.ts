@@ -18,6 +18,9 @@ const PROCESS_GROUP_BODY_ESTIMATE_PX = 20;
 const USER_MESSAGE_BODY_ESTIMATE_PX = 56;
 const TOOL_MESSAGE_BODY_ESTIMATE_PX = 40;
 const MCP_APP_CARD_BODY_ESTIMATE_PX = 340;
+// Media cards at their 28rem max width: square image and 16:9 video, plus the card's py-1.
+const IMAGE_GENERATION_CARD_ESTIMATE_PX = 456;
+const VIDEO_GENERATION_CARD_ESTIMATE_PX = 260;
 const ASSISTANT_BODY_ESTIMATE_PX = 241;
 const ASSISTANT_META_BODY_ESTIMATE_PX = 80;
 const FALLBACK_BODY_ESTIMATE_PX = 120;
@@ -54,6 +57,14 @@ function bodyEstimateForMessage(message: ConversationMessageSnapshot): number {
     return USER_MESSAGE_BODY_ESTIMATE_PX;
   }
   if (message.tool) {
+    if (message.tool.phase !== "failed") {
+      if (message.tool.toolName === "generate_image") {
+        return IMAGE_GENERATION_CARD_ESTIMATE_PX;
+      }
+      if (message.tool.toolName === "generate_video") {
+        return VIDEO_GENERATION_CARD_ESTIMATE_PX;
+      }
+    }
     return message.tool.mcpApp
       ? TOOL_MESSAGE_BODY_ESTIMATE_PX + MCP_APP_CARD_BODY_ESTIMATE_PX
       : TOOL_MESSAGE_BODY_ESTIMATE_PX;

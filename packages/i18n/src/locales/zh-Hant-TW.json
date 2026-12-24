@@ -1188,8 +1188,6 @@
     "asked_other": "{{count}}次提問",
     "diagnosed_one": "1 次診斷",
     "diagnosed_other": "{{count}}次診斷",
-    "generated_one": "1 次產生",
-    "generated_other": "{{count}}次產生",
     "ran_one": "1 次執行",
     "ran_other": "{{count}}次執行",
     "delegated_one": "1 次委派",

@@ -1188,8 +1188,6 @@
     "asked_other": "{{count}}件質問",
     "diagnosed_one": "1 件診断",
     "diagnosed_other": "{{count}}件診断",
-    "generated_one": "1 件生成",
-    "generated_other": "{{count}}件生成",
     "ran_one": "1 回実行",
     "ran_other": "{{count}}回実行",
     "delegated_one": "1 件委任",

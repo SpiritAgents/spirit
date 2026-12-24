@@ -7,6 +7,7 @@ import {
   isMessageHiddenByProcessGroup,
   isProcessEligibleMetaMessage,
 } from "../../src/lib/conversation-process-groups.ts";
+import { collectExecuteChildTools } from "../../src/lib/execute-tool-group.ts";
 import { emptyProcessToolCounts } from "../../src/lib/process-tool-category.ts";
 
 const scopeKey = "main";
@@ -462,6 +463,46 @@ test("subagent tool cards stay outside process groups and run counts", () => {
   assert.equal(editGroup.toolCounts.edit, 1);
   assert.equal(editGroup.toolCounts.other, 0);
   assert.equal(isMessageHiddenByProcessGroup(items, 2), false);
+});
+
+test("generated media stays outside every group, whichever execute produced it", () => {
+  const settled = { phase: "succeeded" };
+  const running = { phase: "running" };
+  const background = { phase: "succeeded", backgroundTask: { id: "bg-1", status: "running" } };
+  const layout = (first, second) =>
+    buildConversationRenderItems(
+      [
+        { id: 1, role: "user", content: "Illustrate", pending: false },
+        toolMessage(2, { toolName: "read_file" }),
+        toolMessage(3, { toolName: "generate_image" }),
+        toolMessage(4, { toolName: "execute", toolCallId: "a", ...first }),
+        toolMessage(5, { toolName: "generate_image", parentToolCallId: "a" }),
+        toolMessage(6, { toolName: "execute", toolCallId: "b", ...second }),
+        toolMessage(7, { toolName: "grep", parentToolCallId: "b" }),
+        toolMessage(8, { toolName: "generate_video", parentToolCallId: "b" }),
+      ],
+      scopeKey,
+    ).map((item) =>
+      item.kind === "message" ? item.messageIndex : `group:${item.messageIndices.join(",")}`,
+    );
+
+  assert.deepEqual(layout(settled, settled), [0, "group:1", 2, 4, "group:5,6", 7]);
+  assert.deepEqual(layout(settled, background), [0, "group:1", 2, 4, 5, 7]);
+  assert.deepEqual(layout(running, running), [0, "group:1", 2, 3, 4, 5, 7]);
+});
+
+test("a standalone execute does not list the media it surfaces in the stream", () => {
+  const messages = [
+    toolMessage(1, { toolName: "execute", toolCallId: "a", backgroundTask: { id: "bg-1" } }),
+    toolMessage(2, { toolName: "read_file", parentToolCallId: "a" }),
+    toolMessage(3, { toolName: "generate_video", parentToolCallId: "a" }),
+  ];
+  assert.deepEqual(
+    collectExecuteChildTools(messages)
+      .get("a")
+      .map((tool) => tool.toolName),
+    ["read_file"],
+  );
 });
 
 test("background task notifications stay outside process groups and run counts", () => {

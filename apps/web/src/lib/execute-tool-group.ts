@@ -3,6 +3,7 @@ import {
   HIDDEN_TOOL_NAMES,
   collectProcessCategoryOrder,
   aggregateProcessToolCounts,
+  isMediaGenerationToolName,
   type ProcessToolCategory,
   type ProcessToolCounts,
 } from "@/lib/process-tool-category";
@@ -44,7 +45,8 @@ export function collectConcurrentRunningForegroundExecuteIds(
 
 /**
  * Execute cards that own their inner tool calls as standalone groups outside the linear stream:
- * backgrounded executes and concurrently running foreground executes.
+ * backgrounded executes and concurrently running foreground executes. Media generation calls are
+ * the exception: they stay in the linear stream.
  */
 export function isStandaloneExecuteGroupTool(
   tool: ToolBlockSnapshot | undefined,
@@ -75,7 +77,7 @@ export function collectExecuteChildTools(
   }
   for (const message of messages) {
     const parentId = message.tool?.parentToolCallId;
-    if (!parentId) {
+    if (!parentId || isMediaGenerationToolName(message.tool!.toolName)) {
       continue;
     }
     const list = children.get(parentId);
@@ -90,8 +92,12 @@ export function isExecuteGroupChildMessage(
   message: ConversationMessageSnapshot | undefined,
   executeChildTools: ReadonlyMap<string, readonly ToolBlockSnapshot[]>,
 ): boolean {
-  const parentId = message?.tool?.parentToolCallId;
-  return Boolean(parentId && executeChildTools.has(parentId));
+  const tool = message?.tool;
+  return Boolean(
+    tool?.parentToolCallId &&
+    executeChildTools.has(tool.parentToolCallId) &&
+    !isMediaGenerationToolName(tool.toolName),
+  );
 }
 
 export function executeToolHasExpandableOutput(tool: ToolBlockSnapshot): boolean {

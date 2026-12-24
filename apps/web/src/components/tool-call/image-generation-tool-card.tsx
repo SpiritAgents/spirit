@@ -12,6 +12,7 @@ import {
   rememberLocalFilePreviewDataUrl,
 } from "@spiritagent/ui/composer";
 import { cn } from "@spiritagent/ui/cn";
+import { toolCallPhaseShowsShimmer } from "@spiritagent/sessions/lib/tool-call-shimmer";
 import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
 export function ImageGenerationToolCard({
@@ -81,7 +82,8 @@ export function ImageGenerationToolCard({
     };
   }, [previewableImagePath, readLocalImagePreviewDataUrl]);
 
-  const loading = tool.phase === "running" || previewState === "loading";
+  const generating = toolCallPhaseShowsShimmer(tool.phase);
+  const loading = generating || previewState === "loading";
   const canInteract = Boolean(previewDataUrl && previewableImagePath);
   const isFailedWithoutPreview = tool.phase === "failed" && !previewDataUrl && !loading;
 
@@ -179,7 +181,11 @@ export function ImageGenerationToolCard({
                 loading ? "spirit-thinking-shimmer-text" : "text-muted-foreground",
               )}
             >
-              {loading ? t("common.loading") : t("app.previewUnavailable")}
+              {generating
+                ? t("tool.generateImage", { context: "running" })
+                : loading
+                  ? t("common.loading")
+                  : t("app.previewUnavailable")}
             </span>
           </div>
         )}

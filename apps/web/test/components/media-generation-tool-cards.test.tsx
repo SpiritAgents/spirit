@@ -9,6 +9,7 @@ import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 import { rememberLocalFilePreviewDataUrl } from "@spiritagent/ui/composer";
 import { ImageGenerationToolCard } from "@/components/tool-call/image-generation-tool-card";
 import { VideoGenerationToolCard } from "@/components/tool-call/video-generation-tool-card";
+import i18n from "@/lib/i18n";
 
 describe.each([
   { toolName: "generate_image", path: "/workspace/picture.png", tag: "img", mime: "image/png" },
@@ -62,6 +63,12 @@ describe.each([
       fireEvent.keyDown(preview, { key: "Enter" });
       getByRole("dialog");
     }
+  });
+
+  test.each(["preview", "running"] as const)("reports generation during the %s phase", (phase) => {
+    const { getByText } = render(card({ phase }));
+    const key = tag === "img" ? "tool.generateImage" : "tool.generateVideo";
+    getByText(i18n.t(key, { context: "running" }));
   });
 
   test("announces the tool error on failure", () => {

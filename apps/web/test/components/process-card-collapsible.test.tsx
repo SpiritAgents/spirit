@@ -53,7 +53,6 @@ function makeToolCounts(overrides: Partial<ProcessToolCounts> = {}): ProcessTool
     delete: 0,
     ask: 0,
     diagnose: 0,
-    generate: 0,
     run: 0,
     delegate: 0,
     other: 0,

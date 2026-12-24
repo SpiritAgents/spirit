@@ -1188,8 +1188,6 @@
     "asked_other": "{{count}}회 질문함",
     "diagnosed_one": "1회 진단함",
     "diagnosed_other": "{{count}}회 진단함",
-    "generated_one": "1개 생성됨",
-    "generated_other": "{{count}}개 생성됨",
     "ran_one": "1회 실행함",
     "ran_other": "{{count}}회 실행함",
     "delegated_one": "1회 위임함",

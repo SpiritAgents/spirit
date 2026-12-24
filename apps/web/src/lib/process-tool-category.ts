@@ -10,7 +10,6 @@ export type ProcessToolCategory =
   | "delete"
   | "ask"
   | "diagnose"
-  | "generate"
   | "run"
   | "delegate"
   | "other";
@@ -25,7 +24,6 @@ export const PROCESS_TOOL_CATEGORY_ORDER: readonly ProcessToolCategory[] = [
   "delete",
   "ask",
   "diagnose",
-  "generate",
   "run",
   "delegate",
   "other",
@@ -55,12 +53,23 @@ const DELETE_TOOLS = new Set(["delete_file", "dream_delete"]);
  */
 export const HIDDEN_TOOL_NAMES = new Set(["todo_write"]);
 
+const MEDIA_GENERATION_TOOL_NAMES = new Set(["generate_image", "generate_video"]);
+
+/** Media generation cards present the result itself, so no group may collapse them. */
+export function isMediaGenerationToolName(toolName: string): boolean {
+  return MEDIA_GENERATION_TOOL_NAMES.has(toolName);
+}
+
 /**
  * Tools excluded from process card grouping (rendered inline outside the process card).
  * Foreground `execute` calls unwrap into the process group; only standalone (backgrounded or
  * concurrently running) `execute` calls are excluded at grouping time.
  */
-const PROCESS_GROUP_EXCLUDED_TOOL_NAMES = new Set([...HIDDEN_TOOL_NAMES, "subagent"]);
+const PROCESS_GROUP_EXCLUDED_TOOL_NAMES = new Set([
+  ...HIDDEN_TOOL_NAMES,
+  ...MEDIA_GENERATION_TOOL_NAMES,
+  "subagent",
+]);
 
 export function isProcessGroupExcludedToolName(toolName: string): boolean {
   return PROCESS_GROUP_EXCLUDED_TOOL_NAMES.has(toolName);
@@ -83,7 +92,6 @@ export function emptyProcessToolCounts(): ProcessToolCounts {
     delete: 0,
     ask: 0,
     diagnose: 0,
-    generate: 0,
     run: 0,
     delegate: 0,
     other: 0,
@@ -110,9 +118,6 @@ function classifyProcessToolCategory(toolName: string, headline?: string): Proce
   }
   if (toolName === "subagent") {
     return "delegate";
-  }
-  if (toolName === "generate_image" || toolName === "generate_video") {
-    return "generate";
   }
   if (toolName === "ask_questions") {
     return "ask";
