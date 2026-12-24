@@ -3,8 +3,6 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::{
-    chat_archive::chat_archive_to_bridge_json,
-    host_protocol::BridgeChatArchive,
     logging,
     ports::{ChatArchive, ThreadSessionListItem},
     rewind::{self, ConversationMessageSnapshot, RewindRestoreOutcome},
@@ -12,7 +10,7 @@ use crate::{
     thread_timeline::{self, PersistedTimelineTurn, TimelinePushState},
 };
 
-use super::{DaemonRuntime, RpcScope, session::chat_archive_from_bridge};
+use super::{DaemonRuntime, RpcScope};
 
 /// `session.rewind` result. The daemon has already restored the files and the
 /// live runtime when it answers; the client only rebuilds its view from this.
@@ -318,53 +316,15 @@ impl DaemonRuntime {
         })
     }
 
-    /// Truncates an archive at an assistant message (stateless on the daemon).
-    pub fn fork_archive(
+    pub fn fork_session(
         &mut self,
-        archive: &ChatArchive,
-        desktop_messages: &[ConversationMessageSnapshot],
-        anchor_index: usize,
-    ) -> Result<ChatArchive> {
-        let response = self.call_rpc(
-            RpcScope::Direct,
-            "session.fork",
-            json!({
-                "archive": chat_archive_to_bridge_json(archive),
-                "desktopMessages": desktop_messages,
-                "anchorIndex": anchor_index,
-            }),
-        )?;
-        let archive: BridgeChatArchive = serde_json::from_value(response["archive"].clone())?;
-        let desktop_messages: Vec<ConversationMessageSnapshot> =
-            serde_json::from_value(response["desktopMessages"].clone())?;
-        let mut forked = chat_archive_from_bridge(archive);
-        forked.desktop_messages = Some(desktop_messages);
-        Ok(forked)
-    }
-
-    /// Stores a forked archive as a new session in the workspace of the
-    /// attached session and returns its list item.
-    pub fn import_forked_session(
-        &mut self,
-        title: &str,
-        archive: &ChatArchive,
+        anchor: Option<rewind::PersistedRow>,
     ) -> Result<ThreadSessionListItem> {
-        let mut archive = chat_archive_to_bridge_json(archive);
-        let timeline = archive
-            .as_object_mut()
-            .and_then(|fields| fields.remove("desktopMessageTimeline"))
-            .unwrap_or_else(|| json!([]));
-        let value = self.call_rpc(
-            RpcScope::Direct,
-            "session.importStored",
-            json!({
-                "workspaceRoot": self.session_workspace_root.to_string_lossy(),
-                "title": title,
-                "archive": archive,
-                "desktopMessageTimeline": timeline,
-                "sourceSessionId": self.session_id,
-            }),
-        )?;
+        let mut params = json!({});
+        if let Some(row) = anchor {
+            params["anchor"] = json!({"messageId": row.id, "listIndex": row.index});
+        }
+        let value = self.call_daemon("session.fork", Some(params))?;
         Ok(serde_json::from_value(value)?)
     }
 }

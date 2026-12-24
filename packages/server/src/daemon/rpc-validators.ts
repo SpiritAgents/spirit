@@ -17,8 +17,8 @@ import {
   type ToolAgentActiveSkillResourceEntry,
   type ToolAgentInstructionScope,
 } from "@spiritagent/agent-core";
+import type { StoredSessionFork } from "@spiritagent/api/stored-sessions";
 import type {
-  ConversationMessageSnapshot,
   DesktopAgentsConfigUpdate,
   DesktopDreamConfigUpdate,
   DesktopExtensionWebViewState,
@@ -856,65 +856,31 @@ export function parseChatArchive(raw: unknown, field = "archive"): ChatArchiveWi
   };
 }
 
-function assertConversationMessageSnapshot(
-  value: unknown,
-  field: string,
-): asserts value is ConversationMessageSnapshot {
-  const obj = requirePlainRecord(value, field);
-  requireFiniteNumberField(obj, "id", `${field}.id`);
-  requireEnumField(obj, "role", ["user", "assistant"] as const, `${field}.role`);
-  requireStringField(obj, "content", `${field}.content`);
-  requireBooleanField(obj, "pending", `${field}.pending`);
-  if (obj["tool"] !== undefined) {
-    const toolObj = requirePlainRecord(obj["tool"], `${field}.tool`);
-    requireStringField(toolObj, "toolName", `${field}.tool.toolName`);
-    requireEnumField(
-      toolObj,
-      "phase",
-      ["preview", "pending-approval", "running", "succeeded", "failed"] as const,
-      `${field}.tool.phase`,
-    );
-  }
-  if (obj["aux"] !== undefined) {
-    const auxObj = requirePlainRecord(obj["aux"], `${field}.aux`);
-    optionalStringField(auxObj, "thinking", `${field}.aux.thinking`);
-    optionalStringField(auxObj, "compaction", `${field}.aux.compaction`);
-    optionalBooleanField(auxObj, "turnError", `${field}.aux.turnError`);
-    if (auxObj["turnErrorDetail"] !== undefined) {
-      const detailObj = requirePlainRecord(
-        auxObj["turnErrorDetail"],
-        `${field}.aux.turnErrorDetail`,
-      );
-      optionalStringField(detailObj, "code", `${field}.aux.turnErrorDetail.code`);
-      optionalFiniteNumberField(detailObj, "status", `${field}.aux.turnErrorDetail.status`);
-      optionalStringField(detailObj, "param", `${field}.aux.turnErrorDetail.param`);
-      optionalStringField(detailObj, "requestId", `${field}.aux.turnErrorDetail.requestId`);
-      optionalStringField(detailObj, "providerId", `${field}.aux.turnErrorDetail.providerId`);
+export function parseStoredSessionFork(params: Record<string, unknown>): StoredSessionFork {
+  const options = { nonEmpty: true, trim: true };
+  const fork: StoredSessionFork = {
+    sessionId: requireStringField(params, "sessionId", "sessionId", options),
+  };
+  if (params["anchor"] !== undefined) {
+    const anchor = requirePlainRecord(params["anchor"], "anchor");
+    const messageId = requireFiniteNumberField(anchor, "messageId", "anchor.messageId");
+    const listIndex = optionalFiniteNumberField(anchor, "listIndex", "anchor.listIndex");
+    if (!Number.isSafeInteger(messageId)) {
+      throw new JsonRpcInvalidParamsError("invalid anchor.messageId");
     }
-    if (auxObj["turnErrorRetry"] !== undefined) {
-      const retryObj = requirePlainRecord(auxObj["turnErrorRetry"], `${field}.aux.turnErrorRetry`);
-      requireFiniteNumberField(retryObj, "attempt", `${field}.aux.turnErrorRetry.attempt`);
-      requireFiniteNumberField(retryObj, "maxAttempts", `${field}.aux.turnErrorRetry.maxAttempts`);
+    if (listIndex !== undefined && (!Number.isSafeInteger(listIndex) || listIndex < 0)) {
+      throw new JsonRpcInvalidParamsError("invalid anchor.listIndex");
     }
+    fork.anchor = { messageId, ...(listIndex !== undefined ? { listIndex } : {}) };
   }
-  if (obj["localFileAttachments"] !== undefined && !Array.isArray(obj["localFileAttachments"])) {
-    throw new JsonRpcInvalidParamsError(`invalid ${field}.localFileAttachments: expected array`);
+  if (params["sideChat"] !== undefined) {
+    const sideChat = requirePlainRecord(params["sideChat"], "sideChat");
+    fork.sideChat = {
+      sessionId: requireStringField(sideChat, "sessionId", "sideChat.sessionId", options),
+      paneId: requireStringField(sideChat, "paneId", "sideChat.paneId", options),
+    };
   }
-}
-
-export function parseConversationMessageSnapshots(
-  raw: unknown,
-  field = "desktopMessages",
-): ConversationMessageSnapshot[] {
-  if (!Array.isArray(raw)) {
-    throw new JsonRpcInvalidParamsError(`invalid ${field}: expected array`);
-  }
-  const out: ConversationMessageSnapshot[] = [];
-  for (const [index, entry] of raw.entries()) {
-    assertConversationMessageSnapshot(entry, `${field}[${index}]`);
-    out.push(entry);
-  }
-  return out;
+  return fork;
 }
 
 function parseCredentialChannelsRecord(

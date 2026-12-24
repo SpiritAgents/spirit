@@ -283,8 +283,6 @@ export class SessionsController {
     const split = this.sessionSplitContext();
     return {
       ...split,
-      requireRuntime: () => this.ctx.requireRuntime(),
-      currentRuntime: () => this.ctx.activeRuntime(),
       isBundleConversationBusy: (bundle) => this.isBundleConversationBusy(bundle),
       isBundleReadOnly: (bundle) => bundle.activeSession?.readOnly === true,
     };
@@ -304,7 +302,6 @@ export class SessionsController {
     const activation = this.sessionActivationContext();
     return {
       ...activation,
-      requireRuntime: () => this.ctx.requireRuntime(),
       isConversationBusy: () => {
         const runtime = this.ctx.activeRuntime();
         const bundle = this.ctx.sessionRegistry.getActive();

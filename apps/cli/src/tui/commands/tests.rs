@@ -202,6 +202,39 @@ fn rewind_and_fork_overlays_remain_mutually_exclusive_and_restore_aux_details() 
 }
 
 #[test]
+fn fork_picker_addresses_persisted_rows_and_omits_anchor_at_head() {
+    let (mut shell, server) = spawn_mock_rpc_shell_fallible(|method, _| {
+        assert_eq!(method, "session.fork");
+        Err(json!({"code":-32000, "message":"Fixture stops at the fork request"}))
+    });
+    shell.push_session_notice("Loaded session".into());
+    shell
+        .messages
+        .push(ThreadMessage::new(MessageRole::User, "First"));
+    shell
+        .messages
+        .push(ThreadMessage::new(MessageRole::Agent, "Reply"));
+    shell.push_session_notice("Restored session".into());
+    shell
+        .messages
+        .push(ThreadMessage::new(MessageRole::User, "Follow up"));
+    shell
+        .messages
+        .push(ThreadMessage::new(MessageRole::Agent, "Done"));
+    shell.push_session_notice("Session notice".into());
+    assert_eq!(shell.fork_target_message_ids(), [3, 6]);
+    assert!(shell.fork_to_message(3).is_err());
+    assert!(shell.fork_to_message(6).is_err());
+    drop(shell);
+    let calls = server.join().unwrap();
+    assert_eq!(
+        calls[0].1,
+        json!({"sessionId":"sess-cmd-test", "anchor":{"messageId":2,"listIndex":1}})
+    );
+    assert_eq!(calls[1].1, json!({"sessionId":"sess-cmd-test"}));
+}
+
+#[test]
 fn history_pickers_report_empty_targets_without_activating_overlay() {
     rust_i18n::set_locale("en-US");
     let (mut shell, server) = spawn_mock_rpc_shell(|_, _| json!({}));
@@ -365,7 +398,7 @@ fn history_pickers_confirm_dispatches_daemon_rpc_and_reports_failures() {
     let (mut shell, server) = spawn_mock_rpc_shell_fallible(|method, _params| match method {
         "session.create" => Ok(json!({ "sessionId": "sess-cmd-test" })),
         "session.rewind" => Err(json!({ "code": -32000, "message": "rewind boom" })),
-        "session.exportArchive" => Err(json!({ "code": -32000, "message": "fork boom" })),
+        "session.fork" => Err(json!({ "code": -32000, "message": "fork boom" })),
         other => panic!("unexpected RPC: {other}"),
     });
 
@@ -417,7 +450,7 @@ fn history_pickers_confirm_dispatches_daemon_rpc_and_reports_failures() {
     assert_eq!(calls[0].0, "session.create");
     assert_eq!(calls[1].0, "session.rewind");
     assert_eq!(calls[1].1["messageId"], 3);
-    assert_eq!(calls[2].0, "session.exportArchive");
+    assert_eq!(calls[2].0, "session.fork");
 }
 
 #[test]

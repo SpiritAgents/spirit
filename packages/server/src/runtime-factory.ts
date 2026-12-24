@@ -385,6 +385,7 @@ export async function createServerRuntime(
     let modelRef = options.modelRef ?? saved?.modelRef;
     const prepared = await prepareServerRuntime({
       ...options,
+      ...(origin ? { origin } : {}),
       onEvent,
       sessionKind,
       ...(modelRef ? { modelRef } : {}),
@@ -460,6 +461,7 @@ export async function createServerRuntime(
           const previousDisposeOwnedResources = activeDisposeOwnedResources;
           const fresh = await prepareServerRuntime({
             ...next,
+            ...(origin ? { origin } : {}),
             onEvent,
             sessionKind,
             ...(options.setThreadTitle ? { setThreadTitle: options.setThreadTitle } : {}),
@@ -650,6 +652,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       ...(options.requireConfiguredModel ? { requireConfiguredModel: true } : {}),
       ...(options.deferCatalogRefresh ? { deferCatalogRefresh: true } : {}),
       getLatestInputTokens: () => latestInputTokens,
+      ...(options.origin?.promptCacheKey ? { promptCacheKey: options.origin.promptCacheKey } : {}),
     });
     const {
       extConfig,

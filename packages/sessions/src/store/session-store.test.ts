@@ -306,7 +306,7 @@ it("keeps subagent timelines apart from the session timeline", async () => {
   expect(store.readSubagentTimelines(id)).toEqual({ "subagent-1": [{ turnId: "child" }] });
 });
 
-it("rewinds history, timeline, todos, and files to the state before a message", async () => {
+it("rewinds history, timeline, todos, and files and discards later fork and prediction sources", async () => {
   const { store } = await fixture();
   const id = newSession(store);
   const todo = {
@@ -331,6 +331,10 @@ it("rewinds history, timeline, todos, and files to the state before a message", 
   store.saveArchive(id, archive(["a", "b", "c", "d"]));
   store.applyTimeline(id, { turnCount: 2, turns: [{ position: 1, turn: { turnId: 2 } }] });
   store.writeTodos(id, [{ ...todo, title: "After" }]);
+  store.saveForkPoint(id, "d");
+  const source = { sourceTurnId: "later", endedAt: 1042 };
+  store.setComposerPredictionSource(id, source);
+  expect(store.readComposerPredictionSource(id)).toEqual(source);
   const later = store.saveRewindCheckpoint(id, {
     point: store.captureRewindPoint(id),
     messageId: 9,
@@ -352,8 +356,49 @@ it("rewinds history, timeline, todos, and files to the state before a message", 
   expect(historyTexts(restored.archive)).toEqual(["a", "b"]);
   expect(restored.timeline.turns).toEqual([{ turnId: 1 }]);
   expect(restored.todos).toEqual([todo]);
+  expect(store.readComposerPredictionSource(id)).toBeUndefined();
+  expect(
+    store.readForkPoint(id, {
+      answer: "d",
+      after: 0,
+      before: Number.MAX_SAFE_INTEGER,
+      newerOccurrences: 0,
+    }),
+  ).toBeUndefined();
   expect(restored.checkpoints).toEqual([]);
   expect(await store.listFileChangesAfter(id, 0)).toEqual([]);
+});
+
+it("pins only the changed child history across replies and survives child deletion", async () => {
+  const { dataDir, store } = await fixture();
+  const id = newSession(store);
+  const child = newSession(store, {
+    kind: "subagent",
+    origin: { subagentOrigin: { parentSessionId: id, parentToolCallId: "inspect" } },
+  });
+  store.updateSession(child, { initialized: true });
+  store.saveArchive(id, archive(["request"]));
+  store.saveArchive(child, archive(["one", "two"]));
+  store.saveForkPoint(id, "First");
+  store.saveArchive(child, archive(["one", "changed"]));
+  store.saveForkPoint(id, "Second");
+  store.saveForkPoint(id, "Third");
+  await store.deleteSession(child);
+  // One parent message and three distinct child entries shared across the snapshots.
+  expect(count(dataDir, "history_entries")).toBe(4);
+  for (const [answer, second] of [
+    ["First", "two"],
+    ["Second", "changed"],
+    ["Third", "changed"],
+  ] as const) {
+    const point = store.readForkPoint(id, {
+      answer,
+      newerOccurrences: 0,
+      after: 0,
+      before: Number.MAX_SAFE_INTEGER,
+    });
+    expect(point?.archive.subagentSessions?.[0]?.llmHistory).toEqual([user("one"), user(second)]);
+  }
 });
 
 it("keeps pre-compaction history reachable while a checkpoint needs it", async () => {
@@ -734,7 +779,7 @@ it("upgrades an existing v1 database with composite indexes idempotently and rem
   const reopened = new SessionStore(dataDir);
   cleanups.push(() => reopened.close());
   const version = Number(query(dataDir, "PRAGMA user_version")[0]?.user_version);
-  expect(version).toBe(2);
+  expect(version).toBe(3);
 
   const indexNames = new Set(
     query(dataDir, "SELECT name FROM sqlite_master WHERE type = 'index'").map((r) =>

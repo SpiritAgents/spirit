@@ -959,7 +959,8 @@ export interface RewindAndSubmitMessageRequest {
 }
 
 export interface ForkSessionRequest {
-  messageId: number;
+  /** Omit for a full copy of the current session. */
+  messageId?: number;
   /** Visible list index; disambiguates duplicate `messageId`s in the timeline. */
   listIndex?: number;
   /** Target a loaded split pane session instead of the foreground session. */

@@ -29,6 +29,7 @@ import {
   type IdentitySnapshotNode,
 } from "../identity-snapshot.js";
 import { assertSessionId } from "../session-id.js";
+import { nestedThreadCallId } from "../subagent-viewer.js";
 import { sessionBlobsDir, sessionFilesDir, sessionsDatabasePath } from "./paths.js";
 
 export type { StoredSessionKind, StoredSessionOrigin } from "@spiritagent/api/stored-sessions";
@@ -666,6 +667,12 @@ export class SessionStore {
               json_each(checkpoint.state, '$.subagents') AS subagent
          WHERE checkpoint.session_id = ?1
          UNION
+         SELECT history_head FROM session_fork_points WHERE session_id = ?1
+         UNION
+         SELECT json_extract(subagent.value, '$.historyHead')
+         FROM session_fork_points AS point, json_each(point.state, '$.subagents') AS subagent
+         WHERE point.session_id = ?1
+         UNION
          SELECT entry.parent_id FROM history_entries AS entry JOIN live ON entry.id = live.id
        )
        DELETE FROM history_entries
@@ -1086,6 +1093,259 @@ export class SessionStore {
     }
   }
 
+  setComposerPredictionSource(
+    sessionId: string,
+    source: { sourceTurnId: string; endedAt: number } | null,
+  ): void {
+    if (!source) {
+      this.database.run("DELETE FROM composer_prediction_sources WHERE session_id = ?", sessionId);
+      return;
+    }
+    this.database.run(
+      `INSERT INTO composer_prediction_sources (session_id, source_turn_id, ended_at)
+       VALUES (?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET
+       source_turn_id = excluded.source_turn_id, ended_at = excluded.ended_at`,
+      sessionId,
+      source.sourceTurnId,
+      source.endedAt,
+    );
+  }
+
+  readComposerPredictionSource(
+    sessionId: string,
+  ): { sourceTurnId: string; endedAt: number } | undefined {
+    const row = this.database.get(
+      "SELECT source_turn_id, ended_at FROM composer_prediction_sources WHERE session_id = ?",
+      sessionId,
+    );
+    return row
+      ? { sourceTurnId: String(row.source_turn_id), endedAt: Number(row.ended_at) }
+      : undefined;
+  }
+
+  /** Native agents are independent sessions. Forks expose their histories to the
+   * viewer as settled archives without creating another live collaboration tree. */
+  private nativeForkChildren(sessionId: string) {
+    const rows = this.database.all(
+      `WITH RECURSIVE links AS (
+         SELECT id, json_extract(origin, '$.subagentOrigin.parentSessionId') AS parent
+         FROM sessions WHERE initialized = 1 AND kind = 'subagent'
+       ), descendants(id) AS (
+         SELECT ?
+         UNION
+         SELECT links.id FROM links JOIN descendants ON links.parent = descendants.id
+       )
+       SELECT ${SESSION_COLUMNS}, history_head, runtime_state FROM sessions
+       WHERE id IN (SELECT id FROM descendants) AND id <> ? ORDER BY created_at, id`,
+      sessionId,
+      sessionId,
+    );
+    return rows.map((row) => {
+      const child = sessionFromRow(row);
+      const { parentSessionId, parentToolCallId } = child.origin!.subagentOrigin!;
+      const summary: SubagentSessionArchiveEntry["summary"] = {
+        sessionId: child.id,
+        parentToolCallId:
+          parentSessionId === sessionId
+            ? parentToolCallId
+            : nestedThreadCallId(parentSessionId, parentToolCallId),
+        title: child.title?.trim() || "SubAgent",
+        status: "completed",
+        startedAtUnixMs: child.createdAtUnixMs,
+        updatedAtUnixMs: child.updatedAtUnixMs,
+        completedAtUnixMs: child.updatedAtUnixMs,
+        ...(child.worktreePath ? { worktreePath: child.worktreePath } : {}),
+        ...(child.worktreeBranch ? { worktreeBranch: child.worktreeBranch } : {}),
+      };
+      const notifications = parseJson<ChatArchive>(row.runtime_state)?.backgroundTaskNotifications;
+      return {
+        state: {
+          summary,
+          ...(notifications ? { backgroundTaskNotifications: notifications } : {}),
+        },
+        head: optionalNumber(row.history_head) ?? null,
+      };
+    });
+  }
+
+  readForkArchive(sessionId: string): ChatArchive {
+    const archive = this.readArchive(sessionId);
+    const children = (archive.subagentSessions ??= []);
+    const archived = new Set(children.map(({ summary }) => summary.sessionId));
+    for (const { state, head } of this.nativeForkChildren(sessionId)) {
+      if (!archived.has(state.summary.sessionId)) {
+        children.push({ ...state, llmHistory: this.readHistory(head) });
+      }
+    }
+    return archive;
+  }
+
+  /** Pin child history under the parent's ownership so deleting or compacting a
+   * child cannot invalidate a reply. Reuse the common prefix across replies. */
+  private pinNativeForkChildren(sessionId: string, subagents: RewindSubagentState[]): void {
+    const children = this.nativeForkChildren(sessionId);
+    if (!children.length) return;
+    const previous = this.database.get(
+      "SELECT state FROM session_fork_points WHERE session_id = ? ORDER BY sequence DESC LIMIT 1",
+      sessionId,
+    );
+    const heads = new Map(
+      parseJson<RewindCheckpointState>(previous?.state)?.subagents.map((child) => [
+        child.subagentSessionId,
+        child.historyHead,
+      ]),
+    );
+    const archived = new Set(subagents.map((child) => child.subagentSessionId));
+    for (const { state, head } of children) {
+      const subagentSessionId = state.summary.sessionId;
+      if (archived.has(subagentSessionId)) continue;
+      const source = this.historyChain(head);
+      const pinned = this.historyChain(heads.get(subagentSessionId) ?? null);
+      let historyHead: number | null = null;
+      let shared = 0;
+      while (shared < source.length && source[shared]!.hash === pinned[shared]?.hash) {
+        historyHead = pinned[shared++]!.id;
+      }
+      for (const entry of source.slice(shared)) {
+        historyHead = this.database.run(
+          `INSERT INTO history_entries (session_id, parent_id, hash, payload)
+           SELECT ?, ?, hash, payload FROM history_entries WHERE id = ?`,
+          sessionId,
+          historyHead,
+          entry.id,
+        ).lastInsertRowid;
+      }
+      subagents.push({
+        subagentSessionId,
+        position: subagents.length,
+        state: JSON.stringify(state),
+        historyHead,
+      });
+    }
+  }
+
+  /** Pin the exact model chain and side state before subsequent compaction or background work. */
+  saveForkPoint(sessionId: string, assistantText: string): void {
+    this.database.transaction(() => {
+      const point = this.captureRewindPoint(sessionId);
+      if (point.historyHead === null) return;
+      this.pinNativeForkChildren(sessionId, point.state.subagents);
+      this.database.run(
+        `INSERT INTO session_fork_points (session_id, sequence, answer_hash, history_head, state)
+         VALUES (?, ?, ?, ?, ?)`,
+        sessionId,
+        point.sequence,
+        hashText(assistantText.trim()),
+        point.historyHead,
+        JSON.stringify(point.state),
+      );
+    });
+  }
+
+  /** Repeated final answers are matched from the newest, within their source user turn. */
+  readForkPoint(
+    sessionId: string,
+    anchor: {
+      answer: string;
+      newerOccurrences: number;
+      after: number;
+      before: number;
+    },
+  ): { archive: ChatArchive; todos: HostTodoRecord[]; sequence: number } | undefined {
+    const row = this.database.get(
+      `SELECT sequence, history_head, state FROM session_fork_points
+       WHERE session_id = ? AND answer_hash = ? AND sequence > ? AND sequence < ?
+       ORDER BY sequence DESC LIMIT 1 OFFSET ?`,
+      sessionId,
+      hashText(anchor.answer.trim()),
+      anchor.after,
+      anchor.before,
+      anchor.newerOccurrences,
+    );
+    // Sessions predating reply checkpoints may still have the exact pre-next-turn snapshot.
+    const checkpoint =
+      row ??
+      this.database.get(
+        "SELECT sequence, history_head, state FROM rewind_checkpoints WHERE session_id = ? AND sequence = ?",
+        sessionId,
+        anchor.before,
+      );
+    if (!checkpoint) return undefined;
+    const state = JSON.parse(String(checkpoint.state)) as RewindCheckpointState;
+    const archive: ChatArchive = {
+      messages: [],
+      assistantAux: [],
+      llmHistory: this.readHistory(optionalNumber(checkpoint.history_head) ?? null),
+      subagentSessions: state.subagents.map((child) => ({
+        ...(JSON.parse(child.state) as Omit<SubagentSessionArchiveEntry, "llmHistory">),
+        llmHistory: this.readHistory(child.historyHead),
+      })),
+      ...parseJson<Pick<ChatArchive, "backgroundTaskNotifications" | "nestedAgentsSeen">>(
+        state.runtimeState,
+      ),
+    };
+    return { archive, todos: state.todos, sequence: Number(checkpoint.sequence) };
+  }
+
+  /** Rebase pinned heads onto the new session's own history. A source deletion must never
+   * collect entries needed by a fork, including chains replaced by an earlier compaction. */
+  copyForkPoints(sourceId: string, targetId: string, through = Number.MAX_SAFE_INTEGER): void {
+    const heads = new Map<number, number>();
+    const copyHead = (head: number | null): number | null => {
+      if (head === null) return null;
+      const missing: SqlRow[] = [];
+      let current: number | null = head;
+      while (current !== null && !heads.has(current)) {
+        const row: SqlRow | undefined = this.database.get(
+          "SELECT id, parent_id, hash, payload FROM history_entries WHERE session_id = ? AND id = ?",
+          sourceId,
+          current,
+        );
+        if (!row) throw new Error("Missing session history for fork.");
+        missing.push(row);
+        current = optionalNumber(row.parent_id) ?? null;
+      }
+      let parent = current === null ? null : heads.get(current)!;
+      for (const row of missing.reverse()) {
+        parent = this.database.run(
+          "INSERT INTO history_entries (session_id, parent_id, hash, payload) VALUES (?, ?, ?, ?)",
+          targetId,
+          parent,
+          String(row.hash),
+          String(row.payload),
+        ).lastInsertRowid;
+        heads.set(Number(row.id), parent);
+      }
+      return parent;
+    };
+    const points = this.database.all(
+      "SELECT sequence, answer_hash, history_head, state FROM session_fork_points WHERE session_id = ? AND sequence <= ? ORDER BY sequence",
+      sourceId,
+      through,
+    );
+    for (const point of points) {
+      const state = JSON.parse(String(point.state)) as RewindCheckpointState;
+      for (const child of state.subagents) child.historyHead = copyHead(child.historyHead);
+      this.database.run(
+        "INSERT INTO session_fork_points (session_id, sequence, answer_hash, history_head, state) VALUES (?, ?, ?, ?, ?)",
+        targetId,
+        Number(point.sequence),
+        String(point.answer_hash),
+        copyHead(Number(point.history_head)),
+        JSON.stringify(state),
+      );
+    }
+    if (points.length) {
+      // saveArchive will share the common prefix with this branch, even across compaction.
+      this.database.run(
+        "UPDATE sessions SET rewind_next_sequence = ?, history_head = ? WHERE id = ?",
+        Number(points.at(-1)!.sequence) + 1,
+        heads.get(Number(points.at(-1)!.history_head))!,
+        targetId,
+      );
+    }
+  }
+
   // Rewind
 
   /**
@@ -1405,6 +1665,12 @@ export class SessionStore {
         sessionId,
         sequence,
       );
+      this.database.run(
+        "DELETE FROM session_fork_points WHERE session_id = ? AND sequence >= ?",
+        sessionId,
+        sequence,
+      );
+      this.setComposerPredictionSource(sessionId, null);
       this.database.run(
         "DELETE FROM rewind_file_changes WHERE session_id = ? AND sequence > ?",
         sessionId,

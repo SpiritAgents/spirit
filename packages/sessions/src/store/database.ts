@@ -138,6 +138,22 @@ const MIGRATIONS: readonly string[] = [
   CREATE INDEX IF NOT EXISTS rewind_file_changes_session_sequence
     ON rewind_file_changes (session_id, sequence);
   `,
+  `
+  CREATE TABLE session_fork_points (
+    session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    sequence INTEGER NOT NULL,
+    answer_hash TEXT NOT NULL,
+    history_head INTEGER NOT NULL,
+    state TEXT NOT NULL,
+    PRIMARY KEY (session_id, sequence)
+  ) STRICT, WITHOUT ROWID;
+
+  CREATE TABLE composer_prediction_sources (
+    session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+    source_turn_id TEXT NOT NULL,
+    ended_at INTEGER NOT NULL
+  ) STRICT;
+  `,
 ];
 
 export type SqlValue = string | number | bigint | null | Uint8Array;

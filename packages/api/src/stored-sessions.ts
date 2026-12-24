@@ -24,6 +24,8 @@ export interface StoredSessionOrigin {
   automationRunId?: string;
   /** Session a side chat or fork was copied from. */
   sourceSessionId?: string;
+  /** Effective routing key inherited across generations, independent of the parent lifetime. */
+  promptCacheKey?: string;
 }
 
 /** One row of the session list; built from session metadata only. */
@@ -60,6 +62,13 @@ export interface StoredSessionDocument extends StoredSessionListItem {
   rewindableMessageIds: number[];
   /** Small client-owned state the daemon stores without interpreting it. */
   clientState?: Record<string, unknown>;
+}
+
+/** Leave the anchor absent to fork the entire current session. */
+export interface StoredSessionFork {
+  sessionId: string;
+  anchor?: { messageId: number; listIndex?: number };
+  sideChat?: { sessionId: string; paneId: string };
 }
 
 /** `session.importStored`: creates a stored session from an archive. */

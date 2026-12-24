@@ -10,7 +10,7 @@ import {
   parseAskQuestionsResult,
   parseChatArchive,
   parseConnectProviderInstanceRequest,
-  parseConversationMessageSnapshots,
+  parseStoredSessionFork,
   parseDisconnectProviderInstanceRequest,
   parseExtensionHostClientEvent,
   parseExtensionHostReplyParams,
@@ -166,7 +166,7 @@ describe("daemon RPC boundary validators", () => {
     );
   });
 
-  it("normalizes optional archive fields and rejects malformed archives and snapshots", () => {
+  it("normalizes optional archive fields and rejects malformed archives", () => {
     const minimal = parseChatArchive({
       llmHistory: [{ role: "user", content: "hello" }],
     });
@@ -260,36 +260,22 @@ describe("daemon RPC boundary validators", () => {
         }),
       /forbidden key/,
     );
+  });
 
-    expect(
-      parseConversationMessageSnapshots([
-        {
-          id: 1,
-          role: "assistant",
-          content: "hi",
-          pending: false,
-          aux: {
-            thinking: "considering options",
-            turnError: false,
-            turnErrorDetail: { code: "rate_limit", status: 429, providerId: "demo" },
-            turnErrorRetry: { attempt: 1, maxAttempts: 3 },
-          },
-        },
-      ]),
-    ).toHaveLength(1);
+  it("rejects ambiguous fork anchors and incomplete side-chat targets", () => {
+    const sessionId = "source";
+    expectInvalidParams(() => parseStoredSessionFork({ sessionId, anchor: null }), /anchor/);
     expectInvalidParams(
-      () =>
-        parseConversationMessageSnapshots([
-          { id: 1, role: "assistant", content: "x", pending: false, aux: { thinking: 42 } },
-        ]),
-      /aux\.thinking/,
+      () => parseStoredSessionFork({ sessionId, anchor: { messageId: 2.5 } }),
+      /messageId/,
     );
     expectInvalidParams(
-      () =>
-        parseConversationMessageSnapshots([
-          { id: 1, role: "system", content: "x", pending: false },
-        ]),
-      /role/,
+      () => parseStoredSessionFork({ sessionId, anchor: { messageId: 1, listIndex: -1 } }),
+      /listIndex/,
+    );
+    expectInvalidParams(
+      () => parseStoredSessionFork({ sessionId, sideChat: { sessionId: "target", paneId: " " } }),
+      /paneId/,
     );
   });
 

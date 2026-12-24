@@ -194,22 +194,11 @@ impl RuntimeHandle {
         self.backend.provider_auth_cancel(session_id)
     }
 
-    pub fn fork_archive(
+    pub fn fork_session(
         &mut self,
-        archive: &ChatArchive,
-        desktop_messages: &[ConversationMessageSnapshot],
-        anchor_index: usize,
-    ) -> Result<ChatArchive> {
-        self.backend
-            .fork_archive(archive, desktop_messages, anchor_index)
-    }
-
-    pub fn import_forked_session(
-        &mut self,
-        title: &str,
-        archive: &ChatArchive,
+        anchor: Option<crate::rewind::PersistedRow>,
     ) -> Result<ThreadSessionListItem> {
-        self.backend.import_forked_session(title, archive)
+        self.backend.fork_session(anchor)
     }
 
     pub fn load_cli_host_metadata(&mut self) -> Result<CliHostMetadataSnapshot> {

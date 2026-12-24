@@ -163,6 +163,7 @@ export interface ResolveProviderSessionBindingInput {
   requireConfiguredModel?: boolean;
   deferCatalogRefresh?: boolean;
   getLatestInputTokens: () => number | undefined;
+  promptCacheKey?: string;
 }
 
 export interface ResolvedProviderSession {
@@ -306,7 +307,8 @@ export async function resolveProviderSessionBinding(
     }
   }
 
-  const promptCacheKey = deriveSessionPromptCacheKey(sessionId);
+  const promptCacheKey = input.promptCacheKey ?? deriveSessionPromptCacheKey(sessionId);
+  let latest: ComposerPredictionContext | undefined;
   const chat: ProviderChatCapability = extensionBinding
     ? {
         streamTurn(req) {

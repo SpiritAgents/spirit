@@ -1,98 +1,37 @@
-import type { ChatArchive } from "@spiritagent/agent-core";
-import type { StoredSessionImport } from "@spiritagent/api/stored-sessions";
-
 import i18n from "@spiritagent/i18n/host";
 import type { ForkSessionRequest } from "@spiritagent/api/types";
 import type { DesktopSnapshot } from "@spiritagent/api/types";
-import { normalizeTimelineSnapshotForPersistence } from "./chat-schema.js";
-import type { RemoteDesktopRuntime } from "./remote-runtime.js";
 import { isSessionBundleBusy, type SessionBundle } from "./session-bundle.js";
 import type { SessionActivationContext } from "./session-activation.js";
 import {
   ensureStoredSessionBundleRegistered,
   finishSessionActivationCommand,
 } from "./session-activation.js";
-import {
-  buildArchiveAssistantAuxFromConversation,
-  buildArchiveMessagesFromConversation,
-  sanitizeConversationMessagesForPersistence,
-} from "./sessions.js";
-import {
-  buildTruncatedChatArchiveForFork,
-  deriveForkedSessionDisplayName,
-  resolveForkAnchorIndex,
-  truncateMessagesThroughIndex,
-} from "./fork-session.js";
-import { importDaemonSession, listSessionTodos, replaceSessionTodos } from "./daemon-sessions.js";
+import { forkDaemonSession } from "./daemon-sessions.js";
 
 export interface ForkSessionHostContext extends SessionActivationContext {
-  requireRuntime(): RemoteDesktopRuntime;
   isConversationBusy(): boolean;
   isActiveSessionReadOnly(): boolean;
   notifySessionListUpdated?(): void;
 }
 
-/** The source's archive as its runtime holds it, or as the bundle last saw it. */
-export function sourceArchiveForFork(
-  sourceBundle: SessionBundle,
-  runtime: RemoteDesktopRuntime | undefined,
-): ChatArchive {
-  const sourceMessages = sourceBundle.messageTimeline.toMessages();
-  const messages = buildArchiveMessagesFromConversation(sourceMessages);
-  const assistantAux = buildArchiveAssistantAuxFromConversation(sourceMessages);
-  if (runtime) {
-    return runtime.toArchive(messages, assistantAux);
+export async function persistForkSource(
+  ctx: Pick<SessionActivationContext, "persistSessionBundle" | "runSessionEndForBundle">,
+  source: SessionBundle,
+): Promise<void> {
+  await ctx.runSessionEndForBundle?.(source, "switch");
+  await ctx.persistSessionBundle(source);
+  const runtime = source.runtime;
+  // Persistence queues timeline writes optimistically. A failed write invalidates
+  // the fingerprints, so retry once with every turn before resolving message IDs.
+  await runtime?.timelinePushesSettled();
+  if (runtime && !source.persisted.timeline) {
+    await ctx.persistSessionBundle(source);
+    await runtime.timelinePushesSettled();
   }
-  return {
-    messages,
-    assistantAux,
-    llmHistory: sourceBundle.archiveHistory,
-    subagentSessions: sourceBundle.archiveSubagentSessions ?? [],
-  };
-}
-
-/**
- * Stores a copy of `sourceBundle` cut off after the anchor message as a new session in the
- * daemon, todos included, and returns the copy's session ID.
- */
-export async function importForkedSession(
-  ctx: Pick<SessionActivationContext, "createMessageTimelineFromMessages">,
-  input: {
-    sourceBundle: SessionBundle;
-    sourceArchive: ChatArchive;
-    anchorIndex: number;
-    title: string;
-    kind?: StoredSessionImport["kind"];
-    clientState?: StoredSessionImport["clientState"];
-    sessionId?: string;
-  },
-): Promise<string> {
-  const { sourceBundle } = input;
-  const sourceMessages = sourceBundle.messageTimeline.toMessages();
-  const truncatedMessages = sanitizeConversationMessagesForPersistence(
-    truncateMessagesThroughIndex(sourceMessages, input.anchorIndex),
-  ).map((message) => ({ ...message }));
-  const imported = await importDaemonSession({
-    workspaceRoot: sourceBundle.workspaceRoot,
-    title: input.title,
-    archive: buildTruncatedChatArchiveForFork(
-      input.sourceArchive,
-      sourceMessages,
-      input.anchorIndex,
-    ),
-    desktopMessageTimeline: normalizeTimelineSnapshotForPersistence(
-      ctx.createMessageTimelineFromMessages(truncatedMessages).snapshot(),
-    ),
-    sourceSessionId: sourceBundle.id,
-    ...(input.kind ? { kind: input.kind } : {}),
-    ...(input.clientState ? { clientState: input.clientState } : {}),
-    ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-  });
-  const todos = sourceBundle.storedInDaemon ? await listSessionTodos(sourceBundle.id) : [];
-  if (todos.length > 0) {
-    await replaceSessionTodos(imported.sessionId, todos);
+  if (!source.persisted.timeline) {
+    throw new Error("Could not save the conversation before forking.");
   }
-  return imported.sessionId;
 }
 
 export async function forkSessionCommand(
@@ -121,35 +60,18 @@ export async function forkSessionCommand(
     if (isSessionBundleBusy(sourceBundle) || (isSourceForeground && ctx.isConversationBusy())) {
       throw new Error(i18n.t("error.runtimeBusy"));
     }
-    if (!Number.isFinite(request.messageId)) {
-      throw new Error(i18n.t("error.invalidMessageId"));
-    }
+    await persistForkSource(ctx, sourceBundle);
 
-    const sourceMessages = sourceBundle.messageTimeline.toMessages();
-    const anchorIndex = resolveForkAnchorIndex(
-      sourceMessages,
-      request.messageId,
-      request.listIndex,
-    );
-    if (
-      anchorIndex === null ||
-      truncateMessagesThroughIndex(sourceMessages, anchorIndex).length === 0
-    ) {
-      throw new Error(i18n.t("error.forkInvalidAnchor"));
-    }
-
-    await ctx.runSessionEndForBundle?.(sourceBundle, "switch");
-    await ctx.persistSessionBundle(sourceBundle);
-
-    const forkDisplayName = deriveForkedSessionDisplayName(sourceBundle.activeSession.displayName);
-    const forkSessionId = await importForkedSession(ctx, {
-      sourceBundle,
-      sourceArchive: sourceArchiveForFork(
-        sourceBundle,
-        isSourceForeground ? (sourceBundle.runtime ?? ctx.requireRuntime()) : sourceBundle.runtime,
-      ),
-      anchorIndex,
-      title: forkDisplayName,
+    const { sessionId: forkSessionId, displayName: forkDisplayName } = await forkDaemonSession({
+      sessionId: sourceBundle.id,
+      ...(request.messageId !== undefined
+        ? {
+            anchor: {
+              messageId: request.messageId,
+              ...(request.listIndex !== undefined ? { listIndex: request.listIndex } : {}),
+            },
+          }
+        : {}),
     });
     const forkBundle = await ensureStoredSessionBundleRegistered(ctx, forkSessionId);
     if (!forkBundle) {

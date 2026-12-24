@@ -1010,6 +1010,13 @@ export class SessionManager {
       },
       onActiveTurnFinished: (stopReason, result, clientTurnId) => {
         const session = getSession();
+        if (
+          result?.kind === "completed" &&
+          result.assistantText.trim() &&
+          session.info.sessionKind !== "dream-collector"
+        ) {
+          this.store.saveForkPoint(sessionId, result.assistantText);
+        }
         if (session.info.sessionKind === "subagent") {
           this.syncStoredSubagentFromStore(sessionId);
         }

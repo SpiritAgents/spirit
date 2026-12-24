@@ -7,7 +7,11 @@ import { test } from "vitest";
 import {
   createLlmMessageContentFromText,
   setLlmFetchTransportOverrideForTests,
+  type ChatArchive,
 } from "@spiritagent/agent-core";
+import { nestedThreadCallId } from "@spiritagent/sessions";
+import { DesktopMessageTimeline } from "@spiritagent/sessions/host/message-timeline";
+import { normalizeTimelineSnapshotForPersistence } from "@spiritagent/sessions/host/chat-schema";
 import { closeSessionStore, openSessionStore } from "@spiritagent/sessions/store/session-store";
 
 import { HostService } from "../src/host-service.js";
@@ -16,6 +20,7 @@ import type {
   StoredSessionListItem,
 } from "@spiritagent/api/stored-sessions";
 
+import { forkSession } from "../src/session-fork.js";
 import { executeStoredSessionCommand } from "../src/stored-session-service.js";
 
 import { jsonSchemaResponse, response } from "./model-responses.js";
@@ -271,43 +276,324 @@ test("rewinds a session to the state before a message and restores changed files
   );
 });
 
-test("stored-session forks preserve every approval level and reject invalid anchorIndex", async () => {
-  const { call } = await fixture();
+test("an in-memory fork inherits routing and isolates nested provider data", () => {
+  const messages = [{ role: "assistant", providerState: { data: { values: [1] } } }];
+  const branch = forkSession({
+    sourceSessionId: randomUUID(),
+    target: "ephemeral",
+    promptCacheKey: "spirit:parent",
+    snapshot: () => ({ messages }),
+  });
+  branch.snapshot.messages[0]!.providerState.data.values.push(2);
+  assert.deepEqual(messages[0]!.providerState.data.values, [1]);
+  assert.notEqual(branch.sessionId, branch.sourceSessionId);
+  assert.equal(branch.promptCacheKey, "spirit:parent");
+});
+
+test("session forks keep complete provider history, approval level and cache lineage after parent deletion", async () => {
+  const { call, dataDir, workspaceRoot } = await fixture();
+  const store = openSessionStore(dataDir);
   for (const approvalLevel of ["default", "bypass-approval"] as const) {
-    const result = await call<{ archive: { approvalLevel?: string }; desktopMessages: unknown[] }>(
-      "session.fork",
-      {
-        archive: {
-          messages: [
-            { role: "user", content: "Question" },
-            { role: "assistant", content: "Answer" },
-          ],
-          assistantAux: [],
-          llmHistory: [
-            { role: "user", content: createLlmMessageContentFromText("Question") },
-            { role: "assistant", content: createLlmMessageContentFromText("Answer") },
-          ],
-          subagentSessions: [],
-          approvalLevel,
-        },
-        desktopMessages: [
-          { id: 1, role: "user", content: "Question", pending: false },
-          { id: 2, role: "assistant", content: "Answer", pending: false },
-        ],
-        anchorIndex: 1,
+    const sessionId = randomUUID();
+    store.createSession({
+      id: sessionId,
+      workspaceRoot,
+      approvalLevel,
+      title: "Plan",
+      modelRef: { providerId: "fixture", name: "fixture-model" },
+      clientState: {
+        contextUsage: { tokens: 800 },
+        paneId: "original",
+        queuedUserTurns: [{ text: "Unsent" }],
       },
+    });
+    const archive = {
+      messages: [],
+      assistantAux: [],
+      llmHistory: [
+        { role: "user" as const, content: createLlmMessageContentFromText("Question") },
+        {
+          role: "assistant" as const,
+          content: createLlmMessageContentFromText("Answer"),
+          providerState: {
+            producer: { instanceId: "fixture", model: "fixture-model" },
+            data: { responseId: "a" },
+          },
+        },
+        { role: "user" as const, content: createLlmMessageContentFromText("Interrupted") },
+      ],
+    };
+    store.saveArchive(sessionId, archive);
+    const first = await call<StoredSessionListItem>("session.fork", { sessionId });
+    const second = await call<StoredSessionListItem>("session.fork", {
+      sessionId: first.sessionId,
+    });
+    await store.deleteSession(first.sessionId);
+    await store.deleteSession(sessionId);
+    const copy = store.requireSession(second.sessionId);
+    assert.equal(copy.origin?.promptCacheKey, "spirit:" + sessionId);
+    assert.equal(copy.approvalLevel, approvalLevel);
+    assert.equal(copy.modelRef?.name, "fixture-model");
+    assert.equal(copy.title, "(2) Plan");
+    assert.deepEqual(copy.clientState, { contextUsage: { tokens: 800 } });
+    assert.deepEqual(store.readArchive(copy.id).llmHistory, archive.llmHistory);
+    await assert.rejects(
+      call("session.fork", { sessionId: copy.id, anchor: { messageId: 99 } }),
+      /invalid fork anchor/i,
     );
-    assert.equal(result.archive.approvalLevel, approvalLevel);
-    assert.equal(result.desktopMessages.length, 2);
   }
-  await assert.rejects(
-    call("session.fork", {
-      archive: { messages: [], assistantAux: [], llmHistory: [] },
-      desktopMessages: [],
-      anchorIndex: -1,
-    }),
-    /invalid anchorIndex/u,
+});
+
+test("historical forks retain the source turn's history and todos across compaction and repeated answers", async () => {
+  const { call, dataDir, workspaceRoot, manager, turn } = await fixture();
+  const { sessionId } = await manager.createSession({ workspaceRoot, hostKind: "cli" });
+  const store = openSessionStore(dataDir);
+  const host = new HostService(dataDir, manager);
+  await host.handle("host.replaceSessionTodos", {
+    sessionId,
+    records: [{ id: "a", title: "Earlier", status: "pending" }],
+  });
+  await turn(sessionId, {
+    text: "First",
+    rewind: { messageId: 1, messageIndex: 0, timelineTurns: 0 },
+  });
+  const firstHistory = store.readArchive(sessionId).llmHistory;
+  await host.handle("host.replaceSessionTodos", { sessionId, records: [] });
+  await turn(sessionId, {
+    text: "Second",
+    rewind: { messageId: 3, messageIndex: 2, timelineTurns: 1 },
+  });
+  await manager.closeSession(sessionId);
+  const projected = (await call<StoredSessionDocument>("session.loadStored", { sessionId }))
+    .projectedMessages!;
+  let id = 1;
+  const timeline = DesktopMessageTimeline.fromMessages(projected, {
+    allocateMessageId: () => id++,
+  });
+  store.replaceTimeline(sessionId, normalizeTimelineSnapshotForPersistence(timeline.snapshot()), {
+    presentationSequence: store.readPresentation(sessionId).sequence,
+  });
+  const selected = projected.find((message) => message.content.trim() === "Reply.")!;
+  store.saveArchive(sessionId, {
+    messages: [],
+    assistantAux: [],
+    llmHistory: [{ role: "user", content: createLlmMessageContentFromText("Summary") }],
+  });
+  const full = await call<StoredSessionListItem>("session.fork", { sessionId });
+  await store.deleteSession(sessionId);
+  const answer = await call<StoredSessionListItem>("session.fork", {
+    sessionId: full.sessionId,
+    anchor: { messageId: selected.id },
+  });
+  assert.deepEqual(store.readArchive(answer.sessionId).llmHistory, firstHistory);
+  assert.equal(store.readTodos(answer.sessionId)[0]?.title, "Earlier");
+  assert.deepEqual(
+    userTexts(
+      await call<StoredSessionDocument>("session.loadStored", { sessionId: full.sessionId }),
+    ),
+    ["Summary"],
   );
+});
+
+test("a historical tool fork after compaction keeps the whole call batch and stops before its answer", async () => {
+  const { call, dataDir, workspaceRoot } = await fixture();
+  const store = openSessionStore(dataDir);
+  const sessionId = randomUUID();
+  store.createSession({ id: sessionId, workspaceRoot });
+  const toolCalls = ["first", "second"].map((id) => ({
+    id,
+    name: "shell",
+    argumentsJson: JSON.stringify({ command: "pwd" }),
+  }));
+  const batch = [
+    { role: "user" as const, content: createLlmMessageContentFromText("Inspect") },
+    { role: "assistant" as const, content: createLlmMessageContentFromText(""), toolCalls },
+    ...toolCalls.map(({ id }) => ({
+      role: "tool" as const,
+      toolCallId: id,
+      content: createLlmMessageContentFromText(JSON.stringify({ exitCode: 0 })),
+    })),
+  ];
+  store.saveArchive(sessionId, {
+    messages: [],
+    assistantAux: [],
+    llmHistory: [...batch, { role: "assistant", content: createLlmMessageContentFromText("Done") }],
+    nestedAgentsSeen: { "/workspace/later/AGENTS.md": "hash" },
+  });
+  store.saveForkPoint(sessionId, "Done");
+  const projected = (await call<StoredSessionDocument>("session.loadStored", { sessionId }))
+    .projectedMessages!;
+  let id = 1;
+  const timeline = DesktopMessageTimeline.fromMessages(projected, {
+    allocateMessageId: () => id++,
+  });
+  store.replaceTimeline(sessionId, normalizeTimelineSnapshotForPersistence(timeline.snapshot()));
+  const selected = projected.find((message) => message.tool?.toolCallId === "first")!;
+  store.saveArchive(sessionId, {
+    messages: [],
+    assistantAux: [],
+    llmHistory: [{ role: "user", content: createLlmMessageContentFromText("Summary") }],
+  });
+  const fork = await call<StoredSessionListItem>("session.fork", {
+    sessionId,
+    anchor: { messageId: selected.id },
+  });
+  assert.deepEqual(store.readArchive(fork.sessionId).llmHistory, batch);
+  assert.equal(store.readArchive(fork.sessionId).nestedAgentsSeen, undefined);
+});
+
+test("forks freeze native child and nested histories without linking live sessions", async () => {
+  const { call, dataDir, workspaceRoot } = await fixture();
+  const store = openSessionStore(dataDir);
+  const sessionId = randomUUID();
+  store.createSession({ id: sessionId, workspaceRoot });
+  function child(parentSessionId: string, parentToolCallId: string) {
+    const id = randomUUID();
+    store.createSession({
+      id,
+      workspaceRoot,
+      kind: "subagent",
+      origin: { subagentOrigin: { parentSessionId, parentToolCallId } },
+    });
+    store.updateSession(id, { initialized: true });
+    return id;
+  }
+  function save(id: string, text: string, callId?: string) {
+    const llmHistory: ChatArchive["llmHistory"] = [
+      { role: "user", content: createLlmMessageContentFromText("Inspect") },
+    ];
+    if (callId) {
+      llmHistory.push(
+        {
+          role: "assistant",
+          content: [],
+          toolCalls: [{ id: callId, name: "tool_call", argumentsJson: "{}" }],
+        },
+        { role: "tool", toolCallId: callId, content: createLlmMessageContentFromText("Created") },
+      );
+    }
+    llmHistory.push({ role: "assistant", content: createLlmMessageContentFromText(text) });
+    store.saveArchive(id, { messages: [], assistantAux: [], llmHistory });
+    return llmHistory;
+  }
+  const direct = child(sessionId, "first");
+  const nested = child(direct, "inner");
+  save(sessionId, "Done", "first");
+  const directHistory = save(direct, "Child", "inner");
+  const early = save(nested, "Earlier");
+  store.saveForkPoint(sessionId, "Done");
+  const late = save(nested, "Later");
+  const full = await call<StoredSessionListItem>("session.fork", { sessionId });
+  for (const id of [sessionId, direct, nested]) await store.deleteSession(id);
+  const document = await call<StoredSessionDocument>("session.loadStored", {
+    sessionId: full.sessionId,
+  });
+  const selected = document.projectedMessages!.find(
+    (message) => message.tool?.toolCallId === "first",
+  )!;
+  const historical = await call<StoredSessionListItem>("session.fork", {
+    sessionId: full.sessionId,
+    anchor: { messageId: selected.id },
+  });
+  for (const [fork, expected] of [
+    [full, late],
+    [historical, early],
+  ] as const) {
+    const entries = store.readArchive(fork.sessionId).subagentSessions!;
+    assert.equal(entries.length, 2);
+    assert.deepEqual(
+      entries.find(({ summary }) => summary.parentToolCallId === "first")?.llmHistory,
+      directHistory,
+    );
+    assert.deepEqual(
+      entries.find(
+        ({ summary }) => summary.parentToolCallId === nestedThreadCallId(direct, "inner"),
+      )?.llmHistory,
+      expected,
+    );
+  }
+  assert.deepEqual(store.listSessions({ kinds: ["subagent"] }), []);
+});
+
+test("historical forks resolve task notices and provider tool cards to their model messages", async () => {
+  const { call, dataDir, workspaceRoot } = await fixture();
+  const store = openSessionStore(dataDir);
+  const sessionId = randomUUID();
+  store.createSession({ id: sessionId, workspaceRoot });
+  const notice = "Background task completed.";
+  const archive: ChatArchive = {
+    messages: [],
+    assistantAux: [],
+    backgroundTaskNotifications: [
+      {
+        content: notice,
+        restored: true,
+        task: {
+          version: 1,
+          id: "task",
+          runtimeId: "main",
+          toolCallId: "run",
+          kind: "execute",
+          input: "inspect",
+          argumentsJson: "{}",
+          owner: { id: "owner", pid: 1 },
+          ownerSessionId: sessionId,
+          status: "completed",
+          background: true,
+          outputPath: "output",
+          startedAtUnixMs: 1,
+          updatedAtUnixMs: 2,
+          elapsedMs: 1,
+          terminalEventId: "complete",
+        },
+      },
+    ],
+    llmHistory: [
+      { role: "user", content: createLlmMessageContentFromText(notice) },
+      {
+        role: "assistant",
+        content: [{ type: "provider-tool", id: "lookup", name: "lookup", status: "done" }],
+      },
+      { role: "assistant", content: createLlmMessageContentFromText("Done") },
+    ],
+  };
+  store.saveArchive(sessionId, archive);
+  store.saveForkPoint(sessionId, "Done");
+  const projected = (await call<StoredSessionDocument>("session.loadStored", { sessionId }))
+    .projectedMessages!;
+  const timeline = DesktopMessageTimeline.fromMessages(
+    [
+      projected[0]!,
+      {
+        id: 3,
+        role: "assistant",
+        content: "",
+        pending: false,
+        tool: {
+          toolCallId: "lookup",
+          toolName: "lookup",
+          phase: "succeeded",
+          headline: "Lookup",
+          detailLines: [],
+        },
+      },
+      projected.at(-1)!,
+    ],
+    { allocateMessageId: () => 4 },
+  );
+  store.replaceTimeline(sessionId, normalizeTimelineSnapshotForPersistence(timeline.snapshot()));
+  for (const [id, count] of [
+    [projected[0]!.id, 1],
+    [3, 2],
+  ] as const) {
+    const fork = await call<StoredSessionListItem>("session.fork", {
+      sessionId,
+      anchor: { messageId: id },
+    });
+    const snapshot = store.readArchive(fork.sessionId);
+    assert.deepEqual(snapshot.llmHistory, archive.llmHistory.slice(0, count));
+    assert.deepEqual(snapshot.backgroundTaskNotifications, archive.backgroundTaskNotifications);
+  }
 });
 
 test("supports includeProjectedMessages=false on loadStored, push-down filters on listStored, and explicit gitBranch on importStored", async () => {

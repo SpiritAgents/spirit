@@ -105,12 +105,12 @@ export const conversationRoutes: readonly StaticApiRoute[] = [
     path: "/api/fork-session",
     handler: ({ body, runHostCommand }) => {
       const obj = requireObject(body);
-      const messageId = requireFiniteNumber(obj, "messageId");
+      const messageId = optionalFiniteNumber(obj, "messageId");
       const listIndex = optionalFiniteNumber(obj, "listIndex");
       const sessionId = optionalString(obj, "sessionId", { trim: true });
       return runHostCommand("forkSession", {
         request: {
-          messageId,
+          ...(messageId !== undefined ? { messageId } : {}),
           ...(listIndex !== undefined ? { listIndex } : {}),
           ...(sessionId ? { sessionId } : {}),
         },

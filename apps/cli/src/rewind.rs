@@ -2,12 +2,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
-use crate::{
-    ports::AssistantAuxArchiveEntry,
-    view::{
-        AssistantAuxData, LocalizedToolCardHeadlines, MessageRole, ThreadMessage, ToolUiBlock,
-        ToolUiPhase,
-    },
+use crate::view::{
+    AssistantAuxData, LocalizedToolCardHeadlines, MessageRole, ThreadMessage, ToolUiBlock,
+    ToolUiPhase,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -318,41 +315,6 @@ pub fn restore_conversation(
         }
     }
     (messages, assistant_aux_by_message)
-}
-
-pub fn assistant_aux_entries(
-    assistant_aux_by_message: &HashMap<usize, AssistantAuxData>,
-    message_count: usize,
-) -> Vec<AssistantAuxArchiveEntry> {
-    let mut entries = assistant_aux_by_message
-        .iter()
-        .filter_map(|(idx, aux)| {
-            if *idx >= message_count {
-                return None;
-            }
-            let thinking = aux
-                .thinking
-                .as_deref()
-                .filter(|value| !value.trim().is_empty())
-                .map(str::to_owned);
-            let compaction = aux
-                .compaction
-                .as_deref()
-                .filter(|value| !value.trim().is_empty())
-                .map(str::to_owned);
-            if thinking.is_none() && compaction.is_none() {
-                None
-            } else {
-                Some(AssistantAuxArchiveEntry {
-                    message_index: *idx,
-                    thinking,
-                    compaction,
-                })
-            }
-        })
-        .collect::<Vec<_>>();
-    entries.sort_by_key(|entry| entry.message_index);
-    entries
 }
 
 fn message_aux_snapshot_from_data(aux: &AssistantAuxData) -> Option<MessageAuxSnapshot> {

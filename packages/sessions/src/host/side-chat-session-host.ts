@@ -5,17 +5,14 @@ import type {
   DesktopSnapshot,
   ForkSessionIntoSideChatRequest,
 } from "@spiritagent/api/types";
-import type { RemoteDesktopRuntime } from "./remote-runtime.js";
 import type { SessionBundle } from "./session-bundle.js";
-import { resolveForkAnchorIndex, truncateMessagesThroughIndex } from "./fork-session.js";
-import { importForkedSession, sourceArchiveForFork } from "./fork-session-host.js";
+import { forkDaemonSession } from "./daemon-sessions.js";
+import { persistForkSource } from "./fork-session-host.js";
 import { ensureStoredSessionBundleRegistered } from "./session-activation.js";
 import { deleteSideChatSession, releaseSessionBundle } from "./session-release.js";
 import type { SessionSplitHostContext } from "./session-split.js";
 
 export interface SideChatSessionHostContext extends SessionSplitHostContext {
-  requireRuntime(): RemoteDesktopRuntime;
-  currentRuntime(): RemoteDesktopRuntime | undefined;
   isBundleConversationBusy(bundle: SessionBundle): boolean;
   isBundleReadOnly(bundle: SessionBundle): boolean;
 }
@@ -81,38 +78,20 @@ export async function forkSessionIntoSideChatCommand(
       throw new Error("Side-chat session not found.");
     }
 
-    const sourceMessages = sourceBundle.messageTimeline.toMessages();
-    const anchorIndex = resolveForkAnchorIndex(
-      sourceMessages,
-      request.messageId,
-      request.listIndex,
-    );
-    if (
-      anchorIndex === null ||
-      truncateMessagesThroughIndex(sourceMessages, anchorIndex).length === 0
-    ) {
-      throw new Error(i18n.t("error.forkInvalidAnchor"));
-    }
+    await persistForkSource(ctx, sourceBundle);
 
-    await ctx.runSessionEndForBundle?.(sourceBundle, "switch");
-    await ctx.persistSessionBundle(sourceBundle);
-
-    const runtime =
-      sourceBundle.runtime ??
-      (registry.getActive() === sourceBundle ? ctx.currentRuntime() : undefined);
     // The copy takes over the draft's session ID, so the pane keeps showing the same session.
     const wasActive = registry.getActive() === targetBundle;
-    registry.remove(targetBundle.id);
     await releaseSessionBundle(targetBundle);
-    await importForkedSession(ctx, {
-      sourceBundle,
-      sourceArchive: sourceArchiveForFork(sourceBundle, runtime),
-      anchorIndex,
-      title: sourceBundle.activeSession.displayName.trim(),
-      kind: "side-chat",
-      clientState: { paneId: targetPaneId },
-      sessionId: targetBundle.id,
+    await forkDaemonSession({
+      sessionId: sourceBundle.id,
+      anchor: {
+        messageId: request.messageId,
+        ...(request.listIndex !== undefined ? { listIndex: request.listIndex } : {}),
+      },
+      sideChat: { sessionId: targetBundle.id, paneId: targetPaneId },
     });
+    registry.remove(targetBundle.id);
     const sideChat = await ensureStoredSessionBundleRegistered(ctx, targetBundle.id);
     if (!sideChat) {
       throw new Error("Side-chat session not found.");

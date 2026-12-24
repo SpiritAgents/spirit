@@ -341,10 +341,7 @@ export function useComposerSuggestions({
     setSlashSelectedIndex(-1);
     setDismissedKey(null);
     void runtime
-      .forkSession({
-        messageId,
-        ...(scopedPaneSessionId ? { sessionId: scopedPaneSessionId } : {}),
-      })
+      .forkSession(scopedPaneSessionId ? { sessionId: scopedPaneSessionId } : {})
       .then((ok) => {
         if (ok) {
           resetComposerAfterSend();
