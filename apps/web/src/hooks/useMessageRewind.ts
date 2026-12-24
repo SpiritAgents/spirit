@@ -50,6 +50,16 @@ export function useMessageRewind({
   messageRewindComposerEnabled,
   activeSessionReadOnly,
 }: UseMessageRewindOptions) {
+  // `runtime` is a new object on every render. These callbacks reach memoized message rows, so
+  // depend on its stable members to keep streaming deltas from re-rendering the whole history.
+  const {
+    classifyLocalFileComposerRoute,
+    getPathForDroppedFile,
+    hostKind,
+    ingestClipboardImage,
+    pickLocalFile,
+    rewindAndSubmitMessage,
+  } = runtime;
   const [rewindDraft, setRewindDraft] = useState<MessageRewindDraftState | null>(null);
   const rewindRichInputRef = useRef<ComposerRichInputHandle | null>(null);
   const pendingFocusRestoreRef = useRef<{
@@ -190,21 +200,19 @@ export function useMessageRewind({
     }
     const wireText = segmentsToMessageText(rewindDraft.segments);
     const chipNavigateMeta = extractChipNavigateMeta(rewindDraft.segments);
-    void runtime
-      .rewindAndSubmitMessage({
-        messageId: rewindDraft.messageId,
-        text: wireText,
-        ...(rewindDraft.localFileAttachments.length > 0
-          ? { localFilePaths: rewindDraft.localFileAttachments.map((item) => item.path) }
-          : {}),
-        ...(chipNavigateMeta.length > 0 ? { chipNavigateMeta } : {}),
-      })
-      .then((ok) => {
-        if (ok) {
-          setRewindDraft(null);
-        }
-      });
-  }, [rewindDraft, runtime]);
+    void rewindAndSubmitMessage({
+      messageId: rewindDraft.messageId,
+      text: wireText,
+      ...(rewindDraft.localFileAttachments.length > 0
+        ? { localFilePaths: rewindDraft.localFileAttachments.map((item) => item.path) }
+        : {}),
+      ...(chipNavigateMeta.length > 0 ? { chipNavigateMeta } : {}),
+    }).then((ok) => {
+      if (ok) {
+        setRewindDraft(null);
+      }
+    });
+  }, [rewindAndSubmitMessage, rewindDraft]);
 
   const removeRewindLocalFileAttachment = useCallback((path: string) => {
     setRewindDraft((current) => {
@@ -243,7 +251,7 @@ export function useMessageRewind({
 
   const routeRewindLocalFilePath = useCallback(
     async (filePath: string) => {
-      const route = await runtime.classifyLocalFileComposerRoute(filePath);
+      const route = await classifyLocalFileComposerRoute(filePath);
       if (route === "media") {
         attachRewindMediaFilePath(filePath);
         return;
@@ -251,25 +259,25 @@ export function useMessageRewind({
       rewindRichInputRef.current?.insertWorkspaceFileAtCaret(normalizeAttachmentPath(filePath));
       rewindRichInputRef.current?.focus();
     },
-    [attachRewindMediaFilePath, runtime],
+    [attachRewindMediaFilePath, classifyLocalFileComposerRoute],
   );
 
   const pickRewindLocalFileFromPalette = useCallback(() => {
-    void runtime.pickLocalFile().then(async (filePaths) => {
+    void pickLocalFile().then(async (filePaths) => {
       for (const filePath of filePaths ?? []) {
         await routeRewindLocalFilePath(filePath);
       }
     });
-  }, [routeRewindLocalFilePath, runtime]);
+  }, [pickLocalFile, routeRewindLocalFilePath]);
 
   const handleRewindComposerPaste = useCallback(
     (event: ReactClipboardEvent<HTMLTextAreaElement>) => {
-      if (activeSessionReadOnly || runtime.hostKind !== "electron" || !rewindDraft) {
+      if (activeSessionReadOnly || hostKind !== "electron" || !rewindDraft) {
         return;
       }
 
       const action = resolveComposerClipboardPasteAction(event.clipboardData, {
-        getPathForFile: runtime.getPathForDroppedFile,
+        getPathForFile: getPathForDroppedFile,
         readClipboardFilePaths: () => getElectronShellBridge()?.readClipboardFilePaths() ?? [],
       });
       if (action.kind === "none") {
@@ -286,7 +294,7 @@ export function useMessageRewind({
         return;
       }
 
-      void runtime.ingestClipboardImage().then((filePath) => {
+      void ingestClipboardImage().then((filePath) => {
         if (filePath) {
           attachRewindMediaFilePath(filePath);
         }
@@ -295,15 +303,17 @@ export function useMessageRewind({
     [
       activeSessionReadOnly,
       attachRewindMediaFilePath,
+      getPathForDroppedFile,
+      hostKind,
+      ingestClipboardImage,
       rewindDraft,
       routeRewindLocalFilePath,
-      runtime,
     ],
   );
 
   const handleRewindComposerDragOver = useCallback(
     (event: ReactDragEvent<HTMLElement>) => {
-      if (activeSessionReadOnly || runtime.hostKind !== "electron" || !rewindDraft) {
+      if (activeSessionReadOnly || hostKind !== "electron" || !rewindDraft) {
         return;
       }
       if (!isComposerFileDropAccepted(event.dataTransfer)) {
@@ -312,12 +322,12 @@ export function useMessageRewind({
       event.preventDefault();
       event.dataTransfer.dropEffect = resolveComposerDropEffect(event.dataTransfer);
     },
-    [activeSessionReadOnly, rewindDraft, runtime.hostKind],
+    [activeSessionReadOnly, hostKind, rewindDraft],
   );
 
   const handleRewindComposerDrop = useCallback(
     (event: ReactDragEvent<HTMLElement>) => {
-      if (activeSessionReadOnly || runtime.hostKind !== "electron" || !rewindDraft) {
+      if (activeSessionReadOnly || hostKind !== "electron" || !rewindDraft) {
         return;
       }
       if (!isComposerFileDropAccepted(event.dataTransfer)) {
@@ -326,7 +336,7 @@ export function useMessageRewind({
       event.preventDefault();
       const paths = resolveComposerDropAbsolutePaths(event, {
         workspaceRoot: runtime.snapshot?.workspaceRoot ?? "",
-        getPathForFile: runtime.getPathForDroppedFile,
+        getPathForFile: getPathForDroppedFile,
       });
       for (const filePath of paths) {
         void routeRewindLocalFilePath(filePath);
@@ -334,10 +344,10 @@ export function useMessageRewind({
     },
     [
       activeSessionReadOnly,
+      getPathForDroppedFile,
+      hostKind,
       rewindDraft,
       routeRewindLocalFilePath,
-      runtime.getPathForDroppedFile,
-      runtime.hostKind,
       runtime.snapshot?.workspaceRoot,
     ],
   );

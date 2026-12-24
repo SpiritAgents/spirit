@@ -272,9 +272,11 @@ export function useProviderRuntime({
     [api],
   );
 
+  // Message rows receive these callbacks, so they must not change with every streamed snapshot.
+  const hasSnapshot = snapshot !== null;
   const updateModelKnob = useCallback(
     async (modelRef: ModelRef, patch: ProviderModelPreferencesPatch): Promise<boolean> => {
-      if (!api || !snapshot) {
+      if (!api || !hasSnapshot) {
         return false;
       }
       const instanceId = modelRef.providerId.trim();
@@ -297,7 +299,7 @@ export function useProviderRuntime({
         return false;
       }
     },
-    [api, setRuntimeError, snapshot, syncAfterProviderMutation],
+    [api, hasSnapshot, setRuntimeError, syncAfterProviderMutation],
   );
 
   const setModelEffort = useCallback(

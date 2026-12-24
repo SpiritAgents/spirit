@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect } from "react";
+import { Suspense, lazy, useCallback, useEffect } from "react";
 
 import {
   isWorkspaceReferenceDirectoryPath,
@@ -49,6 +49,13 @@ export function AppGlobalOverlays({
   const tab = shellUnderlayHidden ? null : pickerTab;
   const pickerMounted = useLatchedOpen(tab !== null);
   const extensionsList = snapshot?.extensionsList;
+  const { replyWorkspaceCapabilityTrust } = runtime;
+  const handleWorkspaceTrustReply = useCallback(
+    (decision: Parameters<typeof replyWorkspaceCapabilityTrust>[0]) => {
+      void replyWorkspaceCapabilityTrust(decision);
+    },
+    [replyWorkspaceCapabilityTrust],
+  );
   useEffect(() => pruneExtensionSearchCache(extensionsList), [extensionsList]);
 
   return (
@@ -120,9 +127,7 @@ export function AppGlobalOverlays({
         // exit animation has finished.
         pending={shellUnderlayHidden ? undefined : snapshot?.pendingWorkspaceCapabilityTrust}
         busy={runtime.busyAction === "workspaceTrust"}
-        onReply={(decision) => {
-          void runtime.replyWorkspaceCapabilityTrust(decision);
-        }}
+        onReply={handleWorkspaceTrustReply}
       />
     </>
   );

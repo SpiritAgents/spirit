@@ -166,42 +166,52 @@ export function AppMainFrame({
     [closeSidebarIfCompact, onSelectSession],
   );
 
+  // `surfaceNav` is a new object on every render. Depend on its stable members so streaming
+  // deltas do not re-render the memoized sidebar.
+  const {
+    settingsMode,
+    handleOpenMarketplace,
+    handleOpenExtensionPage,
+    handleOpenSettings,
+    handleSettingsTabChange,
+    handleExtensionSettingsChange,
+  } = surfaceNav;
+
   const handleSidebarOpenMarketplace = useCallback(() => {
     closeSidebarIfCompact();
-    surfaceNav.handleOpenMarketplace();
-  }, [closeSidebarIfCompact, surfaceNav]);
+    handleOpenMarketplace();
+  }, [closeSidebarIfCompact, handleOpenMarketplace]);
 
   const handleSidebarOpenExtensionPage = useCallback(
     (page: ExtensionPageTarget) => {
       if (compactViewport) closeSidebar();
       else openSidebar();
-      surfaceNav.handleOpenExtensionPage(page);
+      handleOpenExtensionPage(page);
     },
-    [compactViewport, closeSidebar, openSidebar, surfaceNav],
+    [compactViewport, closeSidebar, openSidebar, handleOpenExtensionPage],
   );
 
   const handleSidebarOpenSettings = useCallback(() => {
     closeSidebarIfCompact();
-    surfaceNav.handleOpenSettings();
-  }, [closeSidebarIfCompact, surfaceNav]);
+    handleOpenSettings();
+  }, [closeSidebarIfCompact, handleOpenSettings]);
 
   const handleSidebarSettingsTabChange = useCallback(
-    (tab: Parameters<typeof surfaceNav.handleSettingsTabChange>[0]) => {
+    (tab: Parameters<typeof handleSettingsTabChange>[0]) => {
       closeSidebarIfCompact();
-      surfaceNav.handleSettingsTabChange(tab);
+      handleSettingsTabChange(tab);
     },
-    [closeSidebarIfCompact, surfaceNav],
+    [closeSidebarIfCompact, handleSettingsTabChange],
   );
 
   const handleSidebarExtensionSettingsChange = useCallback(
     (extensionId: string) => {
       closeSidebarIfCompact();
-      surfaceNav.handleExtensionSettingsChange(extensionId);
+      handleExtensionSettingsChange(extensionId);
     },
-    [closeSidebarIfCompact, surfaceNav],
+    [closeSidebarIfCompact, handleExtensionSettingsChange],
   );
 
-  const { settingsMode } = surfaceNav;
   const { providerInstances, providerCatalog } = runtime;
   const settingsItemSource = useMemo(
     () => (settingsMode ? { snapshot, providerInstances, providerCatalog } : undefined),

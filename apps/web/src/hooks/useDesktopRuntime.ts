@@ -979,8 +979,7 @@ export function useDesktopRuntime(): DesktopRuntime {
 
   const setActiveModel = useCallback(
     (modelRef: ModelRef) => {
-      const currentSnapshot = snapshotRef.current ?? snapshot;
-      if (!currentSnapshot) {
+      if (!snapshotRef.current) {
         return;
       }
       const prev = settingsRef.current;
@@ -1004,7 +1003,7 @@ export function useDesktopRuntime(): DesktopRuntime {
         releaseInFlight,
       );
     },
-    [api, enqueueSerializedSettingsSave, setSettings, snapshot, trackInFlightSettingsFields],
+    [api, enqueueSerializedSettingsSave, setSettings, trackInFlightSettingsFields],
   );
 
   const saveSettingsPatch = useCallback(

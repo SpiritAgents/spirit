@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { memo, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@spiritagent/ui/button";
@@ -25,7 +25,7 @@ function isSafeBrowserExternalUrl(value: string): boolean {
   }
 }
 
-export function ExtensionMessageBoxHost({
+export const ExtensionMessageBoxHost = memo(function ExtensionMessageBoxHost({
   pendingRequests,
   onReply,
 }: {
@@ -172,4 +172,4 @@ export function ExtensionMessageBoxHost({
       </DialogContent>
     </Dialog>
   );
-}
+});

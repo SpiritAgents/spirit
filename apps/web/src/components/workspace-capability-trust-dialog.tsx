@@ -1,6 +1,6 @@
 import { X } from "@spiritagent/icons/x";
 import { Check } from "@spiritagent/icons/check";
-import { useState } from "react";
+import { memo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ShieldCheck } from "lucide-react";
 
@@ -29,7 +29,7 @@ export type WorkspaceCapabilityTrustDialogProps = {
   onReply(decision: WorkspaceCapabilityTrustDecision): void;
 };
 
-export function WorkspaceCapabilityTrustDialog({
+export const WorkspaceCapabilityTrustDialog = memo(function WorkspaceCapabilityTrustDialog({
   pending,
   busy = false,
   onReply,
@@ -62,7 +62,7 @@ export function WorkspaceCapabilityTrustDialog({
       </DialogContent>
     </Dialog>
   );
-}
+});
 
 function WorkspaceCapabilityTrustDialogBody({
   pending,
