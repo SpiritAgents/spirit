@@ -18,7 +18,6 @@ import type {
   ProviderConnectResponse,
   ProviderDisconnectRequest,
   ProviderDisconnectResponse,
-  ProviderInspectedInstanceDto,
   ProviderInspectedModelDto,
   ProviderListCatalogRequest,
   ProviderListCatalogResponse,
@@ -34,8 +33,6 @@ import type {
   ProviderModelsRefreshResponse,
   ProviderModelsUpdatePreferencesRequest,
   ProviderModelsUpdatePreferencesResponse,
-  ProviderWorktreeGenerateNamesRequest,
-  ProviderWorktreeGenerateNamesResponse,
   SyncLocaleRequest,
   UpdateConfigRequest,
 } from "@spiritagent/api/types";
@@ -98,10 +95,7 @@ function parseProviderChangedNotification(
 }
 
 export class ProvidersConfigController {
-  private readonly providerModelProfilesByRef = new Map<
-    string,
-    { contextLength?: number; capabilities?: readonly string[] }
-  >();
+  private readonly modelContextLengthsByRef = new Map<string, number>();
   private readonly contextUsageCatalogAttempted = new Set<string>();
   private contextUsageCatalogRefreshInFlight: Promise<void> | null = null;
   private pendingContextUsageCatalogRefresh:
@@ -113,6 +107,7 @@ export class ProvidersConfigController {
     | undefined;
   private providerRevisionValue = 0;
   private providerInstancesCacheEpoch = 0;
+  private readinessRefreshPending = false;
   private readonly providerInstancesCache = new Map<
     string,
     {
@@ -153,6 +148,26 @@ export class ProvidersConfigController {
 
   providerRevision(): number {
     return this.providerRevisionValue;
+  }
+
+  isModelReadyForSnapshot(ref: ModelRef): boolean {
+    if (isEmptyModelRef(ref)) return false;
+    const cached = this.providerInstancesCache.get(i18n.language || "");
+    if (cached) return isProviderModelReady(cached.response.instances, ref);
+    // A projection can precede the first provider inspection or follow an invalidation.
+    // Keep the gate closed until all viewers can receive the inspected state.
+    if (!this.disposed && !this.readinessRefreshPending) {
+      this.readinessRefreshPending = true;
+      void this.providerListInstances()
+        .then(() => {
+          if (!this.disposed) this.ctx.runtime.requestThrottledLiveSnapshotEmit();
+        })
+        .catch(() => {})
+        .finally(() => {
+          this.readinessRefreshPending = false;
+        });
+    }
+    return false;
   }
 
   shutdown(): void {
@@ -264,7 +279,7 @@ export class ProvidersConfigController {
       if (this.disposed || !state) {
         return;
       }
-      this.invalidateProviderProfileCache();
+      this.invalidateModelContextLengths();
       const activeBundle = this.ctx.activeBundle();
       const effectiveActiveModel = resolveEffectivePaneActiveModel(activeBundle, state);
       const listed = effectiveActiveModel.providerId
@@ -322,7 +337,7 @@ export class ProvidersConfigController {
       requireState: () => this.ctx.requireState(),
       activeBundle: () => this.ctx.activeBundle(),
       isRuntimeBusy: () => this.ctx.isActiveRuntimeBusy(),
-      refreshRuntime: () => this.ctx.runtime.refreshRuntime(),
+      refreshRuntime: (options) => this.ctx.runtime.refreshRuntime(options),
       refreshActiveModelTransportConfig: () => this.ctx.runtime.refreshActiveModelTransportConfig(),
       flushDeferredRuntimeRefreshIfIdle: () => this.ctx.runtime.flushDeferredRuntimeRefreshIfIdle(),
       persistCurrentSessionIfNeeded: () => this.ctx.runtime.persistCurrentSessionIfNeeded(),
@@ -384,12 +399,8 @@ export class ProvidersConfigController {
     }, "sync-locale");
   }
 
-  resolveModelCapabilities(ref: ModelRef): readonly string[] | undefined {
-    return this.providerModelProfilesByRef.get(modelRefKey(ref))?.capabilities;
-  }
-
   resolveCachedContextLength(ref: ModelRef): number | undefined {
-    return this.providerModelProfilesByRef.get(modelRefKey(ref))?.contextLength;
+    return this.modelContextLengthsByRef.get(modelRefKey(ref));
   }
 
   hasAttemptedContextUsageCatalog(ref: ModelRef): boolean {
@@ -404,48 +415,24 @@ export class ProvidersConfigController {
     bundle.contextUsage = undefined;
   }
 
-  private cacheProfilesFromInstances(instances: readonly ProviderInspectedInstanceDto[]): void {
-    for (const instance of instances) {
-      for (const model of instance.models) {
-        if (!model.profile) {
-          continue;
-        }
-        const key = modelRefKey({ providerId: instance.id, name: model.name });
-        this.providerModelProfilesByRef.set(key, {
-          ...(model.profile.contextLength !== undefined
-            ? { contextLength: model.profile.contextLength }
-            : {}),
-          ...(model.profile.capabilities !== undefined
-            ? { capabilities: [...model.profile.capabilities] }
-            : {}),
-        });
-      }
+  private cacheModelContextLengths(
+    instanceId: string,
+    models: readonly ProviderInspectedModelDto[],
+  ): void {
+    for (const model of models) {
+      const key = modelRefKey({ providerId: instanceId, name: model.name });
+      const length = model.profile?.contextLength;
+      if (length === undefined) this.modelContextLengthsByRef.delete(key);
+      else this.modelContextLengthsByRef.set(key, length);
     }
   }
 
-  private cacheProfilesFromModelsList(response: ProviderModelsListResponse): void {
-    for (const model of response.models) {
-      if (!model.profile) {
-        continue;
-      }
-      const key = modelRefKey({ providerId: response.instanceId, name: model.name });
-      this.providerModelProfilesByRef.set(key, {
-        ...(model.profile.contextLength !== undefined
-          ? { contextLength: model.profile.contextLength }
-          : {}),
-        ...(model.profile.capabilities !== undefined
-          ? { capabilities: [...model.profile.capabilities] }
-          : {}),
-      });
-    }
-  }
-
-  private cacheProfilesFromModelsRefresh(response: ProviderModelsRefreshResponse): void {
+  private cacheContextLengthsFromRefresh(response: ProviderModelsRefreshResponse): void {
     this.invalidateProviderInstancesCache();
     const instanceKeyPrefix = modelRefKey({ providerId: response.instanceId, name: "" });
-    for (const key of this.providerModelProfilesByRef.keys()) {
+    for (const key of this.modelContextLengthsByRef.keys()) {
       if (key.startsWith(instanceKeyPrefix)) {
-        this.providerModelProfilesByRef.delete(key);
+        this.modelContextLengthsByRef.delete(key);
       }
     }
     for (const key of this.contextUsageCatalogAttempted) {
@@ -453,20 +440,7 @@ export class ProvidersConfigController {
         this.contextUsageCatalogAttempted.delete(key);
       }
     }
-    for (const model of response.models) {
-      if (!model.profile) {
-        continue;
-      }
-      const key = modelRefKey({ providerId: response.instanceId, name: model.name });
-      this.providerModelProfilesByRef.set(key, {
-        ...(model.profile.contextLength !== undefined
-          ? { contextLength: model.profile.contextLength }
-          : {}),
-        ...(model.profile.capabilities !== undefined
-          ? { capabilities: [...model.profile.capabilities] }
-          : {}),
-      });
-    }
+    this.cacheModelContextLengths(response.instanceId, response.models);
   }
 
   invalidateProviderInstancesCache(): void {
@@ -475,13 +449,13 @@ export class ProvidersConfigController {
     this.providerInstancesInFlight.clear();
   }
 
-  private invalidateProviderProfileCache(): void {
-    this.providerModelProfilesByRef.clear();
+  private invalidateModelContextLengths(): void {
+    this.modelContextLengthsByRef.clear();
     this.contextUsageCatalogAttempted.clear();
     this.invalidateProviderInstancesCache();
   }
 
-  private responseWithCurrentRoleRefs(
+  private responseWithActiveModel(
     response: ProviderListInstancesResponse,
   ): ProviderListInstancesResponse {
     const config = this.ctx.state()?.config;
@@ -490,24 +464,14 @@ export class ProvidersConfigController {
     }
     return {
       instances: response.instances,
-      ...(config.activeModel && !isEmptyModelRef(config.activeModel)
-        ? { activeModel: config.activeModel }
-        : {}),
-      ...(config.secondaryLanguageModel && !isEmptyModelRef(config.secondaryLanguageModel)
-        ? { secondaryLanguageModel: config.secondaryLanguageModel }
-        : {}),
-      ...(config.imageGenerationModel && !isEmptyModelRef(config.imageGenerationModel)
-        ? { imageGenerationModel: config.imageGenerationModel }
-        : {}),
-      ...(config.videoGenerationModel && !isEmptyModelRef(config.videoGenerationModel)
-        ? { videoGenerationModel: config.videoGenerationModel }
-        : {}),
+      ...(!isEmptyModelRef(config.activeModel) ? { activeModel: config.activeModel } : {}),
     };
   }
 
   private async syncAfterProviderMutation(options?: {
     instanceId?: string;
-    inferencePreferenceOnly?: boolean;
+    selectActiveModel?: boolean;
+    preferenceModel?: ModelRef;
   }): Promise<void> {
     this.invalidateProviderInstancesCache();
     if (!this.ctx.state()) {
@@ -520,16 +484,49 @@ export class ProvidersConfigController {
       }
       const prevActiveModel = state.config.activeModel;
       const nextConfig = await loadConfig();
-      state.config = nextConfig;
-      this.invalidateProviderProfileCache();
       const activeBundle = this.ctx.activeBundle();
+      if (!options?.selectActiveModel) {
+        // The persisted default can belong to another viewer. Only clear this pane
+        // when its own model was removed, never route its history to that default.
+        const selected = activeBundle.runtime?.threadModel;
+        const previous = findProviderEntry(state.config.providers, prevActiveModel.providerId);
+        const current = findProviderEntry(nextConfig.providers, prevActiveModel.providerId);
+        const removed =
+          previous &&
+          (!current ||
+            (previous.manualModels?.some((model) => model.name === prevActiveModel.name) &&
+              !current.manualModels?.some((model) => model.name === prevActiveModel.name)));
+        if (selected && !activeBundle.deferredRuntimeRefreshWhileBusy?.refreshDaemonConfig) {
+          nextConfig.activeModel = { providerId: selected.providerId, name: selected.name };
+        } else if (!removed || !isEmptyModelRef(nextConfig.activeModel)) {
+          nextConfig.activeModel = prevActiveModel;
+        }
+      }
+      state.config = nextConfig;
+      this.invalidateModelContextLengths();
       const activeModelChanged = !modelRefsEqual(prevActiveModel, nextConfig.activeModel);
       if (activeModelChanged) {
         this.clearActiveBundleContextUsage();
         activeBundle.activeModel = nextConfig.activeModel;
       }
-      const inferencePreferenceOnly =
-        options?.inferencePreferenceOnly === true && !activeModelChanged;
+      if (options?.preferenceModel) {
+        // Only a preference edit for this exact model supersedes thread-specific options.
+        // Remote views can have a stored selection before their first runtime attach.
+        for (const bundle of this.ctx.sessionRegistry.all()) {
+          const model =
+            bundle.runtime?.threadModel ??
+            bundle.activeModel ??
+            (bundle === activeBundle ? nextConfig.activeModel : undefined);
+          if (modelRefsEqual(model, options.preferenceModel)) {
+            await this.ctx.runtime.refreshRuntimeForBundle(bundle, {
+              preferenceModel: options.preferenceModel,
+            });
+          }
+        }
+        this.providerRevisionValue += 1;
+        this.ctx.runtime.emitLiveSnapshotUpdate();
+        return;
+      }
       const mutatedInstanceId = options?.instanceId?.trim();
       if (mutatedInstanceId && typeof this.ctx.sessionRegistry.all === "function") {
         for (const bundle of this.ctx.sessionRegistry.all()) {
@@ -541,15 +538,13 @@ export class ProvidersConfigController {
             resolveEffectivePaneActiveModel(bundle, state).providerId;
           if (bundleProviderId === mutatedInstanceId) {
             deferRuntimeRefreshWhileBusy(bundle, {
-              kind: inferencePreferenceOnly ? "inference-preference" : "full",
+              kind: "full",
               refreshDaemonConfig: true,
             });
           }
         }
       }
-      if (inferencePreferenceOnly) {
-        await this.ctx.runtime.refreshActiveModelTransportConfig();
-      } else if (this.ctx.isActiveRuntimeBusy()) {
+      if (this.ctx.isActiveRuntimeBusy()) {
         deferRuntimeRefreshWhileBusy(activeBundle, {
           kind: "full",
           refreshDaemonConfig: true,
@@ -587,11 +582,11 @@ export class ProvidersConfigController {
       cached.epoch === epoch &&
       now - cached.fetchedAtMs < PROVIDER_LIST_INSTANCES_CACHE_TTL_MS
     ) {
-      return this.responseWithCurrentRoleRefs(cached.response);
+      return this.responseWithActiveModel(cached.response);
     }
     const inFlight = this.providerInstancesInFlight.get(localeKey);
     if (inFlight && inFlight.epoch === epoch) {
-      return this.responseWithCurrentRoleRefs(await inFlight.promise);
+      return this.responseWithActiveModel(await inFlight.promise);
     }
     const rpcRequest: ProviderListInstancesRequest = localeKey
       ? { ...request, locale: localeKey }
@@ -601,8 +596,10 @@ export class ProvidersConfigController {
       rpcRequest,
     )
       .then((response) => {
-        this.cacheProfilesFromInstances(response.instances);
         if (this.providerInstancesCacheEpoch === epoch && !this.disposed) {
+          for (const instance of response.instances) {
+            this.cacheModelContextLengths(instance.id, instance.models);
+          }
           this.providerInstancesCache.set(localeKey, {
             epoch,
             fetchedAtMs: Date.now(),
@@ -627,7 +624,10 @@ export class ProvidersConfigController {
         request,
       );
       this.invalidateProviderInstancesCache();
-      await this.syncAfterProviderMutation({ instanceId: response.instance.id });
+      await this.syncAfterProviderMutation({
+        instanceId: response.instance.id,
+        selectActiveModel: !!request.setActiveModel,
+      });
       markSynced(response.instance.id);
       return response;
     });
@@ -655,7 +655,7 @@ export class ProvidersConfigController {
       "provider.models.list",
       request,
     );
-    this.cacheProfilesFromModelsList(response);
+    this.cacheModelContextLengths(response.instanceId, response.models);
     return response;
   }
 
@@ -679,7 +679,7 @@ export class ProvidersConfigController {
         await tracker.catalogSyncPromise;
       }
       await this.ctx.runSerialized(async () => {
-        this.cacheProfilesFromModelsRefresh(response);
+        this.cacheContextLengthsFromRefresh(response);
         if (tracker.catalogApplied) {
           return;
         }
@@ -715,7 +715,10 @@ export class ProvidersConfigController {
         request,
       );
       this.invalidateProviderInstancesCache();
-      await this.syncAfterProviderMutation({ instanceId: request.instanceId });
+      await this.syncAfterProviderMutation({
+        instanceId: request.instanceId,
+        selectActiveModel: !!request.setActiveModel,
+      });
       markSynced(request.instanceId);
       return response;
     });
@@ -746,8 +749,7 @@ export class ProvidersConfigController {
       );
       this.invalidateProviderInstancesCache();
       await this.syncAfterProviderMutation({
-        instanceId: request.instanceId,
-        inferencePreferenceOnly: true,
+        preferenceModel: { providerId: request.instanceId.trim(), name: request.modelName.trim() },
       });
       markSynced(request.instanceId);
       return response;
@@ -788,12 +790,6 @@ export class ProvidersConfigController {
     request: ProviderAuthCancelRequest,
   ): Promise<ProviderAuthCancelResponse> {
     return this.callDaemonProviderRpc("provider.auth.cancel", request);
-  }
-
-  async providerWorktreeGenerateNames(
-    request: ProviderWorktreeGenerateNamesRequest,
-  ): Promise<ProviderWorktreeGenerateNamesResponse> {
-    return this.callDaemonProviderRpc("provider.worktree.generateNames", request);
   }
 
   async refreshContextUsageCatalogForBundle(
@@ -845,14 +841,14 @@ export class ProvidersConfigController {
       return;
     }
     const cacheKey = modelRefKey({ providerId: provider.id, name: activeModel.name });
-    let contextLength = this.providerModelProfilesByRef.get(cacheKey)?.contextLength;
+    let contextLength = this.modelContextLengthsByRef.get(cacheKey);
     if (contextLength === undefined && !this.contextUsageCatalogAttempted.has(cacheKey)) {
       this.contextUsageCatalogAttempted.add(cacheKey);
       const listed = await this.providerModelsList({
         instanceId: provider.id,
       }).catch(() => undefined);
       contextLength =
-        this.providerModelProfilesByRef.get(cacheKey)?.contextLength ??
+        this.modelContextLengthsByRef.get(cacheKey) ??
         listed?.models.find((entry) => entry.name === activeModel.name)?.profile?.contextLength;
     }
     if (contextLength === undefined) {

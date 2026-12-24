@@ -65,9 +65,6 @@ interface CachedConfigProjection {
   sourceDreamsDebugMode: boolean;
   sourceAgents: DesktopConfigFile["agents"];
   sourceActiveModel: DesktopConfigFile["activeModel"];
-  sourceImageGenerationModel: DesktopConfigFile["imageGenerationModel"];
-  sourceVideoGenerationModel: DesktopConfigFile["videoGenerationModel"];
-  sourceSecondaryLanguageModel: DesktopConfigFile["secondaryLanguageModel"];
   sourceUiLocale: DesktopConfigFile["uiLocale"];
   sourceTranslucency: DesktopConfigFile["translucency"];
   sourceSystemNotifications: DesktopConfigFile["systemNotifications"];
@@ -138,9 +135,6 @@ function isCachedConfigProjectionValid(
     cached.sourceDreamsDebugMode === (config.dreams.debugMode === true) &&
     cached.sourceAgents === config.agents &&
     cached.sourceActiveModel === config.activeModel &&
-    cached.sourceImageGenerationModel === config.imageGenerationModel &&
-    cached.sourceVideoGenerationModel === config.videoGenerationModel &&
-    cached.sourceSecondaryLanguageModel === config.secondaryLanguageModel &&
     cached.sourceUiLocale === config.uiLocale &&
     cached.sourceTranslucency === config.translucency &&
     cached.sourceSystemNotifications === config.systemNotifications &&
@@ -176,9 +170,6 @@ export function projectConfigSlices(
       sourceDreamsDebugMode: config.dreams.debugMode === true,
       sourceAgents: config.agents,
       sourceActiveModel: config.activeModel,
-      sourceImageGenerationModel: config.imageGenerationModel,
-      sourceVideoGenerationModel: config.videoGenerationModel,
-      sourceSecondaryLanguageModel: config.secondaryLanguageModel,
       sourceUiLocale: config.uiLocale,
       sourceTranslucency: config.translucency,
       sourceSystemNotifications: config.systemNotifications,
@@ -214,11 +205,6 @@ export function projectConfigSlices(
       providers: cached.providers,
       models: cached.models,
       activeModel: config.activeModel,
-      ...(config.imageGenerationModel ? { imageGenerationModel: config.imageGenerationModel } : {}),
-      ...(config.videoGenerationModel ? { videoGenerationModel: config.videoGenerationModel } : {}),
-      ...(config.secondaryLanguageModel
-        ? { secondaryLanguageModel: config.secondaryLanguageModel }
-        : {}),
       ...(config.uiLocale ? { uiLocale: config.uiLocale } : {}),
       activeApiKeyConfigured,
       ...(providerRevision !== undefined ? { providerRevision } : {}),

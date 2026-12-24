@@ -4,6 +4,10 @@ import "../components/setup";
 
 import { render } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import {
+  loadCachedMarkdownMediaPreviewUrl,
+  readCachedMarkdownMediaPreviewUrl,
+} from "@spiritagent/ui/rendering/markdown-media-preview-cache";
 
 import {
   createMediaPreviewCache,
@@ -146,4 +150,30 @@ test("useMediaPreviewRuntime keeps local image reads raw and uncached so overwri
   expect(await readLocal("/repo/out.png")).toBe("data:image/png;base64,v1");
   expect(await readLocal("/repo/out.png")).toBe("data:image/png;base64,v2");
   expect(readLocalImagePreviewDataUrl).toHaveBeenCalledTimes(2);
+});
+
+test("authenticated video blobs are reused until the runtime evicts them from both preview caches", async () => {
+  vi.useFakeTimers();
+  const createObjectURL = vi.fn(() => "blob:preview");
+  const revokeObjectURL = vi.fn();
+  vi.stubGlobal("URL", Object.assign(Object.create(URL), { createObjectURL, revokeObjectURL }));
+  const video = new Blob(["preview"], { type: "video/webm" });
+  const load = vi.fn(async () => video);
+  const api = { readManagedVideoPreviewUrl: load } as unknown as HostApi;
+  let read!: (path: string) => Promise<string | null>;
+  function Harness() {
+    read = useMediaPreviewRuntime({ api, setRuntimeError: () => {} }).readManagedVideoPreviewUrl;
+    return null;
+  }
+  const { unmount } = render(<Harness />);
+  const key = "clip.webm";
+  expect(await read(key)).toBe("blob:preview");
+  expect(await loadCachedMarkdownMediaPreviewUrl(read, key)).toBe("blob:preview");
+  expect(readCachedMarkdownMediaPreviewUrl(read, key)).toBe("blob:preview");
+  expect(load).toHaveBeenCalledOnce();
+  expect(createObjectURL).toHaveBeenCalledExactlyOnceWith(video);
+  unmount();
+  expect(readCachedMarkdownMediaPreviewUrl(read, key)).toBeNull();
+  await vi.runOnlyPendingTimersAsync();
+  expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith("blob:preview");
 });

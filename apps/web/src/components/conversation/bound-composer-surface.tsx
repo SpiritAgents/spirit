@@ -1,3 +1,4 @@
+import { pickerModelsForThread } from "@/lib/provider-model-profiles";
 import type {
   ClipboardEvent as ReactClipboardEvent,
   DragEvent as ReactDragEvent,
@@ -16,7 +17,7 @@ import { modelRefsEqual } from "@spiritagent/ui/model-picker";
 
 import { ComposerSurface, type ComposerSurfaceProps } from "@/components/composer/composer-surface";
 import { useComposerPrediction } from "@/hooks/composer/use-composer-prediction";
-import { resolveComposerDirectMediaTool } from "@/lib/composer-direct-media";
+import { resolveComposerDirectMedia } from "@/lib/composer-direct-media";
 import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 
 export type BoundComposerDockBindings = {
@@ -101,7 +102,7 @@ export function buildBoundComposerSurfaceProps({
     },
     placeholder: dock.composerPlaceholder,
     localFileAttachments: dock.composerLocalFileAttachments,
-    models: runtime.pickerModels,
+    models: pickerModelsForThread(runtime.pickerModels, snapshot?.conversation.threadModel),
     modelsLoaded: runtime.providerInstancesLoaded,
     providers: runtime.pickerProviders,
     providerCatalog: runtime.pickerProviderCatalog,
@@ -173,7 +174,7 @@ export function BoundComposerSurface(props: BoundComposerSurfaceProps) {
     !dock.composerBrowserElementAttachments.length &&
     !dock.composerLocalFileAttachments.length &&
     dock.composerSegments.every((segment) => segment.kind === "text" && !segment.value) &&
-    !resolveComposerDirectMediaTool(snapshot.config.activeModel, snapshot.config),
+    !resolveComposerDirectMedia(snapshot.config.activeModel, runtime.providerInstances),
   );
   const prediction = useComposerPrediction(sessionId, eligible, conversation?.composerPrediction);
   return (

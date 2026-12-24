@@ -3,7 +3,6 @@ import {
   HIDDEN_TOOL_NAMES,
   collectProcessCategoryOrder,
   aggregateProcessToolCounts,
-  isMediaGenerationToolName,
   type ProcessToolCategory,
   type ProcessToolCounts,
 } from "@/lib/process-tool-category";
@@ -76,14 +75,11 @@ export function collectExecuteChildTools(
     return children;
   }
   for (const message of messages) {
-    const parentId = message.tool?.parentToolCallId;
-    if (!parentId || isMediaGenerationToolName(message.tool!.toolName)) {
+    const tool = message.tool;
+    if (!tool?.parentToolCallId || tool.artifact) {
       continue;
     }
-    const list = children.get(parentId);
-    if (list) {
-      list.push(message.tool!);
-    }
+    children.get(tool.parentToolCallId)?.push(tool);
   }
   return children;
 }
@@ -94,9 +90,7 @@ export function isExecuteGroupChildMessage(
 ): boolean {
   const tool = message?.tool;
   return Boolean(
-    tool?.parentToolCallId &&
-    executeChildTools.has(tool.parentToolCallId) &&
-    !isMediaGenerationToolName(tool.toolName),
+    tool?.parentToolCallId && executeChildTools.has(tool.parentToolCallId) && !tool.artifact,
   );
 }
 

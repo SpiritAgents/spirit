@@ -69,6 +69,33 @@ type PendingApprovalCardProps = {
   }): void;
 };
 
+function ApprovalText({
+  children,
+  primary,
+  relaxed,
+}: {
+  children: string;
+  primary?: boolean;
+  relaxed?: boolean;
+}) {
+  return (
+    <CardDescription
+      className={cn(
+        "text-xs",
+        relaxed ? "leading-relaxed" : "leading-normal",
+        primary && "text-foreground",
+      )}
+    >
+      <ScrollArea
+        type="always"
+        className="pe-3 [&>[data-slot=scroll-area-viewport]]:max-h-24 [&>[data-slot=scroll-area-viewport]]:overscroll-contain"
+      >
+        <div className="whitespace-pre-wrap wrap-anywhere">{children}</div>
+      </ScrollArea>
+    </CardDescription>
+  );
+}
+
 export function PendingApprovalCard({
   pendingApproval,
   approvalGuidance,
@@ -153,23 +180,21 @@ export function PendingApprovalCard({
       )}
     >
       <CardHeader className="gap-2 px-3 py-0">
-        <CardTitle className="min-w-0 truncate text-sm leading-tight">
+        <CardTitle className="min-w-0 text-sm leading-tight wrap-anywhere">
           {pendingApproval.toolName}
         </CardTitle>
         {requestedApprovalLevel === undefined && !hideReasonNotes ? (
           <ApprovalReasonNotes pendingApproval={pendingApproval} />
         ) : null}
+        {pendingApproval.primaryText ? (
+          <ApprovalText primary>{pendingApproval.primaryText}</ApprovalText>
+        ) : null}
         {requestedApprovalLevel !== undefined ? (
           <>
             {pendingApproval.prompt.trim() ? (
-              <CardDescription className="text-xs leading-relaxed text-foreground">
-                <ScrollArea
-                  type="always"
-                  className="pe-3 [&>[data-slot=scroll-area-viewport]]:max-h-24 [&>[data-slot=scroll-area-viewport]]:overscroll-contain"
-                >
-                  <div className="whitespace-pre-wrap">{pendingApproval.prompt}</div>
-                </ScrollArea>
-              </CardDescription>
+              <ApprovalText primary relaxed>
+                {pendingApproval.prompt}
+              </ApprovalText>
             ) : null}
             {!hideReasonNotes ? <ApprovalReasonNotes pendingApproval={pendingApproval} /> : null}
             <div className="flex items-start gap-1.5 text-xs leading-normal text-muted-foreground">
@@ -231,14 +256,7 @@ export function PendingApprovalCard({
             </div>
           </CardDescription>
         ) : pendingApproval.prompt.trim() ? (
-          <CardDescription className="text-xs leading-normal">
-            <ScrollArea
-              type="always"
-              className="pe-3 [&>[data-slot=scroll-area-viewport]]:max-h-24 [&>[data-slot=scroll-area-viewport]]:overscroll-contain"
-            >
-              <div className="whitespace-pre-wrap">{pendingApproval.prompt}</div>
-            </ScrollArea>
-          </CardDescription>
+          <ApprovalText>{pendingApproval.prompt}</ApprovalText>
         ) : null}
       </CardHeader>
       <CardContent className="grid gap-2 px-3 pb-0 pt-0">

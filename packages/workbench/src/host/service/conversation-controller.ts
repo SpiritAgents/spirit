@@ -37,6 +37,10 @@ import { normalizeApprovalLevel } from "@spiritagent/permissions/approval-level"
 import { rewindDaemonSession } from "@spiritagent/sessions/host/daemon-sessions";
 import { buildDesktopUiMarkdownPromptSection } from "@spiritagent/sessions/host/desktop-ui-markdown-prompt";
 import { withOptionalPaneSessionActivation } from "@spiritagent/sessions/host/host-pane-session-scope";
+import {
+  resolvePaneGitSnapshotForMutation,
+  resolvePaneWorkspaceProjection,
+} from "@spiritagent/sessions/host/host-pane-workspace";
 import { hydrateSessionReferenceWiresInUserText } from "@spiritagent/sessions/host/hydrate-session-reference-wires";
 import {
   canEnqueueUserTurn,
@@ -61,8 +65,11 @@ import {
   type SessionTurnOrchestratorContext,
   type SubmitUserTurnAfterInitializedOptions,
 } from "@spiritagent/sessions/host/session-turn-orchestrator";
-import { buildActiveSkillPayload } from "@spiritagent/sessions/host/skills";
-import { loadConfig } from "@spiritagent/sessions/host/storage";
+import {
+  buildActiveSkillPayload,
+  type ActiveSkillPayloadSource,
+} from "@spiritagent/sessions/host/skills";
+import { loadConfig, loadHostMetadata } from "@spiritagent/sessions/host/storage";
 import {
   startWorktreeBootstrapTurnCommand,
   type WorktreeBootstrapHostContext,
@@ -76,7 +83,11 @@ import { normalizeWorkLocationKind } from "@spiritagent/workspace/git-workspace"
 
 import { buildDreamContextText } from "../dreams.js";
 import { AsyncSerialQueue } from "../serial-queue.js";
-import { normalizeApprovalDecision, type WorkbenchServiceContext } from "./service-context.js";
+import {
+  normalizeApprovalDecision,
+  type HostState,
+  type WorkbenchServiceContext,
+} from "./service-context.js";
 
 export class ConversationController {
   /** Serialize trust prompts so one reply cannot authorize multiple workspaces. */
@@ -104,8 +115,6 @@ export class ConversationController {
         this.ctx.ensureInitialized(workspaceRootOverride, options),
       requireRuntime: () => this.ctx.requireRuntime(),
       requireState: () => this.ctx.requireState(),
-      requireConfig: () => this.ctx.requireState().config,
-      resolveModelCapabilities: (ref) => this.ctx.providers.resolveModelCapabilities(ref),
       activeBundle: () => this.ctx.activeBundle(),
       allBundles: () => this.ctx.sessionRegistry.all(),
       bundleNeedsRuntimeProjection: (bundle) => bundle.runtime?.needsProjection() === true,
@@ -163,28 +172,30 @@ export class ConversationController {
 
   worktreeBootstrapHost(): WorktreeBootstrapHostContext {
     return {
-      validateWorktreeBootstrapPreconditions: () => this.validateWorktreeBootstrapPreconditions(),
-      executeWorktreeBootstrap: (userPrompt) =>
-        this.ctx.gitWorkspace.executeWorktreeBootstrapForActiveBundle(userPrompt),
+      validateWorktreeBootstrapPreconditions: (bundle) =>
+        this.validateWorktreeBootstrapPreconditions(bundle),
+      executeWorktreeBootstrap: (bundle, userPrompt) =>
+        this.ctx.gitWorkspace.executeWorktreeBootstrap(bundle, userPrompt),
       setLastRuntimeError: (error) => {
         this.ctx.setLastRuntimeError(error);
       },
     };
   }
 
-  private validateWorktreeBootstrapPreconditions(): void {
-    const state = this.ctx.requireState();
-    const bundle = this.ctx.activeBundle();
-
-    if (!state.git.isRepository) {
+  private async validateWorktreeBootstrapPreconditions(bundle: SessionBundle): Promise<void> {
+    const git = await resolvePaneGitSnapshotForMutation(
+      this.ctx.sessions.paneWorkspaceContext(),
+      bundle,
+    );
+    if (!git.isRepository) {
       throw new Error(i18n.t("error.notGitRepoForWorktree"));
     }
 
-    const baseBranch = bundle.pendingGitBranch ?? state.git.branch;
+    const baseBranch = bundle.pendingGitBranch ?? git.branch;
     if (!baseBranch) {
       throw new Error(i18n.t("error.cannotDetermineBaseBranch"));
     }
-    if (!state.git.branches.includes(baseBranch)) {
+    if (!git.branches.includes(baseBranch)) {
       throw new Error(i18n.t("error.baseBranchNotFound", { branch: baseBranch }));
     }
   }
@@ -345,68 +356,49 @@ export class ConversationController {
       }
 
       const targetSessionId = request.sessionId?.trim();
-      const previousActive = this.ctx.sessionRegistry.getActive();
-      const previousActiveId = this.ctx.sessionRegistry.activeSessionId();
-      let restoredActive = false;
-
-      const restorePreviousActive = () => {
-        if (!restoredActive && previousActive && previousActiveId) {
-          this.ctx.sessionRegistry.activate(previousActive);
-          restoredActive = true;
-        }
-      };
-
-      try {
-        if (targetSessionId) {
-          const targetBundle = this.ctx.sessionRegistry.get(targetSessionId);
-          if (!targetBundle) {
-            throw new Error("Session not found.");
-          }
-          if (this.ctx.sessionRegistry.getActive() !== targetBundle) {
-            this.ctx.sessionRegistry.activate(targetBundle);
-          }
-        }
-
-        const bundle = this.ctx.activeBundle();
-        const [hydratedText, explicitWorkspaceFiles, turnSkills] = await Promise.all([
-          hydrateSessionReferenceWiresInUserText(request.text),
-          this.resolveMergedExplicitWorkspaceFiles(request),
-          this.resolveTurnSkillsFromChipAliases(request.skillChipAliases),
-        ]);
-        let snapshot: DesktopSnapshot;
-        if (canEnqueueUserTurn(bundle)) {
-          snapshot = await enqueueUserTurnCommand(this.sessionTurnContext(), {
-            text: hydratedText,
-            explicitWorkspaceFiles,
-            turnSkills,
-            chipNavigateMeta: request.chipNavigateMeta,
-          });
-        } else if (bundle.messages.length === 0 && bundle.workLocation === "worktree") {
-          snapshot = await startWorktreeBootstrapTurnCommand(
-            this.sessionTurnContext(),
-            this.worktreeBootstrapHost(),
-            hydratedText,
-            { explicitWorkspaceFiles, turnSkills, chipNavigateMeta: request.chipNavigateMeta },
-          );
-        } else {
-          snapshot = await this.submitUserTurnAfterInitialized(hydratedText, {
-            explicitWorkspaceFiles,
-            turnSkills,
-            chipNavigateMeta: request.chipNavigateMeta,
-          });
-        }
-
-        if (targetSessionId) {
-          restorePreviousActive();
-          return this.ctx.runtime.buildSnapshotProjectedForBundle(bundle);
-        }
-
-        restorePreviousActive();
-        return snapshot;
-      } catch (error) {
-        restorePreviousActive();
-        throw error;
+      // Attaching a runtime can adopt the thread's model. Keep the host foreground
+      // stable even while a remote turn is opening or streaming its first response.
+      const bundle = targetSessionId
+        ? this.ctx.sessionRegistry.get(targetSessionId)
+        : this.ctx.activeBundle();
+      if (!bundle) {
+        throw new Error("Session not found.");
       }
+      const state = this.ctx.requireState();
+      const workspace =
+        resolvePaneWorkspaceProjection({
+          bundle,
+          state,
+          isForegroundActive: bundle === this.ctx.sessionRegistry.getActive(),
+        }) ?? state;
+      const [hydratedText, explicitWorkspaceFiles, turnSkills] = await Promise.all([
+        hydrateSessionReferenceWiresInUserText(request.text),
+        this.resolveMergedExplicitWorkspaceFiles(request, workspace.workspaceRoot),
+        this.resolveTurnSkillsFromChipAliases(request.skillChipAliases, workspace),
+      ]);
+      const options = {
+        bundle,
+        explicitWorkspaceFiles,
+        turnSkills,
+        chipNavigateMeta: request.chipNavigateMeta,
+      };
+      let snapshot: DesktopSnapshot;
+      if (canEnqueueUserTurn(bundle)) {
+        snapshot = await enqueueUserTurnCommand(this.sessionTurnContext(), {
+          ...options,
+          text: hydratedText,
+        });
+      } else if (bundle.messages.length === 0 && bundle.workLocation === "worktree") {
+        snapshot = await startWorktreeBootstrapTurnCommand(
+          this.sessionTurnContext(),
+          this.worktreeBootstrapHost(),
+          hydratedText,
+          options,
+        );
+      } else {
+        snapshot = await this.submitUserTurnAfterInitialized(hydratedText, options);
+      }
+      return targetSessionId ? this.ctx.runtime.buildSnapshotProjectedForBundle(bundle) : snapshot;
     }, "submit-user-turn");
   }
 
@@ -733,16 +725,16 @@ export class ConversationController {
 
   private async resolveReferencedWorkspaceFileAttachments(
     referencePaths: readonly string[] | undefined,
+    workspaceRoot: string,
   ): Promise<PendingWorkspaceFile[]> {
     if (!Array.isArray(referencePaths) || referencePaths.length === 0) {
       return [];
     }
 
-    const state = this.ctx.requireState();
     const resolved = await Promise.all(
       referencePaths.map(async (referencePath) => {
         try {
-          return await workspaceFileReferenceAttachmentFromPath(state.workspaceRoot, referencePath);
+          return await workspaceFileReferenceAttachmentFromPath(workspaceRoot, referencePath);
         } catch {
           // Only workspaceFile chips explicitly inserted by the composer reach this path; silently ignore parse failures.
           return undefined;
@@ -774,51 +766,56 @@ export class ConversationController {
 
   private async resolveMergedExplicitWorkspaceFiles(
     request: Pick<SubmitUserTurnRequest, "localFilePaths" | "referencedWorkspaceFilePaths">,
+    workspaceRoot: string,
   ): Promise<PendingWorkspaceFile[]> {
     const [localFiles, referencedFiles] = await Promise.all([
       this.resolveExplicitLocalFileAttachments(request.localFilePaths),
-      this.resolveReferencedWorkspaceFileAttachments(request.referencedWorkspaceFilePaths),
+      this.resolveReferencedWorkspaceFileAttachments(
+        request.referencedWorkspaceFilePaths,
+        workspaceRoot,
+      ),
     ]);
     return this.mergeExplicitWorkspaceFiles(localFiles, referencedFiles);
   }
 
-  private skillNameFromChipAlias(alias: string): string {
-    const trimmed = alias.trim();
-    if (!trimmed.startsWith("/")) {
-      throw new Error(i18n.t("error.skillNameRequired"));
-    }
-    return trimmed.slice(1);
-  }
-
   private async resolveTurnSkillsFromChipAliases(
     aliases: readonly string[] | undefined,
+    { workspaceRoot, workspaceBinding }: Pick<HostState, "workspaceRoot" | "workspaceBinding">,
   ): Promise<ToolAgentActiveSkill[]> {
     if (!Array.isArray(aliases) || aliases.length === 0) {
       return [];
     }
 
-    const uniqueSkills: Array<ReturnType<ConversationController["requireEnabledSkillEntry"]>> = [];
-    const seen = new Set<string>();
+    const names = new Map<string, string>();
     for (const alias of aliases) {
-      let skillName: string;
-      try {
-        skillName = this.skillNameFromChipAlias(alias);
-      } catch {
-        continue;
-      }
+      const trimmed = typeof alias === "string" ? alias.trim() : "";
+      if (!trimmed.startsWith("/")) continue;
+      const skillName = trimmed.slice(1).trim();
       const key = skillName.toLowerCase();
-      if (seen.has(key)) {
+      if (skillName && !names.has(key)) names.set(key, skillName);
+    }
+    if (names.size === 0) return [];
+
+    const state = this.ctx.requireState();
+    const metadata =
+      workspaceRoot === state.workspaceRoot && workspaceBinding === state.workspaceBinding
+        ? state.metadata
+        : await loadHostMetadata(workspaceRoot, { workspaceBinding });
+    const uniqueSkills: ActiveSkillPayloadSource[] = [];
+    for (const name of names.values()) {
+      const entry = metadata.skills.entries.find(
+        (candidate) => candidate.enabled && candidate.source.name === name,
+      );
+      if (entry) {
+        uniqueSkills.push(entry);
         continue;
       }
-      seen.add(key);
-      try {
-        uniqueSkills.push(this.requireEnabledSkillEntry(skillName));
-      } catch {
-        // Silently ignore skill chips that are not enabled or do not exist.
+      const extensionSkill = state.extensionInstructionContributions.skills.find(
+        (candidate) => candidate.name === name,
+      );
+      if (extensionSkill) {
+        uniqueSkills.push({ source: extensionSkill, content: extensionSkill.content });
       }
-    }
-    if (uniqueSkills.length === 0) {
-      return [];
     }
     const resolved = await Promise.all(
       uniqueSkills.map(async (skill) => {
@@ -830,43 +827,6 @@ export class ConversationController {
       }),
     );
     return resolved.filter((skill): skill is ToolAgentActiveSkill => skill !== undefined);
-  }
-
-  private requireEnabledSkillEntry(skillName: string): {
-    source: {
-      id: string;
-      scope: ToolAgentActiveSkill["scope"];
-      name: string;
-      description: string;
-      path: string;
-    };
-    content: string;
-  } {
-    const normalized = skillName.trim();
-    const entry = this.ctx
-      .requireState()
-      .metadata.skills.entries.find(
-        (candidate) => candidate.enabled && candidate.source.name === normalized,
-      );
-    if (entry) {
-      return entry;
-    }
-    const extensionSkill = this.ctx
-      .requireState()
-      .extensionInstructionContributions.skills.find((candidate) => candidate.name === normalized);
-    if (extensionSkill) {
-      return {
-        source: {
-          id: extensionSkill.id,
-          scope: "extension",
-          name: extensionSkill.name,
-          description: extensionSkill.description,
-          path: extensionSkill.path,
-        },
-        content: extensionSkill.content,
-      };
-    }
-    throw new Error(i18n.t("error.skillNotFound", { name: normalized }));
   }
 
   private async appendInlineAssistantReply(

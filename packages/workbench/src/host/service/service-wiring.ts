@@ -180,15 +180,13 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
 
     providers: {
       providerRevision: () => controllers.providers.providerRevision(),
+      isModelReadyForSnapshot: (ref) => controllers.providers.isModelReadyForSnapshot(ref),
       callDaemonProviderRpc: (method, params) =>
         controllers.providers.callDaemonProviderRpc(method, params),
       providerListInstances: () => controllers.providers.providerListInstances(),
       invalidateProviderInstancesCache: () =>
         controllers.providers.invalidateProviderInstancesCache(),
       providerModelsList: (request) => controllers.providers.providerModelsList(request),
-      providerWorktreeGenerateNames: (request) =>
-        controllers.providers.providerWorktreeGenerateNames(request),
-      resolveModelCapabilities: (ref) => controllers.providers.resolveModelCapabilities(ref),
       resolveCachedContextLength: (ref) => controllers.providers.resolveCachedContextLength(ref),
       hasAttemptedContextUsageCatalog: (ref) =>
         controllers.providers.hasAttemptedContextUsageCatalog(ref),
@@ -254,8 +252,8 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
         controllers.gitWorkspace.workspaceContentInvalidationFor(workspaceRoot),
       applyRecordedWorkspaceFileChange: (change) =>
         controllers.gitWorkspace.applyRecordedWorkspaceFileChange(change),
-      executeWorktreeBootstrapForActiveBundle: (userPrompt) =>
-        controllers.gitWorkspace.executeWorktreeBootstrapForActiveBundle(userPrompt),
+      executeWorktreeBootstrap: (bundle, userPrompt) =>
+        controllers.gitWorkspace.executeWorktreeBootstrap(bundle, userPrompt),
       syncHostWorkspaceRootToActiveBundle: (bundle) =>
         controllers.gitWorkspace.syncHostWorkspaceRootToActiveBundle(bundle),
       adoptWorkspaceRootForActiveBundle: (workspaceRoot, options) =>

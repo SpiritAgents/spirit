@@ -154,22 +154,18 @@ export function sanitizeGitErrorMessage(error: unknown): string {
 
 export function updateConfigFromSettingsForm(
   s: SettingsFormState,
-  webHost: NonNullable<UpdateConfigRequest["webHost"]>,
+  activeModel: UpdateConfigRequest["activeModel"],
 ): UpdateConfigRequest {
   return {
-    activeModel: s.activeModel,
-    imageGenerationModel: s.imageGenerationModel,
-    videoGenerationModel: s.videoGenerationModel,
-    secondaryLanguageModel: s.secondaryLanguageModel,
+    ...(activeModel !== undefined ? { activeModel } : {}),
     translucency: s.translucency,
     composerPredictions: s.composerPredictions !== false,
     systemNotifications: s.systemNotifications,
     trayIcon: s.trayIcon,
     onboardingCompleted: s.onboardingCompleted,
-    webHost,
+    webHost: { enabled: s.webHostEnabled, host: s.webHostHost, port: s.webHostPort },
     dreams: {
       enabled: s.dreamEnabled,
-      clearCollectorModel: true,
       debugMode: s.dreamDebugMode,
     },
     agents: {

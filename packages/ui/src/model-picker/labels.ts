@@ -90,14 +90,6 @@ const CAPABILITY_LABEL_KEYS: Record<string, { key: string; defaultValue: string 
   video: { key: "settings.capabilityVideoLabel", defaultValue: "Video" },
   audio: { key: "settings.capabilityAudioLabel", defaultValue: "Audio" },
   document: { key: "settings.capabilityDocumentLabel", defaultValue: "Document" },
-  imageGeneration: {
-    key: "settings.capabilityImageGenerationLabel",
-    defaultValue: "Image Generation",
-  },
-  videoGeneration: {
-    key: "settings.capabilityVideoGenerationLabel",
-    defaultValue: "Video Generation",
-  },
 };
 
 function formatTokenFallback(token: string): string {
@@ -154,7 +146,9 @@ export function buildModelPickerLabels(t: LabelTranslator): ModelPickerLabels {
       defaultValue: "This model is no longer available. Select another model to continue.",
     }),
     capability: (capability) => {
-      const entry = CAPABILITY_LABEL_KEYS[capability];
+      const entry = Object.hasOwn(CAPABILITY_LABEL_KEYS, capability)
+        ? CAPABILITY_LABEL_KEYS[capability]
+        : undefined;
       return entry ? t(entry.key, { defaultValue: entry.defaultValue }) : capability;
     },
     detailContext: t("settings.modelDetailLabelContext"),

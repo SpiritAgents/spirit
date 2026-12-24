@@ -38,9 +38,6 @@ import type {
 
 export type SettingsFormState = {
   activeModel: ModelRef;
-  imageGenerationModel?: ModelRef;
-  videoGenerationModel?: ModelRef;
-  secondaryLanguageModel?: ModelRef;
   uiLocale: string;
   translucency: TranslucencyPreference;
   composerPredictions?: boolean;

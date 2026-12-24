@@ -1,3 +1,4 @@
+import { pickerModelsForThread } from "@/lib/provider-model-profiles";
 import {
   Suspense,
   useCallback,
@@ -1028,7 +1029,10 @@ export function ConversationView({
                               onRewindDraftChange={list.onRewindDraftChange}
                               messageRewindComposerEnabled={list.messageRewindComposerEnabled}
                               rewindRichInputRef={list.rewindRichInputRef}
-                              models={list.runtime.pickerModels}
+                              models={pickerModelsForThread(
+                                list.runtime.pickerModels,
+                                snapshot?.conversation.threadModel,
+                              )}
                               providers={list.runtime.pickerProviders}
                               providerCatalog={list.runtime.pickerProviderCatalog}
                               activeModel={

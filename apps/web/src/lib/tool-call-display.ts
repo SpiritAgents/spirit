@@ -17,7 +17,6 @@ import {
 } from "@/lib/read-file-skill-display";
 import { readFileToolHeadlineDetail, readFileVerbKey } from "@/lib/read-file-tool-display";
 import { truncateSummaryDetail } from "@/lib/diagnostics-path-display";
-import { isMediaGenerationToolName } from "@/lib/process-tool-category";
 import { phaseToVerbContext } from "@/lib/tool-verb-context";
 import { grepToolHeadlineDetail, parseGrepRequestFromArgsExcerpt } from "@/lib/grep-tool-display";
 import { resolveTodoWriteBeforeSnapshot, todoWriteSummaryDetail } from "@/lib/todo-tool-display.js";
@@ -487,5 +486,5 @@ export function isMinimalToolCallMessage(message: {
   if (!message.tool) {
     return false;
   }
-  return !isMediaGenerationToolName(message.tool.toolName);
+  return !message.tool.artifact;
 }

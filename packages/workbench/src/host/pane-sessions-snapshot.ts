@@ -1,11 +1,12 @@
 import i18n from "@spiritagent/i18n/host";
-import type { ConversationMessageSnapshot, PaneSessionSlice } from "@spiritagent/api/types";
+import type {
+  ConversationMessageSnapshot,
+  ModelRef,
+  PaneSessionSlice,
+} from "@spiritagent/api/types";
 import { modelRefKey } from "@spiritagent/config";
-import {
-  resolveEffectivePaneActiveModel,
-  resolvePaneModelProjection,
-} from "@spiritagent/sessions/host/active-model-sync";
-import { isSessionBundleBusy } from "@spiritagent/sessions/host/direct-media-turn";
+import { resolveEffectivePaneActiveModel } from "@spiritagent/sessions/host/active-model-sync";
+import { isSessionBundleBusy } from "@spiritagent/sessions/host/session-bundle";
 import {
   resolveEffectivePaneWorkspaceRoot,
   resolvePaneWorkspaceProjection,
@@ -53,7 +54,6 @@ function sameSubagentDesktopMessages(
 }
 
 type PaneWorkspaceState = Parameters<typeof resolvePaneWorkspaceProjection>[0]["state"];
-type PaneModelState = Parameters<typeof resolvePaneModelProjection>[0]["state"];
 type EffectivePaneModelState = Parameters<typeof resolveEffectivePaneActiveModel>[1];
 type ConversationSnapshotView = Parameters<
   typeof buildPaneSessionSlice
@@ -65,7 +65,8 @@ type PendingApprovalRequest = NonNullable<
 export interface BuildPaneSessionsSnapshotInput {
   visiblePaneSessionIds: readonly string[];
   activeBundle: SessionBundle;
-  state: PaneWorkspaceState & PaneModelState & EffectivePaneModelState;
+  state: PaneWorkspaceState & EffectivePaneModelState;
+  isModelReady: (ref: ModelRef) => boolean;
   getBundle: (sessionId: string) => SessionBundle | undefined;
   conversationSnapshotViewFor: (bundle: SessionBundle) => ConversationSnapshotView;
   cache: Map<string, PaneSessionSliceCacheEntry>;
@@ -165,6 +166,8 @@ export function buildPaneSessionsSnapshot(
       ? `${bundle.contextUsage.inputTokens}:${bundle.contextUsage.contextLength}:${bundle.contextUsage.percent}`
       : "";
 
+    const activeModel = resolveEffectivePaneActiveModel(bundle, state);
+    const activeApiKeyConfigured = input.isModelReady(activeModel);
     const sliceSignature = [
       sessionId,
       i18n.language ?? "",
@@ -197,7 +200,8 @@ export function buildPaneSessionsSnapshot(
       baseGit?.revision ?? 0,
       gitSelectedBranch,
       bundle.approvalLevel,
-      modelRefKey(resolveEffectivePaneActiveModel(bundle, state)),
+      modelRefKey(activeModel),
+      activeApiKeyConfigured,
     ].join("\0");
 
     const cached = cache.get(sessionId);
@@ -210,6 +214,7 @@ export function buildPaneSessionsSnapshot(
       cached.baseGit === baseGit &&
       cached.pendingApproval === pendingApproval &&
       cached.pendingQuestions === pendingQuestions &&
+      cached.slice.conversation.threadModel === bundleRuntime?.threadModel &&
       cached.slice.conversation.composerPrediction === bundleRuntime?.composerPrediction &&
       cached.cachedTodoSnapshot === bundle.cachedTodoSnapshot &&
       cached.archiveSubagentSessions === bundle.archiveSubagentSessions &&
@@ -229,19 +234,13 @@ export function buildPaneSessionsSnapshot(
       state,
       isForegroundActive: false,
     });
-    const paneModel = resolvePaneModelProjection({
-      bundle,
-      state,
-      isForegroundActive: false,
-    });
-
     const slice = buildPaneSessionSlice({
       bundle,
       conversationSnapshotView: conversationView,
       livePendingAux: pendingAux,
       isForegroundActive: false,
       ...(paneWorkspace ? { paneWorkspace } : {}),
-      ...(paneModel ? { paneModel } : {}),
+      paneModel: { activeModel, activeApiKeyConfigured },
       ...(pendingApproval
         ? {
             pendingApproval: {

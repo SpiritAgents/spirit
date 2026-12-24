@@ -26,7 +26,7 @@ import {
   needsHostActiveModelSync,
   resolveEffectivePaneActiveModel,
 } from "@spiritagent/sessions/host/active-model-sync";
-import { isSessionBundleBusy } from "@spiritagent/sessions/host/direct-media-turn";
+import { isSessionBundleBusy } from "@spiritagent/sessions/host/session-bundle";
 import {
   forkSessionCommand,
   type ForkSessionHostContext,
@@ -45,7 +45,6 @@ import {
   type PaneWorkspaceHostContext,
 } from "@spiritagent/sessions/host/host-pane-workspace";
 import { listSessionsCommand } from "@spiritagent/sessions/host/host-workspace-git-commands";
-import { resolveModelProfile } from "@spiritagent/sessions/host/model-config-access";
 import { basicInfoHostFromClientHost } from "@spiritagent/sessions/host/service-utils";
 import {
   ensureStoredSessionBundleRegistered,
@@ -191,7 +190,7 @@ export class SessionsController {
           workspaceBinding: "project",
           lastProjectWorkspaceRoot: workspaceRoot,
         };
-        await saveConfig(state.config);
+        await saveConfig(state.config, { preserveActiveModel: true });
       },
       adoptNoWorkspaceForForeground: (options) =>
         this.ctx.gitWorkspace.adoptNoWorkspaceBindingForActiveBundle(options),
@@ -216,15 +215,14 @@ export class SessionsController {
   private paneModelContext(): PaneModelHostContext {
     return {
       ...this.sessionSplitContext(),
-      adoptActiveModelForForeground: (modelRef) => this.adoptActiveModelForForeground(modelRef),
-      refreshRuntimeForBundle: (bundle) => this.ctx.runtime.refreshRuntimeForBundle(bundle),
+      selectPaneModel: (bundle, selectedModel) =>
+        this.ctx.runtime.refreshRuntimeForBundle(bundle, { selectedModel }),
       invalidatePaneSessionSliceCache: (sessionId) => {
         this.paneSessionSliceCache.delete(sessionId);
       },
       invalidateAllPaneSessionSliceCache: () => {
         this.paneSessionSliceCache.clear();
       },
-      persistCurrentSessionIfNeeded: () => this.ctx.runtime.persistCurrentSessionIfNeeded(),
       assertModelAvailable: async (modelRef) => {
         const listed = await this.ctx.providers.providerListInstances();
         const providerId = modelRef.providerId.trim();
@@ -242,27 +240,14 @@ export class SessionsController {
   async adoptActiveModelForForeground(modelRef: ModelRef): Promise<void> {
     const state = this.ctx.requireState();
     const bundle = this.ctx.activeBundle();
-    const activeProfile = resolveModelProfile(state.config, modelRef);
-    if (!activeProfile) {
-      throw new Error(i18n.t("error.modelNotFound", { name: modelRef.name }));
+    const modelChanged = !modelRefsEqual(state.config.activeModel, modelRef);
+    bundle.activeModel = modelRef;
+    if (modelChanged) {
+      state.config.activeModel = modelRef;
+      this.ctx.providers.clearActiveBundleContextUsage();
     }
-    const resolvedRef = activeProfile.ref;
-
-    const modelChanged = !modelRefsEqual(state.config.activeModel, resolvedRef);
-    bundle.activeModel = resolvedRef;
-    const runtimeBusy = bundle.runtime?.isBusy() === true;
-    if (!modelChanged) {
-      if (!runtimeBusy) {
-        await this.ctx.runtime.refreshRuntimeForBundle(bundle);
-      }
-      return;
-    }
-
-    state.config.activeModel = resolvedRef;
-    await saveConfig(state.config);
-    this.ctx.providers.clearActiveBundleContextUsage();
-    if (runtimeBusy) {
-      deferRuntimeRefreshWhileBusy(bundle);
+    if (bundle.runtime?.isBusy()) {
+      if (modelChanged) deferRuntimeRefreshWhileBusy(bundle);
     } else {
       await this.ctx.runtime.refreshRuntimeForBundle(bundle);
     }
@@ -372,6 +357,7 @@ export class SessionsController {
       visiblePaneSessionIds: this.visiblePaneSessionIdsState,
       activeBundle,
       state: this.ctx.requireState(),
+      isModelReady: (ref) => this.ctx.providers.isModelReadyForSnapshot(ref),
       getBundle: (sessionId) => this.ctx.sessionRegistry.get(sessionId),
       conversationSnapshotViewFor: (bundle) =>
         this.ctx.runtime.orchestrationFor(bundle).conversationSnapshotView,

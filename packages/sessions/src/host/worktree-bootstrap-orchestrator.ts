@@ -24,8 +24,8 @@ import type {
 } from "./session-turn-orchestrator.js";
 
 export interface WorktreeBootstrapHostContext {
-  validateWorktreeBootstrapPreconditions(): void;
-  executeWorktreeBootstrap(userPrompt: string): Promise<void>;
+  validateWorktreeBootstrapPreconditions(bundle: SessionBundle): Promise<void>;
+  executeWorktreeBootstrap(bundle: SessionBundle, userPrompt: string): Promise<void>;
   setLastRuntimeError(error: string): void;
 }
 
@@ -72,9 +72,8 @@ export async function startWorktreeBootstrapTurnCommand(
   text: string,
   options: SubmitUserTurnAfterInitializedOptions = {},
 ): Promise<DesktopSnapshot> {
-  host.validateWorktreeBootstrapPreconditions();
-
-  const bundle = ctx.activeBundle();
+  const bundle = options.bundle ?? ctx.activeBundle();
+  await host.validateWorktreeBootstrapPreconditions(bundle);
   const trimmed = text.trim();
   const explicitWorkspaceFiles = options.explicitWorkspaceFiles ?? [];
   const displayText = (options.displayText ?? defaultDisplayTextForUserTurn(text)).trim();
@@ -88,13 +87,16 @@ export async function startWorktreeBootstrapTurnCommand(
     await ctx.refreshRuntimeForBundle(bundle);
     ctx.syncActiveRuntimePointer();
   }
+  if (!bundle.runtime) {
+    throw new Error(i18n.t("error.runtimeNotReady"));
+  }
 
   ctx.requireState();
   if (bundle.activeSession?.readOnly) {
     throw new Error(i18n.t("error.readonlySessionSend"));
   }
   bundle.rewindWarnings = [];
-  ctx.clearAssistantContinuationMarkers();
+  ctx.clearAssistantContinuationMarkers(bundle);
   markSessionStarted(bundle);
   const timelineTurnsBeforeTurn = normalizeTimelineSnapshotForPersistence(
     bundle.messageTimeline.snapshot(),
@@ -104,7 +106,7 @@ export async function startWorktreeBootstrapTurnCommand(
       ? pendingWorkspaceFilesToAttachmentSnapshots(explicitWorkspaceFiles)
       : undefined;
   const userMessage: ConversationMessageSnapshot = {
-    id: options.preallocatedMessageId ?? ctx.allocateMessageId(),
+    id: options.preallocatedMessageId ?? ctx.allocateMessageId(bundle),
     role: "user",
     content: displayText,
     pending: false,
@@ -117,7 +119,7 @@ export async function startWorktreeBootstrapTurnCommand(
     ...(localFileAttachments ? { localFileAttachments } : {}),
     ...spreadChipNavigateMeta(options.chipNavigateMeta),
   });
-  ctx.resetStreamingPlacementState(false);
+  ctx.resetStreamingPlacementState(false, bundle);
 
   const toolCallId = worktreeBootstrapToolCallId(bundle.id);
   upsertWorktreeBootstrapCard(bundle, toolCallId, "running");
@@ -144,7 +146,11 @@ async function startStreamingAfterWorktreeBootstrap(
   pending: PendingWorktreeBootstrap,
   callbacks: WorktreeBootstrapTurnCallbacks,
 ): Promise<void> {
-  const runtime = ctx.requireRuntime();
+  // Creating the worktree can replace the owning runtime while another pane stays active.
+  const runtime = bundle.runtime;
+  if (!runtime) {
+    throw new Error(i18n.t("error.runtimeNotReady"));
+  }
   await ctx.ensureToolExecutor(bundle);
   try {
     await runtime.startUserTurnStreaming(
@@ -161,13 +167,13 @@ async function startStreamingAfterWorktreeBootstrap(
       },
     );
     bundle.rewindableMessageIds.add(pending.userMessageId);
-    ctx.refreshArchiveFromRuntime();
+    ctx.refreshArchiveFromRuntime(bundle);
     await runtime.poll();
     callbacks.applyDrainedRuntimeHostEvents(bundle, runtime.drainEvents());
   } catch (error) {
     bundle.currentTurnSkills = [];
     bundle.messages.pop();
-    ctx.rebuildMessageTimelineFromMessages();
+    ctx.rebuildMessageTimelineFromMessages(bundle);
     throw error;
   }
 
@@ -191,13 +197,13 @@ export async function advancePendingWorktreeBootstrapCommand(
   }
 
   try {
-    await host.executeWorktreeBootstrap(pending.userPrompt);
+    await host.executeWorktreeBootstrap(bundle, pending.userPrompt);
     upsertWorktreeBootstrapCard(bundle, pending.toolCallId, "succeeded");
     host.setLastRuntimeError("");
     ctx.emitLiveSnapshotUpdate();
     await startStreamingAfterWorktreeBootstrap(ctx, bundle, pending, callbacks);
     bundle.pendingWorktreeBootstrap = undefined;
-    await ctx.persistCurrentSessionIfNeeded();
+    await ctx.persistCurrentSessionIfNeeded(bundle);
     ctx.emitLiveSnapshotUpdate();
     await callbacks.drainQueuedUserTurnIfIdle(bundle);
   } catch (error) {
@@ -210,7 +216,7 @@ export async function advancePendingWorktreeBootstrapCommand(
     bundle.currentTurnSkills = [];
     bundle.messageTimeline.markActiveTurnCompleted();
     bundle.messages = bundle.messageTimeline.toMessages();
-    await ctx.persistCurrentSessionIfNeeded();
+    await ctx.persistCurrentSessionIfNeeded(bundle);
     ctx.emitLiveSnapshotUpdate();
   }
 }
@@ -242,7 +248,7 @@ export function abortPendingWorktreeBootstrap(
   bundle.messageTimeline.markActiveTurnCompleted();
   bundle.messages = bundle.messageTimeline.toMessages();
   host.setLastRuntimeError("");
-  void ctx.persistCurrentSessionIfNeeded();
+  void ctx.persistCurrentSessionIfNeeded(bundle);
   ctx.emitLiveSnapshotUpdate();
   return true;
 }

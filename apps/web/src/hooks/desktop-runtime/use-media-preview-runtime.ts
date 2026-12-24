@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo } from "react";
 import type { HostApi } from "@/host-api";
+import { forgetMarkdownMediaPreviewUrl } from "@spiritagent/ui/rendering/markdown-media-preview-cache";
 import i18n from "@/lib/i18n";
 import type {
   LinkPreviewDocument,
@@ -18,6 +19,7 @@ type MediaPreviewCacheEntry = {
   url: string;
   bytes: number;
   ownsObjectUrl: boolean;
+  onEvict?: () => void;
 };
 
 export interface MediaPreviewCacheOptions {
@@ -30,8 +32,8 @@ export interface MediaPreviewCacheOptions {
 export interface MediaPreviewCache {
   getOrLoad: (
     key: string,
-    loader: () => Promise<string | null>,
-    options?: { convertToObjectUrl?: boolean },
+    loader: () => Promise<string | Blob | null>,
+    onEvict?: () => void,
   ) => Promise<string | null>;
   sweepPendingRevocations: () => void;
   clear: () => void;
@@ -61,11 +63,10 @@ function isObjectUrlReferencedInDom(url: string): boolean {
   return false;
 }
 
-function convertMediaDataUrlToObjectUrl(rawUrl: string): {
-  url: string;
-  bytes: number;
-  ownsObjectUrl: boolean;
-} {
+function createPreviewEntry(rawUrl: string | Blob): MediaPreviewCacheEntry {
+  if (typeof rawUrl !== "string") {
+    return { url: URL.createObjectURL(rawUrl), bytes: rawUrl.size, ownsObjectUrl: true };
+  }
   const match = BASE64_MEDIA_DATA_URL_RE.exec(rawUrl);
   if (
     !match ||
@@ -158,6 +159,7 @@ export function createMediaPreviewCache(options?: MediaPreviewCacheOptions): Med
   };
 
   const enqueueRevocation = (entry: MediaPreviewCacheEntry) => {
+    entry.onEvict?.();
     if (!entry.ownsObjectUrl) {
       return;
     }
@@ -188,10 +190,9 @@ export function createMediaPreviewCache(options?: MediaPreviewCacheOptions): Med
 
   const getOrLoad = (
     key: string,
-    loader: () => Promise<string | null>,
-    loadOptions?: { convertToObjectUrl?: boolean },
+    loader: () => Promise<string | Blob | null>,
+    onEvict?: () => void,
   ): Promise<string | null> => {
-    const convertToObjectUrl = loadOptions?.convertToObjectUrl ?? true;
     const cached = entries.get(key);
     if (cached) {
       entries.delete(key);
@@ -216,11 +217,10 @@ export function createMediaPreviewCache(options?: MediaPreviewCacheOptions): Med
         }
         // If clear() ran while the request was in flight, avoid allocating a doomed object URL.
         if (requestGeneration !== generation) {
-          return rawUrl;
+          return typeof rawUrl === "string" ? rawUrl : null;
         }
-        const entry = convertToObjectUrl
-          ? convertMediaDataUrlToObjectUrl(rawUrl)
-          : { url: rawUrl, bytes: rawUrl.length * 2, ownsObjectUrl: false };
+        const entry = createPreviewEntry(rawUrl);
+        entry.onEvict = onEvict;
         const previous = entries.get(key);
         if (previous) {
           entries.delete(key);
@@ -247,13 +247,10 @@ export function createMediaPreviewCache(options?: MediaPreviewCacheOptions): Med
     generation += 1;
     inFlight.clear();
     for (const entry of entries.values()) {
-      if (entry.ownsObjectUrl) {
-        pendingRevocations.add(entry.url);
-      }
+      enqueueRevocation(entry);
     }
     entries.clear();
     totalBytes = 0;
-    scheduleSweep(revocationGraceMs);
   };
 
   return {
@@ -263,6 +260,26 @@ export function createMediaPreviewCache(options?: MediaPreviewCacheOptions): Med
     size: () => entries.size,
     pendingRevocationCount: () => pendingRevocations.size,
   };
+}
+
+function cachedPreviewReader(
+  api: HostApi | null,
+  cache: MediaPreviewCache | null,
+  method:
+    | "readManagedImagePreviewDataUrl"
+    | "readLocalVideoPreviewUrl"
+    | "readManagedVideoPreviewUrl",
+) {
+  async function read(reference: string): Promise<string | null> {
+    if (!api || !cache) return null;
+    return cache.getOrLoad(
+      `${method}:${reference}`,
+      () => api[method](reference),
+      // Markdown keeps resolved URLs across virtual scroll remounts. Remove them before revocation.
+      () => forgetMarkdownMediaPreviewUrl(read, reference),
+    );
+  }
+  return read;
 }
 
 export interface UseMediaPreviewRuntimeOptions {
@@ -363,19 +380,8 @@ export function useMediaPreviewRuntime({ api, setRuntimeError }: UseMediaPreview
     [api],
   );
 
-  // Managed image refs are immutable generated assets consumed directly by MarkdownImage;
-  // cache them in a bounded LRU with Blob object URLs and DOM-checked deferred revocation.
-  const readManagedImagePreviewDataUrl = useCallback(
-    async (reference: string): Promise<string | null> => {
-      if (!api || !previewCache) {
-        return null;
-      }
-      return previewCache.getOrLoad(
-        `managed-image:${reference}`,
-        () => api.readManagedImagePreviewDataUrl(reference),
-        { convertToObjectUrl: true },
-      );
-    },
+  const readManagedImagePreviewDataUrl = useMemo(
+    () => cachedPreviewReader(api, previewCache, "readManagedImagePreviewDataUrl"),
     [api, previewCache],
   );
 
@@ -395,33 +401,14 @@ export function useMediaPreviewRuntime({ api, setRuntimeError }: UseMediaPreview
     [api, setRuntimeError],
   );
 
-  const readLocalVideoPreviewUrl = useCallback(
-    async (filePath: string): Promise<string | null> => {
-      if (!api) {
-        return null;
-      }
-      try {
-        return await api.readLocalVideoPreviewUrl(filePath);
-      } catch {
-        return null;
-      }
-    },
-    [api],
+  // Only generated files are eligible for video previews on either host.
+  const readLocalVideoPreviewUrl = useMemo(
+    () => cachedPreviewReader(api, previewCache, "readLocalVideoPreviewUrl"),
+    [api, previewCache],
   );
 
-  // Keep managed video URLs raw (no revocable blob conversion) because VideoGenerationToolCard
-  // persists returned URLs in the shared attachment preview cache outside the DOM.
-  const readManagedVideoPreviewUrl = useCallback(
-    async (reference: string): Promise<string | null> => {
-      if (!api || !previewCache) {
-        return null;
-      }
-      return previewCache.getOrLoad(
-        `managed-video:${reference}`,
-        () => api.readManagedVideoPreviewUrl(reference),
-        { convertToObjectUrl: false },
-      );
-    },
+  const readManagedVideoPreviewUrl = useMemo(
+    () => cachedPreviewReader(api, previewCache, "readManagedVideoPreviewUrl"),
     [api, previewCache],
   );
 

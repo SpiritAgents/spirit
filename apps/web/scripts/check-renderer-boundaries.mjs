@@ -32,6 +32,7 @@ const SAFE_SUBPATHS = new Map([
       "well-known-casing",
       "composer",
       "model-ref",
+      "provider-readiness",
       "desktop-bridge",
       "lib/translucency",
       "lib/composer-chip-navigate-meta",

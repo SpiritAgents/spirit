@@ -6,16 +6,28 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
 import { ModelCapabilitiesCombobox } from "@/components/settings/models/model-capabilities-combobox";
-import { defaultCustomModelCapabilities } from "@/components/settings/models/model-defaults";
+import {
+  defaultCustomModelCapabilities,
+  type ManualModelProvider,
+} from "@/components/settings/models/model-defaults";
+
+const provider: ManualModelProvider = { capabilities: ["chat"] };
 
 test("removing the final capability restores defaults and returns focus without opening the list", () => {
   const onChange = vi.fn();
-  render(<ModelCapabilitiesCombobox id="capabilities" value={["image"]} onChange={onChange} />);
+  render(
+    <ModelCapabilitiesCombobox
+      provider={provider}
+      id="capabilities"
+      value={["image"]}
+      onChange={onChange}
+    />,
+  );
   const trigger = screen.getByRole("combobox");
   const remove = screen.getByRole("button", { name: "Remove Image" });
   remove.focus();
   fireEvent.click(remove);
-  expect(onChange).toHaveBeenCalledExactlyOnceWith(defaultCustomModelCapabilities);
+  expect(onChange).toHaveBeenCalledExactlyOnceWith(defaultCustomModelCapabilities(provider));
   expect(document.activeElement).toBe(trigger);
   expect(trigger.getAttribute("aria-expanded")).toBe("false");
 });
@@ -23,7 +35,12 @@ test("removing the final capability restores defaults and returns focus without 
 test("multi-select remains open after a choice and disables chip actions with the field", async () => {
   const onChange = vi.fn();
   const { rerender } = render(
-    <ModelCapabilitiesCombobox id="capabilities" value={["image"]} onChange={onChange} />,
+    <ModelCapabilitiesCombobox
+      provider={provider}
+      id="capabilities"
+      value={["image"]}
+      onChange={onChange}
+    />,
   );
   const trigger = screen.getByRole("combobox");
   fireEvent.keyDown(trigger, { key: "ArrowDown" });
@@ -33,6 +50,7 @@ test("multi-select remains open after a choice and disables chip actions with th
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   rerender(
     <ModelCapabilitiesCombobox
+      provider={provider}
       id="capabilities"
       value={["image", "audio"]}
       disabled

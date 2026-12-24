@@ -6,7 +6,9 @@ import type {
   ProviderPickerCatalogRow,
 } from "@spiritagent/ui/model-picker";
 import { isElectronHostBridgeAvailable } from "@/adapters/electron";
+import { supportsConversationModel } from "@spiritagent/api/provider-readiness";
 import type {
+  ConversationSnapshot,
   ProviderContributionSummaryDto,
   ProviderInspectedInstanceDto,
   ProviderInspectedModelDto,
@@ -149,9 +151,12 @@ export function toProviderEntryMetas(
 }
 
 function inspectedModelToPickerProfile(
-  instanceId: string,
+  instance: ProviderInspectedInstanceDto,
   model: ProviderInspectedModelDto,
 ): ModelPickerModelProfile {
+  const operations = instance.modelCapabilities
+    ?.filter(({ id }) => model.profile?.capabilities.includes(id))
+    .map(({ id, displayName, description }) => ({ id, displayName, description }));
   const resolved: ModelPickerProfile | undefined = model.profile
     ? {
         name: model.profile.name,
@@ -182,11 +187,12 @@ function inspectedModelToPickerProfile(
     : undefined;
 
   return {
-    providerId: instanceId,
-    ref: { providerId: instanceId, name: model.name },
+    providerId: instance.id,
+    ref: { providerId: instance.id, name: model.name },
     name: model.name,
     ...(model.profile?.displayName ? { displayName: model.profile.displayName } : {}),
     ...(resolved !== undefined ? { profile: resolved } : {}),
+    ...(operations?.length ? { modelCapabilities: operations } : {}),
     profileSource: model.profileSource,
     inCatalog: model.inCatalog,
     isManual: model.isManual,
@@ -206,6 +212,38 @@ function inspectedModelToPickerProfile(
   };
 }
 
+/** Session overrides belong to one conversation, even when two panes use the same model. */
+export function pickerModelsForThread(
+  models: ModelPickerModelProfile[],
+  model: ConversationSnapshot["threadModel"],
+): ModelPickerModelProfile[] {
+  if (!model?.options) return models;
+  return models.map((entry) =>
+    entry.providerId === model.providerId && entry.name === model.name
+      ? { ...entry, ...model.options }
+      : entry,
+  );
+}
+
+export function canUseForConversation(
+  model: ModelPickerModelProfile,
+  contribution: ProviderContributionSummaryDto | undefined,
+): boolean {
+  return supportsConversationModel(model, {
+    capabilities: contribution?.capabilities ?? [],
+    modelCapabilities: model.modelCapabilities,
+  });
+}
+
+export function canSelectProviderModels(instance: ProviderInspectedInstanceDto): boolean {
+  return (
+    instance.enabled &&
+    instance.status === "ready" &&
+    instance.credentialsConfigured &&
+    !instance.configErrors.length
+  );
+}
+
 export function buildNeutralPickerModels(
   instances: readonly ProviderInspectedInstanceDto[] | undefined,
   options?: { includeUnavailable?: boolean },
@@ -213,12 +251,15 @@ export function buildNeutralPickerModels(
   const includeUnavailable = options?.includeUnavailable ?? false;
   const models: ModelPickerModelProfile[] = [];
   for (const instance of instances ?? []) {
-    if (!includeUnavailable && instance.status === "unavailable") {
+    if (!includeUnavailable && !canSelectProviderModels(instance)) {
       continue;
     }
     if (Array.isArray(instance.models)) {
       for (const model of instance.models) {
-        models.push(inspectedModelToPickerProfile(instance.id, model));
+        const entry = inspectedModelToPickerProfile(instance, model);
+        if (includeUnavailable || canUseForConversation(entry, instance.contribution)) {
+          models.push(entry);
+        }
       }
     }
   }

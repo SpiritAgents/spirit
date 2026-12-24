@@ -15,7 +15,7 @@ import type {
 } from "@spiritagent/api/types";
 import { UiTestProviders } from "./ui-test-providers";
 
-test("provider cards expose refresh, manual add/remove, catalog loading/empty states, and unavailable role banner", () => {
+test("provider cards expose refresh, manual add/remove, catalog loading/empty states, and unavailable current model", () => {
   const hybridContribution: ProviderContributionSummaryDto = {
     extensionId: "built-in/hybrid-cloud",
     providerId: "hybrid-cloud",
@@ -166,11 +166,9 @@ test("provider cards expose refresh, manual add/remove, catalog loading/empty st
       })),
       models: [],
       activeModel: { providerId: "hybrid-catalog-mode", name: "missing-active-model" },
-      secondaryLanguageModel: { providerId: "hybrid-catalog-mode", name: "missing-secondary" },
     },
   } as unknown as DesktopSnapshot;
 
-  const onSavePatch = vi.fn().mockResolvedValue(true);
   const onProviderModelsRefresh = vi.fn().mockResolvedValue({
     instanceId: "hybrid-catalog-mode",
     models: [],
@@ -178,7 +176,7 @@ test("provider cards expose refresh, manual add/remove, catalog loading/empty st
   const onProviderManualModelsRemove = vi.fn().mockResolvedValue({
     instance: { id: "hybrid-catalog-mode" },
     removed: true,
-    clearedRoles: [],
+    activeModelCleared: false,
   });
 
   render(
@@ -191,7 +189,6 @@ test("provider cards expose refresh, manual add/remove, catalog loading/empty st
           providerInstances={instances}
           modelsBusy={false}
           modelsPreviewBusy={false}
-          onSavePatch={onSavePatch}
           onProviderConnect={vi.fn()}
           onProviderDisconnect={vi.fn()}
           onProviderModelsRefresh={onProviderModelsRefresh}
@@ -213,22 +210,16 @@ test("provider cards expose refresh, manual add/remove, catalog loading/empty st
     return card as HTMLElement;
   };
 
-  // Unavailable configured default roles render a non-intrusive warning banner; optional roles expose Clear.
-  const statusBanner = screen.getByRole("status");
-  expect(statusBanner.textContent).toContain("missing-active-model");
-  const clearButtons = within(statusBanner).getAllByRole("button", { name: "Clear" });
-  expect(clearButtons).toHaveLength(1);
-  fireEvent.click(clearButtons[0]!);
-  expect(onSavePatch).toHaveBeenCalledWith({
-    secondaryLanguageModel: { providerId: "", name: "" },
-  });
+  expect(screen.getByRole("status").textContent).toContain(
+    "hybrid-catalog-mode::missing-active-model",
+  );
 
   const hybridCard = cardForLabel("Hybrid Catalog Mode");
   const loadingCard = cardForLabel("Catalog Only Loading");
   const emptyCard = cardForLabel("Catalog Only Empty");
   const manualCard = cardForLabel("Manual Only Populated");
 
-  const modelRows = within(hybridCard).getAllByRole("button", { name: /Alpha|Series/ });
+  const modelRows = within(hybridCard).getAllByRole("group", { name: /Alpha|Series/ });
   expect(modelRows.map((row) => row.textContent)).toEqual(["Alpha", "Series 3.8", "Series 4"]);
 
   expect(within(hybridCard).getByRole("button", { name: "Add Model Manually" })).toBeTruthy();

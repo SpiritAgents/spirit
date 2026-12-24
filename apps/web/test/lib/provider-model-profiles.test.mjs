@@ -1,7 +1,28 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { buildNeutralPickerModels, toProviderEntryMetas } from "@/lib/provider-model-profiles";
+import {
+  buildNeutralPickerModels,
+  pickerModelsForThread,
+  toProviderEntryMetas,
+} from "@/lib/provider-model-profiles";
+
+test("thread options only affect the matching model in that conversation", () => {
+  const models = ["one", "two"].map((providerId) => ({
+    providerId,
+    name: "shared",
+    effort: "low",
+    thinkingEnabled: true,
+    serviceTier: "standard",
+  }));
+  const selected = pickerModelsForThread(models, {
+    providerId: "two",
+    name: "shared",
+    options: { effort: "high", thinkingEnabled: false },
+  });
+  assert.deepEqual(selected, [models[0], { ...models[1], effort: "high", thinkingEnabled: false }]);
+  assert.equal(pickerModelsForThread(models, undefined)[1].effort, "low");
+});
 
 test("buildNeutralPickerModels excludes unavailable instances by default and includes them when requested", () => {
   const instances = [
@@ -10,8 +31,10 @@ test("buildNeutralPickerModels excludes unavailable instances by default and inc
       extensionId: "built-in/ready",
       provider: "ready",
       label: "Ready Provider",
+      contribution: { capabilities: ["chat"] },
       enabled: true,
       status: "ready",
+      credentialsConfigured: true,
       configErrors: [],
       models: [
         {
@@ -46,6 +69,7 @@ test("buildNeutralPickerModels excludes unavailable instances by default and inc
       label: "Disabled Provider",
       enabled: true,
       status: "unavailable",
+      credentialsConfigured: true,
       unavailableReason: "extension-disabled",
       configErrors: [],
       models: [
@@ -99,6 +123,42 @@ test("buildNeutralPickerModels excludes unavailable instances by default and inc
 
   assert.deepEqual(buildNeutralPickerModels([]), []);
   assert.deepEqual(buildNeutralPickerModels(undefined), []);
+});
+
+test("the composer accepts chat, manual chat endpoints and active operations while settings show the full catalog", () => {
+  const model = (name, capabilities, isManual = false) => ({
+    name,
+    isManual,
+    inCatalog: !isManual,
+    ...(capabilities ? { profile: { name, capabilities } } : {}),
+  });
+  const instance = {
+    id: "ready",
+    status: "ready",
+    enabled: true,
+    credentialsConfigured: true,
+    configErrors: [],
+    contribution: { capabilities: ["chat"] },
+    modelCapabilities: [{ id: "draw", displayName: "Draw" }],
+    models: [
+      model("conversation", ["languageModel", "image"]),
+      model("manual", undefined, true),
+      model("illustrator", ["draw"]),
+      model("other-operation", ["motion"]),
+      model("image-input", ["image"]),
+      model("no-operation", [], true),
+      model("unknown"),
+    ],
+  };
+  const names = (entry) => buildNeutralPickerModels([entry]).map(({ name }) => name);
+  assert.deepEqual(names(instance), ["conversation", "manual", "illustrator"]);
+  assert.deepEqual(names({ ...instance, modelCapabilities: [] }), ["conversation", "manual"]);
+  assert.deepEqual(names({ ...instance, credentialsConfigured: false }), []);
+  assert.deepEqual(names({ ...instance, configErrors: ["Missing endpoint"] }), []);
+  assert.deepEqual(
+    buildNeutralPickerModels([instance], { includeUnavailable: true }).map(({ name }) => name),
+    instance.models.map(({ name }) => name),
+  );
 });
 
 test("toProviderEntryMetas resolves contribution metadata by extension and provider id", () => {
