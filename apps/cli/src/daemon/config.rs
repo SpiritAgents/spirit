@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-use crate::model_registry::{AppConfig, ModelRef};
+use crate::model_registry::AppConfig;
 
 use super::{
     client::{DaemonClient, RpcFailure, validate_product_build},
@@ -233,8 +233,8 @@ pub(crate) fn call_config_rpc(workspace_root: &Path, method: &str, params: Value
     }
 }
 
-fn resolved_entry_signature(config: &AppConfig, model_ref: Option<&ModelRef>) -> Option<Value> {
-    let model_ref = model_ref?;
+fn active_model_signature(config: &AppConfig) -> Option<Value> {
+    let model_ref = &config.active_model;
     if model_ref.is_empty() {
         return None;
     }
@@ -254,40 +254,8 @@ fn resolved_entry_signature(config: &AppConfig, model_ref: Option<&ModelRef>) ->
 }
 
 pub(crate) fn transport_config_will_change(stored_config: &AppConfig, config: &AppConfig) -> bool {
-    if stored_config.active_model != config.active_model {
-        return true;
-    }
-    if resolved_entry_signature(stored_config, Some(&stored_config.active_model))
-        != resolved_entry_signature(config, Some(&config.active_model))
-    {
-        return true;
-    }
-
-    if stored_config.image_generation_model != config.image_generation_model {
-        return true;
-    }
-    if resolved_entry_signature(stored_config, stored_config.image_generation_model.as_ref())
-        != resolved_entry_signature(config, config.image_generation_model.as_ref())
-    {
-        return true;
-    }
-
-    if stored_config.video_generation_model != config.video_generation_model {
-        return true;
-    }
-    if resolved_entry_signature(stored_config, stored_config.video_generation_model.as_ref())
-        != resolved_entry_signature(config, config.video_generation_model.as_ref())
-    {
-        return true;
-    }
-
-    if stored_config.secondary_language_model != config.secondary_language_model {
-        return true;
-    }
-    resolved_entry_signature(
-        stored_config,
-        stored_config.secondary_language_model.as_ref(),
-    ) != resolved_entry_signature(config, config.secondary_language_model.as_ref())
+    stored_config.active_model != config.active_model
+        || active_model_signature(stored_config) != active_model_signature(config)
 }
 
 #[cfg(test)]

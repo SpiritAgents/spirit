@@ -280,7 +280,7 @@ impl DaemonRuntime {
                     .and_then(|o| o.remove("snapshot"))
                     .unwrap_or(Value::Null);
                 match serde_json::from_value::<BridgeRuntimeSnapshot>(snapshot_value) {
-                    Ok(snapshot) => self.sync.apply_snapshot(snapshot),
+                    Ok(snapshot) => self.apply_runtime_snapshot(snapshot),
                     Err(err) => logging::log_event(&format!(
                         "[daemon-runtime] failed to parse session.snapshot: {err}"
                     )),
@@ -471,7 +471,7 @@ impl DaemonRuntime {
             .as_object_mut()
             .and_then(|o| o.remove("snapshot"))
             .unwrap_or(Value::Null);
-        self.sync.apply_snapshot(serde_json::from_value(snapshot)?);
+        self.apply_runtime_snapshot(serde_json::from_value(snapshot)?);
         Ok(())
     }
 

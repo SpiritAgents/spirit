@@ -174,9 +174,49 @@ fn render_cached_history_lines(app: &TuiViewModel<'_>, width: u16) -> Vec<String
 }
 
 #[test]
+fn rendered_artifact_uses_the_declared_headline_and_reserves_space_for_each_image() {
+    let request = crate::tool_ui::tool_request_from_host_value(serde_json::json!({
+        "name": "tool_call",
+        "kind": "lazyToolGateway",
+        "argumentsJson": "{}",
+        "mcpToolCard": {
+            "artifact": "image",
+            "headlines": { "en-US": { "default": "Draw", "succeeded": "Drew illustrations" } }
+        }
+    }))
+    .unwrap();
+    let mut block = crate::host_runtime::build_tool_result_block(&request, "tool_call", None, "");
+    block.image_paths = vec!["/first.png".into(), "/second.png".into()];
+    let mut app = build_view_model(ThreadMessage::with_tool_block(
+        MessageRole::Agent,
+        String::new(),
+        block,
+    ));
+    app.inline_mode = false;
+    app.show_aux_details = false;
+    let mut cache = ConversationRenderCache::default();
+    let history = build_wrapped_history_cached(&app, 90, &mut cache);
+    let lines = render_text_lines(history.slice_visual_lines(0, history.total_visual_lines, None));
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|line| line.contains("Drew illustrations"))
+            .count(),
+        1
+    );
+    let images = &history.image_blocks;
+    assert_eq!(images.len(), 2);
+    assert!(
+        images[0].visual_top_line + usize::from(images[0].reserved_rows)
+            <= images[1].visual_top_line
+    );
+}
+
+#[test]
 fn late_inner_tool_card_appends_but_renders_under_its_execute() {
     let tool_block = |tool_call_id: &str, parent: Option<&str>, tool_name: &str| ToolUiBlock {
         parent_tool_call_id: parent.map(str::to_string),
+        artifact: None,
         tool_card_headlines: None,
         tool_call_id: Some(tool_call_id.to_string()),
         tool_name: tool_name.to_string(),
@@ -1327,6 +1367,7 @@ fn running_tool_card_renders_streaming_output_even_when_aux_details_collapsed() 
         tool_call_id: Some("shell-stream-1".to_string()),
         parent_tool_call_id: None,
         tool_name: "shell".to_string(),
+        artifact: None,
         tool_card_headlines: None,
         phase: ToolUiPhase::Running,
         headline: "Running shell".to_string(),

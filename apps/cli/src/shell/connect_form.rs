@@ -872,6 +872,7 @@ mod tests {
                 icon_monochrome: true,
                 featured: true,
                 capabilities: vec!["chat".to_string(), "catalog".to_string()],
+                model_capabilities: Vec::new(),
                 models: ProviderModelsSupport {
                     catalog: true,
                     manual: false,
@@ -1012,6 +1013,7 @@ mod tests {
                 icon_monochrome: true,
                 featured: false,
                 capabilities: vec!["chat".to_string()],
+                model_capabilities: Vec::new(),
                 models: ProviderModelsSupport {
                     catalog: false,
                     manual: true,
@@ -1154,6 +1156,7 @@ mod tests {
             icon_monochrome: false,
             featured: false,
             capabilities: vec!["chat".to_string()],
+            model_capabilities: Vec::new(),
             models: ProviderModelsSupport {
                 catalog: true,
                 manual: false,
@@ -1280,6 +1283,7 @@ mod tests {
             icon_monochrome: false,
             featured: false,
             capabilities: vec!["chat".to_string(), "catalog".to_string()],
+            model_capabilities: Vec::new(),
             models: ProviderModelsSupport {
                 catalog: true,
                 manual: true,
@@ -1369,6 +1373,7 @@ mod tests {
             icon_monochrome: false,
             featured: false,
             capabilities: vec!["chat".to_string()],
+            model_capabilities: Vec::new(),
             models: ProviderModelsSupport {
                 catalog: true,
                 manual: false,

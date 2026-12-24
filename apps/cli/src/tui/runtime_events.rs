@@ -12,6 +12,8 @@ pub(super) fn apply_runtime_events(shell: &mut TuiShell) -> bool {
             RuntimeEvent::UpsertToolMessage { message, insert } => {
                 shell.upsert_tool_message(message, insert);
             }
+            // The tool card already presents the generated files or failure.
+            RuntimeEvent::DirectModelTurnFinished(_) => {}
             RuntimeEvent::OpenAskQuestions {
                 request_id,
                 tool_call_id,

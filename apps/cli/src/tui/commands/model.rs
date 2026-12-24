@@ -99,7 +99,7 @@ impl TuiShell {
                         }
                     };
                 if let Some((instance, _)) = find_inspected_model(&listed.instances, &model_ref)
-                    && instance.status == "unavailable"
+                    && !model_ref_is_sendable_in_instances(&listed.instances, &model_ref)
                 {
                     let reason = instance
                         .unavailable_reason
@@ -115,9 +115,7 @@ impl TuiShell {
                     );
                     return;
                 }
-                match self.runtime.update_config_in_daemon(|cfg| {
-                    cfg.active_model = model_ref;
-                }) {
+                match self.runtime.select_model(model_ref) {
                     Ok(_) => {
                         self.apply_runtime_events();
                         self.messages.push(ThreadMessage {

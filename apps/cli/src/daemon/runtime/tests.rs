@@ -566,6 +566,7 @@ fn snapshot_notification_syncs_busy_and_approval_state() {
         let mut snap = minimal_snapshot_json();
         snap["isBusy"] = json!(true);
         snap["approvalLevel"] = json!("bypass-approval");
+        snap["threadModel"] = json!({"providerId": "local", "name": "working", "options": {"thinkingEnabled": false}});
         snap["pendingImagePaths"] = json!(["/tmp/a.png"]);
         let note = json!({
             "jsonrpc": "2.0",
@@ -592,6 +593,10 @@ fn snapshot_notification_syncs_busy_and_approval_state() {
     assert!(runtime.is_busy());
     assert_eq!(runtime.approval_level(), ApprovalLevel::BypassApproval);
     assert_eq!(runtime.session().pending_image_paths(), &["/tmp/a.png"]);
+    assert_eq!(runtime.config().active_model.name, "working");
+    assert_ne!(runtime.config.active_model.name, "working");
+    runtime.apply_runtime_snapshot(serde_json::from_value(minimal_snapshot_json()).unwrap());
+    assert_eq!(runtime.config().active_model, runtime.config.active_model);
     runtime.client.close();
     server.join().unwrap();
 }

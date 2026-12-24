@@ -61,6 +61,9 @@ pub(crate) struct DaemonRuntime {
     /// None for host-only connections (management subcommands, no session).
     session_id: Option<String>,
     pub(crate) config: AppConfig,
+    /// The displayed thread selection is local to the attached session. Config edits always
+    /// start from the canonical config, so a viewer never saves another thread's defaults.
+    thread_model: Option<(crate::host_protocol::bridge::BridgeThreadModel, AppConfig)>,
     pub(crate) workspace_root: PathBuf,
     /// Workspace the attached session runs in. Differs from `workspace_root`
     /// after opening a session that was stored for another workspace or moving
@@ -172,6 +175,7 @@ impl DaemonRuntime {
         Ok(Self {
             client,
             composer_prediction: None,
+            thread_model: None,
             composer_prediction_interest: false,
             composer_prediction_dirty: false,
             session_id: None,
@@ -582,7 +586,7 @@ impl DaemonRuntime {
         self.sync.pending_session_title = None;
         self.sync.pending_workspace_change = None;
         self.sync.subagent_message_cache.clear();
-        self.sync.apply_snapshot(snapshot);
+        self.apply_runtime_snapshot(snapshot);
         Ok(created)
     }
 
@@ -718,6 +722,7 @@ impl DaemonRuntime {
         Self {
             client,
             composer_prediction: None,
+            thread_model: None,
             composer_prediction_interest: false,
             composer_prediction_dirty: false,
             session_id: Some(session_id.to_string()),

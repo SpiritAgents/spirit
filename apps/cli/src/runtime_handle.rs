@@ -56,6 +56,10 @@ impl RuntimeHandle {
         self.backend.config()
     }
 
+    pub fn select_model(&mut self, model: crate::model_registry::ModelRef) -> Result<AppConfig> {
+        self.backend.select_model(model)
+    }
+
     pub fn replace_config(&mut self, config: AppConfig) {
         self.backend.replace_config(config)
     }

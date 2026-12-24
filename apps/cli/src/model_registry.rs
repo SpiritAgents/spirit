@@ -193,24 +193,6 @@ pub struct AppConfig {
         skip_serializing_if = "ModelRef::is_empty"
     )]
     pub active_model: ModelRef,
-    #[serde(
-        rename = "imageGenerationModel",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub image_generation_model: Option<ModelRef>,
-    #[serde(
-        rename = "videoGenerationModel",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub video_generation_model: Option<ModelRef>,
-    #[serde(
-        rename = "secondaryLanguageModel",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub secondary_language_model: Option<ModelRef>,
     #[serde(rename = "uiLocale", default, skip_serializing_if = "Option::is_none")]
     pub ui_locale: Option<String>,
     #[serde(default, deserialize_with = "deserialize_tui_mode_or_default")]
@@ -233,9 +215,6 @@ impl Default for AppConfig {
             schema_version: SPIRIT_CONFIG_SCHEMA_VERSION,
             providers: vec![],
             active_model: ModelRef::empty(),
-            image_generation_model: None,
-            video_generation_model: None,
-            secondary_language_model: None,
             ui_locale: None,
             tui: TuiMode::default(),
             agents: AgentsConfig::default(),
@@ -407,6 +386,26 @@ pub fn model_ref_exists_in_instances(
     find_inspected_model(instances, model_ref).is_some()
 }
 
+pub fn supports_conversation_model(
+    instance: &ProviderInspectedInstance,
+    model: &ProviderInspectedModel,
+) -> bool {
+    let provider = instance.contribution.as_ref();
+    let chat = provider.is_none_or(|provider| provider.capabilities.iter().any(|id| id == "chat"));
+    let Some(profile) = &model.profile else {
+        return model.is_manual && chat;
+    };
+    profile.capabilities.iter().any(|id| {
+        (chat && id == "languageModel")
+            || provider.is_some_and(|provider| {
+                provider
+                    .model_capabilities
+                    .iter()
+                    .any(|capability| capability.id == *id)
+            })
+    })
+}
+
 pub fn model_ref_is_sendable_in_instances(
     instances: &[ProviderInspectedInstance],
     model_ref: &ModelRef,
@@ -419,19 +418,22 @@ pub fn model_ref_is_sendable_in_instances(
     let Some(instance) = instances.iter().find(|inst| inst.id == provider_id) else {
         return false;
     };
-    if !instance.enabled || instance.status == "unavailable" {
+    if !instance.enabled
+        || instance.status == "unavailable"
+        || !instance.credentials_configured
+        || !instance.config_errors.is_empty()
+    {
         return false;
     }
-    if instance.models.iter().any(|model| model.name == name) {
-        return true;
+    if let Some(model) = instance.models.iter().find(|model| model.name == name) {
+        return supports_conversation_model(instance, model);
     }
     // Let the daemon perform a blocking catalog refresh on send when the instance
     // is ready and configured but its model catalog has not finished loading yet.
-    instance.credentials_configured
-        && instance
-            .catalog
-            .as_ref()
-            .is_some_and(|catalog| matches!(catalog.state.as_str(), "unloaded" | "loading"))
+    instance
+        .catalog
+        .as_ref()
+        .is_some_and(|catalog| matches!(catalog.state.as_str(), "unloaded" | "loading"))
 }
 
 pub fn parse_model_ref_selector_from_instances(
@@ -572,7 +574,11 @@ mod tests {
                 is_manual: false,
                 preferences: None,
                 manual_profile: None,
-                profile: None,
+                profile: Some(crate::host_protocol::ResolvedModelProfile {
+                    name: model_name.to_string(),
+                    capabilities: vec!["languageModel".into()],
+                    ..Default::default()
+                }),
                 profile_source: "catalog".to_string(),
                 knobs_error: None,
                 knobs_error_field: None,
@@ -633,12 +639,12 @@ mod tests {
                     .into_iter()
                     .map(|name| ProviderInspectedModel {
                         name: name.to_string(),
-                        in_catalog: true,
-                        is_manual: false,
+                        in_catalog: false,
+                        is_manual: true,
                         preferences: None,
                         manual_profile: None,
                         profile: None,
-                        profile_source: "catalog".to_string(),
+                        profile_source: "unknown".to_string(),
                         knobs_error: None,
                         knobs_error_field: None,
                     })

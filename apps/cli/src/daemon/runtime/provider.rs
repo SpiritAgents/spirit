@@ -134,7 +134,34 @@ impl DaemonRuntime {
         let effective_locale = locale.map(str::to_string).or_else(|| self.current_locale());
         let params = crate::daemon::params::compact_json(json!({ "locale": effective_locale }));
         let value = self.call_rpc(RpcScope::Direct, "provider.listInstances", params)?;
-        Ok(serde_json::from_value(value)?)
+        let mut response: crate::host_protocol::ProviderListInstancesResponse =
+            serde_json::from_value(value)?;
+        if let Some((selection, _)) = &self.thread_model
+            && let Some(options) = &selection.options
+            && let Some(instance) = response
+                .instances
+                .iter_mut()
+                .find(|instance| instance.id == selection.model.provider_id)
+            && let Some(model) = instance
+                .models
+                .iter_mut()
+                .find(|model| model.name == selection.model.name)
+        {
+            let prefs = model.preferences.get_or_insert_with(Default::default);
+            if let Some(effort) = &options.effort {
+                prefs.effort = Some(effort.clone());
+            }
+            if let Some(thinking) = options.thinking_enabled {
+                prefs.thinking_enabled = Some(thinking);
+            }
+            if let Some(tier) = &options.service_tier {
+                prefs.service_tier = Some(tier.clone());
+            }
+            if let Some(mode) = &options.mode {
+                prefs.mode = Some(mode.clone());
+            }
+        }
+        Ok(response)
     }
 
     /// Lists provider instances after warming any enabled, ready, credentialed
@@ -251,6 +278,12 @@ impl DaemonRuntime {
             "provider.models.updatePreferences",
             serde_json::to_value(request)?,
         )?;
+        if let Some((selection, _)) = &self.thread_model
+            && selection.model.provider_id == request.instance_id
+            && selection.model.name == request.model_name
+        {
+            self.session_transport_sync_pending = true;
+        }
         Ok(serde_json::from_value(value)?)
     }
 

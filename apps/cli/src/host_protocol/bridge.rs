@@ -114,9 +114,18 @@ pub struct SessionTurnFinishedNotification {
     pub queued: Option<bool>,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct BridgeThreadModel {
+    #[serde(flatten)]
+    pub(crate) model: crate::model_registry::ModelRef,
+    pub(crate) options: Option<super::provider::ProviderModelPreferences>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BridgeRuntimeSnapshot {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) thread_model: Option<BridgeThreadModel>,
     pub(crate) pending_user_turn: Option<String>,
     pub(crate) pending_image_paths: Vec<String>,
     pub(crate) pending_mcp_resources: Vec<PendingMcpResource>,
@@ -282,6 +291,12 @@ pub(crate) enum BridgeToolApprovalRequest {
     /// Approval for a `spirit/access` MCP tool call with server-provided localized copy.
     #[serde(rename = "mcp_access")]
     McpAccess {
+        #[serde(
+            rename = "primaryText",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        primary_text: Option<String>,
         server: String,
         title: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -379,8 +394,16 @@ pub(crate) struct BridgeWorkspaceFileReferenceSuggestions {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct BridgeToolArtifact {
+    pub(crate) kind: crate::view::ToolArtifactKind,
+    pub(crate) path: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BridgeToolExecution {
+    #[serde(default)]
+    pub(crate) artifacts: Vec<BridgeToolArtifact>,
     #[serde(default)]
     pub(crate) host_ui: Option<Value>,
     pub(crate) tool_call_id: String,

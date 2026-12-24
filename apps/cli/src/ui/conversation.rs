@@ -124,7 +124,7 @@ struct CachedWrappedBlock {
     plain_rows: Vec<String>,
     row_metas: Vec<WrappedRowMeta>,
     logical_line_offsets: Vec<usize>,
-    pending_image_block: Option<PendingHistoryImageRenderBlock>,
+    pending_image_blocks: Vec<PendingHistoryImageRenderBlock>,
     tool_call_id: Option<String>,
     parent_tool_call_id: Option<String>,
 }
@@ -443,7 +443,7 @@ fn combine_pending_block_parts(
         plain_rows,
         row_metas,
         logical_line_offsets,
-        pending_image_block: None,
+        pending_image_blocks: Vec::new(),
         tool_call_id: None,
         parent_tool_call_id: None,
     }
@@ -671,6 +671,7 @@ fn compute_message_block_base_key(
         tool.parent_tool_call_id.hash(&mut h);
         tool.tool_name.hash(&mut h);
         tool.tool_card_headlines.hash(&mut h);
+        tool.artifact.hash(&mut h);
         (tool.phase as u8).hash(&mut h);
         tool.headline.hash(&mut h);
         tool.detail_lines.hash(&mut h);
@@ -862,7 +863,7 @@ pub(in crate::ui) fn build_wrapped_history_cached(
                     plain_rows,
                     row_metas,
                     logical_line_offsets,
-                    pending_image_block: None,
+                    pending_image_blocks: Vec::new(),
                     tool_call_id: None,
                     parent_tool_call_id: None,
                 });
@@ -909,21 +910,8 @@ pub(in crate::ui) fn build_wrapped_history_cached(
                 Some(wrap_width as usize),
                 false,
             );
-            let pending_image_block = if app.inline_mode {
-                None
-            } else {
-                msg.tool_block.as_ref().and_then(|tool| {
-                    let nested = tool.parent_tool_call_id.is_some();
-                    let mut image_block = pending_image_block_for_tool(tool, max_width)?;
-                    image_block.line_offset_in_block = rendered.len();
-                    rendered.extend(render_tool_image_placeholder_history_lines(
-                        image_block.reserved_rows,
-                        nested,
-                        app.direction,
-                    ));
-                    Some(image_block)
-                })
-            };
+            let pending_image_blocks =
+                append_tool_image_placeholders(app, msg, max_width, &mut rendered);
             let (wrapped_lines, plain_rows, row_metas, logical_line_offsets) =
                 flatten_wrapped_history_with_meta(&rendered, wrap_width);
             let built = Arc::new(CachedWrappedBlock {
@@ -932,7 +920,7 @@ pub(in crate::ui) fn build_wrapped_history_cached(
                 plain_rows,
                 row_metas,
                 logical_line_offsets,
-                pending_image_block,
+                pending_image_blocks,
                 tool_call_id: msg
                     .tool_block
                     .as_ref()
@@ -1012,7 +1000,7 @@ pub(in crate::ui) fn build_wrapped_history_cached(
                 plain_rows,
                 row_metas,
                 logical_line_offsets,
-                pending_image_block: None,
+                pending_image_blocks: Vec::new(),
                 tool_call_id: None,
                 parent_tool_call_id: None,
             }),
@@ -1028,7 +1016,7 @@ pub(in crate::ui) fn build_wrapped_history_cached(
         let entry = &grouped[idx];
         let start_visual = visual_cursor;
 
-        if let Some(image_block) = entry.block.pending_image_block.as_ref() {
+        for image_block in &entry.block.pending_image_blocks {
             let local_visual = entry
                 .block
                 .logical_line_offsets
@@ -1100,28 +1088,41 @@ pub(in crate::ui) fn conversation_norm_for_paint(
     Some(normalize_selection(a, b))
 }
 
-fn pending_image_block_for_tool(
-    tool: &ToolUiBlock,
+fn append_tool_image_placeholders(
+    app: &TuiViewModel<'_>,
+    message: &ThreadMessage,
     max_width: usize,
-) -> Option<PendingHistoryImageRenderBlock> {
-    if tool.phase != ToolUiPhase::Succeeded {
-        return None;
+    rendered: &mut Vec<LogicalHistoryLine>,
+) -> Vec<PendingHistoryImageRenderBlock> {
+    let Some(tool) = message.tool_block.as_ref() else {
+        return Vec::new();
+    };
+    if app.inline_mode || tool.phase != ToolUiPhase::Succeeded || tool.image_paths.is_empty() {
+        return Vec::new();
     }
-
-    let path = tool
+    let nested = tool.parent_tool_call_id.is_some();
+    let Some(reserved_rows) = tool_image_reserved_rows(max_width, nested) else {
+        return Vec::new();
+    };
+    let mut blocks = Vec::new();
+    for path in tool
         .image_paths
         .iter()
-        .find(|path| !path.trim().is_empty())?
-        .clone();
-    let nested = tool.parent_tool_call_id.is_some();
-    let reserved_rows = tool_image_reserved_rows(max_width, nested)?;
-
-    Some(PendingHistoryImageRenderBlock {
-        path,
-        line_offset_in_block: 0,
-        reserved_rows,
-        x_offset: tool_image_x_offset(nested),
-    })
+        .filter(|path| !path.trim().is_empty())
+    {
+        blocks.push(PendingHistoryImageRenderBlock {
+            path: path.clone(),
+            line_offset_in_block: rendered.len(),
+            reserved_rows,
+            x_offset: tool_image_x_offset(nested),
+        });
+        rendered.extend(render_tool_image_placeholder_history_lines(
+            reserved_rows,
+            nested,
+            app.direction,
+        ));
+    }
+    blocks
 }
 
 fn tool_image_reserved_rows(max_width: usize, nested: bool) -> Option<u16> {
@@ -1603,21 +1604,7 @@ fn build_or_reuse_pending_block(
     }
 
     let mut rendered = rendered;
-    let pending_image_block = if app.inline_mode {
-        None
-    } else {
-        msg.tool_block.as_ref().and_then(|tool| {
-            let nested = tool.parent_tool_call_id.is_some();
-            let mut image_block = pending_image_block_for_tool(tool, max_width)?;
-            image_block.line_offset_in_block = rendered.len();
-            rendered.extend(render_tool_image_placeholder_history_lines(
-                image_block.reserved_rows,
-                nested,
-                app.direction,
-            ));
-            Some(image_block)
-        })
-    };
+    let pending_image_blocks = append_tool_image_placeholders(app, msg, max_width, &mut rendered);
     let (wrapped_lines, plain_rows, row_metas, logical_line_offsets) =
         flatten_wrapped_history_with_meta(&rendered, wrap_width);
     let built = Arc::new(CachedWrappedBlock {
@@ -1626,7 +1613,7 @@ fn build_or_reuse_pending_block(
         plain_rows,
         row_metas,
         logical_line_offsets,
-        pending_image_block,
+        pending_image_blocks,
         tool_call_id: msg
             .tool_block
             .as_ref()
@@ -2261,7 +2248,9 @@ pub(in crate::ui) fn render_tool_card_history_lines_with_dir(
         }
     };
 
-    if shell_pending_reason.is_none() {
+    if shell_pending_reason.is_none()
+        && (tool.artifact.is_none() || tool.tool_card_headlines.is_none())
+    {
         push_chrome_row(
             &mut out,
             Span::styled(tool.headline.clone(), tool_name_style),
@@ -2552,7 +2541,7 @@ mod conversation_perf_tests {
                 plain_rows: vec![],
                 row_metas: vec![],
                 logical_line_offsets: vec![],
-                pending_image_block: None,
+                pending_image_blocks: Vec::new(),
                 tool_call_id: tool_call_id.map(str::to_string),
                 parent_tool_call_id: parent_tool_call_id.map(str::to_string),
             }),

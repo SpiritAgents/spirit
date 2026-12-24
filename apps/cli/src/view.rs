@@ -276,6 +276,13 @@ pub fn resolve_tool_card_headline<'a>(
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ToolArtifactKind {
+    Image,
+    Video,
+}
+
 /// Structured tool call display block; `content` still keeps a plain-text copy for archiving and export.
 #[derive(Clone, Debug)]
 pub struct ToolUiBlock {
@@ -286,6 +293,7 @@ pub struct ToolUiBlock {
     pub tool_name: String,
     /// Localized phase-aware headlines declared by a provider built-in tool or MCP `spirit/toolCard`.
     pub tool_card_headlines: Option<LocalizedToolCardHeadlines>,
+    pub artifact: Option<ToolArtifactKind>,
     pub phase: ToolUiPhase,
     pub headline: String,
     pub detail_lines: Vec<String>,
