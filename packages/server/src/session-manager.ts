@@ -1,3 +1,4 @@
+import { ComposerPredictionService } from "./composer-prediction-service.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { homedir } from "node:os";
@@ -198,6 +199,8 @@ interface PendingTrustRequest {
 }
 
 interface ServerSession {
+  predictions: ComposerPredictionService;
+  pendingConfigChanges: number;
   info: ServerSessionInfo;
   runtimeResult: ServerRuntimeResult;
   /** A background run owns runtimes it opened, including work detached by the child. */
@@ -235,6 +238,10 @@ interface NativeSubagentLink {
 }
 
 export interface SessionManagerCallbacks {
+  broadcastComposerPrediction?: (
+    sessionId: string,
+    prediction: import("@spiritagent/api/types").ComposerPrediction | null,
+  ) => void;
   /** Route runtime events to clients attached to this session. */
   broadcastRuntimeEvent: (
     sessionId: string,
@@ -898,6 +905,28 @@ export class SessionManager {
       info,
       runtimeResult,
       ...(backgroundOwner ? { backgroundParentId: backgroundOwner } : {}),
+      pendingConfigChanges: 0,
+      predictions: new ComposerPredictionService({
+        readSource: () => this.store.readComposerPredictionSource(sessionId),
+        writeSource: (source) => this.store.setComposerPredictionSource(sessionId, source),
+        ready: (needsModel) =>
+          !session.closing &&
+          !session.pendingConfigChanges &&
+          !session.turns.isBusy() &&
+          !session.turns.queuedCount() &&
+          !session.turns.hasPendingInput() &&
+          !session.runtimeResult.runtime.hasPendingBackgroundTaskNotifications() &&
+          (!needsModel || !session.runtimeResult.unconfiguredReason) &&
+          session.runtimeResult.runtime.history().length > 0,
+        enabled: async () => {
+          const config = await this.providerRuntime.readConfig();
+          return config.kind === "extension" && config.config["composerPredictions"] !== false;
+        },
+        sample: (signal, completed) =>
+          session.runtimeResult.predictComposerMessage(signal, completed),
+        publish: (prediction) =>
+          this.callbacks.broadcastComposerPrediction?.(sessionId, prediction),
+      }),
       turns: this.createTurnScheduler(sessionId, () => session),
       pump: undefined,
       pumpDirty: false,
@@ -935,6 +964,10 @@ export class SessionManager {
       });
     }
     return { ...info };
+  }
+
+  setComposerPredictionInterest(sessionId: string, clientId: string, active: boolean): void {
+    this.requireSession(sessionId).predictions.interest(clientId, active);
   }
 
   private createTurnScheduler(
@@ -1010,6 +1043,13 @@ export class SessionManager {
       },
       onActiveTurnFinished: (stopReason, result, clientTurnId) => {
         const session = getSession();
+        if (
+          result?.kind === "completed" &&
+          result.assistantText.trim() &&
+          session.info.sessionKind !== "dream-collector"
+        ) {
+          this.store.saveForkPoint(sessionId, result.assistantText);
+        }
         if (session.info.sessionKind === "subagent") {
           this.syncStoredSubagentFromStore(sessionId);
         }
@@ -1032,6 +1072,16 @@ export class SessionManager {
         this.notifyAncestors(session);
         if (session.agentTurn && session.info.sessionKind === "default")
           this.callbacks.onBackgroundSessionChanged?.(sessionId, false);
+        if (
+          !session.closing &&
+          !session.agentTurn &&
+          !session.backgroundParentId &&
+          (session.info.sessionKind === "default" || session.info.sessionKind === "side-chat") &&
+          !session.turns.queuedCount() &&
+          session.runtimeResult.runtime.history().length
+        ) {
+          session.predictions.settled(result?.kind === "completed");
+        }
         delete session.agentTurn;
         this.syncPump(session);
       },
@@ -1048,6 +1098,7 @@ export class SessionManager {
         const session = getSession();
         session.info.isBusy = isBusy;
         if (isBusy) {
+          session.predictions.invalidate();
           this.ensurePump(session);
         }
       },
@@ -1717,6 +1768,7 @@ export class SessionManager {
     options: { closeIfUnattached?: boolean } = {},
   ): Promise<{ closed: boolean }> {
     const clients = this.attachments.get(sessionId);
+    this.sessions.get(sessionId)?.predictions.interest(clientId, false);
     const wasAttached = Boolean(clients?.has(clientId));
     if (wasAttached && clients) {
       clients.delete(clientId);
@@ -2225,6 +2277,7 @@ export class SessionManager {
       const files = await restoreHostFileChanges(
         await this.store.listFileChangesAfter(sessionId, checkpoint.sequence),
       );
+      session.predictions.invalidate();
       const restored = await this.store.rewindToCheckpoint(sessionId, checkpoint.id);
       runtime.replaceFromArchive(restored.archive);
       session.runtimeResult.presentation.clear();
@@ -2413,6 +2466,7 @@ export class SessionManager {
         throw new Error("desktop timeline must be an array");
       }
       await runtime.settlePendingTaskNotifications();
+      session.predictions.invalidate();
       runtime.replaceFromArchive(archive);
       session.runtimeResult.presentation.clear();
       // Import the matching UI baseline before any new journal events can arrive.
@@ -3134,7 +3188,15 @@ export class SessionManager {
 
   /** Refresh foreground bindings while live tasks retain their original execution environment. */
   async replaceConfig(sessionId: string, modelRef?: ModelRef): Promise<void> {
-    return this.replaceSessionConfig(this.requireSession(sessionId), modelRef);
+    const session = this.requireSession(sessionId);
+    // Interest may arrive while a provider is rebinding, including during cold resume.
+    session.pendingConfigChanges++;
+    try {
+      await this.replaceSessionConfig(session, modelRef);
+    } finally {
+      session.pendingConfigChanges--;
+    }
+    if (!session.pendingConfigChanges) session.predictions.schedule();
   }
 
   private async replaceSessionConfig(session: ServerSession, modelRef?: ModelRef): Promise<void> {
@@ -3145,6 +3207,7 @@ export class SessionManager {
       }
     };
     assertAvailable();
+    session.predictions.stop();
     session.runtimeResult.runtime.abort();
     await this.serializeSession(session, async () => {
       assertAvailable();
@@ -3750,6 +3813,7 @@ export class SessionManager {
     }
     const backgroundParentId = session.backgroundParentId;
     session.closing = true;
+    session.predictions.stop();
     this.titleService.cancel(sessionId);
     this.attachments.delete(sessionId);
     this.announcedSubagentArchives.delete(sessionId);

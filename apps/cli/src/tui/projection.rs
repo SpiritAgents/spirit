@@ -40,6 +40,9 @@ impl TuiShell {
         TuiViewModel {
             input: Cow::Borrowed(self.input.value.as_str()),
             input_cursor: self.input.cursor,
+            composer_prediction_hint: self
+                .composer_prediction()
+                .map(|(_, text)| format!("{text} [→]")),
             shell_mode_active: self.input.shell_mode_active,
             pending_image_paths: Cow::Borrowed(self.runtime.session().pending_image_paths()),
             pending_mcp_resources: Cow::Borrowed(self.runtime.session().pending_mcp_resources()),

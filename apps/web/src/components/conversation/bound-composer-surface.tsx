@@ -15,6 +15,8 @@ import type {
 import { modelRefsEqual } from "@spiritagent/ui/model-picker";
 
 import { ComposerSurface, type ComposerSurfaceProps } from "@/components/composer/composer-surface";
+import { useComposerPrediction } from "@/hooks/composer/use-composer-prediction";
+import { resolveComposerDirectMediaTool } from "@/lib/composer-direct-media";
 import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 
 export type BoundComposerDockBindings = {
@@ -153,5 +155,31 @@ export function buildBoundComposerSurfaceProps({
 }
 
 export function BoundComposerSurface(props: BoundComposerSurfaceProps) {
-  return <ComposerSurface {...buildBoundComposerSurfaceProps(props)} />;
+  const { dock, snapshot, runtime, paneSessionId } = props;
+  const sessionId = snapshot?.activeSession?.sessionId;
+  const conversation = snapshot?.conversation;
+  const eligible = Boolean(
+    snapshot &&
+    conversation?.messages.length &&
+    (!paneSessionId || sessionId === paneSessionId) &&
+    !props.contentInert &&
+    !props.activeSessionReadOnly &&
+    runtime.settings.composerPredictions !== false &&
+    !snapshot.subagentViewer &&
+    !conversation.pendingQuestions &&
+    !conversation.pendingToolApproval &&
+    !conversation.pendingMcpResources?.length &&
+    !conversation.pendingImagePaths?.length &&
+    !dock.composerBrowserElementAttachments.length &&
+    !dock.composerLocalFileAttachments.length &&
+    dock.composerSegments.every((segment) => segment.kind === "text" && !segment.value) &&
+    !resolveComposerDirectMediaTool(snapshot.config.activeModel, snapshot.config),
+  );
+  const prediction = useComposerPrediction(sessionId, eligible, conversation?.composerPrediction);
+  return (
+    <ComposerSurface
+      {...buildBoundComposerSurfaceProps(props)}
+      prediction={!conversation?.isBusy && !dock.composerBusy ? prediction : undefined}
+    />
+  );
 }

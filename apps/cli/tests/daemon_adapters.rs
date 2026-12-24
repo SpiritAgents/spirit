@@ -4,8 +4,7 @@ mod daemon {
         adapters::{DaemonChatRepository, DaemonConfigStore},
         daemon::domain_error_code,
         ports::{
-            ArchivedLlmMessage, ChatArchive, ChatRepository, ConfigStore, OpenSessionOutcome,
-            ThreadSessionListItem,
+            ChatArchive, ChatRepository, ConfigStore, OpenSessionOutcome, ThreadSessionListItem,
         },
         rewind::{HostTodoRecord, conversation_snapshots},
         runtime_handle::RuntimeHandle,
@@ -48,24 +47,28 @@ mod daemon {
         }
     }
 
-    fn archive(history: &[(&str, &str)], view: &[ThreadMessage]) -> ChatArchive {
-        ChatArchive {
-            messages: Vec::new(),
-            assistant_aux: Vec::new(),
-            llm_history: history
-                .iter()
-                .map(|(role, text)| {
-                    ArchivedLlmMessage::from_text_and_images(
-                        role.to_string(),
-                        text.to_string(),
-                        Vec::new(),
-                    )
+    fn import_fixture(
+        runtime: &mut RuntimeHandle,
+        title: &str,
+        history: &[(&str, &str)],
+        view: &[ThreadMessage],
+    ) -> ThreadSessionListItem {
+        let timeline =
+            build_persisted_timeline(&conversation_snapshots(view, &Default::default(), None));
+        let history: Vec<_> = history
+            .iter()
+            .map(|(role, text)| {
+                serde_json::json!({
+                    "role": role, "content": [{"type":"text","text":text}]
                 })
-                .collect(),
-            approval_level: spirit::ports::ApprovalLevel::Default,
-            subagent_sessions: Vec::new(),
-            desktop_messages: Some(conversation_snapshots(view, &Default::default(), None)),
-        }
+            })
+            .collect();
+        let value = runtime.call_host_rpc("session.importStored", serde_json::json!({
+            "title": title,
+            "archive": {"messages":[], "assistantAux":[], "llmHistory":history, "approvalLevel":"default"},
+            "desktopMessageTimeline":timeline
+        })).expect("import a session through the daemon");
+        serde_json::from_value(value).expect("stored session")
     }
 
     fn spirit(root: &Path, workspace: &Path, args: &[&str]) -> Output {
@@ -149,18 +152,15 @@ mod daemon {
         assert!(is_stored(&repository, &startup_draft));
         assert!(repository.list().expect("list stored sessions").is_empty());
 
-        let with_timeline: ThreadSessionListItem = runtime
-            .import_forked_session(
-                "Fixture",
-                &archive(
-                    &[("user", "hello"), ("assistant", "Hi there.")],
-                    &[
-                        ThreadMessage::new(MessageRole::User, "hello"),
-                        ThreadMessage::new(MessageRole::Agent, "Hi there."),
-                    ],
-                ),
-            )
-            .expect("import a session through the daemon");
+        let with_timeline: ThreadSessionListItem = import_fixture(
+            &mut runtime,
+            "Fixture",
+            &[("user", "hello"), ("assistant", "Hi there.")],
+            &[
+                ThreadMessage::new(MessageRole::User, "hello"),
+                ThreadMessage::new(MessageRole::Agent, "Hi there."),
+            ],
+        );
         assert_eq!(with_timeline.display_name, "Fixture");
         let listed = repository.list().expect("list stored sessions");
         assert_eq!(listed, vec![with_timeline.clone()]);
@@ -186,18 +186,15 @@ mod daemon {
 
         // A session without a timeline still shows its conversation, rebuilt
         // from the model history.
-        let history_only = runtime
-            .import_forked_session(
-                "History Only",
-                &archive(
-                    &[
-                        ("user", "Imported request."),
-                        ("assistant", "Imported answer."),
-                    ],
-                    &[],
-                ),
-            )
-            .expect("import a session without a timeline");
+        let history_only = import_fixture(
+            &mut runtime,
+            "History Only",
+            &[
+                ("user", "Imported request."),
+                ("assistant", "Imported answer."),
+            ],
+            &[],
+        );
         let expected_conversation = vec![
             ("User".to_string(), "Imported request.".to_string()),
             ("Assistant".to_string(), "Imported answer.".to_string()),
@@ -229,29 +226,12 @@ mod daemon {
             .push_desktop_timeline(&timeline)
             .expect("push an unchanged timeline");
 
-        // A fork is truncated statelessly, stored as a new session and opened
-        // by its own id; todos are keyed by that id.
-        let source = archive(
-            &[
-                ("user", "hello"),
-                ("assistant", "Hi there."),
-                ("user", "again"),
-                ("assistant", "Sure."),
-            ],
-            &[
-                ThreadMessage::new(MessageRole::User, "hello"),
-                ThreadMessage::new(MessageRole::Agent, "Hi there."),
-                ThreadMessage::new(MessageRole::User, "again"),
-                ThreadMessage::new(MessageRole::Agent, "Sure."),
-            ],
-        );
-        let forked_archive = runtime
-            .fork_archive(&source, source.desktop_messages.as_deref().unwrap(), 1)
-            .expect("fork an archive through the daemon");
-        assert_eq!(forked_archive.llm_history.len(), 2);
-        let forked = runtime
-            .import_forked_session("(1) Fixture", &forked_archive)
-            .expect("store the fork as a new session");
+        runtime
+            .open_stored_session(&with_timeline, &[])
+            .expect("open fork source");
+        let forked = runtime.fork_session(None).expect("fork through the daemon");
+        assert_ne!(forked.session_id, with_timeline.session_id);
+        assert_eq!(forked.display_name, "(1) Fixture");
         assert_eq!(
             runtime
                 .open_stored_session(&forked, &[])

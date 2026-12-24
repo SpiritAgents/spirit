@@ -1,6 +1,6 @@
 # Accessibility at Spirit
 
-Last updated: 2026-11-18
+Last updated: 2026-12-24
 
 [简体中文（中国）](docs/ACCESSIBILITY_zh-Hans-CN.md) · [繁體中文（台灣）](docs/ACCESSIBILITY_zh-Hant-TW.md) · [日本語](docs/ACCESSIBILITY_ja.md) · [한국어](docs/ACCESSIBILITY_ko.md) · [Deutsch](docs/ACCESSIBILITY_de.md) · [Français](docs/ACCESSIBILITY_fr.md) · [Español](docs/ACCESSIBILITY_es.md) · [Português (Brasil)](docs/ACCESSIBILITY_pt-BR.md) · [Русский](docs/ACCESSIBILITY_ru.md)
 
@@ -17,6 +17,8 @@ Spirit's current accessibility work prioritizes keyboard operation, visible focu
 - A single main Tab entry for covered composite lists, while keeping current-row actions keyboard reachable.
 - Keyboard-focused item details in the shared tooltip implementation, including closing details on blur or Escape and associating descriptions through `aria-describedby`.
 - Focus indicators that remain distinct from pointer hover styling, including sidebar rows and inline actions.
+
+Composer Predictions keep the input’s accessible name stable. Tab moves focus to the accept button. In the empty input, press Right Arrow (Space on mobile) to insert the suggestion for editing, or Escape to dismiss it.
 
 The Workbench also has a Reduce Motion preference with System, On, and Off choices. The [implementation](apps/web/src/lib/reduce-motion.ts) follows the operating system's `prefers-reduced-motion` setting in System mode and provides a shared document state used by motion-aware styles and behavior.
 

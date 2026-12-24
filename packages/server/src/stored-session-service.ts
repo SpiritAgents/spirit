@@ -9,10 +9,6 @@ import {
   isSessionId,
   resolveSessionTranscriptFilePath,
 } from "@spiritagent/sessions";
-import {
-  buildTruncatedChatArchiveForFork,
-  truncateMessagesThroughIndex,
-} from "@spiritagent/sessions/host/fork-session";
 import { projectConversationMessagesFromSession } from "@spiritagent/sessions/host/timeline-projection";
 import {
   openSessionStore,
@@ -21,7 +17,8 @@ import {
 } from "@spiritagent/sessions/store/session-store";
 import { readCurrentGitBranch } from "@spiritagent/workspace/git-workspace";
 
-import { parseChatArchive, parseConversationMessageSnapshots } from "./daemon/rpc-validators.js";
+import { forkStoredSession } from "./session-fork.js";
+import { parseChatArchive, parseStoredSessionFork } from "./daemon/rpc-validators.js";
 import type { SessionManager } from "./session-manager.js";
 
 export interface StoredSessionContext {
@@ -260,20 +257,16 @@ export async function executeStoredSessionCommand(
       return listItem(spiritDataDir, store.requireSession(sessionId));
     }
     case "session.fork": {
-      const sourceArchive = parseChatArchive(params["archive"]);
-      const sourceDesktopMessages = parseConversationMessageSnapshots(params["desktopMessages"]);
-      const anchorIndex = Number(params["anchorIndex"]);
-      if (!Number.isSafeInteger(anchorIndex) || anchorIndex < 0) {
-        throw new Error("invalid anchorIndex");
+      const request = parseStoredSessionFork(params);
+      const { sessionId } = request;
+      requireStoredSession(store, sessionId);
+      const live = sessions.getSession(sessionId);
+      if (live?.isBusy || live?.queuedTurns) {
+        throw new DomainError("session_busy", "Cannot fork a busy session.", { sessionId });
       }
-      return {
-        archive: buildTruncatedChatArchiveForFork(
-          sourceArchive,
-          sourceDesktopMessages,
-          anchorIndex,
-        ),
-        desktopMessages: truncateMessagesThroughIndex(sourceDesktopMessages, anchorIndex),
-      };
+      const session = forkStoredSession(store, request);
+      void sessions.workspaceCatalog.notifyIfChanged().catch(() => {});
+      return listItem(spiritDataDir, session);
     }
     case "session.rewind": {
       const messageId = Number(params["messageId"]);

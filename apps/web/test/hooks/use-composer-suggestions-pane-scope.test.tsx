@@ -100,7 +100,7 @@ test("scopes /fork, /compact, and /export-session to paneSessionId when isolated
     });
   });
 
-  expect(runtime.forkSession).toHaveBeenCalledWith({ messageId: 2, sessionId: "sess-pane-2" });
+  expect(runtime.forkSession).toHaveBeenCalledWith({ sessionId: "sess-pane-2" });
   expect(runtime.sendMessage).toHaveBeenNthCalledWith(1, {
     text: "/compact",
     sessionId: "sess-pane-2",
@@ -145,6 +145,6 @@ test("omits paneSessionId when pane is not isolated", () => {
     });
   });
 
-  expect(runtime.forkSession).toHaveBeenCalledWith({ messageId: 2 });
+  expect(runtime.forkSession).toHaveBeenCalledWith({});
   expect(runtime.sendMessage).toHaveBeenCalledWith({ text: "/compact" });
 });

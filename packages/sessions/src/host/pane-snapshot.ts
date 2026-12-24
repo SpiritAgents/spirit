@@ -83,6 +83,9 @@ export function buildPaneSessionSlice(input: {
     ...(input.pendingQuestions
       ? { pendingQuestions: mapPendingQuestions(input.pendingQuestions) }
       : {}),
+    ...(bundle.runtime?.composerPrediction
+      ? { composerPrediction: bundle.runtime.composerPrediction }
+      : {}),
     isBusy: isSessionBundleBusy(bundle),
     ...(bundle.rewindWarnings.length > 0
       ? { rewindWarnings: bundle.rewindWarnings.map((warning) => ({ ...warning })) }

@@ -47,6 +47,7 @@ const settingsItems = {
     labelKey: () => `settings.trayIcon.${desktopShellPlatform()}`,
     available: isStatusTraySupported,
   },
+  composerPredictions: { tab: "general", labelKey: "settings.composerPredictions" },
   appearance: { tab: "appearance", labelKey: "settings.appearance" },
   translucency: { tab: "appearance", labelKey: "settings.translucency" },
   reduceMotion: { tab: "appearance", labelKey: "settings.reduceMotion" },

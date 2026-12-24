@@ -2449,6 +2449,7 @@ mod conversation_perf_tests {
         TuiViewModel {
             input: Cow::Owned(String::new()),
             input_cursor: 0,
+            composer_prediction_hint: None,
             shell_mode_active: false,
             pending_image_paths: Cow::Owned(vec![]),
             pending_mcp_resources: Cow::Owned(vec![]),

@@ -1322,6 +1322,7 @@ export function decodeUpdateConfigRequest(body: unknown): UpdateConfigRequest {
   const uiLocale = optionalString(obj, "uiLocale");
   const translucency = optionalEnum(obj, "translucency", TRANSLUCENCY_PREFERENCES);
   const systemNotifications = optionalBoolean(obj, "systemNotifications");
+  const composerPredictions = optionalBoolean(obj, "composerPredictions");
   const trayIcon = optionalBoolean(obj, "trayIcon");
   const onboardingCompleted = optionalBoolean(obj, "onboardingCompleted");
   const webHost =
@@ -1344,6 +1345,7 @@ export function decodeUpdateConfigRequest(body: unknown): UpdateConfigRequest {
     ...(uiLocale !== undefined ? { uiLocale } : {}),
     ...(translucency !== undefined ? { translucency } : {}),
     ...(systemNotifications !== undefined ? { systemNotifications } : {}),
+    ...(composerPredictions !== undefined ? { composerPredictions } : {}),
     ...(trayIcon !== undefined ? { trayIcon } : {}),
     ...(onboardingCompleted !== undefined ? { onboardingCompleted } : {}),
     ...(webHost !== undefined ? { webHost } : {}),

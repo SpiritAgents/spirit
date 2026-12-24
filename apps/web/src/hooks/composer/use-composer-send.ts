@@ -6,6 +6,7 @@ import {
   hasInlineAttachmentChipSegments,
   hasSkillSegment,
   isComposerPlainEmpty,
+  isLiteralComposerDraft,
   segmentsToMessageText,
   segmentsToPlainText,
   type ComposerLocalFileAttachmentView,
@@ -46,6 +47,7 @@ export function useComposerSend({
 
   const pendingComposerSendRef = useRef<{
     text: string;
+    literal?: boolean;
     localFilePaths?: string[];
     referencedWorkspaceFilePaths?: string[];
     skillChipAliases?: string[];
@@ -53,7 +55,7 @@ export function useComposerSend({
   } | null>(null);
 
   const withPaneSessionId = useCallback(
-    (request: SubmitUserTurnRequest): SubmitUserTurnRequest => ({
+    (request: SubmitUserTurnRequest & { literal?: boolean }) => ({
       ...request,
       ...(isPaneIsolated && paneSessionId ? { sessionId: paneSessionId } : {}),
     }),
@@ -76,7 +78,8 @@ export function useComposerSend({
     const liveSegments = getLiveComposerSegments();
     const fullText = segmentsToMessageText(liveSegments);
     const trimmed = fullText.trim();
-    if (trimmed === FORK_SLASH_ALIAS) {
+    const literal = isLiteralComposerDraft(liveSegments);
+    if (!literal && trimmed === FORK_SLASH_ALIAS) {
       applyForkSlash();
       return;
     }
@@ -84,6 +87,7 @@ export function useComposerSend({
     const chipNavigateMeta = extractChipNavigateMeta(liveSegments);
     const payload = {
       text: fullText,
+      ...(literal ? { literal } : {}),
       ...(composerLocalFileAttachments.length > 0
         ? {
             localFilePaths: composerLocalFileAttachments.map((item) => item.path),

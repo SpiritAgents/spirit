@@ -367,7 +367,7 @@ export interface DesktopRuntime {
   approveRemoteControlPairing: (pairingId: string) => Promise<RemoteControlState>;
   rejectRemoteControlPairing: (pairingId: string) => Promise<RemoteControlEnrollment>;
   cancelRemoteControlPairing: (pairingId: string) => Promise<void>;
-  sendMessage: (request?: SubmitUserTurnRequest) => Promise<boolean>;
+  sendMessage: (request?: SubmitUserTurnRequest & { literal?: boolean }) => Promise<boolean>;
   skipQuestions: (
     sessionId?: string,
     questionsSource?: DesktopSnapshot["conversation"]["pendingQuestions"] | null,

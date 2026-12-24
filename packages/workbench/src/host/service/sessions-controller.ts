@@ -283,8 +283,6 @@ export class SessionsController {
     const split = this.sessionSplitContext();
     return {
       ...split,
-      requireRuntime: () => this.ctx.requireRuntime(),
-      currentRuntime: () => this.ctx.activeRuntime(),
       isBundleConversationBusy: (bundle) => this.isBundleConversationBusy(bundle),
       isBundleReadOnly: (bundle) => bundle.activeSession?.readOnly === true,
     };
@@ -304,7 +302,6 @@ export class SessionsController {
     const activation = this.sessionActivationContext();
     return {
       ...activation,
-      requireRuntime: () => this.ctx.requireRuntime(),
       isConversationBusy: () => {
         const runtime = this.ctx.activeRuntime();
         const bundle = this.ctx.sessionRegistry.getActive();
@@ -418,6 +415,17 @@ export class SessionsController {
       this.ctx.activeBundle().basicInfoHost = basicInfoHost;
     }
     return snapshot;
+  }
+
+  async setComposerPredictionInterest(
+    request: import("@spiritagent/api/types").ComposerPredictionInterest,
+  ): Promise<void> {
+    const bundle = this.ctx.sessionRegistry.get(request.sessionId);
+    if (!bundle) return;
+    const consumerId = request.consumerId ?? "default";
+    if (request.active) bundle.predictionConsumers.add(consumerId);
+    else bundle.predictionConsumers.delete(consumerId);
+    await bundle.runtime?.setComposerPredictionInterest(bundle.predictionConsumers.size > 0);
   }
 
   async forkSession(request: ForkSessionRequest): Promise<DesktopSnapshot> {

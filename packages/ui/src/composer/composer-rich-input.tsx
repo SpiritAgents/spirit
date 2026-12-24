@@ -1,5 +1,6 @@
 import {
   useRef,
+  useId,
   useEffect,
   useLayoutEffect,
   useCallback,
@@ -16,8 +17,10 @@ import { ContentEditable } from "@lexical/react/LexicalContentEditable";
 import { HistoryPlugin } from "@lexical/react/LexicalHistoryPlugin";
 import { LexicalErrorBoundary } from "@lexical/react/LexicalErrorBoundary";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
-import { $getRoot, type LexicalEditor } from "lexical";
+import { ArrowRight } from "lucide-react";
+import { $getRoot, CLEAR_HISTORY_COMMAND, type LexicalEditor } from "lexical";
 
+import { DESKTOP_COMPOSER_EDGE_HOVER, DESKTOP_COMPOSER_SURFACE_EDGE } from "../chrome.js";
 import { cn } from "../cn.js";
 import { useDirection } from "../direction.js";
 import type { BrowserElementAttachment } from "./browser-element-attachment.js";
@@ -54,7 +57,16 @@ const COMPOSER_PLACEHOLDER_BASE_CLASS =
 const COMPOSER_PLACEHOLDER_CLASS = `${COMPOSER_PLACEHOLDER_BASE_CLASS} top-2.5 end-3`;
 const COMPOSER_PLACEHOLDER_COMPACT_CLASS = `${COMPOSER_PLACEHOLDER_BASE_CLASS} top-[2.5px] end-1.5 truncate`;
 
+export interface ComposerPrediction {
+  suggestion: string;
+  acceptLabel: string;
+  /** Present on devices whose primary keyboard is a soft keyboard. */
+  spaceLabel?: string;
+  onDismiss(): void;
+}
+
 type Props = {
+  prediction?: ComposerPrediction;
   /** Controlled rich segments; parent is source of truth. */
   segments: readonly RichSegment[];
   onSegmentsChange(segments: RichSegment[]): void;
@@ -92,6 +104,7 @@ const ComposerLexicalInputCore = forwardRef<ComposerRichInputHandle, ComposerLex
       onSegmentsChange,
       elementAttachments,
       placeholder,
+      prediction,
       suggestionListId,
       suggestionMenu,
       readOnly,
@@ -205,13 +218,52 @@ const ComposerLexicalInputCore = forwardRef<ComposerRichInputHandle, ComposerLex
       }
     }, [editor, preferRtlRootDirection, skipEditorSyncRef]);
 
-    const showDefaultPlaceholder = isEmpty && Boolean(placeholder);
+    const predictionId = useId();
+    const visiblePrediction = isEmpty && !readOnly && !suggestionMenu ? prediction : undefined;
+    const showDefaultPlaceholder = isEmpty && !visiblePrediction && Boolean(placeholder);
+    const { applySegments, segmentsRef } = sync;
+    const acceptPrediction = useCallback(() => {
+      // Controlled state can lag behind a native edit or a just-committed chip.
+      if (
+        !visiblePrediction ||
+        isComposingRef.current ||
+        !editor.isEditable() ||
+        segmentsRef.current.some((segment) => segment.kind !== "text" || segment.value) ||
+        contentEditableRef.current?.textContent
+      )
+        return false;
+      contentEditableRef.current?.focus({ preventScroll: true });
+      applySegments([{ kind: "text", value: visiblePrediction.suggestion, literal: true }]);
+      editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined);
+      return true;
+    }, [applySegments, editor, segmentsRef, visiblePrediction]);
+
+    // Soft keyboards can emit insertText without keydown. Capture before Lexical handles it.
+    useLayoutEffect(() => {
+      const input = contentEditableRef.current;
+      if (!input || !visiblePrediction?.spaceLabel) return;
+      const onBeforeInput = (event: InputEvent) => {
+        if (
+          !event.defaultPrevented &&
+          event.cancelable &&
+          !event.isComposing &&
+          event.inputType === "insertText" &&
+          event.data === " " &&
+          acceptPrediction()
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      };
+      input.addEventListener("beforeinput", onBeforeInput, true);
+      return () => input.removeEventListener("beforeinput", onBeforeInput, true);
+    }, [acceptPrediction, visiblePrediction?.spaceLabel]);
     const placeholderClass = compactSingleLine
       ? COMPOSER_PLACEHOLDER_COMPACT_CLASS
       : COMPOSER_PLACEHOLDER_CLASS;
 
     return (
-      <div className="relative">
+      <div className={cn("relative", visiblePrediction && "grid grid-cols-[minmax(0,1fr)]")}>
         {showDefaultPlaceholder ? (
           <span
             aria-hidden
@@ -233,11 +285,36 @@ const ComposerLexicalInputCore = forwardRef<ComposerRichInputHandle, ComposerLex
                   : undefined
               }
               aria-label={placeholder}
+              aria-describedby={visiblePrediction ? predictionId : undefined}
               onCompositionStart={handleCompositionStart}
               onCompositionEnd={handleCompositionEnd}
               onKeyDownCapture={(event) => {
                 // Lexical's native Escape handler blurs the editor before React's bubble phase.
-                if (!suggestionMenu || event.defaultPrevented) return;
+                if (event.defaultPrevented) return;
+                if (
+                  visiblePrediction &&
+                  !event.metaKey &&
+                  !event.ctrlKey &&
+                  !event.altKey &&
+                  !event.shiftKey &&
+                  !event.nativeEvent.isComposing &&
+                  !isComposingRef.current &&
+                  event.nativeEvent.keyCode !== 229 &&
+                  !event.repeat
+                ) {
+                  if (event.key === "Escape") {
+                    visiblePrediction.onDismiss();
+                  } else if (
+                    event.key !== (visiblePrediction.spaceLabel ? " " : "ArrowRight") ||
+                    !acceptPrediction()
+                  ) {
+                    return;
+                  }
+                  event.preventDefault();
+                  event.stopPropagation();
+                  return;
+                }
+                if (!suggestionMenu) return;
                 handleSuggestionKeyDown(event, suggestionMenu);
                 if (event.defaultPrevented) event.stopPropagation();
               }}
@@ -248,6 +325,7 @@ const ComposerLexicalInputCore = forwardRef<ComposerRichInputHandle, ComposerLex
                   ? "min-h-7 py-[2.5px] pe-1.5 ps-1"
                   : "min-h-[3rem] px-3 pt-2.5 pb-1.5 md:min-h-[3.5rem]",
                 "whitespace-pre-wrap break-words",
+                visiblePrediction && "col-start-1 row-start-1",
                 className,
               )}
             />
@@ -255,6 +333,37 @@ const ComposerLexicalInputCore = forwardRef<ComposerRichInputHandle, ComposerLex
           placeholder={null}
           ErrorBoundary={LexicalErrorBoundary}
         />
+        {visiblePrediction ? (
+          <div className="pointer-events-none relative col-start-1 row-start-1 min-w-0 select-none whitespace-pre-wrap break-words px-3 pt-2.5 pb-1.5 text-sm leading-relaxed text-foreground-subtle">
+            <bdi id={predictionId} role="status">
+              {visiblePrediction.suggestion}
+            </bdi>{" "}
+            <button
+              type="button"
+              aria-label={visiblePrediction.acceptLabel}
+              aria-describedby={predictionId}
+              aria-keyshortcuts={visiblePrediction.spaceLabel ? "Space" : "ArrowRight"}
+              className={cn(
+                DESKTOP_COMPOSER_SURFACE_EDGE,
+                DESKTOP_COMPOSER_EDGE_HOVER,
+                "pointer-events-auto relative inline-flex h-3.5 min-w-5 cursor-pointer items-center justify-center rounded-[4px] border-b-2 px-0.75 align-[-0.125rem] text-[10px] leading-none after:absolute after:inset-x-0 after:-inset-y-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+              )}
+              onClick={acceptPrediction}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  contentEditableRef.current?.focus({ preventScroll: true });
+                  visiblePrediction.onDismiss();
+                }
+              }}
+            >
+              {visiblePrediction.spaceLabel ?? (
+                <ArrowRight aria-hidden className="size-3" strokeWidth={1.75} />
+              )}
+            </button>
+          </div>
+        ) : null}
         <HistoryPlugin />
         {extraPlugins}
         <ComposerNoInlineFormatPlugin />

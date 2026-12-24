@@ -9,6 +9,7 @@ export interface ComparableSettingsFormState {
   secondaryLanguageModel?: ModelRef;
   uiLocale: string;
   translucency: TranslucencyPreference;
+  composerPredictions?: boolean;
   systemNotifications: boolean;
   trayIcon: boolean;
   onboardingCompleted: boolean;
@@ -48,6 +49,7 @@ export function settingsFormStateEqual(
     optionalModelRefsEqual(left.secondaryLanguageModel, right.secondaryLanguageModel) &&
     left.uiLocale === right.uiLocale &&
     left.translucency === right.translucency &&
+    left.composerPredictions === right.composerPredictions &&
     left.systemNotifications === right.systemNotifications &&
     left.trayIcon === right.trayIcon &&
     left.onboardingCompleted === right.onboardingCompleted &&

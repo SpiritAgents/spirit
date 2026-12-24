@@ -59,6 +59,7 @@ export function resolvePaneDesktopSnapshot(
         activeSession: { sessionId, displayName: "", kind: "stored", readOnly: false },
         conversation: {
           ...snapshot.conversation,
+          composerPrediction: undefined,
           messages: [],
           isBusy: false,
         },

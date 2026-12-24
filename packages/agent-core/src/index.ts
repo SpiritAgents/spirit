@@ -207,6 +207,7 @@ export {
   findCompactSummaryTextInHistory,
   isProducerScopedProviderState,
   llmMessagesToProviderMessages,
+  stateMessagesToNeutral,
   providerAssistantToLlmMessage,
   ProviderContractLlmTransport,
   type ProviderRuntimeConfig,
@@ -352,3 +353,9 @@ export {
   type SessionEndHookInput,
   type SessionStartHookInput,
 } from "./hooks/index.js";
+
+export {
+  sampleComposerPrediction,
+  type ComposerPredictionResult,
+  type ComposerPredictionContext,
+} from "./composer-predictions.js";

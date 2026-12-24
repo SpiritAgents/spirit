@@ -316,6 +316,10 @@ export class DesktopHostService {
   ): Promise<Api.DesktopSnapshot> {
     return this.controllers.sessions.openSession(sessionId, options);
   }
+  setComposerPredictionInterest(request: Api.ComposerPredictionInterest): Promise<void> {
+    return this.controllers.sessions.setComposerPredictionInterest(request);
+  }
+
   forkSession(request: Api.ForkSessionRequest): Promise<Api.DesktopSnapshot> {
     return this.controllers.sessions.forkSession(request);
   }

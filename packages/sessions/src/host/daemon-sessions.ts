@@ -1,6 +1,7 @@
 import type {
   SessionRewindResult,
   StoredSessionDocument,
+  StoredSessionFork,
   StoredSessionImport,
   StoredSessionKind,
   StoredSessionListItem,
@@ -40,6 +41,10 @@ export function deleteDaemonSession(sessionId: string): Promise<{ deleted: boole
 /** Removes a session that never ran a turn; a session with history is left alone. */
 export function discardDraftSession(sessionId: string): Promise<{ discarded: boolean }> {
   return call("session.discardDraft", { sessionId });
+}
+
+export function forkDaemonSession(input: StoredSessionFork): Promise<StoredSessionListItem> {
+  return call("session.fork", { ...input });
 }
 
 export function importDaemonSession(input: StoredSessionImport): Promise<StoredSessionListItem> {

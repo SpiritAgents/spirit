@@ -114,6 +114,7 @@ export type HostCommandName =
   | "statHostTextFile"
   | "classifyLocalFileComposerRoute"
   | "rewindAndSubmitMessage"
+  | "setComposerPredictionInterest"
   | "forkSession"
   | "reorderQueuedUserTurn"
   | "sendQueuedUserTurnNow"

@@ -23,9 +23,9 @@ use crate::{
     mcp_types::{ManagedMcpServer, McpDiscoveredPrompt},
     move_background::MoveBackgroundHintState,
     ports::{
-        AppPaths, ApprovalLevel, AssistantAuxArchiveEntry, ConfigStore, OpenSessionOutcome,
-        SessionLookup, SubagentSessionArchiveEntry, SubagentSessionSummary, TuiMode,
-        WorkspaceBinding, find_session_by_id_or_title,
+        AppPaths, ApprovalLevel, ConfigStore, OpenSessionOutcome, SessionLookup,
+        SubagentSessionArchiveEntry, SubagentSessionSummary, TuiMode, WorkspaceBinding,
+        find_session_by_id_or_title,
     },
     rewind::{self, ConversationMessageSnapshot, MessageIds, PersistedRow, TurnRewindTarget},
     rules::RuleEntry,
@@ -85,6 +85,7 @@ const VIEW_MODEL_MESSAGE_LIMIT: usize = 180;
 
 pub struct TuiShell {
     input: InputState,
+    dismissed_predictions: HashMap<String, String>,
     messages: Vec<ThreadMessage>,
     /// Rewind ids of the stored conversation. Rows of `messages` reach them
     /// through `persisted_rows`, which leaves the session notices out.
@@ -167,6 +168,7 @@ impl TuiShell {
         let workspace_binding = runtime.session_workspace_binding();
         Self {
             input: InputState::new(),
+            dismissed_predictions: HashMap::new(),
             messages: Vec::new(),
             message_ids: MessageIds::default(),
             conversation_revision: 0,
@@ -282,6 +284,7 @@ impl TuiShell {
 
         let mut shell = Self {
             input: InputState::new(),
+            dismissed_predictions: HashMap::new(),
             messages: Vec::new(),
             message_ids: MessageIds::default(),
             conversation_revision: 0,
@@ -432,6 +435,9 @@ impl TuiShell {
     }
 
     pub fn refresh_suggestions(&mut self) {
+        if self.input.value.is_empty() {
+            self.input.prediction_draft = false;
+        }
         if self.is_suggestions_dismissed() {
             self.slash.suggestions.clear();
             self.slash.selected_suggestion = 0;
@@ -554,6 +560,8 @@ impl TuiShell {
             self.clear_interrupt_escape_arm();
             changed = true;
         }
+        self.runtime
+            .set_composer_prediction_interest(self.can_show_composer_prediction());
         changed
     }
 
@@ -1266,43 +1274,6 @@ impl TuiShell {
         changed
     }
 
-    fn archive_messages_for_message_count(&self, message_count: usize) -> Vec<(String, String)> {
-        self.messages
-            .iter()
-            .take(message_count)
-            .map(|message| {
-                (
-                    match message.role {
-                        MessageRole::User => "user".to_string(),
-                        MessageRole::Agent => "assistant".to_string(),
-                    },
-                    message.content.clone(),
-                )
-            })
-            .collect()
-    }
-
-    fn assistant_aux_for_message_count(
-        &self,
-        message_count: usize,
-    ) -> Vec<AssistantAuxArchiveEntry> {
-        rewind::assistant_aux_entries(&self.assistant_aux_by_message, message_count)
-    }
-
-    fn export_chat_archive_for_message_count(
-        &mut self,
-        message_count: usize,
-    ) -> Result<crate::ports::ChatArchive> {
-        let messages = self.archive_messages_for_message_count(message_count);
-        let assistant_aux = self.assistant_aux_for_message_count(message_count);
-        let mut archive = self
-            .runtime
-            .export_chat_archive(&messages, &assistant_aux)?;
-        let desktop_messages = self.conversation_snapshots_for_message_count(message_count);
-        archive.desktop_messages = (!desktop_messages.is_empty()).then_some(desktop_messages);
-        Ok(archive)
-    }
-
     fn conversation_snapshots_for_message_count(
         &self,
         message_count: usize,
@@ -1404,41 +1375,27 @@ impl TuiShell {
             return Err(anyhow!(t!("tui.busy.pending_reply").into_owned()));
         }
 
-        let snapshots = self.conversation_snapshots_for_message_count(self.messages.len());
-        let Some(anchor_index) = crate::fork::resolve_fork_anchor_index(&snapshots, message_id)
-        else {
-            return Err(anyhow!(t!("tui.session.fork.invalid_anchor").into_owned()));
-        };
-        let truncated = crate::fork::truncate_messages_through_index(&snapshots, anchor_index);
-        if truncated.is_empty() {
-            return Err(anyhow!(t!("tui.session.fork.invalid_anchor").into_owned()));
+        let rows = self.persisted_rows();
+        let row = message_id
+            .checked_sub(1)
+            .and_then(|index| rows.get(index))
+            .copied()
+            .flatten()
+            .ok_or_else(|| anyhow!(t!("tui.session.fork.invalid_anchor").into_owned()))?;
+        // Only an explicitly earlier selection cuts the session at a stored row.
+        // Client-only notices do not count as a later message.
+        let anchor = rows[message_id..]
+            .iter()
+            .any(Option::is_some)
+            .then_some(row);
+        if self.runtime.timeline_push_pending() {
+            let timeline = build_persisted_timeline(
+                &self.persisted_snapshots_for_message_count(self.messages.len()),
+            );
+            self.runtime.push_desktop_timeline(&timeline)?;
         }
-
-        let source_display_name = self
-            .session_display_name
-            .clone()
-            .unwrap_or_else(|| crate::fork::fallback_session_display_name(&snapshots));
-        let fork_display_name =
-            crate::fork::derive_forked_session_display_name(&source_display_name);
-
-        let full_archive = self.export_chat_archive_for_message_count(self.messages.len())?;
-        let mut fork_archive =
-            self.runtime
-                .fork_archive(&full_archive, &snapshots, anchor_index)?;
-        // The fork's snapshots are a prefix of this view; store them like the
-        // view's own timeline, without the notices.
-        fork_archive.desktop_messages = fork_archive
-            .desktop_messages
-            .take()
-            .map(|messages| rewind::persisted_snapshots(messages, &self.persisted_rows()));
-
-        let todos = self.runtime.list_session_todos()?;
-        self.push_pending_timeline();
-        let forked = self
-            .runtime
-            .import_forked_session(&fork_display_name, &fork_archive)?;
+        let forked = self.runtime.fork_session(anchor)?;
         self.runtime.open_stored_session(&forked, &[])?;
-        self.runtime.replace_session_todos(todos)?;
         self.populate_ui_from_live_archive()?;
         self.session_display_name = Some(forked.display_name.clone());
         self.session_title_source = Some("seed".to_string());

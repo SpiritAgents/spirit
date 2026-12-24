@@ -45,6 +45,7 @@ vi.mock("@spiritagent/server/client", () => ({
           case "session.attach":
             return { session: daemon.session, snapshot: idleSnapshot() };
           case "session.setApprovalLevel":
+          case "session.setComposerPredictionInterest":
           case "session.setWebToolExposure":
           case "session.pushDesktopTimeline":
           case "session.submitUserTurn":
@@ -245,6 +246,52 @@ test("a fresh empty daemon timeline initializes the runtime and permits the firs
     const created = daemon.calls.find((call) => call.method === "session.create");
     assert.equal(created?.params.sessionId, bundle.id);
     assert.equal(bundle.storedInDaemon, true);
+  });
+});
+
+test("runtime replacement restores prediction interest until the last composer closes", async () => {
+  await withHostService(async ({ service, bundle }) => {
+    vi.spyOn((service as any).sessionRegistry, "get").mockReturnValue(bundle);
+    const refresh = () => (service as any).controllers.runtime.refreshRuntimeForBundle(bundle);
+    const subscribe = (consumerId: string, active: boolean) =>
+      service.setComposerPredictionInterest({ sessionId: bundle.id, consumerId, active });
+    const interests = () =>
+      daemon.calls
+        .filter((call) => call.method === "session.setComposerPredictionInterest")
+        .map((call) => call.params.active);
+
+    await subscribe("pane", true);
+    await refresh();
+    assert.deepEqual(interests(), [true]);
+    await subscribe("window", true);
+    const previous = bundle.runtime;
+    daemon.calls = [];
+    await refresh();
+    assert.ok(bundle.runtime && bundle.runtime !== previous);
+    assert.deepEqual(interests(), [true]);
+    await subscribe("window", false);
+    assert.equal(interests().at(-1), true);
+    await subscribe("pane", false);
+    assert.equal(interests().at(-1), false);
+  });
+});
+
+test("an inactive pane refreshes its cached conversation when a prediction arrives or clears", async () => {
+  await withHostService(async ({ service, bundle }) => {
+    const { runtime, sessions } = (service as any).controllers;
+    await runtime.refreshRuntimeForBundle(bundle);
+    assert.ok(bundle.runtime);
+    const active = createEmptySessionBundle(bundle.workspaceRoot);
+    vi.spyOn((service as any).sessionRegistry, "get").mockReturnValue(bundle);
+    sessions.sessionSplitContext().setVisiblePaneSessionIds([bundle.id]);
+    const pane = () => sessions.buildPaneSessionsSnapshot(active)[bundle.id];
+    const initial = pane();
+    assert.equal(pane(), initial);
+    const prediction = { sourceTurnId: "turn", suggestion: "Continue" };
+    bundle.runtime.composerPrediction = prediction;
+    assert.deepEqual(pane().conversation.composerPrediction, prediction);
+    bundle.runtime.composerPrediction = undefined;
+    assert.equal(pane().conversation.composerPrediction, undefined);
   });
 });
 

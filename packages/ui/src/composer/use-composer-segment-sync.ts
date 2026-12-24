@@ -6,6 +6,7 @@ import {
   caretAtEnd,
   caretToPlainTextOffset,
   emptySegments,
+  isLiteralComposerDraft,
   mergeAdjacentTextSegments,
   segmentsEqual,
   segmentsToAttachments,
@@ -136,9 +137,8 @@ export function useComposerSegmentSync(
     onElementAttachmentsChangeRef.current(segmentsToAttachments(next));
   }, []);
 
-  const commitSegments = useCallback<ComposerCommitSegments>(
-    (next, caret, commitOptions) => {
-      const merged = mergeAdjacentTextSegments(next);
+  const writeSegments = useCallback<ComposerCommitSegments>(
+    (merged, caret, commitOptions) => {
       segmentsRef.current = merged;
       setSegments(merged);
       onSegmentsCommitRef.current?.();
@@ -158,6 +158,22 @@ export function useComposerSegmentSync(
     [editor, notifyParents, pushSegmentsToEditor, reportSelectionChange],
   );
 
+  const commitSegments = useCallback<ComposerCommitSegments>(
+    (next, caret, commitOptions) => {
+      const merged = mergeAdjacentTextSegments(next);
+      const current = segmentsRef.current;
+      // Lexical and chip edits rebuild text nodes. Keep the draft literal through
+      // edits, but let clearing or replacing the draft restore slash commands.
+      if (isLiteralComposerDraft(current)) {
+        const text = merged.find((segment) => segment.kind === "text");
+        if (text?.value) text.literal = true;
+      }
+      if (commitOptions?.pushEditor === false && segmentsEqual(merged, current)) return;
+      writeSegments(merged, caret, commitOptions);
+    },
+    [writeSegments],
+  );
+
   const applySegments = useCallback(
     (
       next: RichSegment[],
@@ -165,12 +181,13 @@ export function useComposerSegmentSync(
       notifyParent = true,
       preserveFocusAndScroll = false,
     ) => {
-      commitSegments(next, caret ?? caretAtEnd(mergeAdjacentTextSegments(next)), {
+      const merged = mergeAdjacentTextSegments(next);
+      writeSegments(merged, caret ?? caretAtEnd(merged), {
         notifyParent,
         preserveFocusAndScroll,
       });
     },
-    [commitSegments],
+    [writeSegments],
   );
 
   const applySegmentsRef = useRef(applySegments);
@@ -208,12 +225,7 @@ export function useComposerSegmentSync(
       if (skipEditorSyncRef.current || isComposingRef.current) {
         return;
       }
-      const raw = editorStateToRichSegments(changedEditor);
-      const merged = mergeAdjacentTextSegments(raw);
-      if (segmentsEqual(merged, segmentsRef.current)) {
-        return;
-      }
-      commitSegments(merged, null, { pushEditor: false });
+      commitSegments(editorStateToRichSegments(changedEditor), null, { pushEditor: false });
     },
     [commitSegments, isComposingRef, skipEditorSyncRef],
   );

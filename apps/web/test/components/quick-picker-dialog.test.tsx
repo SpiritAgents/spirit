@@ -173,7 +173,11 @@ test("Settings lists every page with its settings and opens the chosen one", () 
   const onOpenSetting = vi.fn();
   render(<Picker tab="settings" onOpenSetting={onOpenSetting} />);
   const rows = () => screen.getAllByRole("option").map((row) => row.textContent);
-  expect(rows().slice(0, 3)).toEqual(["General", "UI LanguageGeneral", "Appearance"]);
+  expect(rows().slice(0, 3)).toEqual([
+    "General",
+    "UI LanguageGeneral",
+    "Composer PredictionsGeneral",
+  ]);
   const input = screen.getByRole("combobox", { name: "Search settings" });
   fireEvent.change(input, { target: { value: "motion" } });
   expect(rows()).toEqual(["Reduce MotionAppearance"]);
@@ -190,7 +194,7 @@ test("All previews the first three entries of the Settings tab and searches the 
     group("Settings")
       .getAllByRole("option")
       .map((row) => row.textContent);
-  expect(rows()).toEqual(["General", "UI LanguageGeneral", "Appearance"]);
+  expect(rows()).toEqual(["General", "UI LanguageGeneral", "Composer PredictionsGeneral"]);
   fireEvent.change(screen.getByRole("combobox"), { target: { value: "listen port" } });
   expect(rows()).toEqual(["Listen PortRemote Control"]);
 });

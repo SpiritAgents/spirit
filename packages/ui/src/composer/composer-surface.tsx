@@ -29,6 +29,7 @@ import { ComposerAddContextMenu } from "./composer-add-context-menu.js";
 import {
   ComposerRichInput,
   type ComposerRichInputHandle,
+  type ComposerPrediction,
   type RichSegment,
 } from "./composer-rich-input.js";
 import {
@@ -91,6 +92,7 @@ export type ComposerSurfaceProps = {
   onSegmentsChange(segments: RichSegment[]): void;
   localFileAttachments: readonly ComposerLocalFileAttachmentView[];
   placeholder: string;
+  prediction?: ComposerPrediction;
   models: readonly ModelPickerModelProfile[];
   modelsLoaded?: boolean;
   catalogHints?: readonly ModelCatalogHint[];
@@ -169,6 +171,7 @@ export function ComposerSurface({
   onSegmentsChange,
   localFileAttachments,
   placeholder,
+  prediction,
   models,
   modelsLoaded,
   catalogHints,
@@ -442,6 +445,7 @@ export function ComposerSurface({
 
   const effectiveMultiline =
     !adaptivePillEnabled ||
+    Boolean(prediction) ||
     explicitMultiline ||
     (softWrapState.multiline && (!explicitEmpty || softWrapState.hasLiveDomText));
   const isSingleLinePill = adaptivePillEnabled && !effectiveMultiline;
@@ -610,6 +614,7 @@ export function ComposerSurface({
       onSegmentsChange={onSegmentsChange}
       elementAttachments={browserElementAttachments}
       placeholder={placeholder}
+      prediction={prediction}
       readOnly={readOnly}
       extraPlugins={extraPlugins}
       compactSingleLine={isSingleLinePill}

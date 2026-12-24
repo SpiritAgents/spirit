@@ -17,6 +17,28 @@ const FALLBACK_COLORS = [
 /** USD per token, based on Vercel AI Gateway prices checked on 2026-12-01. */
 export const EVAL_MODELS: EvalModelSpec[] = [
   {
+    id: "anthropic/claude-opus-5.6",
+    providerId: "vercel-ai-gateway",
+    apiKeyEnv: "AI_GATEWAY_API_KEY",
+    label: "Claude Opus 5.6",
+    shortLabel: "Opus 5.6",
+    defaultSelected: false,
+    effort: "high",
+    color: "#D97706",
+    pricing: { input: 4e-6, output: 20e-6, cacheRead: 0.2e-6, cacheWrite: 5e-6 },
+  },
+  {
+    id: "openai/gpt-6.3-astra",
+    providerId: "vercel-ai-gateway",
+    apiKeyEnv: "AI_GATEWAY_API_KEY",
+    label: "GPT-6.3 Astra",
+    shortLabel: "GPT-6.3",
+    defaultSelected: false,
+    effort: "high",
+    color: "#059669",
+    pricing: { input: 8e-6, output: 40e-6, cacheRead: 0.4e-6, cacheWrite: 10e-6 },
+  },
+  {
     id: "anthropic/claude-opus-5.5",
     providerId: "vercel-ai-gateway",
     apiKeyEnv: "AI_GATEWAY_API_KEY",
@@ -339,6 +361,7 @@ export function computeRoundCostUsd(
     | {
         inputTokens?: number;
         cachedInputTokens?: number;
+        cacheWriteTokens?: number;
         outputTokens?: number;
       }
     | null
@@ -357,5 +380,11 @@ export function computeRoundCostUsd(
   const cacheReadRate =
     isLong && p.longContextCacheRead !== undefined ? p.longContextCacheRead : p.cacheRead;
 
-  return uncachedInput * inputRate + cachedTokens * cacheReadRate + outputTokens * outputRate;
+  const written = Math.min(uncachedInput, Math.max(0, usage.cacheWriteTokens ?? 0));
+  return (
+    (uncachedInput - written) * inputRate +
+    written * (p.cacheWrite || inputRate) +
+    cachedTokens * cacheReadRate +
+    outputTokens * outputRate
+  );
 }

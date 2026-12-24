@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { isBackgroundTaskTerminal } from "@spiritagent/agent-core";
+import {
+  isBackgroundTaskTerminal,
+  setLlmFetchTransportOverrideForTests,
+} from "@spiritagent/agent-core";
 import {
   KEYRING_SERVICE,
   providerInternalSlotAccount,
@@ -16,6 +19,7 @@ import { writeEvalSandboxProfile } from "./sandbox.js";
 import { buildMcpConfigForScenario, EVAL_SCENARIOS } from "./scenarios/index.js";
 import type {
   EvalCellArtifact,
+  EvalPrediction,
   EvalGitMetadata,
   EvalReasoningSegment,
   EvalRoundUsage,
@@ -63,6 +67,18 @@ async function main(): Promise<void> {
 
   if (!apiKey) {
     throw new Error(`Missing ${apiKeyEnv} in worker environment.`);
+  }
+
+  if (scenario.predictionSource && !args.dryRun && modelSpec.providerId === "vercel-ai-gateway") {
+    setLlmFetchTransportOverrideForTests(((
+      input: Parameters<typeof fetch>[0],
+      init?: RequestInit,
+    ) => {
+      const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
+      if (url.origin !== "https://ai-gateway.vercel.sh")
+        throw new Error("Unexpected Gateway endpoint");
+      return fetch(input, { ...init, redirect: "error" });
+    }) as typeof fetch);
   }
 
   const runDir = path.resolve(args.runDir);
@@ -239,7 +255,7 @@ async function main(): Promise<void> {
           chars: event.text.length,
         });
         pendingThinking = "";
-      } else if (event.kind === "context-usage-updated") {
+      } else if (event.kind === "context-usage-updated" && !scenario.predictionSource) {
         turnCount += 1;
         const costUsd = computeRoundCostUsd(modelSpec, event.usage);
         roundUsages.push({
@@ -333,6 +349,47 @@ async function main(): Promise<void> {
   let runStatus: "completed" | "failed" = "completed";
   let runError: string | undefined;
   let assistantText = "";
+  let prediction: EvalPrediction | undefined;
+  let cancelled = false;
+  let injectedFailure = false;
+  let backgroundWakeup = false;
+  let sampleUsage: EvalRoundUsage | undefined;
+  if (scenario.predictionSource) {
+    // Measure each actual provider finish once. Context events include repeated
+    // totals and omit utility calls such as manual compaction.
+    const config = runtimeHandle.transportConfig;
+    const chat = config.chat;
+    config.chat = {
+      async *streamTurn(request) {
+        for await (const event of chat.streamTurn(request)) {
+          if (event.type === "finish") {
+            const { cacheReadTokens, ...tokens } = event.result.usage;
+            const usage = {
+              ...tokens,
+              ...(cacheReadTokens !== undefined ? { cachedInputTokens: cacheReadTokens } : {}),
+            };
+            const round = {
+              ...usage,
+              round: ++turnCount,
+              atMs: Date.now() - startedAt,
+              costUsd: computeRoundCostUsd(modelSpec, usage),
+            };
+            roundUsages.push(round);
+            if (request.purpose === "composer-prediction") sampleUsage = round;
+            if (
+              request.purpose === "agent" &&
+              scenario.predictionSource === "failed" &&
+              !event.result.assistant.toolCalls?.length
+            ) {
+              injectedFailure = true;
+              throw new Error("Simulated interruption before the final response was committed");
+            }
+          }
+          yield event;
+        }
+      },
+    };
+  }
   let toolExecutionCount = 0;
 
   try {
@@ -341,8 +398,20 @@ async function main(): Promise<void> {
     let turnResult: ReturnType<typeof runtimeHandle.runtime.takeCompletedTurnResult>;
     while (Date.now() < deadline) {
       await runtimeHandle.runtime.poll({ allowBackgroundWakeup: true });
+      if (
+        scenario.predictionSource === "cancelled" &&
+        runtimeHandle.runtime.pendingAssistantText().trim() &&
+        runtimeHandle.runtime.isBusy()
+      ) {
+        assistantText = runtimeHandle.runtime.pendingAssistantText();
+        runtimeHandle.runtime.abort();
+        cancelled = true;
+        break;
+      }
       const completed = runtimeHandle.runtime.takeCompletedTurnResult();
       if (completed) {
+        if (turnResult && runtimeHandle.runtime.backgroundTaskNotifications().length)
+          backgroundWakeup = true;
         turnResult = completed;
       }
       const hasActiveBg = runtimeHandle.runtime
@@ -359,21 +428,46 @@ async function main(): Promise<void> {
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
 
-    if (!turnResult) {
+    if (!turnResult && !cancelled) {
       runtimeHandle.runtime.abort();
       throw new Error(`Eval run timed out after ${args.timeoutMs}ms`);
     }
 
-    if (turnResult.kind === "completed") {
+    if (turnResult?.kind === "completed") {
       assistantText = turnResult.assistantText ?? "";
       toolExecutionCount = turnResult.toolExecutions?.length ?? 0;
-    } else {
+    } else if (turnResult && !injectedFailure) {
       runStatus = "failed";
       runError =
         "error" in turnResult && typeof turnResult.error === "string"
           ? turnResult.error
           : `Unexpected turn outcome: ${turnResult.kind}`;
       toolExecutionCount = turnResult.toolExecutions?.length ?? 0;
+    }
+    const source = scenario.predictionSource;
+    if (source && runStatus === "completed") {
+      if (source === "compacted") await runtimeHandle.runtime.compactHistory();
+      if (
+        (source === "background" && !backgroundWakeup) ||
+        (source === "cancelled" && !cancelled) ||
+        (source === "failed" && !injectedFailure)
+      )
+        throw new Error("The requested terminal condition did not occur");
+      const before = JSON.stringify(runtimeHandle.runtime.history());
+      const start = Date.now();
+      const result = await runtimeHandle.predictComposerMessage(
+        AbortSignal.timeout(30_000),
+        source === "completed" || source === "background",
+      );
+      prediction = {
+        source,
+        outcome: result.outcome,
+        suggestion: result.suggestion,
+        durationMs: Date.now() - start,
+        ...(sampleUsage ? { usage: sampleUsage } : {}),
+      };
+      if (JSON.stringify(runtimeHandle.runtime.history()) !== before)
+        throw new Error("Prediction mutated the source history");
     }
   } catch (error) {
     runStatus = "failed";
@@ -397,6 +491,7 @@ async function main(): Promise<void> {
     ...(dreamScope !== undefined ? { dreamScope } : {}),
     timeline,
     assistantText,
+    ...(prediction ? { prediction } : {}),
     runStatus,
   });
 
@@ -480,12 +575,16 @@ async function main(): Promise<void> {
     roundUsages,
     timeline,
     reasoningSegments,
+    ...(prediction ? { prediction } : {}),
     assistantText: assistantText.slice(0, 8000),
     ...(git !== undefined ? { git } : {}),
   };
 
   await mkdir(path.dirname(artifactPath), { recursive: true });
-  await writeFile(artifactPath, JSON.stringify(artifact, null, 2), "utf8");
+  const serialized = JSON.stringify(artifact, null, 2);
+  if (!args.dryRun && serialized.includes(apiKey))
+    throw new Error("Unsafe evaluation artifact withheld.");
+  await writeFile(artifactPath, serialized, "utf8");
   process.stdout.write(
     `${JSON.stringify({ ok: true, cellId: artifact.cellId, score: artifact.score, passed: artifact.passed, costUsd: artifact.metrics.costUsd, durationMs })}\n`,
   );

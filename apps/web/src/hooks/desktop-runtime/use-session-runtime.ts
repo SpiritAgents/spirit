@@ -99,7 +99,11 @@ export function useSessionRuntime({
   }, []);
 
   const sendMessage = useCallback(
-    async (request: SubmitUserTurnRequest = { text: composerDraftStore.getPlainText() }) => {
+    async (
+      request: SubmitUserTurnRequest & { literal?: boolean } = {
+        text: composerDraftStore.getPlainText(),
+      },
+    ) => {
       if (!api) {
         return false;
       }
@@ -132,7 +136,7 @@ export function useSessionRuntime({
           : undefined
         : request.sessionId?.trim() || undefined;
 
-      if (isExportSessionSlashInput(text)) {
+      if (!request.literal && isExportSessionSlashInput(text)) {
         if (hasLocalFiles) {
           setRuntimeError(i18n.t("error.attachmentsNotSupportedWithSlash"));
           return false;
@@ -161,7 +165,7 @@ export function useSessionRuntime({
           setBusyAction("");
         }
       }
-      if (isCompactSlashComposerRequest(text, skillChipAliases)) {
+      if (!request.literal && isCompactSlashComposerRequest(text, skillChipAliases)) {
         if (hasLocalFiles) {
           setRuntimeError(i18n.t("error.attachmentsNotSupportedWithSlash"));
           return false;

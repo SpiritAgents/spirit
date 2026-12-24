@@ -170,7 +170,7 @@ function useBinding({
   const snapshot = {
     workspaceRoot: "/workspace",
     activeSession: { sessionId: "session-1", readOnly: false },
-    config: { activeModel: modelAlpha.ref },
+    config: { activeModel: modelAlpha.ref, models: [] },
     git: { isRepository: true, hasChanges: true, workingTreeLineDelta: { added: 5, removed: 1 } },
     conversation: {
       messages: [{ id: 1, role: "user", content: "Hello" }],

@@ -101,6 +101,7 @@ function confirmedSettingsFromSnapshot(
     secondaryLanguageModel: effectiveNext.config.secondaryLanguageModel,
     uiLocale: next.config.uiLocale ?? getStoredLanguagePreference(),
     translucency: parseTranslucencyPreference(next.config.translucency),
+    composerPredictions: next.config.composerPredictions !== false,
     systemNotifications: next.config.systemNotifications !== false,
     trayIcon: next.config.trayIcon !== false,
     onboardingCompleted: next.config.onboardingCompleted === true,
@@ -142,6 +143,7 @@ export function useDesktopRuntime(): DesktopRuntime {
     secondaryLanguageModel: undefined,
     uiLocale: getStoredLanguagePreference(),
     translucency: DEFAULT_TRANSLUCENCY,
+    composerPredictions: true,
     systemNotifications: true,
     trayIcon: true,
     onboardingCompleted: false,
@@ -760,6 +762,10 @@ export function useDesktopRuntime(): DesktopRuntime {
           ),
           uiLocale,
           translucency,
+          composerPredictions: preserveIfInFlight(
+            "composerPredictions",
+            next.config.composerPredictions !== false,
+          ),
           systemNotifications: preserveIfInFlight(
             "systemNotifications",
             next.config.systemNotifications !== false,

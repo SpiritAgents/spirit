@@ -538,6 +538,14 @@ interface ChildEventDrain {
 }
 
 export class RemoteDesktopRuntime {
+  composerPrediction: import("@spiritagent/api/types").ComposerPrediction | undefined;
+  async setComposerPredictionInterest(active: boolean): Promise<void> {
+    await this.client.call("session.setComposerPredictionInterest", {
+      sessionId: this.sessionId,
+      active,
+    });
+  }
+
   private snapshot: BridgeRuntimeSnapshot<DesktopToolRequest> = { ...EMPTY_SNAPSHOT };
   private archive: ChatArchive;
   private events: PendingPresentationEvent[] = [];
@@ -1070,6 +1078,20 @@ export class RemoteDesktopRuntime {
     }
     const params = rawParams as Record<string, unknown>;
     if (params["sessionId"] !== this.sessionId) {
+      return;
+    }
+    if (method === "session.composerPrediction") {
+      const prediction = params["prediction"];
+      this.composerPrediction =
+        prediction &&
+        typeof prediction === "object" &&
+        "sourceTurnId" in prediction &&
+        typeof prediction.sourceTurnId === "string" &&
+        "suggestion" in prediction &&
+        typeof prediction.suggestion === "string"
+          ? { sourceTurnId: prediction.sourceTurnId, suggestion: prediction.suggestion }
+          : undefined;
+      this.onActivity?.();
       return;
     }
     if (method === "runtime.event") {

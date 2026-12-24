@@ -664,6 +664,15 @@ export function createWebHostApi(): HostApi {
     rewindAndSubmitMessage(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/rewind-submit", request);
     },
+    setComposerPredictionInterest(request) {
+      return post<void>(
+        baseUrl,
+        "/api/composer-prediction-interest",
+        request,
+        undefined,
+        !request.active,
+      );
+    },
     forkSession(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/fork-session", withWebViewingSessionId(request));
     },
@@ -933,9 +942,11 @@ async function post<T>(
   path: string,
   body?: unknown,
   signal?: AbortSignal,
+  keepalive = false,
 ): Promise<T> {
   const response = await fetch(`${baseUrl}${path}`, {
     method: "POST",
+    ...(keepalive ? { keepalive } : {}),
     headers: {
       "Content-Type": "application/json",
       ...authHeaders(),

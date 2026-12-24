@@ -140,11 +140,13 @@ impl TuiShell {
     }
 
     pub(in crate::tui) fn fork_target_message_ids(&self) -> Vec<usize> {
+        let rows = self.persisted_rows();
         self.messages
             .iter()
             .enumerate()
             .filter_map(|(index, message)| {
-                if message.role != MessageRole::Agent
+                if rows[index].is_none()
+                    || message.role != MessageRole::Agent
                     || self.pending_assistant_msg_index == Some(index)
                 {
                     return None;

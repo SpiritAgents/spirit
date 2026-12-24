@@ -2,6 +2,7 @@ import path from "node:path";
 
 import {
   deriveSessionPromptCacheKey,
+  type ComposerPredictionContext,
   type ActiveMcpProviderContext,
   type ProviderRuntimeConfig,
 } from "@spiritagent/agent-core";
@@ -163,6 +164,7 @@ export interface ResolveProviderSessionBindingInput {
   requireConfiguredModel?: boolean;
   deferCatalogRefresh?: boolean;
   getLatestInputTokens: () => number | undefined;
+  promptCacheKey?: string;
 }
 
 export interface ResolvedProviderSession {
@@ -174,6 +176,7 @@ export interface ResolvedProviderSession {
   unconfiguredReason?: string;
   unconfiguredError?: Error;
   transportConfig: ProviderRuntimeConfig;
+  lastAgentRequest: () => ComposerPredictionContext | undefined;
   getLanguageModelSelectors: () => string[];
   refreshLanguageModelSelectors: (config: ExtensionSpiritConfigFile) => Promise<void>;
   clearLanguageModelSelectors: () => void;
@@ -306,10 +309,27 @@ export async function resolveProviderSessionBinding(
     }
   }
 
-  const promptCacheKey = deriveSessionPromptCacheKey(sessionId);
+  const promptCacheKey = input.promptCacheKey ?? deriveSessionPromptCacheKey(sessionId);
+  let latest: ComposerPredictionContext | undefined;
   const chat: ProviderChatCapability = extensionBinding
     ? {
         streamTurn(req) {
+          // Capture before asset paths are rebound to request-scoped handles.
+          const snapshot: ComposerPredictionContext | undefined =
+            req.purpose === "agent"
+              ? {
+                  model: req.model,
+                  knobs: req.knobs,
+                  system: req.system,
+                  messages: req.messages,
+                  tools: req.tools,
+                  ...(req.maxOutputTokens !== undefined
+                    ? { maxOutputTokens: req.maxOutputTokens }
+                    : {}),
+                  ...(req.promptCacheKey ? { promptCacheKey: req.promptCacheKey } : {}),
+                }
+              : undefined;
+          if (snapshot) latest = snapshot;
           const bound = allowMessageAssets(req.messages, (assetInput) =>
             providerRuntime.assets.allowRequestAsset(assetInput),
           );
@@ -318,6 +338,17 @@ export async function resolveProviderSessionBinding(
             instanceId: extensionBinding.instanceId,
             modelName: req.model.name,
             purpose: req.purpose,
+            ...(req.purpose === "composer-prediction"
+              ? { resolvedModel: { profile: req.model.profile, knobs: req.knobs } }
+              : {}),
+            ...(snapshot
+              ? {
+                  onResolvedModel: ({ profile, knobs }) => {
+                    snapshot.model = { name: req.model.name, profile };
+                    snapshot.knobs = knobs;
+                  },
+                }
+              : {}),
             system: req.system,
             messages: bound.messages,
             tools: req.tools,
@@ -334,6 +365,21 @@ export async function resolveProviderSessionBinding(
           return (async function* () {
             try {
               for await (const chunk of stream) {
+                if (
+                  snapshot &&
+                  chunk.type === "finish" &&
+                  !chunk.result.assistant.toolCalls?.length
+                ) {
+                  snapshot.messages = [
+                    ...req.messages,
+                    {
+                      ...chunk.result.assistant,
+                      ...(chunk.result.providerState
+                        ? { providerState: chunk.result.providerState }
+                        : {}),
+                    },
+                  ];
+                }
                 yield chunk;
               }
             } finally {
@@ -394,6 +440,7 @@ export async function resolveProviderSessionBinding(
     ...(unconfiguredReason ? { unconfiguredReason } : {}),
     ...(unconfiguredError ? { unconfiguredError } : {}),
     transportConfig,
+    lastAgentRequest: () => latest,
     getLanguageModelSelectors: () => cachedLanguageModelSelectors,
     refreshLanguageModelSelectors,
     clearLanguageModelSelectors: () => {

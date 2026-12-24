@@ -602,6 +602,10 @@ export class RuntimeController {
         bundle.deferredRuntimeRefreshWhileBusy = undefined;
       }
       this.ctx.extensions.flushPendingMcpAppContexts(bundle, runtime);
+      if (bundle.predictionConsumers.size > 0) {
+        // Reattach to receive any cached prediction without delaying runtime activation.
+        void runtime.setComposerPredictionInterest(true).catch(() => {});
+      }
 
       const restoredPresentation = runtime.takeRestoredPresentation();
       if (restoredPresentation) {
@@ -933,6 +937,9 @@ export class RuntimeController {
             }
           : {}),
         ...(pendingQuestions ? { pendingQuestions: mapPendingQuestions(pendingQuestions) } : {}),
+        ...(activeRuntime?.composerPrediction
+          ? { composerPrediction: activeRuntime.composerPrediction }
+          : {}),
         isBusy: conversationBusy,
         ...(activeBundle.rewindWarnings.length > 0
           ? {

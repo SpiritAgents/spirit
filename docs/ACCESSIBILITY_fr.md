@@ -1,6 +1,6 @@
 # Accessibilité de Spirit
 
-Dernière mise à jour : 2026-11-18
+Dernière mise à jour : 2026-12-24
 
 [English (United States)](../ACCESSIBILITY.md) · [简体中文（中国）](ACCESSIBILITY_zh-Hans-CN.md) · [繁體中文（台灣）](ACCESSIBILITY_zh-Hant-TW.md) · [日本語](ACCESSIBILITY_ja.md) · [한국어](ACCESSIBILITY_ko.md) · [Deutsch](ACCESSIBILITY_de.md) · [Español](ACCESSIBILITY_es.md) · [Português (Brasil)](ACCESSIBILITY_pt-BR.md) · [Русский](ACCESSIBILITY_ru.md)
 
@@ -17,6 +17,8 @@ La [PR n° 437 : fix(web): improve keyboard navigation and focus indicators](htt
 - Un seul point d’entrée principal au clavier avec Tab pour les listes composites concernées, tout en laissant les actions de la ligne active accessibles au clavier.
 - L’affichage des détails d’un élément lors du focus clavier dans l’implémentation partagée des infobulles, leur fermeture lors de la perte du focus ou avec Escape, et l’association des descriptions avec `aria-describedby`.
 - Des indicateurs de focus distincts du style de survol du pointeur, y compris pour les lignes de la barre latérale et les actions intégrées.
+
+Le champ de saisie conserve son nom accessible quand une suggestion apparaît. Tab place le focus sur le bouton d’acceptation. Dans le champ vide, la flèche droite (Espace sur mobile) insère la suggestion pour la modifier. Échap la masque.
 
 Le Workbench propose également un réglage de réduction des animations avec les options Système, Activé et Désactivé. Son [implémentation](../apps/web/src/lib/reduce-motion.ts) suit le réglage `prefers-reduced-motion` du système d’exploitation en mode Système et fournit un état de document partagé par les styles et comportements sensibles aux animations.
 

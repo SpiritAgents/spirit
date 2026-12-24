@@ -395,6 +395,7 @@ const REQUEST_WRAPPED_COMMANDS = [
   "deleteSkill",
   "submitGitChip",
   "rewindAndSubmitMessage",
+  "setComposerPredictionInterest",
   "forkSession",
   "reorderQueuedUserTurn",
   "sendQueuedUserTurnNow",

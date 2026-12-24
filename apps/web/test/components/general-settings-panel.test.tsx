@@ -40,20 +40,23 @@ afterEach(() => {
   setMockDesktopPlatform(undefined);
 });
 
-test("Web Host hides desktop-only settings", () => {
-  render(<GeneralSettingsPanel settings={BASE_SETTINGS} onSavePatch={vi.fn()} />);
-  expect(screen.queryByRole("switch")).toBeNull();
+test("Web Host exposes predictions by default and hides desktop-only switches", () => {
+  const onSavePatch = vi.fn();
+  render(<GeneralSettingsPanel settings={BASE_SETTINGS} onSavePatch={onSavePatch} />);
+  const prediction = screen.getByRole("switch");
+  expect(prediction).toBe(
+    screen.getByRole("switch", { name: i18n.t("settings.composerPredictions"), checked: true }),
+  );
+  fireEvent.click(prediction);
+  expect(onSavePatch).toHaveBeenCalledWith({ composerPredictions: false });
 });
 
 test("Linux exposes notifications without a tray switch", () => {
   setMockDesktopPlatform("linux");
   const onSavePatch = vi.fn();
   render(<GeneralSettingsPanel settings={BASE_SETTINGS} onSavePatch={onSavePatch} />);
-  const onlySwitch = screen.getByRole("switch");
-  expect(onlySwitch).toBe(
-    screen.getByRole("switch", { name: i18n.t("settings.systemNotifications") }),
-  );
-  fireEvent.click(onlySwitch);
+  expect(screen.queryByRole("switch", { name: i18n.t("settings.trayIcon.darwin") })).toBeNull();
+  fireEvent.click(screen.getByRole("switch", { name: i18n.t("settings.systemNotifications") }));
   expect(onSavePatch).toHaveBeenCalledWith({ systemNotifications: false });
 });
 

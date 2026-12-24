@@ -1,6 +1,6 @@
 # Spirit のアクセシビリティ
 
-最終更新：2026-11-18
+最終更新：2026-12-24
 
 [English (United States)](../ACCESSIBILITY.md) · [简体中文（中国）](ACCESSIBILITY_zh-Hans-CN.md) · [繁體中文（台灣）](ACCESSIBILITY_zh-Hant-TW.md) · [한국어](ACCESSIBILITY_ko.md) · [Deutsch](ACCESSIBILITY_de.md) · [Français](ACCESSIBILITY_fr.md) · [Español](ACCESSIBILITY_es.md) · [Português (Brasil)](ACCESSIBILITY_pt-BR.md) · [Русский](ACCESSIBILITY_ru.md)
 
@@ -17,6 +17,8 @@ Spirit が現在優先しているのは、Desktop とオプションの Web ホ
 - 対象となる複合リストでは主要な Tab 入口を 1 つに保ちながら、現在の行の操作にもキーボードで到達可能。
 - 共有 Tooltip 実装でキーボードフォーカスに応じて項目の詳細を表示し、フォーカス喪失または Escape で閉じ、`aria-describedby` で説明を関連付け。
 - サイドバーの行とインライン操作を含め、ポインターのホバースタイルとは区別されたフォーカスインジケーター。
+
+入力欄の予測が表示されても、入力欄のアクセシブルな名前は変わりません。Tab キーで承認ボタンにフォーカスを移せます。入力欄が空のとき、右矢印キー（モバイルではスペースキー）で候補を挿入して編集でき、Esc キーで候補を閉じられます。
 
 Workbench には、「システム」「オン」「オフ」を選べる視覚効果低減の設定もあります。[実装](../apps/web/src/lib/reduce-motion.ts) は「システム」モードで OS の `prefers-reduced-motion` 設定に従い、モーション対応のスタイルと動作が共有するドキュメント状態を提供します。
 

@@ -71,6 +71,7 @@ interface CachedConfigProjection {
   sourceUiLocale: DesktopConfigFile["uiLocale"];
   sourceTranslucency: DesktopConfigFile["translucency"];
   sourceSystemNotifications: DesktopConfigFile["systemNotifications"];
+  sourceComposerPredictions: DesktopConfigFile["composerPredictions"];
   sourceTrayIcon: DesktopConfigFile["trayIcon"];
   sourceOnboardingCompleted: DesktopConfigFile["onboardingCompleted"];
   sourceWorkspaceBinding: DesktopConfigFile["workspaceBinding"];
@@ -143,6 +144,7 @@ function isCachedConfigProjectionValid(
     cached.sourceUiLocale === config.uiLocale &&
     cached.sourceTranslucency === config.translucency &&
     cached.sourceSystemNotifications === config.systemNotifications &&
+    cached.sourceComposerPredictions === config.composerPredictions &&
     cached.sourceTrayIcon === config.trayIcon &&
     cached.sourceOnboardingCompleted === config.onboardingCompleted &&
     cached.sourceWorkspaceBinding === config.workspaceBinding
@@ -180,6 +182,7 @@ export function projectConfigSlices(
       sourceUiLocale: config.uiLocale,
       sourceTranslucency: config.translucency,
       sourceSystemNotifications: config.systemNotifications,
+      sourceComposerPredictions: config.composerPredictions,
       sourceTrayIcon: config.trayIcon,
       sourceOnboardingCompleted: config.onboardingCompleted,
       sourceWorkspaceBinding: config.workspaceBinding,
@@ -221,6 +224,7 @@ export function projectConfigSlices(
       ...(providerRevision !== undefined ? { providerRevision } : {}),
       translucency: parseTranslucencyPreference(config.translucency),
       systemNotifications: config.systemNotifications !== false,
+      composerPredictions: config.composerPredictions !== false,
       trayIcon: config.trayIcon !== false,
       onboardingCompleted: config.onboardingCompleted === true,
     };

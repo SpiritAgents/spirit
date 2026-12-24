@@ -1224,6 +1224,10 @@ fn handle_main_input_key(
             shell.move_cursor_visual_word_right();
         }
         KeyCode::Left => shell.move_cursor_visual_left(),
+        KeyCode::Right
+            if key.modifiers.is_empty()
+                && key.kind == KeyEventKind::Press
+                && shell.accept_composer_prediction() => {}
         KeyCode::Right => shell.move_cursor_visual_right(),
         KeyCode::Home => shell.move_cursor_home(),
         KeyCode::End => shell.move_cursor_end(),

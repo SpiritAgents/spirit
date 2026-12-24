@@ -166,6 +166,31 @@ describe("vercel-ai-gateway provider extension", () => {
       .join("");
     assert.equal(text, "Gateway OK.");
 
+    const predicted = [];
+    for await (const event of instance.chat!.streamTurn({
+      purpose: "composer-prediction",
+      model: { name: gpt!.name, profile: undefined },
+      knobs: { effort: "high" },
+      system: [],
+      messages: [{ role: "user", content: [{ type: "text", text: "Suggest a follow-up." }] }],
+      tools: [
+        {
+          name: "inspect",
+          description: "Inspect local files.",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+      signal: new AbortController().signal,
+    }))
+      predicted.push(event);
+    assert.ok(predicted.some((event) => event.type === "finish"));
+    // A Gateway-executed search could run before the client sees any tool event.
+    const predictionTools = chatBodies[1]?.tools as Array<{ name: string }>;
+    assert.deepEqual(
+      predictionTools.map((tool) => tool.name),
+      ["inspect"],
+    );
+
     const img = await instance.imageGeneration!.generate({
       model: "google/imagen-4",
       prompt: "logo",

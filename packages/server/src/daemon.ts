@@ -23,6 +23,7 @@ import {
   SESSION_SNAPSHOT,
   SESSION_SUBAGENT_EVENTS,
   SESSION_TITLE_UPDATED,
+  SESSION_COMPOSER_PREDICTION,
   SESSION_TURN_FINISHED,
   SESSION_USER_TURN_SUBMITTED,
   SESSION_WORKSPACE_CHANGED,
@@ -144,6 +145,12 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
         ...(turn.explicitWorkspaceFiles.length > 0
           ? { explicitWorkspaceFiles: turn.explicitWorkspaceFiles }
           : {}),
+      });
+    },
+    broadcastComposerPrediction: (sessionId, prediction) => {
+      registry.broadcastToSession(sessionId, SESSION_COMPOSER_PREDICTION, {
+        sessionId,
+        prediction,
       });
     },
     broadcastTurnFinished: (sessionId, stopReason, result, clientTurnId, options) => {

@@ -24,21 +24,31 @@ fn visual_line_cursor_stops(text: &str, max_width: Option<usize>) -> Vec<Vec<(us
     bidi::visual_line_cursor_stops(text, max_width)
 }
 
+#[derive(Clone, Default)]
+struct HistoryEntry {
+    text: String,
+    prediction_draft: bool,
+}
+
 pub(crate) struct InputState {
+    // A prediction is ordinary prose even when it starts with a command prefix.
+    // Preserve that distinction across edits and input history navigation.
+    pub(super) prediction_draft: bool,
     pub(crate) value: String,
     pub(crate) cursor: usize,
     pub(crate) shell_mode_active: bool,
     wrap_width: Option<usize>,
     preferred_col: Option<usize>,
-    history: VecDeque<String>,
+    history: VecDeque<HistoryEntry>,
     history_index: Option<usize>,
-    history_draft: Option<String>,
+    history_draft: Option<HistoryEntry>,
 }
 
 impl InputState {
     pub(crate) fn new() -> Self {
         Self {
             value: String::new(),
+            prediction_draft: false,
             cursor: 0,
             shell_mode_active: false,
             wrap_width: None,
@@ -62,6 +72,7 @@ impl InputState {
     }
 
     pub(crate) fn set_value(&mut self, value: String) {
+        self.prediction_draft = false;
         self.value = value;
         self.cursor = self.len_chars();
         self.preferred_col = None;
@@ -224,7 +235,10 @@ impl InputState {
         if self.history.len() >= MAX_INPUT_HISTORY_ENTRIES {
             self.history.pop_front();
         }
-        self.history.push_back(entry);
+        self.history.push_back(HistoryEntry {
+            text: entry,
+            prediction_draft: self.prediction_draft,
+        });
         self.cancel_history_navigation();
     }
 
@@ -237,7 +251,10 @@ impl InputState {
             Some(0) => {}
             Some(index) => self.history_index = Some(index - 1),
             None => {
-                self.history_draft = Some(self.value.clone());
+                self.history_draft = Some(HistoryEntry {
+                    text: self.value.clone(),
+                    prediction_draft: self.prediction_draft,
+                });
                 self.history_index = Some(self.history.len() - 1);
             }
         }
@@ -259,7 +276,7 @@ impl InputState {
 
         let draft = self.history_draft.take().unwrap_or_default();
         self.history_index = None;
-        self.set_value(draft);
+        self.restore_entry(draft);
         true
     }
 
@@ -277,8 +294,12 @@ impl InputState {
         let Some(index) = self.history_index else {
             return;
         };
-        let value = self.history[index].clone();
-        self.set_value(value);
+        self.restore_entry(self.history[index].clone());
+    }
+
+    fn restore_entry(&mut self, entry: HistoryEntry) {
+        self.set_value(entry.text);
+        self.prediction_draft = entry.prediction_draft;
     }
 }
 use super::*;
@@ -648,7 +669,8 @@ impl TuiShell {
             return;
         }
 
-        if is_subagents_command(trimmed_message) {
+        let slash_command = !self.input.prediction_draft && trimmed_message.starts_with('/');
+        if slash_command && is_subagents_command(trimmed_message) {
             self.scroll_history_to_bottom();
             self.messages.push(ThreadMessage {
                 role: MessageRole::User,
@@ -661,7 +683,7 @@ impl TuiShell {
             return;
         }
 
-        if !trimmed_message.starts_with('/') {
+        if !slash_command {
             self.flush_pending_provider_config_sync();
             let active = self.runtime.config().active_model.clone();
             if active.is_empty() {
@@ -706,7 +728,7 @@ impl TuiShell {
 
         let mut user_content = raw_message.clone();
         if !trimmed_message.is_empty()
-            && !trimmed_message.starts_with('/')
+            && !slash_command
             && !self.runtime.session().pending_image_paths().is_empty()
         {
             user_content.push_str(
@@ -717,9 +739,7 @@ impl TuiShell {
                 .as_ref(),
             );
         }
-        if !trimmed_message.starts_with('/')
-            && !self.runtime.session().pending_mcp_resources().is_empty()
-        {
+        if !slash_command && !self.runtime.session().pending_mcp_resources().is_empty() {
             let summary = self
                 .runtime
                 .session()
@@ -739,7 +759,7 @@ impl TuiShell {
 
         self.input.push_history_entry(raw_message.clone());
 
-        if trimmed_message.starts_with('/') {
+        if slash_command {
             self.handle_slash_command(trimmed_message);
         } else if self.submit_runtime_user_turn(raw_message, None).is_err() {
             self.refresh_suggestions();
@@ -835,7 +855,49 @@ impl TuiShell {
         true
     }
 
+    pub(super) fn can_show_composer_prediction(&self) -> bool {
+        self.input.value.is_empty()
+            && !self.input.shell_mode_active
+            && !self.runtime.is_busy()
+            && !self.runtime.is_reconnecting()
+            && !self.runtime.has_pending_tool_approval()
+            && self.runtime.session().pending_image_paths().is_empty()
+            && self.runtime.session().pending_mcp_resources().is_empty()
+            && !self.has_active_overlay()
+            && !self.is_bottom_form_active()
+            && !self.is_subagent_view_active()
+            && !self.is_marketplace_view_active()
+    }
+
+    pub(super) fn composer_prediction(&self) -> Option<(&str, &str)> {
+        let (turn_id, suggestion) = self.runtime.composer_prediction()?;
+        let session_id = self.runtime.session_id()?;
+        (self.can_show_composer_prediction()
+            && !self
+                .dismissed_predictions
+                .get(session_id)
+                .is_some_and(|id| id == turn_id))
+        .then_some((turn_id, suggestion))
+    }
+
+    pub fn accept_composer_prediction(&mut self) -> bool {
+        let Some((_, suggestion)) = self.composer_prediction() else {
+            return false;
+        };
+        self.set_input(suggestion.to_owned());
+        self.input.prediction_draft = true;
+        self.refresh_suggestions();
+        true
+    }
+
     pub fn handle_main_input_escape(&mut self) -> bool {
+        if let Some((turn_id, _)) = self.composer_prediction()
+            && let Some(session_id) = self.runtime.session_id()
+        {
+            self.dismissed_predictions
+                .insert(session_id.to_owned(), turn_id.to_owned());
+            return true;
+        }
         if self.dismiss_input_suggestions() {
             return true;
         }
@@ -865,7 +927,10 @@ impl TuiShell {
     }
 
     pub(super) fn current_slash_query(&self) -> Option<&str> {
-        if self.input.shell_mode_active || self.is_suggestions_dismissed() {
+        if self.input.shell_mode_active
+            || self.input.prediction_draft
+            || self.is_suggestions_dismissed()
+        {
             return None;
         }
         slash::current_query(&self.input.value)
@@ -874,7 +939,10 @@ impl TuiShell {
     pub(super) fn current_file_reference_query(
         &self,
     ) -> Option<file_reference::ActiveReferenceQuery> {
-        if self.input.shell_mode_active || self.is_suggestions_dismissed() {
+        if self.input.shell_mode_active
+            || self.input.prediction_draft
+            || self.is_suggestions_dismissed()
+        {
             return None;
         }
         file_reference::current_query(&self.input.value, self.input.cursor)
@@ -962,6 +1030,21 @@ mod tests {
                 let id = req["id"].as_u64().unwrap();
                 let method = req["method"].as_str().unwrap_or("");
                 let result = match method {
+                    "test.notify" => {
+                        let event = json!({
+                            "jsonrpc":"2.0",
+                            "method":"session.composerPrediction",
+                            "params":req["params"],
+                        });
+                        write_server_frame(
+                            &mut socket,
+                            SERVER_OPCODE_TEXT,
+                            event.to_string().as_bytes(),
+                            true,
+                        )
+                        .unwrap();
+                        json!({})
+                    }
                     "workspace.fileReferenceSuggestions" => json!({
                         "suggestions": ["src/main.rs"],
                         "indexReady": true
@@ -977,6 +1060,57 @@ mod tests {
             TuiShell::test_over_client(client, "sess-input-test"),
             server,
         )
+    }
+
+    fn notify_prediction(shell: &mut TuiShell, session: &str, turn: &str, suggestion: &str) {
+        shell
+            .runtime
+            .call_host_rpc(
+                "test.notify",
+                json!({
+                    "sessionId":session,
+                    "prediction":{"sourceTurnId":turn, "suggestion":suggestion}
+                }),
+            )
+            .unwrap();
+        shell.poll_runtime();
+    }
+
+    #[test]
+    fn composer_prediction_reappears_when_cleared_until_escape_and_never_executes_a_command() {
+        let (mut shell, server) = spawn_idle_shell();
+        notify_prediction(&mut shell, "other", "a", "/quit");
+        assert!(!shell.accept_composer_prediction());
+        notify_prediction(&mut shell, "sess-input-test", "a", "/quit");
+        assert!(shell.view_model().input.is_empty());
+        shell.submit_input();
+        assert!(!shell.should_quit());
+        assert!(shell.messages.is_empty());
+        shell.insert_char_at_cursor('x');
+        assert!(!shell.accept_composer_prediction());
+        shell.backspace_at_cursor();
+        shell.refresh_suggestions();
+        assert!(shell.accept_composer_prediction());
+        assert_eq!(shell.input.value, "/quit");
+        assert!(!shell.is_input_suggestion_active());
+        assert!(shell.view_model().composer_prediction_hint.is_none());
+        shell.submit_input();
+        // There is no model configured, so submitting the draft leaves it editable.
+        assert!(!shell.should_quit());
+        assert_eq!(shell.input.value, "/quit");
+        shell.delete_to_line_start();
+        shell.refresh_suggestions();
+        assert!(shell.accept_composer_prediction());
+        shell.set_input(String::new());
+        assert!(shell.handle_main_input_escape());
+        notify_prediction(&mut shell, "sess-input-test", "a", "/quit");
+        assert!(!shell.accept_composer_prediction());
+        assert!(!shell.handle_main_input_escape());
+        notify_prediction(&mut shell, "sess-input-test", "b", "Check the tests.");
+        assert!(shell.accept_composer_prediction());
+        assert_eq!(shell.input.value, "Check the tests.");
+        drop(shell);
+        server.join().unwrap();
     }
 
     #[test]
@@ -1034,8 +1168,14 @@ mod tests {
             input.push_history_entry(format!("entry-{i}"));
         }
         assert_eq!(input.history.len(), super::MAX_INPUT_HISTORY_ENTRIES);
-        assert_eq!(input.history.front().map(String::as_str), Some("entry-25"));
-        assert_eq!(input.history.back().map(String::as_str), Some("entry-524"));
+        assert_eq!(
+            input.history.front().map(|entry| entry.text.as_str()),
+            Some("entry-25")
+        );
+        assert_eq!(
+            input.history.back().map(|entry| entry.text.as_str()),
+            Some("entry-524")
+        );
 
         assert!(input.recall_previous_history());
         assert_eq!(input.value, "entry-524");

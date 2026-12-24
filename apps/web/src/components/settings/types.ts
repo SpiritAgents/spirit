@@ -43,6 +43,7 @@ export type SettingsFormState = {
   secondaryLanguageModel?: ModelRef;
   uiLocale: string;
   translucency: TranslucencyPreference;
+  composerPredictions?: boolean;
   systemNotifications: boolean;
   trayIcon: boolean;
   onboardingCompleted: boolean;

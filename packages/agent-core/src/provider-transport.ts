@@ -491,7 +491,7 @@ export async function compactHistoryWithProviderChat(
   };
 }
 
-function stateMessagesToNeutral(state: ToolAgentState): {
+export function stateMessagesToNeutral(state: ToolAgentState): {
   system: string[];
   messages: LlmMessage[];
 } {
