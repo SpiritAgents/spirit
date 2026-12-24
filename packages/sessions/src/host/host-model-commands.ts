@@ -332,6 +332,9 @@ export async function updateConfigCommand(
     if (request.systemNotifications !== undefined) {
       state.config.systemNotifications = request.systemNotifications !== false;
     }
+    if (request.composerPredictions !== undefined) {
+      state.config.composerPredictions = request.composerPredictions !== false;
+    }
     if (request.trayIcon !== undefined) {
       state.config.trayIcon = request.trayIcon !== false;
     }

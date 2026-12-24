@@ -423,7 +423,15 @@ export class SessionTurnScheduler {
 
     const compactionResult = runtime.takeCompletedManualHistoryCompactionResult();
     if (compactionResult && this.turnActive) {
-      await this.finishTurn(this.generation, "completed");
+      if (compactionResult.kind === "failed") {
+        await this.finishTurn(this.generation, "failed", {
+          kind: "failed",
+          error: compactionResult.error,
+          toolExecutions: [],
+        });
+      } else {
+        await this.finishTurn(this.generation, "completed");
+      }
       return;
     }
 

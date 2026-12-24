@@ -21,6 +21,64 @@ const conversation = (snapshot: any): Array<[string, string]> =>
 const stored = (sessionId: string): Promise<any> =>
   host!.client.call("session.loadStored", { sessionId });
 
+test("a disabled composer preference gates daemon sampling across runtime refresh", async () => {
+  host = await startDaemonHost({
+    model: (_request, index) => ({
+      text: index === 0 ? "Ready." : JSON.stringify({ suggestion: "Run the checks." }),
+    }),
+  });
+  const sessionId = activeId(host.snapshot);
+  const activeModel = { providerId: "fixture", name: "fixture-model" };
+  const disabled = await host.service.updateConfig({ activeModel, composerPredictions: false });
+  assert.equal(disabled.config.composerPredictions, false);
+  await host.turn("Prepare the change");
+  await host.service.setComposerPredictionInterest({ sessionId, active: true });
+  await host.tick();
+  assert.equal((await host.service.poll()).conversation.composerPrediction, undefined);
+  assert.equal(host.modelRequests.length, 1);
+  const enabled = await host.service.updateConfig({ activeModel, composerPredictions: true });
+  assert.equal(enabled.config.composerPredictions, true);
+  await vi.waitFor(
+    async () => {
+      assert.equal(
+        (await host!.service.poll()).conversation.composerPrediction?.suggestion,
+        "Run the checks.",
+      );
+    },
+    { timeout: 5000 },
+  );
+  assert.equal(host.modelRequests.length, 2);
+});
+
+test("multiple composer consumers share a prediction outside the stored transcript", async () => {
+  host = await startDaemonHost({
+    model: (_request, index) => ({
+      text: index === 1 ? JSON.stringify({ suggestion: "Verify the change." }) : "Done.",
+    }),
+  });
+  const sessionId = activeId(host.snapshot);
+  await host.turn("Prepare the change");
+  for (const consumerId of ["one", "two"]) {
+    await host.service.setComposerPredictionInterest({ sessionId, active: true, consumerId });
+  }
+  await vi.waitFor(
+    async () => {
+      const { conversation } = await host!.service.poll();
+      assert.equal(conversation.composerPrediction?.suggestion, "Verify the change.");
+      assert.equal(conversation.messages.length, 2);
+    },
+    { timeout: 5000 },
+  );
+  assert.equal(host.modelRequests.length, 2);
+  assert.equal((await stored(sessionId)).desktopMessageTimeline.length, 1);
+  for (const consumerId of ["one", "two"]) {
+    await host.service.setComposerPredictionInterest({ sessionId, active: false, consumerId });
+  }
+  await host.turn("Next change");
+  assert.equal((await host.service.poll()).conversation.composerPrediction, undefined);
+  assert.equal(host.modelRequests.length, 3);
+});
+
 test("a persist tick sends nothing for an unchanged timeline and only the turn that changed", async () => {
   host = await startDaemonHost();
   const sessionId = activeId(host.snapshot);

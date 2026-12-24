@@ -417,6 +417,17 @@ export class SessionsController {
     return snapshot;
   }
 
+  async setComposerPredictionInterest(
+    request: import("@spiritagent/api/types").ComposerPredictionInterest,
+  ): Promise<void> {
+    const bundle = this.ctx.sessionRegistry.get(request.sessionId);
+    if (!bundle) return;
+    const consumerId = request.consumerId ?? "default";
+    if (request.active) bundle.predictionConsumers.add(consumerId);
+    else bundle.predictionConsumers.delete(consumerId);
+    await bundle.runtime?.setComposerPredictionInterest(bundle.predictionConsumers.size > 0);
+  }
+
   async forkSession(request: ForkSessionRequest): Promise<DesktopSnapshot> {
     return forkSessionCommand(this.forkSessionContext(), request);
   }

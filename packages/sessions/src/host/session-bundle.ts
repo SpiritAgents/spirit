@@ -120,6 +120,8 @@ export interface SessionBundle {
   /** Provider builtin preview callIds applied in a prior drain (for deferring terminal previews). */
   responsesBuiltInPreviewSeenCallIds: Set<string>;
   runtime?: RemoteDesktopRuntime;
+  /** Composer subscriptions span runtime replacements for the same session. */
+  readonly predictionConsumers: Set<string>;
   /** Fingerprint of host config used when `runtime` was last built for this bundle. */
   runtimeActivationSignature?: string;
   toolExecutor?: DesktopToolExecutor;
@@ -222,6 +224,7 @@ export function createEmptySessionBundle(
     deferredRuntimeHostEvents: [],
     responsesBuiltInPreviewSeenCallIds: new Set(),
     queuedUserTurns: [],
+    predictionConsumers: new Set(),
     conversationRevision: 0,
     subagentDesktopMessagesBySessionId: new Map(),
     subagentConversationProjections: new Map(),
@@ -300,6 +303,7 @@ export function sessionBundleFromRestored(
     deferredRuntimeHostEvents: [],
     responsesBuiltInPreviewSeenCallIds: new Set(),
     queuedUserTurns: restored.queuedUserTurns ? [...restored.queuedUserTurns] : [],
+    predictionConsumers: new Set(),
     conversationRevision: 0,
     ...(restored.pinnedAtUnixMs ? { pinnedAtUnixMs: restored.pinnedAtUnixMs } : {}),
     ...(restored.contextUsage ? { contextUsage: { ...restored.contextUsage } } : {}),

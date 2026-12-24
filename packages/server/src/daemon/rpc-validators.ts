@@ -1466,6 +1466,11 @@ export function parseUpdateConfigRequest(raw: unknown, field = "request"): Updat
     "systemNotifications",
     `${field}.systemNotifications`,
   );
+  const composerPredictions = optionalBooleanField(
+    obj,
+    "composerPredictions",
+    `${field}.composerPredictions`,
+  );
   const trayIcon = optionalBooleanField(obj, "trayIcon", `${field}.trayIcon`);
   const onboardingCompleted = optionalBooleanField(
     obj,
@@ -1498,6 +1503,7 @@ export function parseUpdateConfigRequest(raw: unknown, field = "request"): Updat
     ...(uiLocale !== undefined ? { uiLocale } : {}),
     ...(translucency !== undefined ? { translucency } : {}),
     ...(systemNotifications !== undefined ? { systemNotifications } : {}),
+    ...(composerPredictions !== undefined ? { composerPredictions } : {}),
     ...(trayIcon !== undefined ? { trayIcon } : {}),
     ...(onboardingCompleted !== undefined ? { onboardingCompleted } : {}),
     ...(webHost !== undefined ? { webHost } : {}),

@@ -30,6 +30,7 @@ import type {
   ReplyPendingApprovalRequest,
   ReplyPendingQuestionsRequest,
   ReplyWorkspaceCapabilityTrustRequest,
+  ComposerPredictionInterest,
   ForkSessionRequest,
   InvokeExtensionActionRequest,
   SaveHookEntryRequest,
@@ -203,6 +204,7 @@ export type CommandPayloads = {
   statHostTextFile: { absolutePath: string };
   classifyLocalFileComposerRoute: { absolutePath: string };
   rewindAndSubmitMessage: { request: RewindAndSubmitMessageRequest };
+  setComposerPredictionInterest: { request: ComposerPredictionInterest };
   forkSession: { request: ForkSessionRequest };
   reorderQueuedUserTurn: { request: QueuedUserTurnRequest };
   sendQueuedUserTurnNow: { request: QueuedUserTurnRequest };

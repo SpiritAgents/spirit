@@ -44,6 +44,7 @@ import type {
   ForgetWorkspaceRequest,
   QueuedUserTurnRequest,
   RewindAndSubmitMessageRequest,
+  ComposerPredictionInterest,
   ForkSessionRequest,
   SubmitUserTurnRequest,
   AbortConversationRequest,
@@ -184,6 +185,7 @@ export interface HostApi {
   moveToBackground(toolCallId: string): Promise<DesktopSnapshot>;
   continueAssistantCompletion(messageId: number): Promise<DesktopSnapshot>;
   rewindAndSubmitMessage(request: RewindAndSubmitMessageRequest): Promise<DesktopSnapshot>;
+  setComposerPredictionInterest(request: ComposerPredictionInterest): Promise<void>;
   forkSession(request: ForkSessionRequest): Promise<DesktopSnapshot>;
   reorderQueuedUserTurn(request: QueuedUserTurnRequest): Promise<DesktopSnapshot>;
   sendQueuedUserTurnNow(request: QueuedUserTurnRequest): Promise<DesktopSnapshot>;

@@ -28,6 +28,7 @@ import {
   SESSION_MCP_APP_READ_RESOURCE,
   SESSION_MCP_APP_UPDATE_MODEL_CONTEXT,
   SESSION_MOVE_TO_BACKGROUND,
+  SESSION_SET_COMPOSER_PREDICTION_INTEREST,
   SESSION_POLL,
   SESSION_PUSH_DESKTOP_TIMELINE,
   SESSION_RELOAD_METADATA,
@@ -75,6 +76,7 @@ export const SESSION_METHODS = new Set([
   SESSION_SET_APPROVAL_LEVEL,
   SESSION_CONTINUE_COMPLETION,
   SESSION_COMPACT_HISTORY,
+  SESSION_SET_COMPOSER_PREDICTION_INTEREST,
   SESSION_POLL,
   SESSION_REPLY_PENDING_APPROVAL,
   SESSION_REPLY_PENDING_QUESTIONS,
@@ -441,6 +443,13 @@ export function createSessionRpcHandler(deps: SessionRpcDeps) {
       case SESSION_COMPACT_HISTORY:
         await sessionManager.compactHistory(readSessionId(params));
         return { accepted: true };
+      case SESSION_SET_COMPOSER_PREDICTION_INTEREST: {
+        const sessionId = readSessionId(params);
+        registry.requireAttachedToSession(clientState, sessionId);
+        if (typeof params["active"] !== "boolean") throw new Error("Expected boolean active");
+        sessionManager.setComposerPredictionInterest(sessionId, clientId, params["active"]);
+        return { ok: true };
+      }
       case SESSION_POLL:
         return { snapshot: sessionManager.snapshot(readSessionId(params)) };
       case SESSION_REPLY_TRUST: {

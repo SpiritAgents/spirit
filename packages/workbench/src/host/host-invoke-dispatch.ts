@@ -197,6 +197,9 @@ export interface HostCommandDelegate {
   rewindAndSubmitMessage(
     request: CommandPayloads["rewindAndSubmitMessage"]["request"],
   ): Promise<unknown>;
+  setComposerPredictionInterest(
+    request: CommandPayloads["setComposerPredictionInterest"]["request"],
+  ): Promise<unknown>;
   forkSession(request: CommandPayloads["forkSession"]["request"]): Promise<unknown>;
   reorderQueuedUserTurn(
     request: CommandPayloads["reorderQueuedUserTurn"]["request"],
@@ -355,6 +358,8 @@ const hostCommandDispatch = {
   classifyLocalFileComposerRoute: (host, payload) =>
     host.classifyLocalFileComposerRoute(payload.absolutePath),
   rewindAndSubmitMessage: (host, payload) => host.rewindAndSubmitMessage(payload.request),
+  setComposerPredictionInterest: (host, payload) =>
+    host.setComposerPredictionInterest(payload.request),
   forkSession: (host, payload) => host.forkSession(payload.request),
   reorderQueuedUserTurn: (host, payload) => host.reorderQueuedUserTurn(payload.request),
   sendQueuedUserTurnNow: (host, payload) => host.sendQueuedUserTurnNow(payload.request),

@@ -12,6 +12,7 @@ import {
   requireFiniteNumber,
   requireNullableString,
   requireObject,
+  requireBoolean,
   requireString,
 } from "../payload-decoders.js";
 import type { StaticApiRoute } from "./router.js";
@@ -98,6 +99,22 @@ export const conversationRoutes: readonly StaticApiRoute[] = [
           ...chipNavigateMeta,
         },
       });
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/composer-prediction-interest",
+    handler: async ({ body, runHostCommand }) => {
+      const obj = requireObject(body);
+      const consumerId = optionalString(obj, "consumerId", { trim: true });
+      await runHostCommand("setComposerPredictionInterest", {
+        request: {
+          sessionId: requireString(obj, "sessionId", { nonEmpty: true }),
+          active: requireBoolean(obj, "active"),
+          ...(consumerId ? { consumerId } : {}),
+        },
+      });
+      return { ok: true };
     },
   },
   {

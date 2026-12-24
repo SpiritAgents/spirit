@@ -210,6 +210,7 @@ export function buildPaneSessionsSnapshot(
       cached.baseGit === baseGit &&
       cached.pendingApproval === pendingApproval &&
       cached.pendingQuestions === pendingQuestions &&
+      cached.slice.conversation.composerPrediction === bundleRuntime?.composerPrediction &&
       cached.cachedTodoSnapshot === bundle.cachedTodoSnapshot &&
       cached.archiveSubagentSessions === bundle.archiveSubagentSessions &&
       cached.rewindWarnings === bundle.rewindWarnings &&

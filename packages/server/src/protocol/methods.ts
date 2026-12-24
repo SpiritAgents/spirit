@@ -50,6 +50,8 @@ export const SESSION_CONTINUE_COMPLETION = "session.continueAssistantCompletion"
 /** RPC: run manual history compaction. */
 export const SESSION_COMPACT_HISTORY = "session.compactHistory";
 /** RPC: pull the current session projection (watchdog / headless). */
+export const SESSION_SET_COMPOSER_PREDICTION_INTEREST = "session.setComposerPredictionInterest";
+export const SESSION_COMPOSER_PREDICTION = "session.composerPrediction";
 export const SESSION_POLL = "session.poll";
 /** RPC: answer a workspace capability trust prompt (first reply wins). */
 export const SESSION_REPLY_TRUST = "session.replyWorkspaceCapabilityTrust";

@@ -107,6 +107,7 @@ export interface UpdateConfigRequest {
   translucency?: TranslucencyPreference;
   /** When off, do not send desktop system notifications (including Windows taskbar attention). Defaults to true. */
   systemNotifications?: boolean;
+  composerPredictions?: boolean;
   /** When off, do not show the menu bar / tray status icon. Defaults to true. */
   trayIcon?: boolean;
   /** Whether first-launch onboarding (OOBE) has completed; absent means no change to the saved value. */
@@ -1552,6 +1553,7 @@ export interface DesktopConfigSnapshot {
   translucency?: TranslucencyPreference;
   /** Whether to send system notifications; treated as true when the field is absent. */
   systemNotifications?: boolean;
+  composerPredictions?: boolean;
   /** Whether to show the menu bar / tray status icon; treated as true when the field is absent. */
   trayIcon?: boolean;
   /** Whether first-launch onboarding (OOBE) has completed; treated as false when the field is absent. */
@@ -1743,7 +1745,18 @@ export interface ConversationContextUsageSnapshot {
   percent: number;
 }
 
+export interface ComposerPredictionInterest {
+  sessionId: string;
+  active: boolean;
+  consumerId?: string;
+}
+export interface ComposerPrediction {
+  sourceTurnId: string;
+  suggestion: string;
+}
+
 export interface ConversationSnapshot {
+  composerPrediction?: ComposerPrediction;
   /** Monotonic per session bundle; bumps on rewind restore so stale poll snapshots are ignored. */
   revision: number;
   messages: ConversationMessageSnapshot[];

@@ -133,6 +133,7 @@ const DESKTOP_INVOKE_COMMAND_MODES: Record<HostCommandName, "standard" | "window
   statHostTextFile: "standard",
   classifyLocalFileComposerRoute: "standard",
   rewindAndSubmitMessage: "standard",
+  setComposerPredictionInterest: "standard",
   forkSession: "standard",
   reorderQueuedUserTurn: "standard",
   sendQueuedUserTurnNow: "standard",

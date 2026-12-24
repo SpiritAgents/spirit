@@ -86,6 +86,7 @@ export interface DesktopConfigFile {
   uiLocale?: string;
   translucency?: TranslucencyPreference;
   systemNotifications?: boolean;
+  composerPredictions?: boolean;
   /** Whether to show the menu bar / tray status icon; defaults to true. */
   trayIcon?: boolean;
   /** Whether first-run onboarding (OOBE) has completed; treated as incomplete by default. */
@@ -227,6 +228,7 @@ function defaultConfig(): DesktopConfigFile {
     recentWorkspaces: [],
     translucency: DEFAULT_TRANSLUCENCY,
     systemNotifications: true,
+    composerPredictions: true,
     trayIcon: true,
     onboardingCompleted: false,
     webHost: defaultWebHostConfig(),
@@ -348,6 +350,7 @@ function normalizeConfig(raw: Partial<DesktopConfigFile>): DesktopConfigFile {
       : {}),
     translucency: parseTranslucencyPreference(raw.translucency),
     systemNotifications: raw.systemNotifications !== false,
+    composerPredictions: raw.composerPredictions !== false,
     trayIcon: raw.trayIcon !== false,
     onboardingCompleted: raw.onboardingCompleted === true,
     webHost: normalizeWebHostConfig(raw.webHost),
