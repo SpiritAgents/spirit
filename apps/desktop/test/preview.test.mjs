@@ -19,7 +19,7 @@ import {
 import {
   matchesCommand,
   previewIdentity,
-  runPreview,
+  previewStatus,
   seedPreview,
   stop,
 } from "../scripts/preview.mjs";
@@ -198,7 +198,7 @@ test("local readiness follows renderer bootstrap and stop leaves the shared daem
     status: 0,
     stdout: args[2] === "41" ? command : "helper --type=renderer",
   }));
-  assert.equal((await runPreview("status", profile)).status, "ready");
+  assert.equal((await previewStatus(profile)).status, "ready");
   await stop(profile);
   assert.deepEqual(stopped, [41]);
 });

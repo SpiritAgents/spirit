@@ -177,7 +177,7 @@ async function ownsDaemon(profile, { pid, instanceId, host, port }) {
   }
 }
 
-async function status(profile, polling = false) {
+export async function previewStatus(profile, polling = false) {
   const desktop = readJson(path.join(profile.root, "desktop.json"));
   const running = desktop && matchesCommand(commandFor(desktop.pid), profile, "desktop");
   const renderer = running && commandFor(desktop.rendererPid).includes("--type=renderer");
@@ -276,7 +276,7 @@ async function start(profile) {
   ]);
   return waitFor(
     async () => {
-      const state = await status(profile, true);
+      const state = await previewStatus(profile, true);
       return state?.status === "ready" && state;
     },
     `Preview is still starting. Check for a Keychain prompt and run pnpm run preview:desktop:status. Logs: ${profile.root}/desktop.log`,
@@ -286,7 +286,7 @@ async function start(profile) {
 
 export async function runPreview(action, profile) {
   if (process.platform !== "darwin") throw new Error("Desktop preview requires macOS");
-  if (action === "status") return status(profile);
+  if (action === "status") return previewStatus(profile);
   mkdirSync(profile.root, { recursive: true, mode: 0o700 });
   return withFileWriteLock(
     path.join(profile.root, "preview.lock"),
@@ -294,7 +294,7 @@ export async function runPreview(action, profile) {
       if (action === "start") return start(profile);
       if (action === "stop") await stop(profile);
       else throw new Error(`Unknown preview action: ${action}`);
-      return status(profile);
+      return previewStatus(profile);
     },
     { staleMs: 120000, timeoutMs: 1000 },
   );
