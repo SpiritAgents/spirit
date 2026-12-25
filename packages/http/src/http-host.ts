@@ -3,6 +3,8 @@ import { readFile, stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { isIP, type AddressInfo } from "node:net";
 import path from "node:path";
+import type { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 
 import type { HostCommandName } from "@spiritagent/api/commands";
 import i18nHost from "@spiritagent/i18n/host";
@@ -99,6 +101,10 @@ export interface DesktopHttpStaticOptions {
 export interface DesktopHttpHostOptions {
   host: string;
   port: number;
+  openGeneratedMedia?: (
+    kind: "image" | "video",
+    basename: string,
+  ) => Promise<{ mimeType: string; size: number; stream: Readable } | undefined>;
   invokeHostCommand: DesktopHostCommandInvoker;
   onHostCommandResult?: DesktopHostCommandResultHandler;
   subscribeHostUpdates?: DesktopHostUpdateSubscriber;
@@ -336,6 +342,7 @@ export function createDesktopHttpHost(options: DesktopHttpHostOptions): DesktopH
       activeRequestHandler?.dispose();
       const requestHandler = createDesktopHttpRequestHandler({
         host: options.host,
+        openGeneratedMedia: options.openGeneratedMedia,
         invokeHostCommand: options.invokeHostCommand,
         onHostCommandResult: options.onHostCommandResult,
         subscribeHostUpdates: options.subscribeHostUpdates,
@@ -458,6 +465,7 @@ export function createDesktopHttpHost(options: DesktopHttpHostOptions): DesktopH
 
 export function createDesktopHttpRequestHandler({
   host,
+  openGeneratedMedia,
   invokeHostCommand,
   onHostCommandResult,
   subscribeHostUpdates,
@@ -472,6 +480,7 @@ export function createDesktopHttpRequestHandler({
 }: {
   /** The host the service listens on; used for Host header validation (DNS rebinding protection). */
   host: string;
+  openGeneratedMedia?: DesktopHttpHostOptions["openGeneratedMedia"];
   invokeHostCommand: DesktopHostCommandInvoker;
   onHostCommandResult?: DesktopHostCommandResultHandler;
   subscribeHostUpdates?: DesktopHostUpdateSubscriber;
@@ -577,6 +586,7 @@ export function createDesktopHttpRequestHandler({
         await handleApiRequest({
           request,
           response,
+          openGeneratedMedia,
           pathname,
           searchParams,
           runHostCommand,
@@ -643,6 +653,7 @@ export function resolveDesktopWebHostFromEnv(): { host: string; port: number } {
 async function handleApiRequest({
   request,
   response,
+  openGeneratedMedia,
   pathname,
   searchParams,
   runHostCommand,
@@ -657,6 +668,7 @@ async function handleApiRequest({
 }: {
   request: IncomingMessage;
   response: ServerResponse;
+  openGeneratedMedia?: DesktopHttpHostOptions["openGeneratedMedia"];
   pathname: string;
   searchParams: URLSearchParams;
   runHostCommand: RunHostCommand;
@@ -684,12 +696,35 @@ async function handleApiRequest({
   const device = access.device;
   const method = request.method?.toUpperCase() ?? "GET";
 
-  if (pathname === "/api/events") {
+  if (pathname === "/api/events" || pathname === "/api/generated-media") {
     if (method !== "GET") {
       response.setHeader("Allow", "GET");
       await writeJson(request, response, 405, {
         error: `Method not allowed: ${method} ${pathname}`,
       });
+      return;
+    }
+    if (pathname === "/api/generated-media") {
+      const kind = searchParams.get("kind");
+      const basename = searchParams.get("basename");
+      const media =
+        (kind === "image" || kind === "video") && basename
+          ? await openGeneratedMedia?.(kind, basename)
+          : undefined;
+      if (!media) {
+        await writeJson(request, response, 404, { error: "Generated media unavailable." });
+        return;
+      }
+      response.setHeader("Cache-Control", "private, no-store");
+      response.setHeader("Content-Type", media.mimeType);
+      response.setHeader("Content-Length", media.size);
+      response.setHeader("X-Content-Type-Options", "nosniff");
+      try {
+        await pipeline(media.stream, response);
+      } catch {
+        // The response may already be streaming when the client disconnects.
+        response.destroy();
+      }
       return;
     }
     await handleEventsStreamRequest({

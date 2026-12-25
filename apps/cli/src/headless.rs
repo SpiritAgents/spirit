@@ -140,7 +140,7 @@ impl HeadlessSignalGuard {
     }
 }
 
-/// Run a single non-interactive turn. stdout receives only the final assistant text.
+/// Print the final assistant text or one host path per generated file for a direct turn.
 pub fn run_headless_prompt(
     prompt: &str,
     options: &GlobalCliOptions,
@@ -158,8 +158,8 @@ pub fn run_headless_prompt(
     let result = run_headless_session(&mut runtime, trimmed, options, signal_guard.flag());
     // Also drops the session when the run failed before it submitted a turn.
     runtime.close_session();
-    let final_assistant = result?;
-    println!("{final_assistant}");
+    let output = result?;
+    println!("{output}");
     Ok(())
 }
 
@@ -188,6 +188,7 @@ fn run_daemon_headless_turn(
     let mut final_assistant = String::new();
     let mut has_pending_assistant = false;
     let mut runtime_error_hint: Option<String> = None;
+    let mut direct_result = None;
 
     loop {
         if interrupted.load(Ordering::Relaxed) {
@@ -229,6 +230,7 @@ fn run_daemon_headless_turn(
                     pending_assistant.clear();
                     has_pending_assistant = false;
                 }
+                RuntimeEvent::DirectModelTurnFinished(result) => direct_result = Some(result),
                 RuntimeEvent::OpenAskQuestions { .. } => {
                     return Err(anyhow!("{}", t!("cli.headless.blocked_questions")));
                 }
@@ -279,6 +281,13 @@ fn run_daemon_headless_turn(
         final_assistant = pending_assistant;
     }
     if final_assistant.trim().is_empty() {
+        if let Some(result) = direct_result {
+            let paths = result
+                .map_err(|err| anyhow!("{}", t!("cli.headless.runtime_failed", err = err)))?;
+            if !paths.is_empty() {
+                return Ok(paths.join("\n"));
+            }
+        }
         if let Some(hint) = runtime_error_hint {
             return Err(anyhow!("{}", t!("cli.headless.runtime_failed", err = hint)));
         }
@@ -429,41 +438,26 @@ mod tests {
         server.join().unwrap();
     }
 
-    #[test]
-    fn completed_turn_returns_final_assistant_text() {
+    fn completed_turn(events: Vec<Value>) -> anyhow::Result<String> {
         rust_i18n::set_locale("en-US");
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let server = thread::spawn(move || {
             let (mut socket, _) = listener.accept().unwrap();
             accept_ws_handshake(&mut socket).unwrap();
-            for frame in [
+            let notifications = events.into_iter().map(|event| {
                 json!({
                     "jsonrpc": "2.0",
                     "method": "runtime.event",
-                    "params": { "sessionId": "sess-1", "event": { "kind": "begin-assistant-response" } }
-                }),
-                json!({
-                    "jsonrpc": "2.0",
-                    "method": "runtime.event",
-                    "params": { "sessionId": "sess-1", "event": { "kind": "assistant-chunk", "text": "Hello " } }
-                }),
-                json!({
-                    "jsonrpc": "2.0",
-                    "method": "runtime.event",
-                    "params": { "sessionId": "sess-1", "event": { "kind": "assistant-chunk", "text": "world" } }
-                }),
-                json!({
-                    "jsonrpc": "2.0",
-                    "method": "runtime.event",
-                    "params": { "sessionId": "sess-1", "event": { "kind": "assistant-response-completed" } }
-                }),
-                json!({
-                    "jsonrpc": "2.0",
-                    "method": "session.snapshot",
-                    "params": { "sessionId": "sess-1", "snapshot": busy_snapshot(false) }
-                }),
-            ] {
+                    "params": { "sessionId": "sess-1", "event": event }
+                })
+            });
+            let idle = json!({
+                "jsonrpc": "2.0",
+                "method": "session.snapshot",
+                "params": { "sessionId": "sess-1", "snapshot": busy_snapshot(false) }
+            });
+            for frame in notifications.chain([idle]) {
                 let text = frame.to_string();
                 write_server_frame(&mut socket, SERVER_OPCODE_TEXT, text.as_bytes(), true).unwrap();
             }
@@ -479,10 +473,107 @@ mod tests {
             &mut runtime,
             Instant::now() + Duration::from_secs(5),
             &interrupted,
-        )
-        .expect("completed turn should succeed");
-        assert_eq!(output, "Hello world");
+        );
         drop(runtime);
         server.join().unwrap();
+        output
+    }
+
+    fn media_result(kind: &str, direct: bool) -> Value {
+        let mut request = json!({
+            "kind": "lazyToolGateway",
+            "name": "tool_call",
+            "argumentsJson": r#"{"provider":"mcp","server":"studio","tool":"render","arguments":{"directModelTurn":true}}"#,
+            "mcpToolCard": {
+                "artifact": kind,
+                "headlines": { "en-US": { "default": "Render" } }
+            }
+        });
+        if direct {
+            request["directModelTurn"] = json!(true);
+        }
+        json!({
+            "kind": "tool-execution-finished",
+            "execution": {
+                "toolCallId": "call",
+                "toolName": "tool_call",
+                "request": request,
+                "output": "path: /untrusted",
+                "failed": false,
+                "artifacts": [
+                    { "kind": kind, "path": "/first file" },
+                    { "kind": kind, "path": "/second" }
+                ]
+            }
+        })
+    }
+
+    #[test]
+    fn completed_turn_returns_final_assistant_text() {
+        let output = completed_turn(vec![
+            json!({ "kind": "begin-assistant-response" }),
+            media_result("image", true),
+            json!({ "kind": "assistant-chunk", "text": "Hello " }),
+            json!({ "kind": "assistant-chunk", "text": "world" }),
+            json!({ "kind": "assistant-response-completed" }),
+        ])
+        .unwrap();
+        assert_eq!(output, "Hello world");
+    }
+
+    #[test]
+    fn direct_generation_prints_each_host_artifact_path() {
+        for kind in ["image", "video"] {
+            let output = completed_turn(vec![
+                media_result(kind, true),
+                json!({ "kind": "assistant-response-completed" }),
+            ])
+            .unwrap();
+            assert_eq!(output, "/first file\n/second");
+        }
+    }
+
+    #[test]
+    fn direct_generation_failure_reports_the_tool_error_even_with_partial_artifacts() {
+        let mut event = media_result("video", true);
+        event["execution"]["failed"] = json!(true);
+        event["execution"]["output"] = json!("Rendering failed");
+        let error = completed_turn(vec![
+            event,
+            json!({ "kind": "assistant-response-completed" }),
+        ])
+        .unwrap_err();
+        assert!(error.to_string().contains("Rendering failed"));
+    }
+
+    #[test]
+    fn ordinary_mcp_artifacts_cannot_replace_an_empty_answer() {
+        let error = completed_turn(vec![
+            media_result("image", false),
+            json!({ "kind": "assistant-response-completed" }),
+        ])
+        .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            rust_i18n::t!("cli.headless.empty_response")
+        );
+    }
+
+    #[test]
+    fn direct_generation_requires_a_matching_host_artifact() {
+        let mut event = media_result("video", true);
+        event["execution"]["artifacts"] = json!([
+            { "kind": "video", "path": " " },
+            { "kind": "image", "path": "/preview" }
+        ]);
+        let error = completed_turn(vec![
+            event,
+            json!({ "kind": "assistant-response-completed" }),
+        ])
+        .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            rust_i18n::t!("cli.headless.empty_response")
+        );
     }
 }

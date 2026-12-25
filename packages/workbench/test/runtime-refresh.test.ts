@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test, vi } from "vitest";
 
+import type { ProviderListInstancesResponse } from "@spiritagent/api/types";
 import { createConfigStore } from "@spiritagent/config";
 import {
   ChatSessionSchemaError,
@@ -78,10 +79,32 @@ vi.mock("@spiritagent/server/client", () => ({
                   enabled: true,
                   status: "ready",
                   credentialsConfigured: true,
-                  models: [{ name: "test-model" }],
+                  configErrors: [],
+                  contribution: {
+                    extensionId: "built-in/custom",
+                    providerId: "custom",
+                    displayName: "Custom",
+                    defaultDisplayName: "Custom",
+                    iconMonochrome: false,
+                    featured: false,
+                    capabilities: ["chat"],
+                    models: { catalog: false, manual: true },
+                    credentialSlots: [],
+                    connectForm: { fields: [] },
+                    catalogTtlMs: 60_000,
+                  },
+                  models: [
+                    {
+                      name: "test-model",
+                      inCatalog: false,
+                      isManual: true,
+                      profile: undefined,
+                      profileSource: "unknown",
+                    },
+                  ],
                 },
               ],
-            };
+            } satisfies ProviderListInstancesResponse;
           default:
             throw new Error(`Unexpected RPC: ${method}`);
         }

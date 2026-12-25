@@ -54,15 +54,6 @@ import {
 } from "./profile-archive.js";
 import type { ProviderHostRegistry } from "./registry.js";
 
-const ROLE_REF_KEYS = [
-  "activeModel",
-  "secondaryLanguageModel",
-  "imageGenerationModel",
-  "videoGenerationModel",
-] as const;
-
-export type ProviderRoleRefKey = (typeof ROLE_REF_KEYS)[number];
-
 function normalizeInstanceSlug(raw: string): string {
   const normalized = raw
     .trim()
@@ -299,7 +290,7 @@ export interface ConnectProviderInstanceRequest {
   credentialChannels?: Record<string, ProviderCredentialChannel>;
   /** Explicit manual model declarations (only allowed when `contribution.models.manual` is true). */
   manualModels?: ProviderManualModelEntry[];
-  /** Explicit role ref or `true` to initialize `activeModel` from effective models when unset. */
+  /** Explicit model ref or `true` to initialize `activeModel` from effective models when unset. */
   setActiveModel?: ModelRef | boolean;
   skipTestConnection?: boolean;
   /**
@@ -530,6 +521,10 @@ export async function connectProviderInstance(
         );
       }
 
+      const providerForSelection =
+        request.setActiveModel === true
+          ? (await registry.inspectInstance(candidateConfig, instanceId, "en-US"))?.contribution
+          : undefined;
       const updated = await updateExtensionSpiritConfigLocked(registry.spiritDataDir, (current) => {
         const existingIndex = current.providers.findIndex((existing) => existing.id === instanceId);
         const nextProviders = [...current.providers];
@@ -607,14 +602,14 @@ export async function connectProviderInstance(
           providers: nextProviders,
         };
 
-        if (request.setActiveModel === true) {
+        if (providerForSelection && finalEntry.enabled !== false) {
           if (!next.activeModel || isEmptyModelRef(next.activeModel)) {
             const effectiveModels = resolveEffectiveProviderModels({
               entry: finalEntry,
               ...(archive !== undefined ? { archiveRecord: archive } : {}),
               supportsCatalog: contribution.models.catalog,
             });
-            const picked = pickDefaultActiveModelName(effectiveModels);
+            const picked = pickDefaultActiveModelName(effectiveModels, providerForSelection);
             if (picked !== undefined) {
               next.activeModel = { providerId: finalEntry.id, name: picked };
             }
@@ -690,22 +685,16 @@ export interface UpdateProviderInstanceRequest {
 export interface UpdateProviderInstanceResult {
   instance: ProviderInstanceConfigEntry;
   config: ExtensionSpiritConfigFile;
-  clearedRoles: ProviderRoleRefKey[];
+  activeModelCleared: boolean;
 }
 
-function clearDanglingRoleRefs(
+function clearActiveModelIf(
   config: ExtensionSpiritConfigFile,
   shouldClear: (ref: ModelRef) => boolean,
-): ProviderRoleRefKey[] {
-  const cleared: ProviderRoleRefKey[] = [];
-  for (const roleKey of ROLE_REF_KEYS) {
-    const ref = config[roleKey];
-    if (ref && shouldClear(ref)) {
-      delete config[roleKey];
-      cleared.push(roleKey);
-    }
-  }
-  return cleared;
+): boolean {
+  if (!config.activeModel || !shouldClear(config.activeModel)) return false;
+  delete config.activeModel;
+  return true;
 }
 
 /** Updates an existing provider instance's metadata, config, credentials, or manualModels under lock. */
@@ -766,7 +755,7 @@ export async function updateProviderInstance(
   let updatedConfig: ExtensionSpiritConfigFile;
   let result: {
     instance: ProviderInstanceConfigEntry;
-    clearedRoles: ProviderRoleRefKey[];
+    activeModelCleared: boolean;
     configChanged: boolean;
   };
   try {
@@ -851,11 +840,11 @@ export async function updateProviderInstance(
         ...current,
         providers: nextProviders,
       };
-      let clearedRoles: ProviderRoleRefKey[] = [];
+      let activeModelCleared = false;
       if (request.manualModels !== undefined) {
         const prevManualNames = new Set((prev.manualModels ?? []).map((m) => m.name));
         const nextManualNames = new Set((nextEntry.manualModels ?? []).map((m) => m.name));
-        clearedRoles = clearDanglingRoleRefs(
+        activeModelCleared = clearActiveModelIf(
           next,
           (ref) =>
             ref.providerId === request.instanceId &&
@@ -867,7 +856,7 @@ export async function updateProviderInstance(
       const configChanged =
         request.config !== undefined &&
         canonicalJson(prev.config) !== canonicalJson(nextEntry.config);
-      return { next, result: { instance: nextEntry, clearedRoles, configChanged } };
+      return { next, result: { instance: nextEntry, activeModelCleared, configChanged } };
     });
     updatedConfig = updated.config;
     result = updated.result;
@@ -898,7 +887,7 @@ export async function updateProviderInstance(
   return {
     instance: result.instance,
     config: updatedConfig,
-    clearedRoles: result.clearedRoles,
+    activeModelCleared: result.activeModelCleared,
   };
 }
 
@@ -935,6 +924,10 @@ export async function addManualModelsToInstance(
     );
   }
 
+  const providerForSelection =
+    request.setActiveModel === true && ext?.enabled
+      ? (await registry.inspectInstance(currentBefore, request.instanceId, "en-US"))?.contribution
+      : undefined;
   const { config, result } = await updateExtensionSpiritConfigLocked(
     registry.spiritDataDir,
     (current) => {
@@ -977,9 +970,10 @@ export async function addManualModelsToInstance(
         providers: nextProviders,
       };
 
-      if (request.setActiveModel === true) {
+      if (providerForSelection && nextEntry.enabled !== false) {
         if (!next.activeModel || isEmptyModelRef(next.activeModel)) {
-          const pickedName = added[0] ?? nextManualModels[0]?.name;
+          const candidates = resolveEffectiveProviderModels({ entry: nextEntry });
+          const pickedName = pickDefaultActiveModelName(candidates, providerForSelection);
           if (pickedName !== undefined) {
             next.activeModel = { providerId: request.instanceId, name: pickedName };
           }
@@ -1008,13 +1002,13 @@ export interface RemoveManualModelFromInstanceResult {
   instance: ProviderInstanceConfigEntry;
   config: ExtensionSpiritConfigFile;
   removed: boolean;
-  clearedRoles: ProviderRoleRefKey[];
+  activeModelCleared: boolean;
 }
 
 /**
  * Removes one explicit manual model declaration from a provider instance without deleting the
  * instance itself. Catalog-only models cannot be removed or hidden through this command.
- * Role references are cleared only when the removed manual model is not also present in the
+ * The active model is cleared only when the removed manual model is absent from the
  * instance's valid catalog archive.
  */
 export async function removeManualModelFromInstance(
@@ -1069,14 +1063,14 @@ export async function removeManualModelFromInstance(
         ...current,
         providers: nextProviders,
       };
-      const clearedRoles =
-        removed && !inCatalog
-          ? clearDanglingRoleRefs(
-              next,
-              (ref) => ref.providerId === request.instanceId && ref.name === request.modelName,
-            )
-          : [];
-      return { next, result: { instance: nextEntry, removed, clearedRoles } };
+      const activeModelCleared =
+        removed &&
+        !inCatalog &&
+        clearActiveModelIf(
+          next,
+          (ref) => ref.providerId === request.instanceId && ref.name === request.modelName,
+        );
+      return { next, result: { instance: nextEntry, removed, activeModelCleared } };
     },
   );
 
@@ -1084,7 +1078,7 @@ export async function removeManualModelFromInstance(
     instance: result.instance,
     config,
     removed: result.removed,
-    clearedRoles: result.clearedRoles,
+    activeModelCleared: result.activeModelCleared,
   };
 }
 
@@ -1208,14 +1202,14 @@ export interface DisconnectProviderInstanceRequest {
 export interface DisconnectProviderInstanceResult {
   removed: ProviderInstanceConfigEntry;
   config: ExtensionSpiritConfigFile;
-  clearedRoles: ProviderRoleRefKey[];
+  activeModelCleared: boolean;
   deletedCredentialSlots: string[];
 }
 
 /**
  * Removes a provider instance from `config.json`, disposes any live runtime handle, deletes ALL
- * declared keyring slots (including shards), deletes its model archive, and clears dangling role
- * references.
+ * declared keyring slots (including shards), deletes its model archive, and clears the active model
+ * if it belongs to that instance.
  */
 export async function disconnectProviderInstance(
   registry: ProviderHostRegistry,
@@ -1234,11 +1228,11 @@ export async function disconnectProviderInstance(
         ...current,
         providers: nextProviders,
       };
-      const clearedRoles = clearDanglingRoleRefs(
+      const activeModelCleared = clearActiveModelIf(
         next,
         (ref) => ref.providerId === request.instanceId,
       );
-      return { next, result: { removed, clearedRoles } };
+      return { next, result: { removed, activeModelCleared } };
     },
   );
 
@@ -1272,7 +1266,7 @@ export async function disconnectProviderInstance(
   return {
     removed: result.removed,
     config,
-    clearedRoles: result.clearedRoles,
+    activeModelCleared: result.activeModelCleared,
     deletedCredentialSlots,
   };
 }

@@ -20,8 +20,6 @@ export {
   createLlmVideoContentPart,
   createTextLlmMessage,
   createToolExecutionTextOutput,
-  DEFAULT_IMAGE_GENERATION_SIZE,
-  DEFAULT_VIDEO_GENERATION_DURATION,
   llmMessageHasAudios,
   llmMessageHasDocuments,
   llmMessageHasImages,
@@ -40,11 +38,6 @@ export {
   type ChatArchive,
   type ChatRole,
   type CompactHistoryManualContext,
-  type GeneratedImageFile,
-  type GeneratedImageSaveRequest,
-  type GeneratedVideoFile,
-  type GeneratedVideoSaveRequest,
-  type ImageGenerationRequest,
   type JsonObject,
   type JsonPrimitive,
   type JsonValue,
@@ -86,13 +79,8 @@ export {
   type ToolExecutionOutput,
   type ToolExecutor,
   type ToolRequestExecutionMetadata,
-  type VideoGenerationRequest,
 } from "./ports.js";
 export { createToolDefinition } from "./tool-definition.js";
-export {
-  parseRuntimeOwnedToolRequest,
-  type RuntimeOwnedToolRequest,
-} from "./runtime-tool-requests.js";
 export {
   formatBackgroundTaskNotification,
   isBackgroundTaskTerminal,
@@ -354,8 +342,9 @@ export {
   type SessionStartHookInput,
 } from "./hooks/index.js";
 
+export { sampleComposerPrediction, type ComposerPredictionResult } from "./composer-predictions.js";
 export {
-  sampleComposerPrediction,
-  type ComposerPredictionResult,
-  type ComposerPredictionContext,
-} from "./composer-predictions.js";
+  sampleSessionTitle,
+  sampleWorktreeNames,
+  type ForkRequestContext,
+} from "./request-fork.js";

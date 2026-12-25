@@ -414,7 +414,7 @@ describe("ACP runInteractiveProviderSetup over Daemon RPC", () => {
         assertChoices: (choices) => {
           assert.deepEqual(
             choices.map((c) => c.value),
-            ["cat-2", "cat-3", "cat-1", "img-gen-1"],
+            ["cat-2", "cat-3", "cat-1"],
           );
         },
       },
@@ -541,6 +541,17 @@ describe("ACP runInteractiveProviderSetup over Daemon RPC", () => {
       iconMonochrome: false,
       featured: false,
       capabilities: ["chat", "catalog"],
+      modelCapabilities: [
+        {
+          id: "illustration",
+          extensionId: "built-in/illustrator",
+          displayName: "Draw Illustration",
+          description: "Draw an illustration from text",
+          tool: { server: "illustrator", name: "draw" },
+          output: "image",
+          headlines: { "en-US": { default: "Draw Illustration" } },
+        },
+      ],
       models: { catalog: true, manual: true },
       credentialSlots: [],
       connectForm: { fields: [] },
@@ -612,9 +623,13 @@ describe("ACP runInteractiveProviderSetup over Daemon RPC", () => {
       { kind: "input", answer: "manual-1" },
       {
         kind: "checkbox",
-        answer: ["languageModel", "image"],
+        answer: ["languageModel", "image", "illustration"],
         assertChoices: (choices) => {
           assert.equal(choices.find((c) => c.value === "image")?.checked, true);
+          assert.match(
+            choices.find((c) => c.value === "illustration")?.name ?? "",
+            /Draw Illustration/,
+          );
         },
       },
       { kind: "confirm", answer: true },
@@ -641,6 +656,11 @@ describe("ACP runInteractiveProviderSetup over Daemon RPC", () => {
     const addCall = calls.find((c) => c.method === PROVIDER_MANUAL_MODELS_ADD)!
       .params as ProviderManualModelsAddRequest;
     assert.equal(addCall.instanceId, "synth-empty-catalog");
+    assert.deepEqual(addCall.models[0]?.profile?.capabilities, [
+      "languageModel",
+      "image",
+      "illustration",
+    ]);
     assert.deepEqual(addCall.setActiveModel, {
       providerId: "synth-empty-catalog",
       name: "manual-2",
@@ -764,7 +784,7 @@ describe("ACP runInteractiveProviderSetup over Daemon RPC", () => {
                 provider: "custom",
                 config: {},
               },
-              clearedRoles: [],
+              activeModelCleared: false,
               deletedCredentialSlots: [],
             } as Result;
           case PROVIDER_AUTH_CANCEL:

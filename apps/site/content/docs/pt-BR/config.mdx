@@ -50,11 +50,10 @@ Campos principais de nível superior:
 
 - `providers` — instâncias de provedores conectadas (apenas intenção do usuário: vínculo com extensão, configuração de conexão, canais de credenciais, `manualModels` opcionais e `modelPreferences` esparsos para controles semânticos e substituições opcionais de `profile`)
 - `activeModel`
-- `imageGenerationModel` / `videoGenerationModel` / `secondaryLanguageModel`
 - `permission` — regras da lista de permissões
 - `webHost` — configurações de host do [Controle Remoto](./customize/remote-control.mdx) e registros de dispositivos pareados
 
-`activeModel` e os outros slots de modelo são referências de modelo: `{ "providerId": "…", "name": "…" }`, onde `providerId` é um `providers[].id` (o ID de instância) e `name` é resolvido no catálogo do provedor ou em `manualModels` dessa instância.
+`activeModel` armazena uma referência de modelo no formato `{ "providerId": "…", "name": "…" }`, onde `providerId` é um `providers[].id` (o ID de instância) e `name` é resolvido no catálogo do provedor ou em `manualModels` dessa instância.
 
 Chaves desconhecidas de nível superior em `config.json` são preservadas (pass-through) entre mesclagens e gravações de seções, para que configurações de ferramentas não relacionadas ou futuras sobrevivam a atualizações.
 
@@ -166,8 +165,8 @@ Os catálogos de provedor por instância em `{spiritDataDir}/provider-models/<in
 - **Modelos efetivos:** modelos válidos do catálogo + `manualModels` explícitos, sobrepostos com `modelPreferences`.
 - **A atualização do catálogo nunca altera `config.json`.** Quando um catálogo upstream adiciona um modelo, ele fica disponível automaticamente ao atualizar (clientes conectados atualizam via notificações do Daemon) sem gravar em `config.json`. Um catálogo vazio válido limpa os membros do catálogo preservando `manualModels`.
 - **Ordem de resolução de perfil:** `modelPreferences[name].profile` (substituição do usuário) → perfil arquivado do catálogo → `manualModels[].profile` → `describeModel(name)` da extensão → estado explícito `unknown`.
-- **Modelos removidos do catálogo e preservação de preferências:** Quando um catálogo upstream deixa de listar um modelo, ele desaparece das listas selecionáveis, enquanto sua entrada em `modelPreferences` é preservada e restaurada automaticamente caso o modelo retorne. Slots de função e sessões históricas que referenciam esse modelo permanecem legíveis e exibem um aviso de indisponibilidade em vez de trocar de modelo silenciosamente.
-- **Capacidades desconhecidas (`unknown`)** são um estado explícito: a interface exibe um selo, nenhum controle semântico é enviado, a remoção de mídia é ignorada e o modelo fica de fora das listas de modelos selecionáveis para subagentes.
+- **Modelos removidos do catálogo e preservação de preferências:** Quando um catálogo upstream deixa de listar um modelo, ele desaparece das listas selecionáveis, enquanto sua entrada em `modelPreferences` é preservada e restaurada automaticamente caso o modelo retorne. As sessões existentes que referenciam esse modelo permanecem legíveis e exibem um aviso de indisponibilidade em vez de trocar de modelo silenciosamente.
+- **Capacidades desconhecidas (`unknown`)** A interface marca os modelos sem perfil com um selo. As solicitações preservam a mídia e omitem as opções específicas do modelo. Modelos adicionados manualmente sem perfil podem ser usados em conversas. Se houver um perfil, ele precisa declarar `languageModel` para permitir conversas.
 
 ### Controle Remoto (`webHost`)
 

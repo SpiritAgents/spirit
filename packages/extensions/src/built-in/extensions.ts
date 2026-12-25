@@ -258,6 +258,12 @@ async function syncBuiltInSharedRuntimeInner(
 
   try {
     await cp(sourceSharedDir, stagedSharedDir, { recursive: true });
+    // Keep dynamically required dependencies local to this runtime even when
+    // the installed extension tree has no access to the application's modules.
+    const dependencies = path.join(stagedSharedDir, "node-dependencies");
+    if (existsSync(dependencies)) {
+      await rename(dependencies, path.join(stagedSharedDir, "node_modules"));
+    }
     if (hadExisting) {
       await renameWithWindowsRetry(targetSharedDir, backupDir);
       renamedExisting = true;

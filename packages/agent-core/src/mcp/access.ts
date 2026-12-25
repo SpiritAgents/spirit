@@ -31,7 +31,7 @@ export interface McpToolAccessPath {
 export type McpToolAccessGrant =
   | { kind: "resource"; scope: string; argument: string }
   | { kind: "create"; scope: string }
-  | { kind: "per-call" };
+  | { kind: "per-call"; resolveInBypass?: true };
 
 export interface McpToolAccess {
   /** Approval granularity; omitted when only `paths` authorization is declared. */
@@ -43,7 +43,9 @@ export type McpAccessResolveResult =
   | { skip: true }
   | {
       skip: false;
+      requireConfirmation?: true;
       title: string;
+      primaryText?: string;
       body?: string;
       requestedApprovalLevel?: "default" | "bypass-approval";
       notificationBody?: string;
@@ -80,7 +82,10 @@ export function parseMcpToolAccessMeta(meta: unknown): McpToolAccess | undefined
     if (scope !== undefined || argument !== undefined || creates) {
       return undefined;
     }
-    grant = { kind: "per-call" };
+    grant = {
+      kind: "per-call",
+      ...(raw.resolveInBypass === true ? { resolveInBypass: true } : {}),
+    };
   } else if (scope !== undefined || argument !== undefined || creates) {
     // A scoped declaration needs `scope` plus exactly one of `argument` or `creates`.
     if (scope === undefined || (argument !== undefined) === creates) {

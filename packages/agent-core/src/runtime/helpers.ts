@@ -240,13 +240,10 @@ export function toolArtifactsFromOutput(
   output: ToolExecutionOutput,
 ): RuntimeToolArtifact[] | undefined {
   const artifacts: RuntimeToolArtifact[] = [];
-  for (const part of output.content) {
-    if (part.type === "image") {
-      artifacts.push({ kind: "image", path: part.path });
-      continue;
-    }
-    if (part.type === "video") {
-      artifacts.push({ kind: "video", path: part.path });
+  const parts = output.artifacts ? output.content.concat(output.artifacts) : output.content;
+  for (const part of parts) {
+    if (part.type === "image" || part.type === "video") {
+      artifacts.push({ kind: part.type, path: part.path });
     }
   }
 

@@ -431,6 +431,33 @@ impl RuntimeSyncState {
                                     &execution.output,
                                 )
                             };
+                            if let Some(kind) = block.artifact {
+                                let paths = match kind {
+                                    crate::view::ToolArtifactKind::Image => &mut block.image_paths,
+                                    crate::view::ToolArtifactKind::Video => &mut block.video_paths,
+                                };
+                                for artifact in execution.artifacts {
+                                    if artifact.kind == kind
+                                        && !artifact.path.trim().is_empty()
+                                        && !paths.contains(&artifact.path)
+                                    {
+                                        paths.push(artifact.path);
+                                    }
+                                }
+                                // MCP calls can have the same card and artifacts. Only the host
+                                // marks a direct turn on the request, outside argumentsJson.
+                                if request.arguments.get("directModelTurn")
+                                    == Some(&Value::Bool(true))
+                                {
+                                    let result = if execution.failed {
+                                        Err(execution.output.clone())
+                                    } else {
+                                        Ok(paths.clone())
+                                    };
+                                    self.events
+                                        .push_back(RuntimeEvent::DirectModelTurnFinished(result));
+                                }
+                            }
                             if tool_card_headlines.is_some() {
                                 block.tool_card_headlines = tool_card_headlines;
                             }
@@ -784,6 +811,7 @@ fn push_or_coalesce_tool_upsert(
             if next_block.parent_tool_call_id.is_none() {
                 next_block.parent_tool_call_id = prev.parent_tool_call_id.clone();
             }
+            next_block.artifact = next_block.artifact.or(prev.artifact);
             if next_block.tool_card_headlines.is_none() {
                 next_block.tool_card_headlines = prev.tool_card_headlines.clone();
             }
@@ -931,6 +959,7 @@ mod tests {
 
         sync.apply_bridge_events(vec![BridgeRuntimeEvent::ToolExecutionFinished {
             execution: BridgeToolExecution {
+                artifacts: Vec::new(),
                 host_ui: None,
                 tool_call_id: "call-1".to_string(),
                 tool_name: "execute".to_string(),
@@ -945,6 +974,71 @@ mod tests {
             messages[0].tool_block.as_ref().map(|b| b.phase),
             Some(ToolUiPhase::Succeeded)
         );
+    }
+
+    #[test]
+    fn generated_assets_and_localized_cards_follow_the_host_through_restore() {
+        use crate::view::ToolArtifactKind;
+
+        for (kind, wire) in [
+            (ToolArtifactKind::Image, "image"),
+            (ToolArtifactKind::Video, "video"),
+        ] {
+            let mut sync = RuntimeSyncState::new();
+            let mut messages = Vec::new();
+            let request = json!({
+                "name": "tool_call",
+                "kind": "lazyToolGateway",
+                "argumentsJson": r#"{"provider":"mcp","server":"studio","tool":"render","arguments":{"aspect_ratio":"3:2"}}"#,
+                "mcpToolCard": {
+                    "artifact": wire,
+                    "headlines": { "en-US": { "default": "Render", "running": "Rendering", "succeeded": "Rendered" } }
+                }
+            });
+            sync.apply_bridge_events(vec![BridgeRuntimeEvent::ToolCallStarted {
+                tool_call_id: "call".into(),
+                tool_name: "tool_call".into(),
+                request: request.clone(),
+                parent_tool_call_id: Some("parent".into()),
+            }]);
+            drain_into_messages(&mut sync, &mut messages);
+            let running = messages[0].tool_block.as_ref().unwrap();
+            assert_eq!(running.artifact, Some(kind));
+            assert_eq!(running.headline, "Rendering");
+            sync.apply_bridge_events(vec![
+                serde_json::from_value(json!({
+                    "kind": "tool-execution-finished",
+                    "execution": {
+                        "toolCallId": "call",
+                        "toolName": "tool_call",
+                        "request": request,
+                        "failed": false,
+                        "output": "path: /untrusted",
+                        "artifacts": [
+                            {"kind":wire,"path":"/first"},
+                            {"kind":wire,"path":"/second"}
+                        ]
+                    }
+                }))
+                .unwrap(),
+            ]);
+            drain_into_messages(&mut sync, &mut messages);
+            let saved = crate::rewind::conversation_snapshots(&messages, &Default::default(), None);
+            let (restored, _) = crate::rewind::restore_conversation(&saved);
+            assert_eq!(restored.len(), 1);
+            let result = restored[0].tool_block.as_ref().unwrap();
+            assert_eq!(result.artifact, Some(kind));
+            assert_eq!(result.headline, "Rendered");
+            let target =
+                serde_json::from_str::<Value>(result.args_excerpt.as_deref().unwrap()).unwrap();
+            assert_eq!(target["arguments"]["aspect_ratio"], "3:2");
+            assert_eq!(result.parent_tool_call_id.as_deref(), Some("parent"));
+            let paths = match kind {
+                ToolArtifactKind::Image => &result.image_paths,
+                ToolArtifactKind::Video => &result.video_paths,
+            };
+            assert_eq!(paths, &["/first", "/second"]);
+        }
     }
 
     #[test]
@@ -1051,6 +1145,7 @@ mod tests {
 
         sync.apply_bridge_events(vec![BridgeRuntimeEvent::ToolExecutionFinished {
             execution: BridgeToolExecution {
+                artifacts: Vec::new(),
                 host_ui: None,
                 tool_call_id: "exec-1#cm1".to_string(),
                 tool_name: "delete_file".to_string(),
@@ -1111,6 +1206,7 @@ mod tests {
         let mut messages = Vec::new();
         sync.apply_bridge_events(vec![BridgeRuntimeEvent::ToolExecutionFinished {
             execution: BridgeToolExecution {
+                artifacts: Vec::new(),
                 host_ui: Some(json!({
                     "providerTool": {
                         "headlines": { "en-US": { "default": "Search", "running": "Searching", "succeeded": "Searched" } },
@@ -1159,6 +1255,7 @@ mod tests {
             },
             BridgeRuntimeEvent::ToolExecutionFinished {
                 execution: BridgeToolExecution {
+                    artifacts: Vec::new(),
                     host_ui: Some(json!({
                         "providerTool": {
                             "headlines": { "en-US": { "default": "Search", "running": "Searching", "succeeded": "Searched" } },
@@ -1217,6 +1314,7 @@ mod tests {
         sync.apply_bridge_events(vec![
             BridgeRuntimeEvent::ToolExecutionFinished {
                 execution: BridgeToolExecution {
+                    artifacts: Vec::new(),
                     host_ui: None,
                     tool_call_id: "shell-ok".to_string(),
                     tool_name: "shell".to_string(),
@@ -1227,6 +1325,7 @@ mod tests {
             },
             BridgeRuntimeEvent::ToolExecutionFinished {
                 execution: BridgeToolExecution {
+                    artifacts: Vec::new(),
                     host_ui: None,
                     tool_call_id: "shell-fail".to_string(),
                     tool_name: "shell".to_string(),
@@ -1237,6 +1336,7 @@ mod tests {
             },
             BridgeRuntimeEvent::ToolExecutionFinished {
                 execution: BridgeToolExecution {
+                    artifacts: Vec::new(),
                     host_ui: None,
                     tool_call_id: "shell-err".to_string(),
                     tool_name: "shell".to_string(),
@@ -1365,6 +1465,7 @@ mod tests {
 
         sync.apply_bridge_events(vec![BridgeRuntimeEvent::ToolExecutionFinished {
             execution: BridgeToolExecution {
+                artifacts: Vec::new(),
                 host_ui: None,
                 tool_call_id: "shell-1".to_string(),
                 tool_name: "shell".to_string(),
@@ -1441,6 +1542,7 @@ mod tests {
             },
             BridgeRuntimeEvent::ToolExecutionFinished {
                 execution: BridgeToolExecution {
+                    artifacts: Vec::new(),
                     host_ui: None,
                     tool_call_id: "read-1".to_string(),
                     tool_name: "read_file".to_string(),
@@ -1457,6 +1559,7 @@ mod tests {
 
         sync.apply_bridge_events(vec![BridgeRuntimeEvent::ToolExecutionFinished {
             execution: BridgeToolExecution {
+                artifacts: Vec::new(),
                 host_ui: None,
                 tool_call_id: "todo-1".to_string(),
                 tool_name: "todo_write".to_string(),

@@ -1,14 +1,14 @@
+import { type ProviderImageGenerationCapability } from "@spiritagent/image-generate/provider";
+import { type ProviderVideoGenerationCapability } from "@spiritagent/video-generate/provider";
 import { createGateway, type GatewayVideoModelId } from "@ai-sdk/gateway";
 import { experimental_generateVideo as generateVideo, generateImage } from "ai";
 
 import {
   ProviderContractError,
   type ProviderGeneratedMediaItem,
-  type ProviderImageGenerationCapability,
   type ProviderInstanceContext,
-  type ProviderVideoGenerationCapability,
 } from "@spiritagent/provider";
-import { stripTrailingSlashes } from "@spiritagent/provider/helpers";
+import { withoutRedirects, stripTrailingSlashes } from "@spiritagent/provider/helpers";
 
 const DEFAULT_VIDEO_DURATION_SECONDS = 5;
 
@@ -103,7 +103,7 @@ export function createVercelGatewayImageCapability(
       const gateway = createGateway({
         apiKey,
         ...(sdkBaseUrl !== undefined ? { baseURL: sdkBaseUrl } : {}),
-        fetch: ctx.fetch,
+        fetch: withoutRedirects(ctx.fetch),
       });
 
       const result = await generateImage({
@@ -152,7 +152,7 @@ export function createVercelGatewayVideoCapability(
       const gateway = createGateway({
         apiKey,
         ...(sdkBaseUrl !== undefined ? { baseURL: sdkBaseUrl } : {}),
-        fetch: ctx.fetch,
+        fetch: withoutRedirects(ctx.fetch),
       });
 
       const aspectRatio = resolveAiGatewayVideoAspectRatio(request.model, request.aspectRatio);

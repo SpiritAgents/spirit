@@ -61,7 +61,13 @@ export class HostCapabilityUnavailableError extends DomainError {
 }
 
 export interface DaemonExtensionDomainHost {
-  models?: NonNullable<DesktopExtensionHostAdapter["models"]>;
+  models?: Omit<NonNullable<DesktopExtensionHostAdapter["models"]>, "invoke"> & {
+    invoke(
+      sessionId: string,
+      token: string,
+      extensionId?: string,
+    ): ReturnType<NonNullable<DesktopExtensionHostAdapter["models"]>["invoke"]>;
+  };
   storage?: NonNullable<DesktopExtensionHostAdapter["storage"]>;
   background?: NonNullable<DesktopExtensionHostAdapter["background"]>;
   workspaces?: DesktopExtensionHostWorkspaces;
@@ -203,7 +209,7 @@ export class ExtensionHostBridge {
   }
 
   // Some proxies exist before the SessionManager. Look up services when the method runs.
-  private domainProxy(): Required<DaemonExtensionDomainHost> {
+  private domainProxy(extensionId?: string): Required<DaemonExtensionDomainHost> {
     return {
       workspaces: {
         list: async () => this.requireDomain("workspaces").list(),
@@ -218,7 +224,12 @@ export class ExtensionHostBridge {
           this.requireDomain("sessions").moveWorkspace(id, target),
       },
       storage: { getDataDirectory: () => this.requireDomain("storage").getDataDirectory() },
-      models: { getDefault: async (role) => this.requireDomain("models").getDefault(role) },
+      models: {
+        invoke: (sessionId, token) =>
+          this.requireDomain("models").invoke(sessionId, token, extensionId),
+        list: (sessionId) => this.requireDomain("models").list(sessionId),
+        getSessionModel: (id) => this.requireDomain("models").getSessionModel(id),
+      },
       background: {
         start: async (request) => this.requireDomain("background").start(request),
         keepAlive: () => this.requireDomain("background").keepAlive(),
@@ -845,7 +856,7 @@ export class ExtensionHostBridge {
           call<void>("webViews", "webViews.removeCss", { viewId, cssKey }),
       },
 
-      ...this.domainProxy(),
+      ...this.domainProxy(extensionId),
 
       forExtension: (nextExtensionId: string, nextWindowId?: string) =>
         this.createHostProxy(nextExtensionId, preferredClientId, nextWindowId ?? windowId),

@@ -21,7 +21,7 @@
   ],
   "manifest": {
     "supportedHosts": ["desktop", "cli"],
-    "requestedCapabilities": ["mcp", "workspaces", "sessions"],
+    "requestedCapabilities": ["mcp", "workspaces", "sessions", "models"],
     "contributes": {
       "mcp": [
         {

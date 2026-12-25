@@ -9,6 +9,7 @@ import {
 } from "../../src/lib/conversation-process-groups.ts";
 import { collectExecuteChildTools } from "../../src/lib/execute-tool-group.ts";
 import { emptyProcessToolCounts } from "../../src/lib/process-tool-category.ts";
+import { estimateConversationRenderItemHeight } from "../../src/lib/conversation-virtual-row-size.ts";
 
 const scopeKey = "main";
 
@@ -474,12 +475,12 @@ test("generated media stays outside every group, whichever execute produced it",
       [
         { id: 1, role: "user", content: "Illustrate", pending: false },
         toolMessage(2, { toolName: "read_file" }),
-        toolMessage(3, { toolName: "generate_image" }),
+        toolMessage(3, { toolName: "tool_call", artifact: "image" }),
         toolMessage(4, { toolName: "execute", toolCallId: "a", ...first }),
-        toolMessage(5, { toolName: "generate_image", parentToolCallId: "a" }),
+        toolMessage(5, { toolName: "tool_call", artifact: "image", parentToolCallId: "a" }),
         toolMessage(6, { toolName: "execute", toolCallId: "b", ...second }),
         toolMessage(7, { toolName: "grep", parentToolCallId: "b" }),
-        toolMessage(8, { toolName: "generate_video", parentToolCallId: "b" }),
+        toolMessage(8, { toolName: "tool_call", artifact: "video", parentToolCallId: "b" }),
       ],
       scopeKey,
     ).map((item) =>
@@ -491,11 +492,39 @@ test("generated media stays outside every group, whichever execute produced it",
   assert.deepEqual(layout(running, running), [0, "group:1", 2, 3, 4, 5, 7]);
 });
 
+test("replayed MCP arguments determine the initial media frame size across orientations and result counts", () => {
+  const estimate = (artifact, argsExcerpt, paths = []) => {
+    const messages = [
+      toolMessage(1, { toolName: "tool_call", artifact, argsExcerpt, imagePaths: paths }),
+    ];
+    return estimateConversationRenderItemHeight(
+      0,
+      buildConversationRenderItems(messages, scopeKey),
+      messages,
+    );
+  };
+  const target = (options) =>
+    JSON.stringify({
+      provider: "mcp",
+      server: "studio",
+      tool: "render",
+      arguments: options,
+    });
+  const square = estimate("image", target({}));
+  const wide = estimate("image", target({ size: "1536x1024" }));
+  const tall = estimate("video", target({ aspect_ratio: "2:3" }));
+  assert.ok(wide < square && square < tall);
+  assert.equal(estimate("image", "{"), square);
+  assert.equal(estimate("image", target({ size: "1024x0" })), square);
+  assert.equal(estimate("image", target({}), ["/a.png", "/a.png"]), square);
+  assert.ok(estimate("image", target({}), ["/a.png", "/b.png"]) < square);
+});
+
 test("a standalone execute does not list the media it surfaces in the stream", () => {
   const messages = [
     toolMessage(1, { toolName: "execute", toolCallId: "a", backgroundTask: { id: "bg-1" } }),
     toolMessage(2, { toolName: "read_file", parentToolCallId: "a" }),
-    toolMessage(3, { toolName: "generate_video", parentToolCallId: "a" }),
+    toolMessage(3, { toolName: "tool_call", artifact: "video", parentToolCallId: "a" }),
   ];
   assert.deepEqual(
     collectExecuteChildTools(messages)

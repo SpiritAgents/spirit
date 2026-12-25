@@ -10,6 +10,117 @@ import { activate, OPENAI_PROVIDER_ID, parseOpenAiCatalogPayload } from "./exten
 describe("openai provider extension", () => {
   const { startServer, createTestContext } = providerFixture("openai", "/v1", "sk-openai-test");
 
+  it("distinguishes chat and image endpoints in mixed catalogs", () => {
+    const models = parseOpenAiCatalogPayload({
+      data: [
+        "text-embedding-test",
+        "whisper-1",
+        "gpt-test-transcribe",
+        "gpt-test-tts",
+        "gpt-4o-audio-preview-2024-12-17",
+        "gpt-live-1",
+        "gpt-audio-mini",
+        "gpt-3.5-turbo-instruct-0914",
+        "davinci-002",
+        "omni-moderation-test",
+        "chatgpt-image-latest",
+        "gpt-image-test",
+        "chat-model",
+      ].map((id) => ({ id })),
+    });
+    assert.deepEqual(
+      models.map(({ name, capabilities }) => [name, capabilities]),
+      [
+        ["chatgpt-image-latest", ["image", "imageGeneration"]],
+        ["gpt-image-test", ["image", "imageGeneration"]],
+        ["chat-model", ["languageModel"]],
+      ],
+    );
+  });
+
+  it("never forwards a generation prompt or edit attachment to a redirect target", async () => {
+    let forwards = 0;
+    const destination = await startServer((_req, res) => {
+      forwards++;
+      res.writeHead(200);
+      res.end(JSON.stringify({ data: [{ b64_json: "AQI=" }] }));
+    });
+    const requests: string[] = [];
+    const { baseUrl } = await startServer(async (req, res) => {
+      requests.push(req.url!);
+      await readBody(req);
+      res.writeHead(req.url?.endsWith("/edits") ? 308 : 307, { location: destination.baseUrl });
+      res.end();
+    });
+    const instance = await activate().providers[OPENAI_PROVIDER_ID].createInstance(
+      createTestContext(
+        { baseUrl },
+        { apiKey: "test" },
+        {
+          assets: { source: { bytes: Uint8Array.of(1), mimeType: "image/png" } },
+          savedAssets: [],
+        },
+      ),
+    );
+    for (const references of [[], [{ id: "source" }]]) {
+      await assert.rejects(
+        instance.modelCapabilities!.imageGeneration!.invoke({
+          model: "image-test",
+          prompt: "Draw",
+          signal: new AbortController().signal,
+          references,
+          options: {},
+        }),
+      );
+    }
+    assert.deepEqual(requests, ["/v1/images/generations", "/v1/images/edits"]);
+    assert.equal(forwards, 0);
+  });
+
+  it("sends ordered references and options as multipart edits", async () => {
+    const savedAssets: SavedAsset[] = [];
+    const requests: Request[] = [];
+    const instance = await activate().providers[OPENAI_PROVIDER_ID].createInstance(
+      createTestContext(
+        { baseUrl: "https://image.invalid/v1" },
+        { apiKey: "test" },
+        {
+          assets: {
+            one: { bytes: Uint8Array.of(1), mimeType: "image/png" },
+            two: { bytes: Uint8Array.of(2), mimeType: "image/jpeg" },
+          },
+          savedAssets,
+          fetch: async (url, init) => {
+            requests.push(new Request(url, init));
+            return Response.json({ data: [{ b64_json: "AQI=" }] });
+          },
+        },
+      ),
+    );
+    for (const refs of [["one"], ["one", "two"]]) {
+      const result = await instance.modelCapabilities!.imageGeneration!.invoke({
+        model: "image-test",
+        prompt: "Combine",
+        signal: new AbortController().signal,
+        options: { size: "1536x1024", count: 1, output_format: "jpeg" },
+        references: refs.map((id) => ({ id })),
+      });
+      assert.equal(result[0]?.asset.mimeType, "image/jpeg");
+      const req = requests.at(-1)!;
+      assert.equal(new URL(req.url).pathname, "/v1/images/edits");
+      assert.equal(req.headers.get("authorization"), "Bearer test");
+      const form = await req.formData();
+      assert.equal(form.get("n"), "1");
+      assert.equal(form.get("size"), "1536x1024");
+      assert.equal(form.get("output_format"), "jpeg");
+      const files = form.getAll(refs.length > 1 ? "image[]" : "image") as File[];
+      assert.deepEqual(
+        await Promise.all(files.map(async (file) => Array.from(await file.bytes()))),
+        refs.map((_, i) => [i + 1]),
+      );
+    }
+  });
+
   it("streams Responses with web_search enabled, generates images, and lists enriched models", async () => {
     const responseBodies: Array<Record<string, unknown>> = [];
     const pngBase64 = Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString("base64");
@@ -105,15 +216,17 @@ describe("openai provider extension", () => {
     const gpt54 = models.find((m) => m.name === "gpt-5.4");
     const gptImage = models.find((m) => m.name === "gpt-image-1");
     assert.equal(gpt54?.applyPatch, true);
-    assert.deepEqual(gptImage?.capabilities, ["imageGeneration"]);
+    assert.deepEqual(gptImage?.capabilities, ["image", "imageGeneration"]);
 
-    const imgResult = await instance.imageGeneration!.generate({
+    const imgResult = await instance.modelCapabilities!.imageGeneration!.invoke({
       model: "gpt-image-1",
       prompt: "logo",
       signal: new AbortController().signal,
+      options: {},
+      references: [],
     });
-    assert.equal(imgResult.images.length, 1);
-    assert.equal(imgResult.images[0]?.revisedPrompt, "A crisp geometric logo");
+    assert.equal(imgResult.length, 1);
+    assert.equal(imgResult[0]?.revisedPrompt, "A crisp geometric logo");
     assert.equal(savedAssets.length, 1);
     assert.equal(savedAssets[0]?.mimeType, "image/png");
 

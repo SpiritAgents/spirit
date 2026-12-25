@@ -56,6 +56,10 @@ describe("vercel-ai-gateway provider extension", () => {
                   ],
                 },
               },
+              { id: "voice", type: "speech" },
+              { id: "tune", type: "music" },
+              { id: "transcript", type: "transcription" },
+              { id: "safety", type: "moderation" },
               { id: "openai/text-embedding-3-large", type: "embedding", owned_by: "OpenAI" },
             ],
           }),
@@ -191,20 +195,23 @@ describe("vercel-ai-gateway provider extension", () => {
       ["inspect"],
     );
 
-    const img = await instance.imageGeneration!.generate({
+    const img = await instance.modelCapabilities!.imageGeneration!.invoke({
       model: "google/imagen-4",
       prompt: "logo",
       signal: new AbortController().signal,
+      options: {},
+      references: [],
     });
-    assert.equal(img.images.length, 1);
+    assert.equal(img.length, 1);
 
-    const vid = await instance.videoGeneration!.generate({
+    const vid = await instance.modelCapabilities!.videoGeneration!.invoke({
       model: "google/veo-3.1-generate-001",
       prompt: "waves",
-      durationSeconds: 5,
       signal: new AbortController().signal,
+      options: { duration: 5 },
+      references: [],
     });
-    assert.equal(vid.videos.length, 1);
+    assert.equal(vid.length, 1);
     assert.equal(savedAssets.length, 2);
   });
 

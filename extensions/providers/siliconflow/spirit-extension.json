@@ -45,7 +45,7 @@
             "path": "provider-icon.svg",
             "monochrome": false
           },
-          "capabilities": ["chat", "jsonSchema", "imageGeneration", "videoGeneration", "catalog"],
+          "capabilities": ["chat", "jsonSchema", "catalog"],
           "models": {
             "catalog": true,
             "manual": false
@@ -151,6 +151,16 @@
                 "helpUrl": "https://cloud.siliconflow.com/account/ak"
               }
             ]
+          },
+          "modelCapabilities": {
+            "imageGeneration": {
+              "extensionId": "built-in/image-generate",
+              "options": ["size"]
+            },
+            "videoGeneration": {
+              "extensionId": "built-in/video-generate",
+              "options": ["aspect_ratio"]
+            }
           }
         }
       ]

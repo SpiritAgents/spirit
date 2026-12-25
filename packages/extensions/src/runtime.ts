@@ -1209,11 +1209,31 @@ function bindHostForExtension<THostApi>(
   if (bound.models) {
     const models = bound.models;
     scoped.models = {
-      async getDefault(role) {
+      async invoke(sessionId, callToken) {
         signal.throwIfAborted();
         if (!capabilities.includes("models")) deny("models");
-        if (role !== "primary" && role !== "secondary") throw new Error("Invalid model role.");
-        return models.getDefault(role);
+        if (!capabilities.includes("sessions")) deny("sessions");
+        if (!target.manifest.contributes?.modelCapabilities?.length) {
+          throw new Error("The extension does not contribute a model capability.");
+        }
+        return models.invoke(sessionId, callToken);
+      },
+      async list(sessionId) {
+        signal.throwIfAborted();
+        if (!capabilities.includes("models")) deny("models");
+        if (sessionId === undefined) return models.list();
+        if (!capabilities.includes("sessions")) deny("sessions");
+        if (typeof sessionId !== "string" || !sessionId.trim())
+          throw new Error("Invalid session ID.");
+        return models.list(sessionId.trim());
+      },
+      async getSessionModel(sessionId) {
+        signal.throwIfAborted();
+        if (!capabilities.includes("models")) deny("models");
+        if (!capabilities.includes("sessions")) deny("sessions");
+        if (typeof sessionId !== "string" || !sessionId.trim())
+          throw new Error("Invalid session ID.");
+        return models.getSessionModel(sessionId.trim());
       },
     };
   }

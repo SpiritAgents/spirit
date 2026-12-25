@@ -17,10 +17,6 @@ import {
   createRuntimeHookRunner,
   resolveRuntimeAttribution,
 } from "../src/runtime-factory/instructions-assembly.js";
-import {
-  createRuntimeMediaGenerators,
-  type MediaGeneratorProviderRuntime,
-} from "../src/runtime-factory/media-generators.js";
 import { allowMessageAssets } from "../src/runtime-factory/provider-binding.js";
 
 const tempCleanups: Array<() => Promise<void> | void> = [];
@@ -131,21 +127,44 @@ describe("runtime-factory extracted helpers", () => {
 
     const assets = createHostProviderAssetsAccessor(dataDir);
     // Warm the root realpath cache.
-    await assets.validateRpcAssetRef(validFile);
-    await assets.validateRpcAssetRef(validFile);
+    await assets.read({ id: validFile });
+    await assets.read({ id: validFile });
 
     // Symlink placed inside attachments pointing outside dataDir must still be rejected.
     const escapeLink = path.join(dataDir, "attachments", "escape.png");
     await symlink(outsideFile, escapeLink);
-    await assert.rejects(() => assets.validateRpcAssetRef(escapeLink), /escapes allowed/u);
+    await assert.rejects(() => assets.read({ id: escapeLink }), /escapes allowed/u);
 
     // A managed root created later (after an earlier non-existent lookup) must resolve cleanly.
     const laterDir = path.join(dataDir, "generated-images");
     const laterFile = path.join(laterDir, "gen.png");
-    await assert.rejects(() => assets.validateRpcAssetRef(laterFile));
+    await assert.rejects(() => assets.read({ id: laterFile }));
     await mkdir(laterDir, { recursive: true });
     await writeFile(laterFile, Buffer.from([4, 5, 6]));
-    await assets.validateRpcAssetRef(laterFile);
+    await assets.read({ id: laterFile });
+  });
+
+  it("rejects redirected generation roots and linked artifacts", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "spirit-asset-links-"));
+    tempCleanups.push(() => rm(root, { recursive: true, force: true }));
+    const data = path.join(root, "data");
+    const images = path.join(data, "generated-images");
+    const video = path.join(data, "generated-videos");
+    const outside = path.join(root, "outside");
+    await mkdir(outside);
+    const assets = createHostProviderAssetsAccessor(data);
+    const image = await assets.save(Uint8Array.of(1), "image/png");
+    const linked = path.join(images, "linked.png");
+    await symlink(image.id, linked);
+    await assert.rejects(
+      assets.resolveGeneratedAsset(linked, "image"),
+      /Expected a generated file/u,
+    );
+    await symlink(outside, video, "dir");
+    await assert.rejects(assets.save(Uint8Array.of(2), "video/mp4"), /managed root/u);
+    await rm(images, { recursive: true });
+    await symlink(outside, images, "dir");
+    await assert.rejects(assets.save(Uint8Array.of(3), "image/png"), /managed root/u);
   });
 
   it("createRuntimeHookRunner caches extension hook assembly across triggers and invalidates on stateRevision bump", async () => {
@@ -264,60 +283,6 @@ describe("runtime-factory extracted helpers", () => {
     customExtRuntime.notifyStateChanged();
     await customRunner.runPreToolUse(payload);
     assert.equal(customListCalls, 3);
-  });
-
-  it("createRuntimeMediaGenerators throws when models are unconfigured and releases reference assets", async () => {
-    let released = 0;
-    let config: ExtensionSpiritConfigFile = { schemaVersion: 1, providers: [] };
-
-    const runtime: MediaGeneratorProviderRuntime = {
-      readExtensionConfigOrEmpty: async () => config,
-      registry: {
-        generateImage: (async () => ({
-          images: [{ asset: { id: "img-out-1", mimeType: "image/png" } }],
-        })) as unknown as MediaGeneratorProviderRuntime["registry"]["generateImage"],
-        generateVideo: (async () => ({
-          videos: [],
-        })) as unknown as MediaGeneratorProviderRuntime["registry"]["generateVideo"],
-      },
-      assets: {
-        allowRequestAsset: () => ({
-          id: "ref-handle-1",
-          release: () => {
-            released += 1;
-          },
-        }),
-      },
-    };
-
-    const generators = createRuntimeMediaGenerators(runtime);
-    await assert.rejects(
-      generators.generateImage({ prompt: "draw a square", size: "1024x1024" }),
-      /No image generation model configured/,
-    );
-    await assert.rejects(
-      generators.generateVideo({ prompt: "animate a square" }),
-      /No video generation model configured/,
-    );
-
-    config = {
-      schemaVersion: 1,
-      providers: [],
-      imageGenerationModel: { providerId: "inst-1", name: "img-model" },
-      videoGenerationModel: { providerId: "inst-1", name: "vid-model" },
-    };
-
-    const imgOutput = await generators.generateImage({
-      prompt: "draw a square",
-      size: "1024x1024",
-      referenceImages: [{ path: "/abs/ref.png", mediaType: "image/png" }],
-    });
-    assert.equal(released, 1);
-    assert.match(imgOutput.summaryText ?? "", /\[generated image\]/);
-    assert.match(imgOutput.summaryText ?? "", /model: img-model/);
-
-    const vidOutput = await generators.generateVideo({ prompt: "animate" });
-    assert.equal(vidOutput.summaryText, "No videos were generated.");
   });
 
   it("resolveRuntimeAttribution respects dream-collector and host kind defaults", () => {

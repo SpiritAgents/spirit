@@ -6,6 +6,7 @@ use crate::host_protocol::{
 };
 use crate::model_registry::{
     ModelRef, model_display_title, model_ref_key, models_in_display_order,
+    supports_conversation_model,
 };
 use crate::view::ModelPickerItemView;
 
@@ -29,6 +30,13 @@ pub(crate) fn model_picker_items_from_instances(
             .to_string();
 
         for model in models_in_display_order(&instance.models) {
+            if instance.status != "unavailable"
+                && (!instance.credentials_configured
+                    || !instance.config_errors.is_empty()
+                    || !supports_conversation_model(instance, model))
+            {
+                continue;
+            }
             let supported_efforts = model
                 .profile
                 .as_ref()
@@ -294,9 +302,7 @@ impl TuiShell {
             name: item.name.clone(),
         };
 
-        if let Err(err) = self.runtime.update_config_in_daemon(|config| {
-            config.active_model = selected.clone();
-        }) {
+        if let Err(err) = self.runtime.select_model(selected.clone()) {
             self.messages.push(ThreadMessage {
                 role: MessageRole::Agent,
                 content: t!("tui.model_picker.switch_saved_fail", err = err).into_owned(),
@@ -629,17 +635,18 @@ mod tests {
     fn model_picker_sorts_visible_titles_within_each_provider() {
         let instances: Vec<ProviderInspectedInstance> = serde_json::from_value(serde_json::json!([
             {
-                "id": "primary", "extensionId": "built-in/gateway", "provider": "gateway",
+                "id": "primary", "extensionId": "built-in/gateway", "provider": "gateway", "credentialsConfigured": true,
                 "models": [
-                    { "name": "a/second", "profile": { "name": "a/second", "displayName": "Series 4" } },
-                    { "name": "middle" },
-                    { "name": "z/first", "profile": { "name": "z/first", "displayName": "Alpha" } },
-                    { "name": "b/first", "profile": { "name": "b/first", "displayName": " alpha " } }
+                    { "name": "a/second", "profile": { "name": "a/second", "capabilities":["languageModel"], "displayName": "Series 4" } },
+                    { "name": "middle", "isManual": true },
+                    { "name": "z/first", "profile": { "name": "z/first", "capabilities":["languageModel"], "displayName": "Alpha" } },
+                    { "name": "b/first", "profile": { "name": "b/first", "capabilities":["languageModel"], "displayName": " alpha " } }
                 ]
             },
             {
                 "id": "other", "extensionId": "built-in/gateway", "provider": "gateway",
-                "models": [{ "name": "beta" }]
+                "credentialsConfigured": true,
+                "models": [{ "name": "beta", "isManual": true }]
             }
         ]))
         .unwrap();
@@ -651,6 +658,33 @@ mod tests {
                 .map(|item| item.name.as_str())
                 .collect::<Vec<_>>(),
             ["b/first", "z/first", "middle", "a/second", "beta"]
+        );
+    }
+
+    #[test]
+    fn model_picker_offers_only_supported_operations_and_chat() {
+        let instances: Vec<ProviderInspectedInstance> = serde_json::from_value(serde_json::json!([{
+            "id": "instance", "extensionId": "built-in/studio", "provider": "studio",
+            "credentialsConfigured": true,
+            "contribution": {
+                "providerId":"studio", "extensionId":"built-in/studio",
+                "displayName":"Studio", "defaultDisplayName":"Studio",
+                "capabilities":["chat"], "modelCapabilities":[{"id":"draw", "displayName":"Draw"}]
+            },
+            "models": [
+                {"name":"draw", "profile":{"name":"draw","capabilities":["draw"]}},
+                {"name":"input", "profile":{"name":"input","capabilities":["image"]}},
+                {"name":"disabled", "profile":{"name":"disabled","capabilities":[]}},
+                {"name":"manual", "isManual":true}
+            ]
+        }])).unwrap();
+        let items = model_picker_items_from_instances(&instances);
+        assert_eq!(
+            items
+                .iter()
+                .map(|item| item.name.as_str())
+                .collect::<Vec<_>>(),
+            ["draw", "manual"]
         );
     }
 
@@ -670,8 +704,8 @@ mod tests {
             config_errors: Vec::new(),
             models: vec![ProviderInspectedModel {
                 name: "model-1".to_string(),
-                in_catalog: true,
-                is_manual: false,
+                in_catalog: false,
+                is_manual: true,
                 preferences: Some(ProviderModelPreferences {
                     effort: Some("high".to_string()),
                     thinking_enabled: Some(true),
@@ -681,7 +715,7 @@ mod tests {
                 }),
                 manual_profile: None,
                 profile: None,
-                profile_source: "catalog".to_string(),
+                profile_source: "unknown".to_string(),
                 knobs_error: None,
                 knobs_error_field: None,
             }],

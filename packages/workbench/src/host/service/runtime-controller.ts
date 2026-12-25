@@ -21,6 +21,7 @@ import type {
 } from "@spiritagent/api/types";
 import type { WorkspaceCapabilityTrustRequest } from "@spiritagent/api/workspace-trust";
 import type { HostDreamScope } from "@spiritagent/automations/dreams";
+import { modelRefsEqual } from "@spiritagent/config";
 import i18n from "@spiritagent/i18n/host";
 import {
   disposeAllLspServices,
@@ -55,7 +56,8 @@ import {
   deleteFileBaselineTextForPath,
   lineDeltaForDeleteFilePath,
 } from "@spiritagent/sessions/host/delete-file-line-delta";
-import { isSessionBundleBusy } from "@spiritagent/sessions/host/direct-media-turn";
+import { resolvePaneWorkspaceProjection } from "@spiritagent/sessions/host/host-pane-workspace";
+import { isSessionBundleBusy } from "@spiritagent/sessions/host/session-bundle";
 import { syncLivePendingAuxSnapshot } from "@spiritagent/sessions/host/live-snapshot-sync";
 import { applyToolCallSummaryCopy } from "@spiritagent/sessions/host/message-ordering";
 import { appendQueuedUserTurnSnapshots } from "@spiritagent/sessions/host/message-queue";
@@ -117,7 +119,7 @@ import {
   mapPendingMcpResources,
   mapPendingToolApproval,
 } from "@spiritagent/sessions/host/snapshot-mappers";
-import { loadHostMetadata, spiritDataDir } from "@spiritagent/sessions/host/storage";
+import { loadConfig, loadHostMetadata, spiritDataDir } from "@spiritagent/sessions/host/storage";
 import {
   projectInlineThreads,
   buildSubagentViewerSnapshot,
@@ -138,6 +140,7 @@ import { buildDesktopSnapshot } from "../snapshot.js";
 import {
   type BundleOrchestration,
   type HostState,
+  type RuntimeRefreshOptions,
   type WorkbenchServiceContext,
 } from "./service-context.js";
 
@@ -388,16 +391,14 @@ export class RuntimeController {
 
   async refreshActiveModelTransportConfig(): Promise<void> {
     const bundle = this.ctx.activeBundle();
-    await this.refreshRuntimeForBundle(bundle, { inferencePreferenceOnly: true });
+    await this.refreshRuntimeForBundle(bundle, {
+      preferenceModel: resolveEffectivePaneActiveModel(bundle, this.ctx.requireState()),
+    });
   }
 
   async refreshRuntimeForBundle(
     bundle: SessionBundle,
-    options: {
-      inferencePreferenceOnly?: boolean;
-      refreshDaemonConfig?: boolean;
-      skipMetadataRefresh?: boolean;
-    } = {},
+    options: RuntimeRefreshOptions = {},
   ): Promise<void> {
     return this.runtimeRefreshQueue.enqueue(() =>
       this.refreshRuntimeForBundleExclusive(bundle, options),
@@ -422,14 +423,34 @@ export class RuntimeController {
     };
   }
 
+  private adoptThreadModel(bundle: SessionBundle): boolean {
+    const model = bundle.runtime?.threadModel;
+    if (!model || bundle.deferredRuntimeRefreshWhileBusy?.refreshDaemonConfig) return false;
+    return this.applyBundleModel(bundle, model);
+  }
+
+  private applyBundleModel(bundle: SessionBundle, model: ModelRef): boolean {
+    const ref = { providerId: model.providerId, name: model.name };
+    const state = this.ctx.requireState();
+    if (!modelRefsEqual(bundle.activeModel, ref)) bundle.activeModel = ref;
+    if (
+      bundle.id !== this.ctx.sessionRegistry.activeSessionId() ||
+      modelRefsEqual(state.config.activeModel, ref)
+    )
+      return false;
+    state.config.activeModel = ref;
+    this.ctx.providers.clearActiveBundleContextUsage();
+    bundle.runtimeActivationSignature = this.ctx.sessions.runtimeActivationSignature(bundle);
+    return true;
+  }
+
   private buildRemoteRuntimeInput(
     bundle: SessionBundle,
     state: HostState,
     effectiveActiveModel: ModelRef,
     archive: ChatArchive,
-    options: { inferencePreferenceOnly?: boolean; refreshDaemonConfig?: boolean },
+    options: { resetThreadOptions: boolean; refreshDaemonConfig: boolean },
   ) {
-    const inferencePreferenceOnly = options.inferencePreferenceOnly === true;
     return {
       restorePresentation: true,
       dataDir: spiritDataDir(),
@@ -446,10 +467,20 @@ export class RuntimeController {
         webFetchEnabled: state.config.agents.webFetch.enabled,
       },
       ...(bundle.basicInfoHost ? { basicInfoHost: bundle.basicInfoHost } : {}),
-      ...(inferencePreferenceOnly || options.refreshDaemonConfig === true
-        ? { refreshDaemonConfig: true }
-        : {}),
+      ...options,
       onActivity: () => {
+        if (this.adoptThreadModel(bundle)) {
+          const model = bundle.activeModel!;
+          void this.fetchActiveApiKeyReadiness(model).then((ready) => {
+            if (
+              this.ctx.sessionRegistry.activeSessionId() === bundle.id &&
+              modelRefsEqual(bundle.activeModel, model)
+            ) {
+              this.ctx.setActiveApiKeyConfigured(ready);
+              this.requestThrottledLiveSnapshotEmit();
+            }
+          });
+        }
         this.sessionPump.ensureRunning();
         this.requestThrottledLiveSnapshotEmit();
       },
@@ -540,44 +571,43 @@ export class RuntimeController {
 
   private async refreshRuntimeForBundleExclusive(
     bundle: SessionBundle,
-    options: {
-      inferencePreferenceOnly?: boolean;
-      refreshDaemonConfig?: boolean;
-      skipMetadataRefresh?: boolean;
-    } = {},
+    options: RuntimeRefreshOptions = {},
   ): Promise<void> {
     const state = this.ctx.requireState();
     if (bundle.activeSession?.kind === "ephemeral") {
+      if (options.selectedModel) throw new Error(i18n.t("error.readonlySessionSend"));
       return;
     }
-    if (bundle.runtime?.isBusy()) {
+    const onConfigDeferred = () => {
+      if (options.selectedModel) throw new Error(i18n.t("error.runtimeBusy"));
       deferRuntimeRefreshWhileBusy(bundle, {
-        kind: options.inferencePreferenceOnly === true ? "inference-preference" : "full",
-        refreshDaemonConfig:
-          options.refreshDaemonConfig === true || options.inferencePreferenceOnly === true,
+        kind: options.preferenceModel ? "inference-preference" : "full",
+        refreshDaemonConfig: options.refreshDaemonConfig === true,
+        preferenceModel: options.preferenceModel,
       });
+    };
+    if (bundle.runtime?.isBusy()) {
+      onConfigDeferred();
       return;
     }
     const deferred = bundle.deferredRuntimeRefreshWhileBusy;
-    const inferencePreferenceOnly =
-      options.inferencePreferenceOnly === true && deferred?.kind !== "full";
+    const inferencePreferenceOnly = !!options.preferenceModel && deferred?.kind !== "full";
+    const preferenceModel = options.preferenceModel ?? deferred?.preferenceModel;
     const refreshDaemonConfig =
+      options.selectedModel !== undefined ||
       options.refreshDaemonConfig === true ||
-      inferencePreferenceOnly ||
+      preferenceModel !== undefined ||
       deferred?.refreshDaemonConfig === true;
-    const effectiveOptions = {
-      ...(inferencePreferenceOnly ? { inferencePreferenceOnly: true } : {}),
-      ...(refreshDaemonConfig ? { refreshDaemonConfig: true } : {}),
-    };
     const isActiveBundle = bundle.id === this.ctx.sessionRegistry.activeSessionId();
     const hadRuntime = bundle.runtime !== undefined;
-    if (hadRuntime && !inferencePreferenceOnly) {
+    if (hadRuntime && !inferencePreferenceOnly && !options.selectedModel) {
       await this.runSessionEndForBundle(bundle, "switch");
     }
     if (isActiveBundle && !inferencePreferenceOnly && options.skipMetadataRefresh !== true) {
       await this.refreshHostMetadata();
     }
-    const effectiveActiveModel = resolveEffectivePaneActiveModel(bundle, state);
+    const effectiveActiveModel =
+      options.selectedModel ?? resolveEffectivePaneActiveModel(bundle, state);
 
     const archive = this.buildRuntimeArchive(bundle);
     const previousRuntime = bundle.runtime;
@@ -586,12 +616,19 @@ export class RuntimeController {
       state,
       effectiveActiveModel,
       archive,
-      effectiveOptions,
+      {
+        refreshDaemonConfig,
+        resetThreadOptions: modelRefsEqual(preferenceModel, effectiveActiveModel),
+      },
     );
 
     try {
       const [runtime, apiKeyConfigured] = await Promise.all([
-        openRemoteDesktopRuntime(remoteRuntimeInput),
+        openRemoteDesktopRuntime({
+          ...remoteRuntimeInput,
+          reuseAttachment: hadRuntime,
+          onConfigDeferred,
+        }),
         isActiveBundle
           ? this.fetchActiveApiKeyReadiness(effectiveActiveModel)
           : Promise.resolve(undefined),
@@ -600,7 +637,10 @@ export class RuntimeController {
       bundle.storedInDaemon = true;
       if (bundle.deferredRuntimeRefreshWhileBusy === deferred) {
         bundle.deferredRuntimeRefreshWhileBusy = undefined;
+      } else if (bundle.deferredRuntimeRefreshWhileBusy) {
+        this.sessionPump.ensureRunning();
       }
+      const adopted = !options.selectedModel && this.adoptThreadModel(bundle);
       this.ctx.extensions.flushPendingMcpAppContexts(bundle, runtime);
       if (bundle.predictionConsumers.size > 0) {
         // Reattach to receive any cached prediction without delaying runtime activation.
@@ -617,8 +657,11 @@ export class RuntimeController {
       await this.persistSessionBundle(bundle);
       // The new runtime is attached to the same daemon session, so the old one only stops listening.
       await previousRuntime?.dispose();
+      if (options.selectedModel) this.applyBundleModel(bundle, options.selectedModel);
       if (isActiveBundle && apiKeyConfigured !== undefined) {
-        this.ctx.setActiveApiKeyConfigured(apiKeyConfigured);
+        this.ctx.setActiveApiKeyConfigured(
+          adopted ? await this.fetchActiveApiKeyReadiness(bundle.activeModel!) : apiKeyConfigured,
+        );
         this.ctx.setLastRuntimeError("");
       }
       if (
@@ -633,6 +676,8 @@ export class RuntimeController {
       }
       bundle.runtimeActivationSignature = this.ctx.sessions.runtimeActivationSignature(bundle);
     } catch (error) {
+      // An unsuccessful picker action leaves the previous wrapper and send gate intact.
+      if (options.selectedModel && bundle.runtime === previousRuntime) throw error;
       console.error("[desktop-host] runtime refresh failed", {
         bundleId: bundle.id,
         workspaceRoot: bundle.workspaceRoot || state.workspaceRoot,
@@ -648,6 +693,7 @@ export class RuntimeController {
         this.ctx.setActiveApiKeyConfigured(false);
         this.ctx.setLastRuntimeError(error instanceof Error ? error.message : String(error));
       }
+      if (options.selectedModel) throw error;
     }
   }
 
@@ -663,7 +709,9 @@ export class RuntimeController {
     }
     const hadRuntime = bundle.runtime !== undefined;
     await this.refreshRuntimeForBundle(bundle, {
-      ...(deferred.kind === "inference-preference" ? { inferencePreferenceOnly: true } : {}),
+      ...(deferred.kind === "inference-preference"
+        ? { preferenceModel: deferred.preferenceModel }
+        : {}),
       ...(deferred.refreshDaemonConfig ? { refreshDaemonConfig: true } : {}),
     });
     if (
@@ -760,6 +808,15 @@ export class RuntimeController {
   }
 
   async prepareNewSessionBundle(bundle: SessionBundle): Promise<void> {
+    // The foreground model may belong to a thread selected by another agent.
+    // A fresh draft starts with the user's saved default, including remote drafts.
+    if (!bundle.activeModel && !bundle.paneId && bundle.sessionKind === "default") {
+      const { activeModel } = await loadConfig();
+      bundle.activeModel = activeModel;
+      if (bundle.id === this.ctx.sessionRegistry.activeSessionId()) {
+        this.ctx.requireState().config.activeModel = activeModel;
+      }
+    }
     cancelTodoClearingFromService(this.sessionTodosContext(), bundle.id);
     bundle.cachedTodoSnapshot = undefined;
     await this.ensureToolExecutor(bundle);
@@ -786,6 +843,7 @@ export class RuntimeController {
 
   buildSnapshotProjectedForBundle(bundle: SessionBundle): DesktopSnapshot {
     const base = this.buildSnapshot();
+    if (base.activeSession?.sessionId === bundle.id) return base;
     const orchestration = this.orchestrationFor(bundle);
     const bundleRuntime = bundle.runtime;
     const pendingApproval = bundleRuntime?.currentPendingApproval();
@@ -818,12 +876,31 @@ export class RuntimeController {
     const {
       conversation: _foregroundConversation,
       activeSession: _foregroundActiveSession,
+      workspaceContentInvalidation,
       ...sharedSnapshot
     } = base;
     const projectedActiveSession =
       slice.activeSession ?? (bundle.activeSession ? { ...bundle.activeSession } : undefined);
+    const state = this.ctx.requireState();
+    const activeModel = resolveEffectivePaneActiveModel(bundle, state);
+    const paneWorkspace = resolvePaneWorkspaceProjection({
+      bundle,
+      state,
+      isForegroundActive: false,
+    });
     return {
       ...sharedSnapshot,
+      ...paneWorkspace,
+      ...(workspaceContentInvalidation && paneWorkspace?.workspaceRoot === base.workspaceRoot
+        ? { workspaceContentInvalidation }
+        : {}),
+      // A remote client can be viewing a different session from the host foreground.
+      // Keep the picker and composer on the same model that receives this turn.
+      config: {
+        ...base.config,
+        activeModel,
+        activeApiKeyConfigured: this.ctx.providers.isModelReadyForSnapshot(activeModel),
+      },
       conversation: slice.conversation,
       ...(projectedActiveSession ? { activeSession: projectedActiveSession } : {}),
     };
@@ -937,6 +1014,7 @@ export class RuntimeController {
             }
           : {}),
         ...(pendingQuestions ? { pendingQuestions: mapPendingQuestions(pendingQuestions) } : {}),
+        ...(activeRuntime?.threadModel ? { threadModel: activeRuntime.threadModel } : {}),
         ...(activeRuntime?.composerPrediction
           ? { composerPrediction: activeRuntime.composerPrediction }
           : {}),

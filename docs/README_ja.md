@@ -89,14 +89,14 @@ Agent Core は単一ランタイムの背後で複数の推論トランスポー
 
 ### ホストツール契約
 
-組み込みツールは Agent Core で一度定義（名前・説明・JSON Schema）し、ホストが実行します：
+Agent Core と組み込み拡張機能が提供する各ツールには、名前、説明、JSON Schema が定義されています。
 
 - **Workspace** — `read_file`、`write_file` / `create_file` / `edit_file` / `delete_file`、`apply_patch`（対応トランスポートで V4A）、`glob`、`grep`、`ls`
 - **Shell** — ホスト制御の承認付き `shell`
 - **Web** — `web_fetch`；検索はプロバイダーツールまたは設定済みホスト検索
-- **Delegation** — `spirit.create_thread`, `spirit.send_message`
+- **Delegation** — `tools.spirit.models`, `tools.spirit.create_thread`, `tools.spirit.send_message`
 - **Planning** — セッション TODO ツール（`todo_list`、`todo_write`）
-- **Multimodal** — `generate_image`、`generate_video`
+- **Multimodal** — `tools.image.generate`、`tools.video.generate`
 - **Dreams** — ワークスペース記憶要約向け `dream_list`、`dream_read`、`dream_record`、`dream_update`、`dream_delete`
 - **LSP** — 編集後の言語サーバ診断
 

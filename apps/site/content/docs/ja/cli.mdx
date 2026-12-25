@@ -24,7 +24,7 @@ spirit
 spirit -p "your prompt here"
 ```
 
-最終的なアシスタントテキストのみが標準出力に出力されます。`-m`、`-a`、`-l` は `-p` の**前**に置きます。呼び出しが承認または [ask_questions](./agent/ask-questions.mdx) を必要とする場合、プロセスは失敗します。ヘッドレスは30分でタイムアウトします。
+通常はアシスタントの最終回答が標準出力に表示されます。画像や動画を直接生成した場合は、ホスト上のファイルパスが 1 行に 1 件ずつ表示されます。`-m`、`-a`、`-l` は `-p` の**前**に置きます。呼び出しが承認または [ask_questions](./agent/ask-questions.mdx) を必要とする場合、プロセスは失敗します。ヘッドレスは30分でタイムアウトします。
 
 ## 環境
 
@@ -51,7 +51,7 @@ spirit skill
 spirit session list [--json]
 spirit session export <id> --json
 spirit model list|add|remove|use|current
-spirit config show|set-base|set-image-model|clear-image-model|set-video-model|clear-video-model
+spirit config show|set-base
 spirit mcp list|show|init|enable|disable|inspect|tools|call-tool|resources|prompts|read-resource|get-prompt
 spirit hook list|validate
 spirit permission check --shell <command>|--read-file <path>

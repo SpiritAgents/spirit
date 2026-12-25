@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { text as readBody } from "node:stream/consumers";
 import { describe, it } from "vitest";
 
-import type { ProviderStreamEvent } from "@spiritagent/provider";
+import type { ProviderStreamEvent, ProviderTurnRequest } from "@spiritagent/provider";
 
 import { providerFixture } from "../../../../packages/provider/test/fixture.js";
 import { parseXaiCatalogModelEntry } from "./catalog.js";
@@ -16,7 +16,7 @@ import {
 describe("xai provider extension", () => {
   const { startServer, createTestContext } = providerFixture("xai", "/v1", "xai-test");
 
-  it("streams xAI Responses with web_search enabled and lists enriched models", async () => {
+  it("keeps local and web tools scoped to agent turns on xAI Responses", async () => {
     const responseBodies: Array<Record<string, unknown>> = [];
 
     const { baseUrl } = await startServer(async (req, res) => {
@@ -95,9 +95,9 @@ describe("xai provider extension", () => {
     const models = await instance.catalog!.list(new AbortController().signal);
     assert.equal(models[0]?.name, "grok-4");
 
-    const streamEvents: ProviderStreamEvent[] = [];
-    for await (const ev of instance.chat!.streamTurn({
+    const request: ProviderTurnRequest = {
       purpose: "agent",
+      promptCacheKey: "source-route",
       model: { name: "grok-4", profile: undefined },
       knobs: { effort: "high" },
       system: ["Be direct."],
@@ -110,7 +110,9 @@ describe("xai provider extension", () => {
         },
       ],
       signal: new AbortController().signal,
-    })) {
+    };
+    const streamEvents: ProviderStreamEvent[] = [];
+    for await (const ev of instance.chat!.streamTurn(request)) {
       streamEvents.push(ev);
     }
 
@@ -123,6 +125,22 @@ describe("xai provider extension", () => {
       .map((e) => e.delta)
       .join("");
     assert.equal(text, "Grok online.");
+    for (const purpose of ["session-title", "worktree-naming", "composer-prediction"] as const) {
+      const events: ProviderStreamEvent[] = [];
+      for await (const event of instance.chat!.streamTurn({ ...request, purpose }))
+        events.push(event);
+      assert.equal(events.at(-1)?.type, "finish");
+      const body = responseBodies.at(-1)!;
+      assert.deepEqual(body.input, responseBodies[0]!.input);
+      assert.equal(body.model, "grok-4");
+      assert.equal(body.prompt_cache_key, "source-route");
+      assert.equal(body.tools, undefined);
+    }
+    const collectorEvents: ProviderStreamEvent[] = [];
+    for await (const event of instance.chat!.streamTurn({ ...request, purpose: "dream-collector" }))
+      collectorEvents.push(event);
+    assert.equal(collectorEvents[0]?.type, "error");
+    assert.equal(responseBodies.length, 4);
   });
 
   it("blocks local function tools via pre-guard when webSearchEnabled is false", async () => {
@@ -302,7 +320,9 @@ describe("xai provider extension", () => {
               },
               {
                 id: "grok-imagine-video-1.5",
+                prompt_text_token_price: 100,
               },
+              { id: "grok-tts" },
             ],
           }),
         );
@@ -341,11 +361,11 @@ describe("xai provider extension", () => {
     const listed = await instance.catalog!.list(new AbortController().signal);
     assert.deepEqual(
       listed.map((model) => model.name),
-      ["grok-4.3", "grok-4.6", "grok-imagine-image-2.0"],
+      ["grok-4.3", "grok-4.6", "grok-imagine-image-2.0", "grok-imagine-video-1.5"],
     );
     const grok46 = listed[1]!;
     const grokImage = listed[2]!;
-    assert.deepEqual(grokImage.capabilities, ["imageGeneration"]);
+    assert.deepEqual(grokImage.capabilities, ["image", "imageGeneration"]);
     assert.equal(grokImage.pricing?.imagePerUnitUsd, "0.06");
     assert.deepEqual(grok46.effort, {
       values: ["low", "medium", "high", "xhigh"],
@@ -353,10 +373,13 @@ describe("xai provider extension", () => {
     });
     assert.deepEqual(instance.describeModel?.("grok-imagine-image-2.0"), {
       name: "grok-imagine-image-2.0",
-      capabilities: ["imageGeneration"],
+      capabilities: ["image", "imageGeneration"],
     });
-    assert.equal(instance.describeModel?.("grok-imagine-video-1.5"), undefined);
-    assert.equal(typeof instance.imageGeneration?.generate, "function");
+    assert.deepEqual(listed[3], {
+      name: "grok-imagine-video-1.5",
+      capabilities: ["image", "videoGeneration"],
+    });
+    assert.deepEqual(instance.describeModel?.("grok-imagine-video-1.5"), listed[3]);
     assert.equal(
       parseXaiCatalogModelEntry({ id: "grok-imagine-image-2.0", image_price: 600_000_000 })?.pricing
         ?.imagePerUnitUsd,

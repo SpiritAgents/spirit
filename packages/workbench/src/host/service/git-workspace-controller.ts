@@ -29,7 +29,7 @@ import type {
 } from "@spiritagent/api/types";
 import type { WorkLocationKind } from "@spiritagent/api/work-location";
 import i18n from "@spiritagent/i18n/host";
-import { isSessionBundleBusy } from "@spiritagent/sessions/host/direct-media-turn";
+import { isSessionBundleBusy } from "@spiritagent/sessions/host/session-bundle";
 import { submitGitChipCommand } from "@spiritagent/sessions/host/host-git-chip-commands";
 import { prefetchScopedGitBeforeGlobalWorkspaceChange } from "@spiritagent/sessions/host/host-pane-workspace";
 import {
@@ -860,34 +860,52 @@ export class GitWorkspaceController {
     return this.gitRefreshInFlight;
   }
 
-  async executeWorktreeBootstrapForActiveBundle(userPrompt: string): Promise<void> {
-    const state = this.ctx.requireState();
-    const bundle = this.ctx.activeBundle();
+  async executeWorktreeBootstrap(bundle: SessionBundle, userPrompt: string): Promise<void> {
+    const workspaceRoot = resolveEffectiveWorkspaceRoot(bundle, this.ctx.requireState());
+    const runtime = bundle.runtime;
+    if (!runtime) {
+      throw new Error(i18n.t("error.runtimeNotReady"));
+    }
 
     const [repoRoot, worktreeContext] = await Promise.all([
-      readPrimaryRepoRoot(state.workspaceRoot),
-      this.readWorkspaceGitSnapshotCoalesced(state.workspaceRoot),
+      readPrimaryRepoRoot(workspaceRoot),
+      this.readWorkspaceGitSnapshotCoalesced(workspaceRoot),
     ]);
     if (worktreeContext.isWorktreeSession) {
       throw new Error(i18n.t("error.alreadyInWorktree"));
     }
 
-    const baseBranch = bundle.pendingGitBranch ?? state.git.branch;
+    const baseBranch = bundle.pendingGitBranch ?? worktreeContext.branch;
     if (!baseBranch) {
       throw new Error(i18n.t("error.cannotDetermineBaseBranch"));
     }
 
-    const names = await this.generateWorktreeNamesFromModel(userPrompt, baseBranch, repoRoot);
+    const names = await runtime.generateWorktreeNames({
+      task: userPrompt,
+      baseBranch,
+      repoRoot,
+    });
     const created = await createWorkspaceGitWorktree(repoRoot, names, baseBranch);
-    this.invalidateInFlightGitSnapshot(state.workspaceRoot);
+    this.invalidateInFlightGitSnapshot(workspaceRoot);
     this.invalidateInFlightGitSnapshot(created.worktreePath);
 
     bundle.pendingGitBranch = undefined;
     bundle.workLocation = "local";
     bundle.workspaceRoot = created.worktreePath;
+    bundle.workspaceBinding = "project";
+    bundle.scopedGit = undefined;
 
-    await this.adoptWorkspaceRootForActiveBundle(created.worktreePath);
-    this.ctx.dreams.startDreamCollectorIfNeeded();
+    if (bundle === this.ctx.sessionRegistry.getActive()) {
+      await this.adoptWorkspaceRootForActiveBundle(created.worktreePath);
+      this.ctx.dreams.startDreamCollectorIfNeeded();
+    } else {
+      const [git] = await Promise.all([
+        this.readWorkspaceGitSnapshotCoalesced(created.worktreePath),
+        this.ctx.runtime.refreshRuntimeForBundle(bundle),
+      ]);
+      bundle.scopedGit = applyGitRevision(git, 0, { reset: true });
+      this.ctx.sessions.clearPaneSessionSliceCache();
+    }
   }
 
   async syncHostWorkspaceRootToActiveBundle(
@@ -1008,7 +1026,10 @@ export class GitWorkspaceController {
     };
 
     const gitPromise = this.readWorkspaceGitSnapshotCoalesced(home);
-    await Promise.all([saveConfig(state.config), this.ctx.runtime.refreshHostMetadata()]);
+    await Promise.all([
+      saveConfig(state.config, { preserveActiveModel: true }),
+      this.ctx.runtime.refreshHostMetadata(),
+    ]);
 
     if (options?.deferHeavyWork) {
       const git = applyGitRevision(await gitPromise, 0, { reset: true });
@@ -1032,19 +1053,5 @@ export class GitWorkspaceController {
       this.ctx.extensions.notifyWorkspaceStartup(home);
     }
     await this.ctx.sessions.ensureVisiblePaneScopedGit();
-  }
-
-  private async generateWorktreeNamesFromModel(
-    userPrompt: string,
-    baseBranch: string,
-    repoRoot: string,
-  ): Promise<{ worktreeName: string; branchName: string }> {
-    const state = this.ctx.requireState();
-    return this.ctx.providers.providerWorktreeGenerateNames({
-      task: userPrompt,
-      baseBranch,
-      repoRoot,
-      workspaceRoot: state.workspaceRoot,
-    });
   }
 }

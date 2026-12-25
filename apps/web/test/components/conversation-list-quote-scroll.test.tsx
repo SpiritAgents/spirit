@@ -121,7 +121,7 @@ function createHarness() {
   };
 }
 
-describe("ConversationList quote scroll effect", () => {
+describe("ConversationList scrolling", () => {
   let scrollToSpy: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
@@ -140,6 +140,7 @@ describe("ConversationList quote scroll effect", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.useRealTimers();
     vi.restoreAllMocks();
     if (originalScrollTo) {
@@ -147,6 +148,63 @@ describe("ConversationList quote scroll effect", () => {
     } else {
       Reflect.deleteProperty(HTMLElement.prototype, "scrollTo");
     }
+  });
+
+  test("keeps the visible rows anchored when an image above them loads during upward scrolling", () => {
+    const resize = new Map<Element, (height: number) => void>();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class extends ResizeObserver {
+        constructor(private callback: ResizeObserverCallback) {
+          super(callback);
+        }
+        override observe(target: Element) {
+          resize.set(target, (blockSize) => {
+            const box = [{ blockSize, inlineSize: target.clientWidth }];
+            this.callback(
+              [
+                {
+                  target,
+                  contentRect: target.getBoundingClientRect(),
+                  borderBoxSize: box,
+                  contentBoxSize: box,
+                  devicePixelContentBoxSize: box,
+                },
+              ],
+              this,
+            );
+          });
+        }
+      },
+    );
+    const messages = Array.from({ length: 11 }, (_, id): ConversationMessageSnapshot => ({
+      id,
+      role: "assistant",
+      content: id === 1 ? "![Preview](image.png)" : `Paragraph ${id}`,
+      pending: false,
+    }));
+    const { container, getByTestId } = render(
+      <ScrollArea>
+        <ConversationList {...createHarness().buildProps(messages)} />
+      </ScrollArea>,
+    );
+    const viewport = container.querySelector<HTMLElement>("[data-slot=scroll-area-viewport]")!;
+    const scroll = (top: number) => {
+      viewport.scrollTop = top;
+      viewport.dispatchEvent(new Event("scroll"));
+    };
+    const imageRow = getByTestId("message-1").closest("[data-index]")!;
+    const list = imageRow.parentElement!;
+    // Emulate the browser clamping a scroll write to the current layout's scroll range.
+    const maxScroll = () => Number.parseFloat(list.style.height) - viewport.offsetHeight;
+    scrollToSpy.mockImplementation(({ top }: ScrollToOptions) => {
+      viewport.scrollTop = Math.min(top ?? 0, maxScroll());
+    });
+    act(() => scroll(maxScroll()));
+    const readingPosition = maxScroll() - 54;
+    act(() => scroll(readingPosition));
+    act(() => resize.get(imageRow)!(120 + 336));
+    expect(viewport.scrollTop).toBe(readingPosition + 336);
   });
 
   test("does not re-run quote scroll or reset its timer on streaming deltas", () => {

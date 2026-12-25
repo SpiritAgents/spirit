@@ -19,7 +19,6 @@ type ModelCatalogDetailPanelProps = {
   model: ModelPickerModelProfile;
   catalogEntry?: ModelCatalogEntry;
   providerLabel: string;
-  additionalBadges?: ReactNode;
   density?: "default" | "list";
   children?: ReactNode;
 };
@@ -53,7 +52,6 @@ export function ModelCatalogDetailPanel({
   model,
   catalogEntry,
   providerLabel,
-  additionalBadges,
   density = "default",
   children,
 }: ModelCatalogDetailPanelProps) {
@@ -94,9 +92,7 @@ export function ModelCatalogDetailPanel({
   const sectionPaddingLast = isList ? "px-2 pt-1.5" : "px-3 pt-2.5";
   const sectionDivider = "border-b border-border/40";
 
-  const hasHeaderBadges = Boolean(
-    additionalBadges || profileUnknown || (capabilities && capabilities.length > 0),
-  );
+  const hasHeaderBadges = Boolean(profileUnknown || (capabilities && capabilities.length > 0));
 
   return (
     <div className={cn(isList ? "flex flex-col" : "-mx-3 flex flex-col")}>
@@ -125,21 +121,26 @@ export function ModelCatalogDetailPanel({
         </p>
         {hasHeaderBadges ? (
           <div className={cn("flex flex-wrap gap-1.5", isList ? "mt-1.5" : "mt-2")}>
-            {additionalBadges}
             {profileUnknown ? (
               <Badge variant="outline" className="text-[10px] text-muted-foreground">
                 {labels.unknownCapabilities}
               </Badge>
             ) : (
-              (capabilities ?? []).map((capability) => (
-                <Badge
-                  key={capability}
-                  variant="secondary"
-                  className="text-[10px] text-secondary-foreground"
-                >
-                  {labels.capability(capability)}
-                </Badge>
-              ))
+              (capabilities ?? []).map((capability) => {
+                const operation = model.modelCapabilities?.find(({ id }) => id === capability);
+                return (
+                  <Badge
+                    key={capability}
+                    variant="secondary"
+                    title={operation?.description}
+                    className="max-w-full text-[10px] text-secondary-foreground"
+                  >
+                    <span className="truncate">
+                      {operation?.displayName ?? labels.capability(capability)}
+                    </span>
+                  </Badge>
+                );
+              })
             )}
           </div>
         ) : null}

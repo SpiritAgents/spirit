@@ -197,20 +197,24 @@ describe("hugging-face provider extension", () => {
       ),
     );
 
-    const img = await instance.imageGeneration!.generate({
+    const img = await instance.modelCapabilities!.imageGeneration!.invoke({
       model: "black-forest-labs/FLUX.1-dev",
       prompt: "minimal geometric mark",
       signal: new AbortController().signal,
+      options: {},
+      references: [],
     });
-    assert.equal(img.images.length, 1);
+    assert.equal(img.length, 1);
     assert.equal(savedAssets[0]?.mimeType, "image/png");
 
-    const vid = await instance.videoGeneration!.generate({
+    const vid = await instance.modelCapabilities!.videoGeneration!.invoke({
       model: "Wan-AI/Wan2.1-T2V:replicate",
       prompt: "ocean waves",
       signal: new AbortController().signal,
+      options: {},
+      references: [],
     });
-    assert.equal(vid.videos.length, 1);
+    assert.equal(vid.length, 1);
     assert.equal(savedAssets[1]?.mimeType, "video/mp4");
 
     assert.equal(resolveHuggingFaceInferenceProvider({ modelId: "org/model:groq" }), "groq");
@@ -259,6 +263,41 @@ describe("hugging-face provider extension", () => {
         }),
       (err: unknown) =>
         err instanceof ProviderContractError && err.kind === "aborted" && err.retryable === false,
+    );
+  });
+
+  it("follows relative Hub pagination and keeps authorization on the configured origin", async () => {
+    const hubBaseUrl = "https://catalog.invalid";
+    const requests: Request[] = [];
+    const models = await listHuggingFaceCatalog({
+      baseUrl: hubBaseUrl + "/v1",
+      hubBaseUrl,
+      apiKey: "fixture",
+      signal: new AbortController().signal,
+      fetch: async (input, init) => {
+        const req = new Request(input, init);
+        requests.push(req);
+        const url = new URL(req.url);
+        if (url.pathname === "/v1/models") return Response.json({ data: [{ id: "org/chat" }] });
+        if (url.pathname === "/next")
+          return Response.json([
+            { id: "org/image", pipeline_tag: "text-to-image" },
+            { id: "org/requires-input", pipeline_tag: "image-to-video" },
+          ]);
+        const page =
+          url.searchParams.get("pipeline_tag") === "text-to-image"
+            ? "/next"
+            : "//foreign.invalid/next";
+        return Response.json([], { headers: { link: "<" + page + '>; rel="next"' } });
+      },
+    });
+    assert.deepEqual(models.map((model) => model.name).sort(), ["org/chat", "org/image"]);
+    assert.ok(
+      requests.every((r) => r.redirect === "error" && new URL(r.url).origin === hubBaseUrl),
+    );
+    assert.equal(
+      requests.find((r) => new URL(r.url).pathname === "/next")?.headers.get("authorization"),
+      "Bearer fixture",
     );
   });
 

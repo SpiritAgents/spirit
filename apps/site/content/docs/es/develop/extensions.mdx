@@ -142,7 +142,7 @@ Declara las capacidades en `manifest.requestedCapabilities`. El daemon ofrece `h
 | `workspaces`               | `host.workspaces.list()` devuelve los espacios de trabajo conocidos como objetos `{ path, label }`. `host.workspaces.onChange(listener)` devuelve una función para cancelar la suscripción. |
 | `sessions`                 | `host.sessions.get(id)` consulta los metadatos de una sesión activa. `host.sessions.moveWorkspace(id, target)` cambia o elimina el vínculo con el espacio de trabajo. |
 | `storage`                  | Obtener la ruta del directorio de datos compartido                                                                             |
-| `models`                   | Resolver los modelos predeterminados y su nivel de esfuerzo                                                                    |
+| `models`                   | Consultar el catálogo y el modelo de una sesión |
 | `background-sessions`      | Ejecutar un turno en una sesión nueva o mantener activo el daemon                                                              |
 | `notifications`            | Solicitar notificaciones del sistema                                                                                           |
 
@@ -461,6 +461,7 @@ Un servidor MCP que pertenece a una extensión y usa el transporte `extension` p
 | `{ "scope": "tab", "argument": "tabId" }`              | La llamada usa el recurso indicado por ese argumento de cadena. La primera llamada con una clave pregunta; después, todas las herramientas del servidor con el mismo scope y la misma clave se ejecutan sin preguntar |
 | `{ "scope": "tab", "creates": true }`                  | Cada llamada pregunta. Las claves que el resultado enumera en `_meta["spirit/access"].granted` quedan aprobadas para la sesión                                               |
 | `{ "perCall": true }`                                | Cada llamada pregunta (salvo con omisión de aprobaciones activa o si `spirit/access/resolve` devuelve `{ "skip": true }`)                               |
+| `{ "perCall": true, "resolveInBypass": true }` | Resuelve el acceso incluso en modo sin aprobación. Devuelve `{ requireConfirmation: true, title }` para exigir confirmación explícita. |
 | `"paths": [{ "argument": "paths", "access": "read" }]` | Los argumentos de ruta de tipo cadena o arreglo de cadenas se autorizan como en `read_file` y se reenvían como rutas absolutas canónicas                                     |
 
 Antes de preguntar, {{product.name|mdx}} envía la petición `spirit/access/resolve` con `{ name, arguments, locale }` (y `_meta["spirit/session"]` para servidores con transporte `extension` cuya extensión declara la capacidad `sessions`). Responde `{ title, body?, requestedApprovalLevel?, notificationBody?, approvalToken? }` con el texto localizado de aprobación, `{ skip: true }` para permitir la llamada sin preguntar, o un error si la solicitud no es válida, lo que hace fallar la llamada sin preguntar. Las aprobaciones se guardan en memoria para la sesión raíz y se comparten con sus subagentes. Se rechaza una llamada que necesitaría varias aprobaciones a la vez (un recurso nuevo y un archivo fuera del espacio de trabajo).
@@ -502,10 +503,44 @@ Los valores son `string`, `number`, `boolean`, o `null`. `null` limpia un ajuste
 
 Requiere la capacidad `provider`. Cada proveedor de modelos en {{product.name|mdx}} — integrado (`built-in/<id>`) o de terceros — es una extensión estándar sin privilegios en el host:
 
-- **Metadatos estáticos y formulario multicliente:** Declara `capabilities` (`chat`, `jsonSchema`, `imageGeneration`, `videoGeneration`, `catalog`), `models` (`{ catalog, manual }`), `credentialSlots`, `configSchema` estático y un `connectForm` declarativo (`string`, `secret`, `select`, `boolean`, `number`, `url`, `text` con `visibleWhen` opcional). Abrir el selector de conexión ejecuta cero JS de extensiones. Una `setupView` opcional (`contributes.ui.views[].id`) funciona en Desktop y Web Host, pero `connectForm` es siempre obligatorio para Rust CLI y ACP `--setup`.
-- **Contrato de ejecución (`@spiritagent/provider`):** Exporta `providers: { [providerId]: ProviderImplementation }` desde `activate()`. Importa los tipos de contrato desde la raíz sin dependencias `@spiritagent/provider` y opcionalmente `@spiritagent/provider/presets/*` (`chat-completions`, `responses`, `messages`, `openai-images`) o `@spiritagent/provider/model-knowledge`. Pasa siempre `ctx.fetch` a los clientes HTTP/SDK y usa `ctx.assets` en lugar de leer rutas del espacio de trabajo.
+- **Metadatos estáticos y formulario multicliente:** Declara `capabilities` (`chat`, `jsonSchema`, `catalog`), `models` (`{ catalog, manual }`), `credentialSlots`, `configSchema` estático y un `connectForm` declarativo (`string`, `secret`, `select`, `boolean`, `number`, `url`, `text` con `visibleWhen` opcional). Abrir el selector de conexión ejecuta cero JS de extensiones. Una `setupView` opcional (`contributes.ui.views[].id`) funciona en Desktop y Web Host, pero `connectForm` es siempre obligatorio para Rust CLI y ACP `--setup`.
+- **Contrato de ejecución (`@spiritagent/provider`):** Exporta `providers: { [providerId]: ProviderImplementation }` desde `activate()`. Importa los tipos de contrato desde la raíz sin dependencias `@spiritagent/provider` y opcionalmente `@spiritagent/provider/presets/*` (`chat-completions`, `responses`, `messages`) o `@spiritagent/provider/model-knowledge`. Pasa siempre `ctx.fetch` a los clientes HTTP/SDK y usa `ctx.assets` en lugar de leer rutas del espacio de trabajo.
 - **Sin `onStartup`:** Las extensiones de proveedor no pueden declarar `onStartup` (rechazado al compilar e instalar) y siempre se activan bajo demanda.
 - **Sin módulos nativos `.node` y paquete autocontenido:** La ABI de Node/V8 del Daemon depende del lanzador, por lo que los binarios `.node` están prohibidos. Empaqueta cada extensión de proveedor como un bundle ESM minificado y autocontenido externalizando únicamente `node:*`.
+
+### `contributes.modelCapabilities`
+
+La extensión que define una operación requiere `mcp`, `models` y `sessions`. `tool` referencia una herramienta del servidor MCP de la extensión. `output` (`image` o `video`) determina la vista previa y `headline` los títulos localizados de la tarjeta. Usa `optionsSchema` solo para opciones adicionales. El host gestiona `model`, `prompt` y `referenceImages.argument`.
+
+Asocia cada ID de `contributes.providers[].modelCapabilities` a su extensión. Incluye el ID en `capabilities` de los modelos compatibles e implementa la solicitud HTTP en la extensión del proveedor.
+
+Indica en `extensionId` la extensión que define la capacidad. En `options`, incluye solo los parámetros admitidos en `snake_case` o usa `[]` si no hay ninguno. Añade `maxReferenceImages` solo si el proveedor admite imágenes de referencia.
+
+```json
+{
+  "modelCapabilities": {
+    "imageGeneration": {
+      "extensionId": "built-in/image-generate",
+      "options": ["size", "aspect_ratio", "count"],
+      "maxReferenceImages": 10
+    },
+    "videoGeneration": {
+      "extensionId": "built-in/video-generate",
+      "options": ["duration", "aspect_ratio", "resolution"]
+    }
+  }
+}
+```
+
+```ts
+import { bindImageGeneration } from "@spiritagent/image-generate/provider";
+import { bindVideoGeneration } from "@spiritagent/video-generate/provider";
+
+const modelCapabilities = {
+  imageGeneration: bindImageGeneration({ generate: generateImages }),
+  videoGeneration: bindVideoGeneration({ generate: generateVideo }),
+};
+```
 
 ### `contributionPoints`
 
@@ -671,7 +706,9 @@ Retorna un objeto, o exporta los mismos campos desde el módulo.
 
 ### `host.models`
 
-`await host.models.getDefault("primary")` devuelve `{ modelRef: { providerId, name }, effort? }` para el modelo activo o `undefined` si no está disponible. `"secondary"` prueba primero el modelo de lenguaje secundario configurado, luego una alternativa compatible y por último el modelo principal. Las credenciales permanecen en el host.
+Con `models`, `await host.models.list()` devuelve los ID, perfiles y preferencias de modelos de los proveedores disponibles. Las credenciales permanecen en el host. `await host.models.getSessionModel(sessionId)` también requiere `sessions` y devuelve `{ modelRef: { providerId, name }, effort? }` o `undefined` si la sesión no tiene un modelo de lenguaje disponible.
+
+La extensión que define la operación llama a `await host.models.invoke(sessionId, callToken)` con el token de `readSpiritSessionCallToken(meta)`. El host usa los argumentos autorizados de la llamada MCP y devuelve `{ model, assets: [{ ref, mimeType?, revisedPrompt? }] }`.
 
 ### `host.background`
 

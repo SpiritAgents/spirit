@@ -1,13 +1,8 @@
-import { forkSession } from "./session-fork.js";
 import { homedir } from "node:os";
 import path from "node:path";
 
 import {
   AgentRuntime,
-  llmMessagesToProviderMessages,
-  stateMessagesToNeutral,
-  sampleComposerPrediction,
-  type ComposerPredictionResult,
   ProviderContractLlmTransport,
   SessionTaskManager,
   appendToolResultMessage,
@@ -37,10 +32,10 @@ import { HostToolExecutorProxy } from "@spiritagent/agent-core/host-bridge";
 import type { ApprovalLevel } from "@spiritagent/api/approval-level";
 import type { RequestWorkspaceCapabilityTrust } from "@spiritagent/hooks";
 import type { HostDreamScope, HostDreamSourceSessionRef } from "@spiritagent/automations/dreams";
-import type { ModelRef } from "@spiritagent/config";
+import { modelRefsEqual } from "@spiritagent/config";
 import { createNestedAgentsTracker } from "@spiritagent/instructions";
 import { createHostMcpService } from "@spiritagent/mcp";
-import type { EffortToken } from "@spiritagent/provider";
+import type { EffectiveModelKnobs, EffortToken } from "@spiritagent/provider";
 import {
   createBackgroundTaskOwner,
   createSessionTranscriptWriter,
@@ -55,7 +50,9 @@ import {
 import { RuntimeSessionStore } from "@spiritagent/sessions/store/runtime-session-store";
 import {
   openSessionStore,
+  type StoredRequestSource,
   type StoredSessionKind,
+  type StoredSessionModel,
   type StoredSessionOrigin,
 } from "@spiritagent/sessions/store/session-store";
 import { persistToolOutputArchive } from "@spiritagent/tools";
@@ -78,8 +75,9 @@ import {
   createRuntimeInstructionState,
   resolveRuntimeAttribution,
 } from "./runtime-factory/instructions-assembly.js";
-import { createRuntimeMediaGenerators } from "./runtime-factory/media-generators.js";
+import { directModelTurn } from "./runtime-factory/model-capabilities.js";
 import { resolveProviderSessionBinding } from "./runtime-factory/provider-binding.js";
+import { bindRequestForks } from "./runtime-factory/request-forks.js";
 import {
   createRuntimeStateFactories,
   exportRuntimeStateSnapshot,
@@ -108,10 +106,12 @@ export interface ServerRuntimeOptions {
   requireExisting?: boolean;
   /** Reject creation before runtime initialization if the active model or credentials are unavailable. */
   requireConfiguredModel?: boolean;
+  expectedInstanceHash?: string;
+  dreamKnobs?: EffectiveModelKnobs;
   /** Allow a draft to open from the archive while catalog discovery runs in the background. */
   deferCatalogRefresh?: boolean;
   taskOwner?: BackgroundTaskOwner;
-  modelRef?: ModelRef;
+  modelRef?: StoredSessionModel;
   /** Per-session effort override (e.g., from an automation definition); overrides the model's config.json effort. */
   effort?: EffortToken;
   /** Shared per-workspace MCP service (daemon registry); defaults to a fresh one. */
@@ -170,16 +170,13 @@ export interface ServerRuntimeOptions {
   };
 }
 
-interface ServerRuntimeBindings {
+interface ServerRuntimeBindings extends ReturnType<typeof bindRequestForks> {
   runtime: ServerHostRuntime;
+  modelRef?: StoredSessionModel;
   toolExecutor: HostToolExecutorProxy;
   mcpService: McpService;
   transportConfig: ProviderRuntimeConfig;
   lastInputTokens: () => number | undefined;
-  predictComposerMessage(
-    signal: AbortSignal,
-    useCompletedRequest?: boolean,
-  ): Promise<ComposerPredictionResult>;
   /**
    * Present when the session booted without a resolvable model/credentials.
    * CLI/Desktop can still open; turns fail with this reason instead of calling the LLM.
@@ -195,8 +192,8 @@ interface ServerRuntimeBindings {
   approvalLevelSnapshot: () => ApprovalLevel;
   /** Re-read installed extensions and refresh system prompts, instructions, and MCP. */
   refreshExtensions: () => Promise<void>;
-  /** Re-read saved attribution preferences and subagent model selectors before a foreground turn. */
-  refreshTurnConfig: () => Promise<void>;
+  /** Refresh attribution and report whether the pinned model needs a fresh binding. */
+  refreshTurnConfig: () => Promise<boolean>;
   /** sessionStart hook (startup/resume/open), applying context messages. */
   runSessionStart: (source: "startup" | "resume" | "open") => Promise<void>;
   /** sessionEnd hook (switch/close). */
@@ -215,6 +212,7 @@ interface ServerRuntimeBindings {
 }
 
 export interface ServerRuntimeResult extends ServerRuntimeBindings {
+  requestSource: StoredRequestSource | undefined;
   presentation: PresentationJournal;
   sessionId: string;
   title?: string;
@@ -347,7 +345,8 @@ export async function createServerRuntime(
         sessionId: sessionId,
         workspaceRoot: result.workspaceRoot,
         ...(result.title ? { title: result.title } : {}),
-        ...(modelRef ? { modelRef } : {}),
+        ...(result.modelRef ? { modelRef: result.modelRef } : {}),
+        ...(result.requestSource ? { requestSource: result.requestSource } : {}),
         kind: sessionKind,
         ...(origin ? { origin } : {}),
         approvalLevel: result.approvalLevelSnapshot(),
@@ -391,7 +390,11 @@ export async function createServerRuntime(
     });
     const origin = saved?.origin ?? options.origin;
     const initialTitle = options.title ?? saved?.title;
-    let modelRef = options.modelRef ?? saved?.modelRef;
+    const modelRef =
+      saved?.modelRef &&
+      (saved.modelRef.selectedByThread || modelRefsEqual(saved.modelRef, options.modelRef))
+        ? saved.modelRef
+        : (options.modelRef ?? saved?.modelRef);
     const prepared = await prepareServerRuntime({
       ...options,
       ...(origin ? { origin } : {}),
@@ -450,6 +453,7 @@ export async function createServerRuntime(
             : initialTitle;
       result = {
         ...bindings,
+        requestSource: previous ? previous.requestSource : saved?.requestSource,
         sessionKind,
         ...(origin ? { origin } : {}),
         workspaceRoot,
@@ -498,7 +502,6 @@ export async function createServerRuntime(
             }
             throw error;
           }
-          modelRef = next.modelRef;
           executors.add(fresh.toolExecutor);
           ownedDisposables.add(fresh.disposeOwnedResources);
           activeDisposeOwnedResources = fresh.disposeOwnedResources;
@@ -656,9 +659,15 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
     const providerSession = await resolveProviderSessionBinding({
       sessionId,
       providerRuntime,
+      ...(isDreamCollector
+        ? { dreamCollector: options.dreamKnobs ? { knobs: options.dreamKnobs } : {} }
+        : {}),
       ...(options.modelRef ? { modelRef: options.modelRef } : {}),
       ...(options.effort !== undefined ? { effort: options.effort } : {}),
       ...(options.requireConfiguredModel ? { requireConfiguredModel: true } : {}),
+      ...(options.expectedInstanceHash
+        ? { expectedInstanceHash: options.expectedInstanceHash }
+        : {}),
       ...(options.deferCatalogRefresh ? { deferCatalogRefresh: true } : {}),
       getLatestInputTokens: () => latestInputTokens,
       ...(options.origin?.promptCacheKey ? { promptCacheKey: options.origin.promptCacheKey } : {}),
@@ -694,7 +703,6 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       ...(extensionBinding?.profile ? { modelProfile: extensionBinding.profile } : {}),
       ...(activeMcpProvider ? { activeMcpProvider } : {}),
       webFetchEnabled: transportConfig.webFetchEnabled !== false,
-      getLanguageModelSelectors: providerSession.getLanguageModelSelectors,
       ...(isUserThread && options.setThreadTitle ? { setThreadTitle: options.setThreadTitle } : {}),
       ...(options.onFileChange ? { onFileChange: options.onFileChange } : {}),
     });
@@ -760,7 +768,6 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       getAttribution: () => attribution,
     };
     const stateFactories = createRuntimeStateFactories(promptContextDeps);
-    const mediaGenerators = createRuntimeMediaGenerators(providerRuntime);
 
     const runtimeOptions: AgentRuntimeOptions<ProviderRuntimeConfig, ToolAgentState, JsonValue> = {
       toolExecutor,
@@ -773,7 +780,19 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       extractAssistantText: extractLastAssistantText,
       truncateStateForContextRetry: truncateToolAgentStateForContextRetry,
       truncateHistoryForCompaction,
-      resolveWorkspaceFilesFromInput: (text) => pendingWorkspaceFilesFromInput(workspaceRoot, text),
+      ...(extensionBinding?.directOperation && providerSession.modelRef
+        ? {
+            directToolTurn: directModelTurn(
+              providerRuntime,
+              providerSession.modelRef,
+              extensionBinding.directOperation,
+              { workspaceRoot, expectedInstanceHash: providerSession.modelRef.instanceHash },
+            ),
+          }
+        : {
+            resolveWorkspaceFilesFromInput: (text: string) =>
+              pendingWorkspaceFilesFromInput(workspaceRoot, text),
+          }),
       ...(isDreamCollector
         ? {}
         : {
@@ -792,7 +811,6 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
         persistToolOutputArchive(spiritDataDir, { ...input, sessionId }),
       config: transportConfig,
       llmTransport: new ProviderContractLlmTransport(),
-      ...mediaGenerators,
       onEvent: (event) => {
         if (event.kind === "context-usage-updated") {
           latestInputTokens = event.usage.inputTokens;
@@ -810,49 +828,18 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
         runtime,
         toolExecutor,
         mcpService,
+        ...(providerSession.modelRef ? { modelRef: providerSession.modelRef } : {}),
         transportConfig,
         lastInputTokens: () => latestInputTokens,
-        async predictComposerMessage(signal, useCompletedRequest = true) {
-          const source = providerSession.lastAgentRequest();
-          const fork = forkSession({
-            sourceSessionId: sessionId,
-            target: "ephemeral",
-            ...(transportConfig.promptCacheKey
-              ? { promptCacheKey: transportConfig.promptCacheKey }
-              : {}),
-            snapshot: () => {
-              if (useCompletedRequest && source?.messages.at(-1)?.role === "assistant")
-                return source;
-              // Cancellation repairs missing tool results. Manual compaction replaces
-              // history altogether. Sample that settled history, never the stale tail.
-              const state = stateFactories.createContinuationState([...runtime.history()]);
-              const { system, messages } = stateMessagesToNeutral(state);
-              return {
-                model: source?.model ?? {
-                  name: transportConfig.model,
-                  profile: transportConfig.profile,
-                },
-                knobs: source?.knobs ?? transportConfig.resolveKnobs(latestInputTokens),
-                system: source?.system ?? [...(transportConfig.systemPrompts ?? []), ...system],
-                messages: llmMessagesToProviderMessages(messages, {
-                  currentInstanceId: transportConfig.instanceId,
-                  ...(transportConfig.resolveAssetRef
-                    ? { resolveAssetRef: transportConfig.resolveAssetRef }
-                    : {}),
-                }),
-                tools: source?.tools ?? [...toolExecutor.toolDefinitionsJson()],
-                ...(transportConfig.maxOutputTokens !== undefined
-                  ? { maxOutputTokens: transportConfig.maxOutputTokens }
-                  : {}),
-              };
-            },
-          });
-          return sampleComposerPrediction(
-            transportConfig.chat,
-            { ...fork.snapshot, promptCacheKey: fork.promptCacheKey },
-            signal,
-          );
-        },
+        ...bindRequestForks({
+          sessionId,
+          providerRuntime,
+          providerSession,
+          stateFactories,
+          toolExecutor,
+          history: () => runtime.history(),
+          lastInputTokens: () => latestInputTokens,
+        }),
         ...(unconfiguredReason ? { unconfiguredReason } : {}),
         ...(unconfiguredError ? { unconfiguredError } : {}),
         enabledRules: instructions.enabledRules,
@@ -867,23 +854,16 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
           await mcpService.refreshConfig();
           await instructions.refreshExtensionPromptSnapshot();
           await instructions.applyExtensionInstructionOverlay();
-          const latestConfig = await providerRuntime.readExtensionConfigOrEmpty();
-          await providerSession.refreshLanguageModelSelectors(latestConfig);
           mcpService.startBackgroundRefreshInBackground(true);
         },
         refreshTurnConfig: async () => {
-          try {
-            const read = await providerRuntime.readConfig();
-            const latestConfig = read.kind === "extension" ? read.config : undefined;
-            attribution = resolveRuntimeAttribution(latestConfig, { isDreamCollector, hostKind });
-            if (!latestConfig) {
-              providerSession.clearLanguageModelSelectors();
-              return;
-            }
-            await providerSession.refreshLanguageModelSelectors(latestConfig);
-          } catch {
-            // Keep previously resolved settings if config.json is temporarily invalid.
-          }
+          const read = await providerRuntime.readConfig();
+          const latestConfig = read.kind === "extension" ? read.config : undefined;
+          attribution = resolveRuntimeAttribution(latestConfig, { isDreamCollector, hostKind });
+          const changed = await providerSession.needsRebind(latestConfig);
+          if (changed && isDreamCollector)
+            throw new Error("The source model changed. Retry collection.");
+          return changed;
         },
         runSessionStart: async (source) => {
           await runSessionStartHookAndApply(

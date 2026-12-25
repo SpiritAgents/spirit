@@ -1,11 +1,19 @@
+import { downloadProviderMedia } from "@spiritagent/provider/presets/media-download";
+import {
+  type ProviderImageGenerationCapability,
+  type ProviderImageGenerationRequest,
+} from "@spiritagent/image-generate/provider";
 import {
   ProviderContractError,
   type ProviderGeneratedMediaItem,
-  type ProviderImageGenerationCapability,
-  type ProviderImageGenerationRequest,
   type ProviderInstanceContext,
 } from "@spiritagent/provider";
-import { asRecord, fetchProviderJson, readNonEmptyString } from "@spiritagent/provider/helpers";
+import {
+  withoutRedirects,
+  asRecord,
+  fetchProviderJson,
+  readNonEmptyString,
+} from "@spiritagent/provider/helpers";
 
 const STEPFUN_IMAGES_PATH = "/v1/images/generations";
 
@@ -56,7 +64,7 @@ export function createStepFunImageGeneration(
     const mappedSize = mapStepFunImageSize(request.model, request.size);
 
     return fetchProviderJson({
-      fetch: ctx.fetch,
+      fetch: withoutRedirects(ctx.fetch),
       url,
       method: "POST",
       headers: {
@@ -116,19 +124,13 @@ export function createStepFunImageGeneration(
           continue;
         }
 
-        const downloadResponse = await ctx.fetch(imageUrl, { signal: request.signal });
-        if (!downloadResponse.ok) {
-          const body = await downloadResponse.text().catch(() => "");
-          throw new ProviderContractError({
-            kind: "network",
-            retryable: true,
-            message: `StepFun image download failed (${downloadResponse.status}): ${body.trim() || downloadResponse.statusText}`,
-            detail: { status: downloadResponse.status },
-          });
-        }
-        const mimeType =
-          downloadResponse.headers.get("content-type")?.split(";")[0]?.trim() || "image/png";
-        const bytes = new Uint8Array(await downloadResponse.arrayBuffer());
+        const { data: bytes, mediaType: mimeType } = await downloadProviderMedia({
+          url: imageUrl,
+          baseUrl: options.baseUrl,
+          fetch: ctx.fetch,
+          signal: request.signal,
+          fallbackMimeType: "image/png",
+        });
         const asset = await ctx.assets.save(bytes, mimeType);
         images.push({
           asset,

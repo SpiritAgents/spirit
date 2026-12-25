@@ -1,0 +1,12 @@
+{
+  "metadata": {
+    "displayName": "影片生成",
+    "description": "在執行緒中產生影片。",
+    "keyword": "影片"
+  },
+  "card": {
+    "default": "生成影片",
+    "running": "生成影片",
+    "succeeded": "生成影片"
+  }
+}

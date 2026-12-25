@@ -16,3 +16,7 @@ await tools.spirit.send_message({ thread_id, message: "Also check the setup hook
 Envía preguntas y resultados a `dispatched_from_thread_id` con `send_message`. La respuesta final queda en su hilo. Los mensajes dentro del mismo árbol se entregan directamente. Entre árboles se aplica la política de aprobación actual. Un hilo ocupado recibe el mensaje tras la salida del modelo y todos los resultados de sus herramientas.
 
 Cambia el modelo heredado con `model` en formato `providerId::modelId`. Usa `worktree: true` para aislar cambios de Git y revísalos e intégralos por separado.
+
+`tools.spirit.models` admite `query`, `capability`, `limit` y `offset` opcionales. Ambas herramientas de hilos aceptan el `id` devuelto como `model` y las opciones compatibles `effort`, `thinking`, `mode` y `service_tier`. Para modelos dedicados a generar contenido multimedia, define `generation_options` según `operations[].optionsSchema`. Los archivos se guardan en el hilo.
+
+Los hilos nuevos heredan el modelo y las opciones del remitente. Lo indicado en `send_message` pasa a ser la configuración predeterminada del destinatario al inicio del turno siguiente. Cambiar de proveedor siempre requiere autorización para compartir el historial, incluso en el mismo árbol o en modo sin aprobación.

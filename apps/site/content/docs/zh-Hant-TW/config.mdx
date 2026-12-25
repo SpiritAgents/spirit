@@ -49,11 +49,10 @@ CLI 二進位檔使用 `SPIRIT_HOME`。在 Unix 上，Stable 安裝與共用資�
 
 - `providers` — 已連線的供應商執行個體（僅儲存使用者意圖：擴充功能繫結、連線設定、憑證通道、選填的 `manualModels` 以及稀疏的 `modelPreferences` 用於保存語意旋鈕與選填的 `profile` 覆寫）
 - `activeModel`
-- `imageGenerationModel` / `videoGenerationModel` / `secondaryLanguageModel`
 - `permission` — 權限允許清單規則
 - `webHost` — [遠端控制](./customize/remote-control.mdx)主機設定與已配對裝置記錄
 
-`activeModel` 等模型位置是模型參照：`{ "providerId": "…", "name": "…" }`，其中 `providerId` 是某個 `providers[].id`（執行個體 ID），`name` 會依該執行個體的供應商目錄或 `manualModels` 解析。
+`activeModel` 的格式為 `{ "providerId": "…", "name": "…" }`，其中 `providerId` 是某個 `providers[].id`（執行個體 ID），`name` 會依該執行個體的供應商目錄或 `manualModels` 解析。
 
 `config.json` 中的未知頂層鍵在區段合併與寫入過程中會被保留（透傳），因此不相關工具的設定或未來新增的設定不會在更新時遺失。
 
@@ -165,8 +164,8 @@ CLI 二進位檔使用 `SPIRIT_HOME`。在 Unix 上，Stable 安裝與共用資�
 - **有效模型集合：** 有效的目錄模型 + 明確宣告的 `manualModels`，再套用 `modelPreferences` 覆寫。
 - **目錄重新整理絕不回寫 `config.json`。** 上游目錄新增模型後，重新整理即可自動可用（線上客戶端透過守護程式通知同步更新），不須寫入 `config.json`。合法的空目錄會清空目錄成員，同時保留 `manualModels`。
 - **檔案解析順序：** `modelPreferences[name].profile`（使用者覆寫）→ 檔案庫中的目錄檔案 → `manualModels[].profile` → 擴充功能 `describeModel(name)` → 明確的 `unknown`（能力未知）狀態。
-- **目錄移除模型與偏好保留：** 當上游目錄停止列出某個模型時，它會從可選清單中消失，而其 `modelPreferences` 會被保留並在模型重新出現時自動還原；參照該模型的歷史角色槽位與工作階段維持可讀，並顯示不可用提示，不會靜默切換模型。
-- **能力未知（`unknown`）** 為明確狀態：UI 顯示徽章、不送出任何語意旋鈕、不執行媒體剝離，且不納入子智慧體可選模型清單。
+- **目錄移除模型與偏好保留：** 當上游目錄停止列出某個模型時，它會從可選清單中消失，而其 `modelPreferences` 會被保留並在模型重新出現時自動還原；參照該模型的既有工作階段維持可讀，並顯示不可用提示，不會靜默切換模型。
+- **能力未知（`unknown`）** 介面會為沒有設定檔的模型顯示徽章。請求會保留媒體內容並略過模型專屬參數。手動新增且沒有設定檔的模型可用於對話。有設定檔的模型須宣告 `languageModel` 才能用於對話。
 
 ### 遠端控制（`webHost`）
 

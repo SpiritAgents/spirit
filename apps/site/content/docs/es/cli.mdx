@@ -24,7 +24,7 @@ Las sesiones se guardan automáticamente a medida que avanza la conversación, p
 spirit -p "your prompt here"
 ```
 
-Solo el texto final del asistente va a stdout. Pon `-m`, `-a` y `-l` **antes** de `-p`. El proceso falla si una llamada necesita aprobación o [ask_questions](./agent/ask-questions.mdx). Headless agota el tiempo de espera después de 30 minutos.
+La CLI escribe la respuesta final del asistente en stdout. Si el modelo genera imágenes o vídeos directamente, se muestra una ruta de archivo del servidor por línea. Pon `-m`, `-a` y `-l` **antes** de `-p`. El proceso falla si una llamada necesita aprobación o [ask_questions](./agent/ask-questions.mdx). Headless agota el tiempo de espera después de 30 minutos.
 
 ## Entorno
 
@@ -51,7 +51,7 @@ spirit skill
 spirit session list [--json]
 spirit session export <id> --json
 spirit model list|add|remove|use|current
-spirit config show|set-base|set-image-model|clear-image-model|set-video-model|clear-video-model
+spirit config show|set-base
 spirit mcp list|show|init|enable|disable|inspect|tools|call-tool|resources|prompts|read-resource|get-prompt
 spirit hook list|validate
 spirit permission check --shell <command>|--read-file <path>

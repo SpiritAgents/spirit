@@ -35,6 +35,7 @@ const STORED_SESSION_KINDS = new Set<StoredSessionKind>([
 ]);
 
 function listItem(spiritDataDir: string, session: StoredSession): StoredSessionListItem {
+  const source = session.requestSource;
   return {
     sessionId: session.id,
     kind: session.kind,
@@ -43,6 +44,9 @@ function listItem(spiritDataDir: string, session: StoredSession): StoredSessionL
     ...(session.gitBranch ? { gitBranch: session.gitBranch } : {}),
     ...(session.pinnedAtUnixMs !== undefined ? { pinnedAtUnixMs: session.pinnedAtUnixMs } : {}),
     modifiedAtUnixMs: session.updatedAtUnixMs,
+    ...(source
+      ? { requestSource: { model: source.model, start: source.start, end: source.end } }
+      : {}),
     transcriptPath: resolveSessionTranscriptFilePath(spiritDataDir, session.id),
     ...(session.origin?.automationId ? { automationId: session.origin.automationId } : {}),
     ...(session.origin?.automationRunId ? { automationRunId: session.origin.automationRunId } : {}),
@@ -92,7 +96,11 @@ function loadDocument(
     ...(session.worktreePath ? { worktreePath: session.worktreePath } : {}),
     ...(session.worktreeBranch ? { worktreeBranch: session.worktreeBranch } : {}),
     ...(session.approvalLevel ? { approvalLevel: session.approvalLevel } : {}),
-    ...(session.modelRef ? { activeModel: session.modelRef } : {}),
+    ...(session.modelRef
+      ? {
+          activeModel: { providerId: session.modelRef.providerId, name: session.modelRef.name },
+        }
+      : {}),
     llmHistory: archive.llmHistory,
     subagentSessions: archive.subagentSessions ?? [],
     desktopMessageTimeline: timeline?.turns ?? [],

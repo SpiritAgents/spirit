@@ -142,6 +142,7 @@ export interface DesktopRuntimeCore {
   webViewingSessionIdRef: MutableRefObject<string>;
   sessionNavigationGenerationRef: MutableRefObject<number>;
   pendingSessionNavigationRef: MutableRefObject<PendingSessionNavigation | null>;
+  pendingPaneModelSwitchesRef: MutableRefObject<Map<string, Promise<boolean>>>;
   localeSwitchInFlightRef: MutableRefObject<number>;
   pendingUiLocaleRef: MutableRefObject<string | null>;
   setBusyAction: Dispatch<SetStateAction<BusyAction>>;

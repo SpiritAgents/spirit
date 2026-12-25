@@ -8,7 +8,7 @@ import { setLlmFetchTransportOverrideForTests } from "@spiritagent/agent-core";
 import { setKeyringStoreForTests } from "@spiritagent/config/credentials";
 import { isSessionId } from "@spiritagent/sessions";
 import { closeSessionStore, openSessionStore } from "@spiritagent/sessions/store/session-store";
-import { jsonSchemaResponse, response } from "./model-responses.js";
+import { isTitleRequest, titleResponse, response } from "./model-responses.js";
 import { sessionFixture, sessionManager, turnManager } from "./session-fixture.js";
 
 beforeEach(() => {
@@ -532,7 +532,9 @@ describe("SessionManager", () => {
     assert.equal(persisted.providers[0].modelPreferences["gpt-5.4"].serviceTier, "priority");
   });
 
-  it("uses a vision-capable title model and preserves generated and manual titles across model switches", async () => {
+  it("forks the submitted vision request for its title and preserves generated and manual titles across switches", async () => {
+    const selected = { providerId: "provider-a", name: "vision-selected" };
+    const activeModel = { providerId: "provider-b", name: "text-default" };
     const { dataDir, workspaceRoot } = await sessionFixture({
       schemaVersion: 1,
       providers: [
@@ -544,18 +546,35 @@ describe("SessionManager", () => {
           credentials: { apiKey: { value: "key-a" } },
           manualModels: [
             {
-              name: "text-only-secondary",
-              profile: { capabilities: ["languageModel"] },
-            },
-            {
-              name: "vision-active",
-              profile: { capabilities: ["languageModel", "image"] },
+              name: selected.name,
+              profile: {
+                capabilities: ["languageModel", "image"],
+                effort: { values: ["low", "high"] },
+                thinking: { switchable: true, defaultState: "off" },
+                serviceTiers: [{ id: "priority" }],
+                modes: ["focused"],
+              },
             },
           ],
+          modelPreferences: {
+            [selected.name]: {
+              effort: "low",
+              thinkingEnabled: true,
+              serviceTier: "priority",
+              mode: "focused",
+            },
+          },
+        },
+        {
+          id: activeModel.providerId,
+          extensionId: "built-in/custom",
+          provider: "custom",
+          config: { protocol: "chat-completions", baseUrl: "https://b.invalid/v1" },
+          credentials: { apiKey: { value: "key-b" } },
+          manualModels: [{ name: activeModel.name, profile: { capabilities: ["languageModel"] } }],
         },
       ],
-      activeModel: { providerId: "provider-a", name: "vision-active" },
-      secondaryLanguageModel: { providerId: "provider-a", name: "text-only-secondary" },
+      activeModel,
     });
     const image = join(workspaceRoot, "sample.png");
     writeFileSync(
@@ -567,20 +586,57 @@ describe("SessionManager", () => {
     );
 
     const titleRequests: Array<{ model: string; messages: { content: unknown }[] }> = [];
+    let firstMessages: unknown;
+    let release!: () => void;
+    const waiting = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     setLlmFetchTransportOverrideForTests(async (_url, init) => {
       const request = JSON.parse(String(init?.body));
-      if (request.stream) return response("Answer");
+      if (!isTitleRequest(request)) {
+        firstMessages ??= request.messages;
+        await waiting;
+        return response("Answer");
+      }
       titleRequests.push(request);
-      return jsonSchemaResponse({ title: "Generated title" });
+      return titleResponse("Generated title");
     });
     const { manager, turn } = turnManager(dataDir);
-    const { sessionId } = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
+    const stream = vi.spyOn(manager.providerRuntime.registry, "streamChatTurn");
+    const { sessionId } = await manager.createSession({
+      workspaceRoot,
+      hostKind: "desktop",
+      modelRef: selected,
+      effort: "high",
+    });
     const store = openSessionStore(dataDir);
-    await turn(sessionId, { text: "Describe this image", explicitImages: [image] });
+    const pending = turn(sessionId, { text: "Describe this image", explicitImages: [image] });
+    try {
+      await expect.poll(() => firstMessages, { timeout: 8_000 }).toBeDefined();
+      expect(stream).toHaveBeenCalledOnce();
+    } finally {
+      release();
+    }
+    await pending;
     await expect.poll(() => store.getSession(sessionId)?.titleSource).toBe("llm");
+    const [, primary] = stream.mock.calls[0]!;
+    const [, fork] = stream.mock.calls[1]!;
+    expect(primary.promptCacheKey).toBeTruthy();
+    expect(fork).toMatchObject({
+      purpose: "session-title",
+      instanceId: selected.providerId,
+      modelName: selected.name,
+      resolvedModel: {
+        knobs: { effort: "high", thinking: true, serviceTier: "priority", mode: "focused" },
+      },
+      promptCacheKey: primary.promptCacheKey,
+      system: primary.system,
+      tools: primary.tools,
+    });
+    expect(titleRequests[0]!.messages.slice(0, -1)).toEqual(firstMessages);
     expect(titleRequests).toMatchObject([
       {
-        model: "vision-active",
+        model: selected.name,
         messages: expect.arrayContaining([
           expect.objectContaining({
             content: expect.arrayContaining([expect.objectContaining({ type: "image_url" })]),
@@ -589,17 +645,14 @@ describe("SessionManager", () => {
       },
     ]);
 
-    await manager.replaceConfig(sessionId, {
-      providerId: "provider-a",
-      name: "text-only-secondary",
-    });
+    await manager.replaceConfig(sessionId, activeModel);
     await turn(sessionId, { text: "Follow up" });
     assert.equal(manager.getSession(sessionId)?.title, "Generated title");
     assert.equal(store.getSession(sessionId)?.title, "Generated title");
     assert.equal(store.getSession(sessionId)?.titleSource, "llm");
 
     await manager.rename(sessionId, "Manual title");
-    await manager.replaceConfig(sessionId, { providerId: "provider-a", name: "vision-active" });
+    await manager.replaceConfig(sessionId, selected);
     await turn(sessionId, { text: "Another message" });
     assert.equal(manager.getSession(sessionId)?.title, "Manual title");
     assert.equal(store.getSession(sessionId)?.title, "Manual title");
@@ -625,7 +678,7 @@ describe("SessionManager", () => {
       let called = false;
       setLlmFetchTransportOverrideForTests(async (_url, init) => {
         const request = JSON.parse(String(init?.body));
-        if (!request.stream) return jsonSchemaResponse({ title: "Ignored generated title" });
+        if (isTitleRequest(request)) return titleResponse("Ignored generated title");
         if (called) return response("ok");
         called = true;
         return response("", {

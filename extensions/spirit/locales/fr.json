@@ -22,6 +22,11 @@
     },
     "sendMessage": {
       "title": "Envoyer ce message à « {{thread}} » ?"
+    },
+    "changeProvider": {
+      "title": "Passer « {{thread}} » à {{model}} de {{provider}} ?",
+      "sendTitle": "Passer « {{thread}} » à {{model}} de {{provider}} et envoyer ce message ?",
+      "notice": "L’historique de ce fil sera partagé avec le nouveau fournisseur."
     }
   }
 }

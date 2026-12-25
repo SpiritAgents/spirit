@@ -1,3 +1,4 @@
+import { bindImageGeneration } from "@spiritagent/image-generate/provider";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 
 import {
@@ -151,7 +152,9 @@ function createStepFunInstance(ctx: ProviderInstanceContext): ProviderInstance {
       },
     },
     jsonSchema: facets.jsonSchema,
-    imageGeneration,
+    modelCapabilities: {
+      imageGeneration: bindImageGeneration(imageGeneration),
+    },
     catalog: {
       async list(signal) {
         const payload = await fetchModelsPayload(signal);

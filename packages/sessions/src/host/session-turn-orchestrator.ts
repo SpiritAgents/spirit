@@ -31,12 +31,7 @@ import {
   isSessionBundleQueueBlocked,
   shiftNextQueuedUserTurn,
 } from "./message-queue.js";
-import {
-  shouldUseComposerDirectMediaTurn,
-  startComposerDirectMediaTurn,
-} from "./direct-media-turn.js";
 import { syncSubagentConversationProjections } from "./subagent-conversation-projection.js";
-import { resolveModelProfile } from "./model-config-access.js";
 import { toRuntimeAskQuestionsResult } from "./service-utils.js";
 import {
   advancePendingWorktreeBootstrapCommand,
@@ -81,10 +76,6 @@ export interface SessionTurnOrchestratorContext {
   ): Promise<void>;
   requireRuntime(): RemoteDesktopRuntime;
   requireState(): { workspaceRoot: string };
-  requireConfig(): import("./storage.js").DesktopConfigFile;
-  resolveModelCapabilities?(
-    ref: import("@spiritagent/api/types").ModelRef,
-  ): readonly string[] | undefined;
   activeBundle(): SessionBundle;
   allBundles(): Iterable<SessionBundle>;
   bundleNeedsRuntimeProjection(bundle: SessionBundle): boolean;
@@ -181,47 +172,6 @@ export async function submitUserTurnAfterInitializedCommand(
   });
   ctx.resetStreamingPlacementState(false, bundle);
   await ctx.dispatchUserMessageExtensionEvent(trimmed, displayText, userMessage.id);
-
-  const config = ctx.requireConfig();
-  const directMediaTool = shouldUseComposerDirectMediaTurn(
-    config,
-    config.activeModel,
-    explicitWorkspaceFiles,
-    { resolveModelCapabilities: ctx.resolveModelCapabilities },
-  );
-
-  if (directMediaTool && trimmed) {
-    try {
-      await startComposerDirectMediaTurn(ctx, {
-        bundle,
-        toolName: directMediaTool,
-        prompt: trimmed,
-        userMessageId: userMessage.id,
-        ...(directMediaTool === "generate_image"
-          ? {
-              referenceImagePaths: explicitWorkspaceFiles.map((file) => file.path),
-              ...(resolveModelProfile(config, config.imageGenerationModel)?.imageApi ===
-              "meta-images"
-                ? {
-                    imageOptions: {
-                      count: 1,
-                      outputFormat: "webp" as const,
-                      reasoningStrength: "high" as const,
-                      responseFormat: "b64_json" as const,
-                    },
-                  }
-                : {}),
-            }
-          : {}),
-      });
-    } catch (error) {
-      bundle.currentTurnSkills = [];
-      bundle.messages.pop();
-      ctx.rebuildMessageTimelineFromMessages(bundle);
-      throw error;
-    }
-    return ctx.buildSnapshot();
-  }
 
   const runtime = bundle.runtime;
   if (!runtime) {

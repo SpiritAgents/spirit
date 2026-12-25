@@ -285,7 +285,6 @@ export function runtimeActivationSignature(
   const state = ctx.requireState();
   return JSON.stringify({
     model: resolveEffectivePaneActiveModel(bundle, state),
-    imageModel: state.config.imageGenerationModel ?? "",
     workspaceRoot: bundle.workspaceRoot || state.workspaceRoot,
     approvalLevel: bundle.approvalLevel,
   });

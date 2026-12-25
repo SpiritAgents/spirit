@@ -14,6 +14,8 @@ import {
   type ServerNotificationListener,
 } from "@spiritagent/sessions/host/server-connector";
 import { runWithSpiritDataDir } from "@spiritagent/sessions/host/storage";
+import { createHostDreamStore } from "@spiritagent/automations";
+import { emptyDreamCollectorSnapshot, runDesktopDreamCollectorOnce } from "./dreams.js";
 
 import {
   createDreamCollectorRuntime,
@@ -29,6 +31,7 @@ afterEach(async () => {
 
 function setupMockDaemon(options: {
   workspaceRoot: string;
+  onCall?(method: string, params: Record<string, unknown>): unknown;
   onSubmitTurn: (
     sessionId: string,
     emit: (method: string, params: Record<string, unknown>) => void,
@@ -44,6 +47,8 @@ function setupMockDaemon(options: {
     client: {
       async call<Result = unknown>(method: string, params?: unknown): Promise<Result> {
         const record = (params ?? {}) as Record<string, unknown>;
+        const custom = options.onCall?.(method, record);
+        if (custom !== undefined) return custom as Result;
         if (method === "server.initialize") return {} as Result;
         if (method === "session.create") {
           return { sessionId: String(record["sessionId"]), restoredFromDisk: false } as Result;
@@ -98,6 +103,204 @@ function setupMockDaemon(options: {
     },
   }));
 }
+
+test("Dreams skip unavailable models and submit only the matching request history to each collector", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "dream-"));
+  try {
+    const workspace = { workspaceRoot: dir, gitBranch: "main" };
+    const model = { providerId: "mock", name: "mock-model" };
+    const source = {
+      ...workspace,
+      sessionId: "00000000-0000-4000-8000-000000000001",
+      modifiedAtUnixMs: Date.now(),
+      displayName: "Private annotation",
+      requestSource: { model, start: 1, end: 3 },
+    };
+    const offline = {
+      ...source,
+      sessionId: "00000000-0000-4000-8000-000000000002",
+      modifiedAtUnixMs: source.modifiedAtUnixMs - 10,
+      requestSource: { model: { ...model, providerId: "offline" }, start: 0, end: 1 },
+    };
+    const calls: string[] = [];
+    setupMockDaemon({
+      ...workspace,
+      onCall(method, params) {
+        calls.push(method);
+        if (method === "session.listStored") return [offline, source];
+        if (method === "provider.listInstances")
+          return {
+            instances: [
+              {
+                id: model.providerId,
+                status: "ready",
+                enabled: true,
+                credentialsConfigured: true,
+                contribution: { capabilities: ["chat"] },
+                models: [{ name: model.name, profile: { capabilities: ["languageModel"] } }],
+              },
+            ],
+          };
+        if (method === "session.loadStored") {
+          assert.equal(params.sessionId, source.sessionId);
+          return {
+            ...source,
+            activeModel: offline.requestSource.model,
+            llmHistory: [
+              { role: "user", content: [{ type: "text", text: "Trimmed before the request" }] },
+              { role: "user", content: [{ type: "text", text: "Prepare the report" }] },
+              { role: "assistant", content: [{ type: "text", text: "Report ready" }] },
+              { role: "user", content: [{ type: "text", text: "Locally cancelled message" }] },
+            ],
+          };
+        }
+        if (method === "session.create") {
+          assert.deepEqual(params.modelRef, model);
+          assert.equal(params.approvalLevel, "default");
+        }
+        if (method === "session.submitUserTurn") {
+          const prompt = String(params.text);
+          assert.match(prompt, /Prepare the report/);
+          assert.match(prompt, /Report ready/);
+          assert.doesNotMatch(prompt, /Trimmed before|Locally cancelled|Private annotation/);
+        }
+      },
+      onSubmitTurn(sessionId, emit) {
+        setImmediate(() =>
+          emit("session.turnFinished", {
+            sessionId,
+            stopReason: "completed",
+            result: { kind: "completed", assistantText: "Done", toolExecutions: [] },
+          }),
+        );
+      },
+    });
+    await runWithSpiritDataDir(dir, async () => {
+      let status = emptyDreamCollectorSnapshot("idle");
+      const run = () =>
+        runDesktopDreamCollectorOnce(
+          { ...workspace, debugMode: false },
+          {
+            getStatus: () => status,
+            setStatus: (value) => {
+              status = value;
+            },
+          },
+        );
+      await run();
+      assert.equal(status.processedCount, 1);
+      assert.equal(status.pendingCount, 1);
+      assert.ok(calls.includes("session.deleteStored"));
+      await run();
+      assert.equal(status.state, "missing-model");
+      assert.equal(calls.filter((name) => name === "session.create").length, 1);
+      assert.equal(calls.filter((name) => name === "provider.listInstances").length, 2);
+    });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("a failed Dream source retains its checkpoint and releases the next eligible source", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "dream-"));
+  try {
+    const workspace = { workspaceRoot: dir, gitBranch: "main" };
+    const model = { providerId: "mock", name: "mock-model" };
+    const source = {
+      ...workspace,
+      sessionId: "00000000-0000-4000-8000-000000000001",
+      displayName: "First",
+      modifiedAtUnixMs: Date.now() - 100,
+      requestSource: { model, start: 0, end: 2 },
+    };
+    const second = {
+      ...source,
+      sessionId: "00000000-0000-4000-8000-000000000002",
+      modifiedAtUnixMs: Date.now(),
+      displayName: "Second",
+    };
+    const selected: string[] = [];
+    setupMockDaemon({
+      ...workspace,
+      onCall(method, params) {
+        if (method === "session.listStored") return [source, second];
+        if (method === "provider.listInstances")
+          return {
+            instances: [
+              {
+                id: model.providerId,
+                status: "ready",
+                enabled: true,
+                credentialsConfigured: true,
+                contribution: { capabilities: ["chat"] },
+                models: [{ name: model.name, profile: { capabilities: ["languageModel"] } }],
+              },
+            ],
+          };
+        if (method === "session.loadStored") {
+          selected.push(String(params.sessionId));
+          return {
+            ...(params.sessionId === source.sessionId ? source : second),
+            llmHistory: [
+              { role: "user", content: [{ type: "text", text: "Review" }] },
+              { role: "assistant", content: [{ type: "text", text: "Done" }] },
+            ],
+          };
+        }
+        if (method === "session.create" && selected.at(-1) === source.sessionId)
+          throw new Error("The selected provider changed.");
+      },
+      onSubmitTurn(sessionId, emit) {
+        setImmediate(() =>
+          emit("session.turnFinished", {
+            sessionId,
+            stopReason: "completed",
+            result: { kind: "completed", assistantText: "Done", toolExecutions: [] },
+          }),
+        );
+      },
+    });
+    await runWithSpiritDataDir(dir, async () => {
+      const store = createHostDreamStore({ spiritDataDir: dir, scope: workspace });
+      const checkpoint = {
+        sessionId: source.sessionId,
+        lastProcessedSavedAtUnixMs: source.modifiedAtUnixMs - 1,
+        lastProcessedMessageCount: 1,
+        lastProcessedPrefixHash: "prior",
+        lastRunAtUnixMs: source.modifiedAtUnixMs - 1,
+      };
+      await store.upsertSessionProgress(checkpoint);
+      let status = emptyDreamCollectorSnapshot("idle");
+      const run = () =>
+        runDesktopDreamCollectorOnce(
+          { ...workspace, debugMode: false },
+          {
+            getStatus: () => status,
+            setStatus: (next) => {
+              status = next;
+            },
+          },
+        );
+      await run();
+      assert.match(status.lastError ?? "", /selected provider changed/);
+      assert.equal(status.backoffUntilUnixMs, undefined);
+      assert.equal(status.processedCount, 0);
+      const failed = (await store.pruneAndListSessionProgress(Date.now())).sessionProgress.find(
+        (p) => p.sessionId === source.sessionId,
+      );
+      assert.ok(failed);
+      assert.equal(failed.lastProcessedSavedAtUnixMs, checkpoint.lastProcessedSavedAtUnixMs);
+      assert.equal(failed.lastProcessedMessageCount, 1);
+      assert.equal(failed.lastProcessedPrefixHash, "prior");
+      assert.ok((failed.cooldownUntilUnixMs ?? 0) > Date.now());
+      await run();
+      assert.deepEqual(selected, [source.sessionId, second.sessionId]);
+      assert.equal(status.processedCount, 1);
+    });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 
 test("submitDreamCollectorTurn parks on activity notifications instead of busy-spinning", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "spirit-dream-runtime-"));

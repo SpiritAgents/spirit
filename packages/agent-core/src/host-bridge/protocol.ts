@@ -45,6 +45,12 @@ export type JsonRpcMessage =
 export type BridgeApprovalLevel = "default" | "bypass-approval";
 
 export interface BridgeRuntimeSnapshot<ToolRequest = JsonValue> {
+  /** A model selected by an incoming message takes precedence over a viewer's stale config. */
+  threadModel?: {
+    providerId: string;
+    name: string;
+    options?: import("@spiritagent/provider").ModelKnobSelection;
+  };
   pendingUserTurn?: string;
   pendingImagePaths: string[];
   pendingMcpResources: PendingMcpResource[];

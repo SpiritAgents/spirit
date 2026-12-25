@@ -1,10 +1,14 @@
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
 import { it, expect } from "vitest";
 import { setLlmFetchTransportOverrideForTests } from "@spiritagent/agent-core";
+import { computeInstanceConfigHash } from "@spiritagent/provider-host";
 import { openSessionStore } from "@spiritagent/sessions/store/session-store";
 import { sessionFixture, sessionManager } from "./session-fixture.js";
-import { jsonSchemaResponse, response } from "./model-responses.js";
+import { isTitleRequest, titleResponse, response } from "./model-responses.js";
 
 interface Request {
+  model: string;
   messages: { role: string; content: unknown }[];
   tools: unknown[];
   stream?: boolean;
@@ -13,7 +17,7 @@ function scriptedModel(reply: (request: Request) => Response | Promise<Response>
   const calls: Request[] = [];
   setLlmFetchTransportOverrideForTests(async (_url, init) => {
     const req = JSON.parse(String(init?.body)) as Request;
-    if (!req.stream) return jsonSchemaResponse({ title: "Generated title" });
+    if (isTitleRequest(req)) return titleResponse("Generated title");
     calls.push(req);
     return reply(req);
   });
@@ -86,7 +90,12 @@ it("exchanges explicit messages through the installed extension and pairs all to
 
 it("lets nested and visible threads address siblings after restart without changing the navigation parent", async () => {
   const { dataDir, workspaceRoot } = await sessionFixture();
-  const manager = sessionManager(dataDir);
+  const titled = new Set<string>();
+  const manager = sessionManager(dataDir, {
+    broadcastTitleUpdated: (sessionId, _title, source) => {
+      if (source === "llm") titled.add(sessionId);
+    },
+  });
   const calls = scriptedModel(() => response("Local response."));
   const root = await manager.createSession({ workspaceRoot, hostKind: "cli" });
   const first = await manager.createThread(root.sessionId, "a", {
@@ -106,6 +115,7 @@ it("lets nested and visible threads address siblings after restart without chang
   await waitFor(
     () =>
       calls.length === 3 &&
+      titled.has(first.sessionId) &&
       manager.listSessions({ includeSubagents: true }).every((s) => !s.isBusy),
   );
   expect(manager.listSessions().map((s) => s.sessionId)).toEqual(
@@ -121,7 +131,10 @@ it("lets nested and visible threads address siblings after restart without chang
     sameTree: true,
   });
   await expect(
-    api.sendMessage(visible.sessionId, "invalid", nested.sessionId, "Report"),
+    api.sendMessage(visible.sessionId, "invalid", {
+      thread_id: nested.sessionId,
+      message: "Report",
+    }),
   ).rejects.toThrow(/Invalid session call/);
   await expect(
     api.createThread(visible.sessionId, "invalid", { kind: "user", message: "Inspect" }),
@@ -135,35 +148,51 @@ it("lets nested and visible threads address siblings after restart without chang
   await expect(manager.sendMessage(visible.sessionId, "unknown", "No")).rejects.toThrow(/Unknown/);
 });
 
-it("asks for cross-tree approval before delivering and keeps the recipient's policy", async () => {
-  const { dataDir, workspaceRoot } = await sessionFixture(undefined, { withSpirit: true });
-  const manager = sessionManager(dataDir);
-  const a = await manager.createSession({ workspaceRoot, hostKind: "cli" });
-  const b = await manager.createSession({ workspaceRoot, hostKind: "cli", title: "Independent" });
-  const calls = scriptedModel(({ messages }) =>
-    messages.length &&
-    JSON.stringify(messages).includes("Dispatch") &&
-    !messages.some((m) => m.role === "tool")
-      ? response(
-          "",
-          execute(
-            `return await tools.spirit.send_message({thread_id:"${b.sessionId}",message:"Hello"})`,
-          ),
-        )
-      : response("Done"),
-  );
-  await manager.submitUserTurn(a.sessionId, { text: "Dispatch" });
-  await waitFor(() => manager.snapshot(a.sessionId).hasPendingApproval);
-  expect(calls).toHaveLength(1);
-  await manager.replyPendingApproval(a.sessionId, { kind: "allow" });
-  await waitFor(() => calls.length === 3);
-  expect(manager.getSession(b.sessionId)?.approvalLevel).toBe("default");
-  expect(
-    calls.some((r) =>
-      JSON.stringify(r.messages).includes("<dispatched_from_thread_id>" + a.sessionId),
-    ),
-  ).toBe(true);
-});
+it.each([false, true])(
+  "shows the outgoing text for independent threads (change provider: %s) and keeps the recipient's policy",
+  async (switchProvider) => {
+    const { dataDir, workspaceRoot } = await sessionFixture(configuredProviders(), {
+      withSpirit: true,
+    });
+    const manager = sessionManager(dataDir);
+    const a = await manager.createSession({ workspaceRoot, hostKind: "cli" });
+    const b = await manager.createSession({ workspaceRoot, hostKind: "cli", title: "Independent" });
+    const calls = scriptedModel(({ messages }) =>
+      messages.length &&
+      JSON.stringify(messages).includes("Dispatch") &&
+      !messages.some((m) => m.role === "tool")
+        ? response(
+            "",
+            execute(
+              `return await tools.spirit.send_message({thread_id:"${b.sessionId}",message:"Hello"${switchProvider ? ',model:"other::other-chat"' : ""}})`,
+            ),
+          )
+        : response("Done"),
+    );
+    await manager.submitUserTurn(a.sessionId, { text: "Dispatch" });
+    await waitFor(() => manager.snapshot(a.sessionId).hasPendingApproval);
+    expect(calls).toHaveLength(1);
+    const request = manager.snapshot(a.sessionId).currentPendingApproval?.prompt.request;
+    expect(request?.kind).toBe("mcp_access");
+    if (request?.kind !== "mcp_access") throw new Error("Missing approval");
+    expect(request.primaryText).toBe("Hello");
+    if (switchProvider) {
+      expect(request.title).toContain("Studio");
+      expect(request.title).toContain("Other Chat");
+      expect(request.body).toBeTruthy();
+    } else {
+      expect(request.body).toBeUndefined();
+    }
+    await manager.replyPendingApproval(a.sessionId, { kind: "allow" });
+    await waitFor(() => calls.length === 3);
+    expect(manager.getSession(b.sessionId)?.approvalLevel).toBe("default");
+    expect(
+      calls.some((r) =>
+        JSON.stringify(r.messages).includes("<dispatched_from_thread_id>" + a.sessionId),
+      ),
+    ).toBe(true);
+  },
+);
 
 it("lets the current text response finish before delivering incoming messages in order", async () => {
   const { dataDir, workspaceRoot } = await sessionFixture();
@@ -233,4 +262,379 @@ it("opens a visible thread through Code Mode and keeps its explicit title", asyn
   expect(
     JSON.stringify(calls.find((c) => c.messages.some((m) => m.role === "tool"))?.messages),
   ).toContain(visible.sessionId);
+});
+
+function configuredProviders() {
+  return {
+    schemaVersion: 1,
+    providers: ["primary", "other"].map((id) => ({
+      id,
+      label: id === "other" ? "Studio" : "Local",
+      extensionId: "built-in/custom",
+      provider: "custom",
+      config: { protocol: "chat-completions", baseUrl: "https://fixture.invalid/v1" },
+      credentials: { apiKey: { value: "fixture-key" } },
+      manualModels: [
+        {
+          name: id + "-chat",
+          profile: { capabilities: ["languageModel"], effort: { values: ["low", "high"] } },
+        },
+      ],
+    })),
+    activeModel: { providerId: "primary", name: "primary-chat" },
+  };
+}
+
+it("requires consent to send a sibling's history to a discovered provider even in bypass mode", async () => {
+  const { dataDir, workspaceRoot } = await sessionFixture(configuredProviders(), {
+    withSpirit: true,
+  });
+  const manager = sessionManager(dataDir);
+  const sender = await manager.createSession({
+    workspaceRoot,
+    hostKind: "desktop",
+    approvalLevel: "bypass-approval",
+  });
+  let dispatch = "";
+  const calls = scriptedModel(({ messages }) => {
+    if (dispatch && !messages.some((message) => message.role === "tool")) {
+      const code = dispatch;
+      dispatch = "";
+      return response("", execute(code));
+    }
+    return response("Done.");
+  });
+  const target = await manager.createThread(sender.sessionId, "child", {
+    title: "Private",
+    kind: "user",
+    message: "Previous context",
+  });
+  await waitFor(() => calls.length === 1 && !manager.getSession(target.sessionId)?.isBusy);
+  dispatch = `const { models } = await tools.spirit.models({query: "other", capability: "languageModel"});
+    return await tools.spirit.send_message({ thread_id: "${target.sessionId}", message: "Continue", model: models[0].id });`;
+  await manager.submitUserTurn(sender.sessionId, { text: "Switch and send" });
+  await waitFor(() => manager.snapshot(sender.sessionId).hasPendingApproval);
+  const request = manager.snapshot(sender.sessionId).currentPendingApproval?.prompt.request;
+  if (request?.kind !== "mcp_access") throw new Error("Missing approval");
+  expect(request.title).toContain("Studio");
+  expect(request.title).toContain("Other Chat");
+  expect(request.body).toBeTruthy();
+  expect(request.primaryText).toBeUndefined();
+  expect(manager.getSession(target.sessionId)?.providerId).toBe("primary");
+  expect(calls).toHaveLength(2);
+  await manager.replyPendingApproval(sender.sessionId, { kind: "allow" });
+  await waitFor(
+    () => calls.length === 4 && manager.listSessions().every((session) => !session.isBusy),
+  );
+  const delivered = calls.find(({ model }) => model === "other-chat");
+  expect(JSON.stringify(delivered?.messages)).toContain("Previous context");
+  expect(manager.getSession(target.sessionId)?.providerId).toBe("other");
+  await manager.closeSession(target.sessionId);
+  const resumed = await manager.createSession({
+    sessionId: target.sessionId,
+    workspaceRoot,
+    hostKind: "desktop",
+    modelRef: { providerId: "primary", name: "primary-chat" },
+  });
+  expect(resumed.providerId).toBe("other");
+  await manager.sendMessage(sender.sessionId, target.sessionId, "Another turn");
+  await waitFor(() => calls.length === 5 && !manager.getSession(target.sessionId)?.isBusy);
+  expect(calls.at(-1)?.model).toBe("other-chat");
+  await manager.submitUserTurn(target.sessionId, { text: "Local turn" });
+  await waitFor(() => calls.length === 6);
+  expect(calls.at(-1)?.model).toBe("other-chat");
+});
+
+it("keeps the recipient history and model options private and unchanged when a provider switch is denied", async () => {
+  const { dataDir, workspaceRoot } = await sessionFixture(configuredProviders(), {
+    withSpirit: true,
+  });
+  const manager = sessionManager(dataDir);
+  const sender = await manager.createSession({
+    workspaceRoot,
+    hostKind: "cli",
+    approvalLevel: "bypass-approval",
+  });
+  let dispatch: string | undefined;
+  const calls = scriptedModel(() => {
+    if (!dispatch) return response("Done.");
+    const code = dispatch;
+    dispatch = undefined;
+    return response("", execute(code));
+  });
+  const { sessionId } = await manager.createThread(sender.sessionId, "child", {
+    title: "Private",
+    kind: "user",
+    message: "Keep this private",
+    effort: "low",
+  });
+  await waitFor(() => calls.length === 1 && !manager.getSession(sessionId)?.isBusy);
+  const store = openSessionStore(dataDir);
+  const before = store.readArchive(sessionId);
+  const model = store.getSession(sessionId)?.modelRef;
+  expect(model).toMatchObject({
+    providerId: "primary",
+    name: "primary-chat",
+    options: { effort: "low" },
+  });
+  dispatch = `return await tools.spirit.send_message({thread_id:"${sessionId}", message:"Do not deliver", model:"other::other-chat", effort:"high"})`;
+  await manager.submitUserTurn(sender.sessionId, { text: "Ask for a switch" });
+  await waitFor(() => manager.snapshot(sender.sessionId).hasPendingApproval);
+  await manager.replyPendingApproval(sender.sessionId, { kind: "deny" });
+  await waitFor(() => manager.listSessions().every((session) => !session.isBusy));
+  expect(calls.every(({ model }) => model === "primary-chat")).toBe(true);
+  expect(store.readArchive(sessionId)).toEqual(before);
+  expect(store.getSession(sessionId)?.modelRef).toEqual(model);
+  expect(manager.snapshot(sessionId).threadModel).toMatchObject({
+    providerId: "primary",
+    options: { effort: "low" },
+  });
+});
+
+it("binds queued switches to the approved route and rechecks the next provider while busy", async () => {
+  const { dataDir, workspaceRoot } = await sessionFixture(configuredProviders());
+  const manager = sessionManager(dataDir);
+  const sender = await manager.createSession({ workspaceRoot, hostKind: "cli" });
+  let finish!: (value: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  let first = true;
+  const calls = scriptedModel(() => {
+    if (first) {
+      first = false;
+      return pending;
+    }
+    return response("Delivered");
+  });
+  const target = await manager.createThread(sender.sessionId, "child", {
+    kind: "user",
+    title: "Busy",
+    message: "Hold",
+  });
+  await waitFor(() => calls.length === 1);
+  const api = manager.extensionHostBridge.createHostProxy("fixture").sessions!;
+  const id = target.sessionId;
+  const toOther = { model: "other::other-chat" };
+  const toPrimary = { model: "primary::primary-chat" };
+  const preview = await api.messageTarget(sender.sessionId, id, toOther);
+  expect(preview).toMatchObject({
+    sameTree: true,
+    providerChange: { provider: "Studio", model: "Other Chat" },
+  });
+  const authorization = { approved: true, approvalToken: preview.approvalToken! };
+  await manager.sendMessage(sender.sessionId, id, "Forward", toOther, authorization);
+  const back = await api.messageTarget(sender.sessionId, id, toPrimary);
+  expect(back.providerChange?.model).toBe("Primary Chat");
+  await expect(
+    manager.sendMessage(sender.sessionId, id, "Stale", toPrimary, authorization),
+  ).rejects.toThrow(/changed/);
+  await expect(manager.sendMessage(sender.sessionId, id, "Unapproved", toPrimary)).rejects.toThrow(
+    /approval/,
+  );
+  await manager.sendMessage(sender.sessionId, id, "Return", toPrimary, {
+    approved: true,
+    approvalToken: back.approvalToken!,
+  });
+  await manager.sendMessage(sender.sessionId, id, "Follow up");
+  expect(manager.getSession(id)?.queuedTurns).toBe(3);
+  expect(calls).toHaveLength(1);
+  finish(response("Ready"));
+  await waitFor(() => calls.length === 4 && !manager.getSession(id)?.isBusy);
+  expect(calls.map(({ model }) => model)).toEqual([
+    "primary-chat",
+    "other-chat",
+    "primary-chat",
+    "primary-chat",
+  ]);
+  expect(JSON.stringify(calls.at(-1)?.messages)).toContain("Follow up");
+});
+
+it("rejects an approved model ID if its provider endpoint changed before dispatch", async () => {
+  const config = configuredProviders();
+  const { dataDir, workspaceRoot } = await sessionFixture(config);
+  const manager = sessionManager(dataDir);
+  const sender = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
+  const calls = scriptedModel(() => response("Done."));
+  const target = await manager.createThread(sender.sessionId, "target", {
+    kind: "user",
+    title: "Private",
+    message: "Context",
+  });
+  await waitFor(() => calls.length === 1 && !manager.getSession(target.sessionId)?.isBusy);
+  const api = manager.extensionHostBridge.createHostProxy("fixture").sessions!;
+  const selection = { model: "other::other-chat" };
+  const preview = await api.messageTarget(sender.sessionId, target.sessionId, selection);
+  config.providers[1]!.config.baseUrl = "https://changed.invalid/v1";
+  await writeFile(path.join(dataDir, "config.json"), JSON.stringify(config));
+  await expect(
+    manager.sendMessage(sender.sessionId, target.sessionId, "Continue", selection, {
+      approved: true,
+      approvalToken: preview.approvalToken!,
+    }),
+  ).rejects.toThrow(/changed/);
+  expect(manager.getSession(target.sessionId)?.providerId).toBe("primary");
+  expect(calls).toHaveLength(1);
+});
+
+it.each([false, true])(
+  "requires consent for a replacement connection under the same ID (reopened = %s)",
+  async (reopen) => {
+    const config = configuredProviders();
+    const { dataDir, workspaceRoot } = await sessionFixture(config, { withSpirit: true });
+    const manager = sessionManager(dataDir);
+    const sender = await manager.createSession({
+      workspaceRoot,
+      hostKind: "desktop",
+      modelRef: { providerId: "other", name: "other-chat" },
+      approvalLevel: "bypass-approval",
+    });
+    const addresses: string[] = [];
+    let dispatch = "";
+    setLlmFetchTransportOverrideForTests(async (url, init) => {
+      const request = JSON.parse(String(init?.body)) as Request;
+      if (isTitleRequest(request)) return titleResponse();
+      if (request.model === "primary-chat") addresses.push(String(url));
+      if (!dispatch || request.model !== "other-chat") return response("Private context.");
+      const code = dispatch;
+      dispatch = "";
+      return response("", execute(code));
+    });
+    const target = await manager.createThread(sender.sessionId, "child", {
+      kind: "user",
+      title: "Recipient",
+      message: "Private context",
+      model: "primary::primary-chat",
+      effort: "low",
+    });
+    const id = target.sessionId;
+    await waitFor(() => addresses.length === 1 && !manager.getSession(id)?.isBusy);
+    const store = openSessionStore(dataDir);
+    const source = computeInstanceConfigHash(config.providers[0]!);
+    expect(store.requireSession(id).modelRef?.instanceHash).toBe(source);
+    const host = manager.extensionHostBridge.createHostProxy("fixture");
+    const preview = () => host.sessions!.messageTarget(sender.sessionId, id);
+    const outputs = [
+      manager.snapshot(id),
+      await store.exportSession(id),
+      await manager.exportState(id),
+      await host.models!.getSessionModel(id),
+    ];
+    expect(JSON.stringify(outputs)).not.toContain(source);
+    if (reopen) await manager.closeSession(id);
+    config.providers[0]!.config.baseUrl = "https://replacement.invalid/v1";
+    await writeFile(path.join(dataDir, "config.json"), JSON.stringify(config));
+    const review = await preview();
+    expect(review).toMatchObject({
+      sameTree: true,
+      providerChange: { model: "Primary Chat", provider: "Local" },
+    });
+    expect(JSON.stringify(review)).not.toContain(source);
+    for (const selection of [{}, { effort: "high" }, { model: "primary::primary-chat" }] as const) {
+      await expect(
+        manager.sendMessage(sender.sessionId, id, "Unapproved", selection),
+      ).rejects.toThrow(/approval/u);
+    }
+    expect((await preview()).approvalToken).toBe(review.approvalToken);
+    expect(addresses).toHaveLength(1);
+
+    dispatch = `return await tools.spirit.send_message({thread_id:"${id}",message:"Continue"})`;
+    await manager.submitUserTurn(sender.sessionId, { text: "Continue the work." });
+    await waitFor(() => manager.snapshot(sender.sessionId).hasPendingApproval);
+    const approval = manager.snapshot(sender.sessionId).currentPendingApproval;
+    expect(approval?.prompt.request).toMatchObject({
+      kind: "mcp_access",
+      title: expect.stringContaining(review.providerChange!.provider),
+      body: expect.any(String),
+      requireConfirmation: true,
+    });
+    expect(addresses).toHaveLength(1);
+    await manager.replyPendingApproval(sender.sessionId, { kind: "allow" });
+    await waitFor(() => addresses.length === 2 && !manager.getSession(id)?.isBusy);
+    expect(addresses[1]).toContain("replacement.invalid");
+    expect(manager.snapshot(id).threadModel?.options).toEqual({ effort: "low" });
+    await manager.closeSession(id);
+    await manager.sendMessage(sender.sessionId, id, "Keep going");
+    await waitFor(() => addresses.length === 3 && !manager.getSession(id)?.isBusy);
+    expect(addresses[2]).toEqual(addresses[1]);
+  },
+);
+
+it("invalidates an approval when the recipient switches its source connection under the same model ID", async () => {
+  const config = configuredProviders();
+  const { dataDir, workspaceRoot } = await sessionFixture(config);
+  const manager = sessionManager(dataDir);
+  const sender = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
+  const calls = scriptedModel(() => response("Done."));
+  const { sessionId } = await manager.createThread(sender.sessionId, "child", {
+    kind: "user",
+    title: "Recipient",
+    message: "Private context",
+  });
+  await waitFor(() => calls.length === 1 && !manager.getSession(sessionId)?.isBusy);
+  const api = manager.extensionHostBridge.createHostProxy("fixture").sessions!;
+  const selection = { model: "other::other-chat" };
+  const approval = await api.messageTarget(sender.sessionId, sessionId, selection);
+  config.providers[0]!.config.baseUrl = "https://replacement.invalid/v1";
+  await writeFile(path.join(dataDir, "config.json"), JSON.stringify(config));
+  await manager.replaceConfig(sessionId, config.activeModel, true);
+  await expect(manager.submitUserTurn(sessionId, { text: "Private" })).rejects.toThrow(
+    /provider changed/u,
+  );
+  await manager.replaceConfig(sessionId, config.activeModel);
+  await expect(
+    manager.sendMessage(sender.sessionId, sessionId, "Stale", selection, {
+      approved: true,
+      approvalToken: approval.approvalToken!,
+    }),
+  ).rejects.toThrow(/changed/u);
+  expect(calls).toHaveLength(1);
+  await manager.submitUserTurn(sessionId, { text: "After an explicit selection" });
+  await waitFor(() => calls.length === 2 && !manager.getSession(sessionId)?.isBusy);
+  expect(calls[1]?.model).toBe("primary-chat");
+});
+
+it("pins pending switches and follow-ups to the exact approved endpoint until delivery", async () => {
+  const config = configuredProviders();
+  const { dataDir, workspaceRoot } = await sessionFixture(config);
+  const failures: string[] = [];
+  const manager = sessionManager(dataDir, {
+    broadcastTurnFinished: (_id, reason, result) => {
+      if (reason === "failed" && result?.kind === "failed") failures.push(result.error);
+    },
+  });
+  const sender = await manager.createSession({ workspaceRoot, hostKind: "cli" });
+  let finish!: (value: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  const calls = scriptedModel(() => pending);
+  const { sessionId } = await manager.createThread(sender.sessionId, "child", {
+    kind: "user",
+    title: "Busy",
+    message: "Private context",
+  });
+  await waitFor(() => calls.length === 1);
+  const api = manager.extensionHostBridge.createHostProxy("fixture").sessions!;
+  const selection = { model: "other::other-chat" };
+  const approval = await api.messageTarget(sender.sessionId, sessionId, selection);
+  await manager.sendMessage(sender.sessionId, sessionId, "Switch", selection, {
+    approved: true,
+    approvalToken: approval.approvalToken!,
+  });
+  await manager.sendMessage(sender.sessionId, sessionId, "Follow");
+  config.providers[1]!.config.baseUrl = "https://replacement.invalid/v1";
+  await writeFile(path.join(dataDir, "config.json"), JSON.stringify(config));
+  expect(await api.messageTarget(sender.sessionId, sessionId)).toMatchObject({
+    providerChange: { provider: "Studio", model: "Other Chat" },
+  });
+  await expect(
+    manager.sendMessage(sender.sessionId, sessionId, "Unapproved", { effort: "high" }),
+  ).rejects.toThrow(/approval/u);
+  finish(response("Finished."));
+  await waitFor(() => failures.length === 2);
+  expect(failures[0]).toMatch(/provider changed/u);
+  expect(failures[1]).toMatch(/model changed/u);
+  expect(manager.getSession(sessionId)?.providerId).toBe("primary");
+  expect(calls).toHaveLength(1);
 });

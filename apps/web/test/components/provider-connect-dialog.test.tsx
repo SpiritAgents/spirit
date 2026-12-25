@@ -43,7 +43,7 @@ function makeContribution(
     defaultDisplayName: "Test Provider",
     iconMonochrome: false,
     featured: false,
-    capabilities: [],
+    capabilities: ["chat"],
     credentialSlots: [],
     catalogTtlMs: 0,
     connectForm: {
@@ -425,6 +425,38 @@ test("manual-only provider supports entering a model with optional context lengt
     ],
     setActiveModel: true,
   });
+});
+
+test("saves a provider operation by its ID when it is the only output capability", async () => {
+  const contribution = makeContribution({
+    capabilities: [],
+    models: { catalog: false, manual: true },
+    modelCapabilities: [
+      {
+        id: "illustration",
+        extensionId: "built-in/illustrator",
+        displayName: "Draw Illustration",
+        description: "Draw an illustration from text",
+        tool: { server: "illustrator", name: "draw" },
+        output: "image",
+        headlines: { "en-US": { default: "Draw Illustration" } },
+      },
+    ],
+  });
+  const props = renderDialog(contribution, {
+    existingInstanceId: "manual-inst",
+    initialPhase: "models",
+  });
+  fireEvent.change(screen.getByLabelText("Model Name"), { target: { value: "drawing-model" } });
+  expect(screen.getByRole("button", { name: "Remove Draw Illustration" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(props.onProviderManualModelsAdd).toHaveBeenCalledWith({
+      instanceId: "manual-inst",
+      models: [{ name: "drawing-model", profile: { capabilities: ["illustration"] } }],
+      setActiveModel: true,
+    }),
+  );
 });
 
 test("preserves existingLabel when reconnecting", async () => {

@@ -16,6 +16,121 @@ import { createOpenRouterAnthropicReasoningFetch } from "./reasoning.js";
 describe("openrouter provider extension", () => {
   const { startServer, createTestContext } = providerFixture("openrouter", "/api/v1", "sk-or-test");
 
+  it("keeps input modalities distinct from chat and generation outputs", () => {
+    const profiles = parseOpenRouterCatalogPayload({
+      data: [
+        {
+          id: "mixed",
+          architecture: {
+            input_modalities: ["text", "image"],
+            output_modalities: ["text", "image"],
+          },
+          top_provider: { max_completion_tokens: 2000 },
+        },
+        {
+          id: "motion",
+          input_modalities: ["text"],
+          output_modalities: ["video"],
+          reasoning: { supported_efforts: ["low"] },
+        },
+        { id: "visual", input_modalities: ["text", "video"], output_modalities: ["text"] },
+        { id: "transcriber", input_modalities: ["audio"], output_modalities: ["text"] },
+        { id: "voice", output_modalities: ["audio"] },
+        { id: "vector", output_modalities: ["embeddings"] },
+      ],
+    });
+    assert.deepEqual(profiles, [
+      {
+        name: "mixed",
+        capabilities: ["languageModel", "imageGeneration", "image"],
+        outputLimit: 2000,
+      },
+      { name: "motion", capabilities: ["videoGeneration"] },
+      { name: "visual", capabilities: ["languageModel", "video"] },
+    ]);
+  });
+
+  it("routes pure and mixed image generation independently of the chat protocol and saves the results", async () => {
+    const requests: unknown[] = [];
+    const savedAssets: SavedAsset[] = [];
+    let imageUrl = "data:image/png;base64,YWJj";
+    const instance = createOpenRouterInstance(
+      createTestContext(
+        { protocol: "responses", baseUrl: "http://127.0.0.1:1/api/v1/" },
+        undefined,
+        {
+          assets: { reference: { bytes: Buffer.from("def"), mimeType: "image/jpeg" } },
+          savedAssets,
+          fetch: async (url, init) => {
+            assert.equal(String(url), "http://127.0.0.1:1/api/v1/chat/completions");
+            assert.equal(init?.method, "POST");
+            assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer sk-or-test");
+            requests.push(JSON.parse(String(init?.body)));
+            return Response.json({
+              choices: [
+                { message: { images: [{ type: "image_url", image_url: { url: imageUrl } }] } },
+              ],
+            });
+          },
+        },
+      ),
+    );
+    const image = instance.modelCapabilities!.imageGeneration!;
+    const base = {
+      prompt: "dunes",
+      signal: new AbortController().signal,
+      references: [],
+      options: {},
+    };
+    const first = await image.invoke({
+      ...base,
+      model: "mixed",
+      profile: {
+        name: "mixed",
+        source: "catalog",
+        capabilities: ["languageModel", "imageGeneration", "image"],
+      },
+      references: [{ id: "reference", byteLength: 3, mimeType: "image/jpeg" }],
+      options: { aspect_ratio: "16:9" },
+    });
+    await image.invoke({
+      ...base,
+      model: "still",
+      profile: { name: "still", source: "catalog", capabilities: ["imageGeneration"] },
+    });
+    assert.deepEqual(requests, [
+      {
+        model: "mixed",
+        modalities: ["image", "text"],
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: "dunes" },
+              { type: "image_url", image_url: { url: "data:image/jpeg;base64,ZGVm" } },
+            ],
+          },
+        ],
+        image_config: { aspect_ratio: "16:9" },
+      },
+      { model: "still", modalities: ["image"], messages: [{ role: "user", content: "dunes" }] },
+    ]);
+    assert.deepEqual(first, [{ asset: savedAssets[0]?.ref }]);
+    assert.equal(savedAssets[0]?.mimeType, "image/png");
+    assert.deepEqual(savedAssets[0]?.bytes, Buffer.from("abc"));
+    imageUrl = "http://127.0.0.1:2/media.png";
+    await assert.rejects(
+      () => image.invoke({ ...base, model: "still" }),
+      /invalid image data URL/u,
+    );
+    await assert.rejects(
+      () => image.invoke({ ...base, model: "still", signal: AbortSignal.abort() }),
+      { name: "AbortError" },
+    );
+    assert.equal(requests.length, 3);
+    assert.equal(savedAssets.length, 2);
+  });
+
   it("rewrites Anthropic reasoning payload on chat-completions, polls openrouter-videos, and parses catalog", async () => {
     const chatBodies: Array<Record<string, unknown>> = [];
     let pollCount = 0;
@@ -91,6 +206,11 @@ describe("openrouter provider extension", () => {
       }
 
       if (req.url === "/api/v1/videos" && req.method === "POST") {
+        assert.deepEqual(JSON.parse(rawBody), {
+          model: "google/veo-3",
+          prompt: "city skyline",
+          duration: 5,
+        });
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ id: "vid_1", polling_url: `${serverBaseUrl}/videos/vid_1` }));
         return;
@@ -171,13 +291,14 @@ describe("openrouter provider extension", () => {
       .join("");
     assert.equal(text, "Routed.");
 
-    const vid = await instance.videoGeneration!.generate({
+    const vid = await instance.modelCapabilities!.videoGeneration!.invoke({
       model: "google/veo-3",
       prompt: "city skyline",
-      durationSeconds: 5,
       signal: new AbortController().signal,
+      options: {},
+      references: [],
     });
-    assert.equal(vid.videos.length, 1);
+    assert.equal(vid.length, 1);
     assert.equal(savedAssets[0]?.mimeType, "video/mp4");
   });
 
@@ -378,10 +499,12 @@ describe("openrouter provider extension", () => {
 
     await assert.rejects(
       () =>
-        instance.videoGeneration!.generate({
+        instance.modelCapabilities!.videoGeneration!.invoke({
           model: "google/veo-3",
           prompt: "skyline",
           signal: new AbortController().signal,
+          options: {},
+          references: [],
         }),
       (err: unknown) => err instanceof ProviderContractError && err.kind === "server",
     );
@@ -389,15 +512,29 @@ describe("openrouter provider extension", () => {
     createPayload = { polling_url: `${serverBaseUrl}/videos/null_poll` };
     await assert.rejects(
       () =>
-        instance.videoGeneration!.generate({
+        instance.modelCapabilities!.videoGeneration!.invoke({
           model: "google/veo-3",
           prompt: "skyline",
           signal: new AbortController().signal,
+          options: {},
+          references: [],
         }),
       (err: unknown) =>
         err instanceof ProviderContractError &&
         err.kind === "server" &&
         /non-object payload/u.test(err.message),
+    );
+    createPayload = { polling_url: "http://127.0.0.1:1/api/v1/videos/other" };
+    await assert.rejects(
+      () =>
+        instance.modelCapabilities!.videoGeneration!.invoke({
+          model: "motion",
+          prompt: "dunes",
+          signal: new AbortController().signal,
+          options: {},
+          references: [],
+        }),
+      /configured provider origin/u,
     );
   });
 

@@ -15,6 +15,18 @@
       "defaultInstalled": true
     },
     {
+      "name": "image-generate",
+      "source": "./extensions/image-generate",
+      "icon": "./extensions/image-generate/icon.svg",
+      "defaultInstalled": true
+    },
+    {
+      "name": "video-generate",
+      "source": "./extensions/video-generate",
+      "icon": "./extensions/video-generate/icon.svg",
+      "defaultInstalled": true
+    },
+    {
       "name": "automation",
       "source": "./extensions/automation",
       "icon": "./extensions/automation/icon.svg",

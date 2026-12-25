@@ -3,6 +3,10 @@ import { X } from "@spiritagent/icons/x";
 import { useTranslation } from "react-i18next";
 import { ChevronsUpDown } from "lucide-react";
 
+import {
+  manualModelCapabilityChoices,
+  type CoreModelCapability,
+} from "@spiritagent/api/provider-readiness";
 import { Select, SelectTrigger } from "@ui-sdk/react/select";
 import { SelectContent, SelectItem } from "@spiritagent/ui/select";
 import {
@@ -10,42 +14,53 @@ import {
   DESKTOP_FORM_FIELD_TRIGGER_SHELL,
 } from "@/lib/desktop-chrome";
 import { cn } from "@spiritagent/ui/cn";
-import {
-  modelCapabilityOptions,
-  normalizeModelCapabilitySelection,
-  type ManualModelCapability,
-} from "./model-defaults";
+import { defaultCustomModelCapabilities, type ManualModelProvider } from "./model-defaults";
 
 export function ModelCapabilitiesCombobox({
   id,
+  provider,
   value,
   disabled,
   onChange,
 }: {
   id: string;
-  value: ManualModelCapability[];
+  provider: ManualModelProvider;
+  value: string[];
   disabled?: boolean;
-  onChange: (value: ManualModelCapability[]) => void;
+  onChange: (value: string[]) => void;
 }) {
   const { t } = useTranslation();
   const summaryId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const selected = normalizeModelCapabilitySelection(value);
-  const options = modelCapabilityOptions.map((option) => ({
-    ...option,
-    label: t(option.labelKey, { defaultValue: option.label }),
-  }));
-  const selectedOptions = options.filter((option) => selected.includes(option.value));
-  const commit = (next: ManualModelCapability[]) =>
-    onChange(normalizeModelCapabilitySelection(next));
+  const core: Record<CoreModelCapability, { label: string; description: string }> = {
+    languageModel: {
+      label: t("settings.capabilityLanguageModelLabel"),
+      description: t("settings.capabilityLanguageModel"),
+    },
+    image: {
+      label: t("settings.capabilityImageLabel"),
+      description: t("settings.capabilityImage"),
+    },
+    audio: {
+      label: t("settings.capabilityAudioLabel"),
+      description: t("settings.capabilityAudio"),
+    },
+    video: {
+      label: t("settings.capabilityVideoLabel"),
+      description: t("settings.capabilityVideo"),
+    },
+  };
+  const options = manualModelCapabilityChoices(provider).map((choice) =>
+    "displayName" in choice
+      ? { value: choice.id, label: choice.displayName, description: choice.description }
+      : { value: choice.id, ...core[choice.id] },
+  );
+  const selectedOptions = options.filter((option) => value.includes(option.value));
+  const commit = (next: string[]) =>
+    onChange(next.length ? next : defaultCustomModelCapabilities(provider));
 
   return (
-    <Select<ManualModelCapability, true>
-      multiple
-      disabled={disabled}
-      value={selected}
-      onValueChange={commit}
-    >
+    <Select<string, true> multiple disabled={disabled} value={value} onValueChange={commit}>
       <div className={cn(DESKTOP_FORM_FIELD_TRIGGER_SHELL, "relative", disabled && "opacity-50")}>
         <SelectTrigger
           ref={triggerRef}
@@ -76,7 +91,7 @@ export function ModelCapabilitiesCombobox({
                 className="pointer-events-auto rounded-sm text-muted-foreground hover:text-chrome-emphasis"
                 onClick={() => {
                   triggerRef.current?.focus({ preventScroll: true });
-                  commit(selected.filter((item) => item !== option.value));
+                  commit(value.filter((item) => item !== option.value));
                 }}
               >
                 <X className="size-3" aria-hidden strokeWidth={1.75} />
@@ -96,7 +111,7 @@ export function ModelCapabilitiesCombobox({
             <span className="min-w-0 flex-1">
               <span className="block text-sm">{option.label}</span>
               <span className="block truncate text-xs text-muted-foreground">
-                {t(option.summaryKey)}
+                {option.description}
               </span>
             </span>
           </SelectItem>

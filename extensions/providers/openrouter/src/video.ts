@@ -1,9 +1,8 @@
+import { downloadProviderMedia } from "@spiritagent/provider/presets/media-download";
+import { type ProviderVideoGenerationCapability } from "@spiritagent/video-generate/provider";
+import { ProviderContractError, type ProviderInstanceContext } from "@spiritagent/provider";
 import {
-  ProviderContractError,
-  type ProviderInstanceContext,
-  type ProviderVideoGenerationCapability,
-} from "@spiritagent/provider";
-import {
+  withoutRedirects,
   asRecord,
   fetchProviderJson,
   type PollBackoffOptions,
@@ -27,12 +26,21 @@ export function createOpenRouterVideoCapability(
 ): ProviderVideoGenerationCapability {
   return {
     async generate(request) {
+      request.signal.throwIfAborted();
+      if (request.referenceImages?.length) {
+        throw new ProviderContractError({
+          kind: "invalid-request",
+          retryable: false,
+          message: "OpenRouter video generation does not support reference images.",
+        });
+      }
       const apiKey = await options.requireApiKey();
       const baseUrl = stripTrailingSlashes(options.baseUrl);
       const createUrl = `${baseUrl}/videos`;
+      const authenticatedFetch = withoutRedirects(ctx.fetch);
 
       const created = await fetchProviderJson({
-        fetch: ctx.fetch,
+        fetch: authenticatedFetch,
         url: createUrl,
         method: "POST",
         headers: {
@@ -42,7 +50,7 @@ export function createOpenRouterVideoCapability(
         body: JSON.stringify({
           model: request.model,
           prompt: request.prompt,
-          ...(request.durationSeconds !== undefined ? { duration: request.durationSeconds } : {}),
+          duration: request.durationSeconds ?? 5,
           ...(request.aspectRatio ? { aspect_ratio: request.aspectRatio } : {}),
           ...(request.resolution ? { resolution: request.resolution } : {}),
         }),
@@ -50,20 +58,27 @@ export function createOpenRouterVideoCapability(
         label: "OpenRouter video task creation",
       });
 
-      const pollingUrl = readNonEmptyString(asRecord(created)?.polling_url);
-      if (!pollingUrl) {
+      const pollingPath = readNonEmptyString(asRecord(created)?.polling_url);
+      const pollingUrl = pollingPath ? URL.parse(pollingPath, `${baseUrl}/`) : undefined;
+      if (
+        !pollingUrl ||
+        pollingUrl.origin !== new URL(baseUrl).origin ||
+        pollingUrl.username ||
+        pollingUrl.password
+      ) {
         throw new ProviderContractError({
           kind: "server",
           retryable: false,
-          message: "OpenRouter video task creation returned no polling_url.",
+          message:
+            "OpenRouter video task creation requires a polling URL on the configured provider origin.",
         });
       }
 
       const completed = await pollWithBackoff(
         async () => {
           const status = await fetchProviderJson({
-            fetch: ctx.fetch,
-            url: pollingUrl,
+            fetch: authenticatedFetch,
+            url: pollingUrl.href,
             headers: {
               Authorization: `Bearer ${apiKey}`,
             },
@@ -83,7 +98,12 @@ export function createOpenRouterVideoCapability(
           if (state === "completed") {
             return statusRecord;
           }
-          if (state === "failed" || state === "error") {
+          if (
+            state === "failed" ||
+            state === "error" ||
+            state === "cancelled" ||
+            state === "canceled"
+          ) {
             const message =
               readNonEmptyString(statusRecord.error) ??
               readNonEmptyString(asRecord(statusRecord.error)?.message);
@@ -115,19 +135,13 @@ export function createOpenRouterVideoCapability(
         });
       }
 
-      const downloadResponse = await ctx.fetch(videoUrl, { signal: request.signal });
-      if (!downloadResponse.ok) {
-        throw new ProviderContractError({
-          kind: "network",
-          retryable: true,
-          message: `Failed to download OpenRouter video (${downloadResponse.status}).`,
-          detail: { status: downloadResponse.status },
-        });
-      }
-
-      const mediaType =
-        downloadResponse.headers.get("content-type")?.split(";", 1)[0]?.trim() || "video/mp4";
-      const data = new Uint8Array(await downloadResponse.arrayBuffer());
+      const { data, mediaType } = await downloadProviderMedia({
+        url: videoUrl,
+        baseUrl,
+        fetch: ctx.fetch,
+        signal: request.signal,
+        fallbackMimeType: "video/mp4",
+      });
       const asset = await ctx.assets.save(data, mediaType);
       return { videos: [{ asset }] };
     },

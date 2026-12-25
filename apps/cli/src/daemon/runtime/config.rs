@@ -23,7 +23,38 @@ impl DaemonRuntime {
     }
 
     pub fn config(&self) -> &AppConfig {
-        &self.config
+        self.thread_model
+            .as_ref()
+            .map_or(&self.config, |(_, view)| view)
+    }
+
+    pub(super) fn apply_runtime_snapshot(
+        &mut self,
+        mut snapshot: crate::host_protocol::BridgeRuntimeSnapshot,
+    ) {
+        if self.thread_model.as_ref().map(|(selection, _)| selection)
+            != snapshot.thread_model.as_ref()
+        {
+            self.thread_model = snapshot.thread_model.take().map(|selection| {
+                let mut view = self.config.clone();
+                view.active_model = selection.model.clone();
+                (selection, view)
+            });
+        }
+        self.sync.apply_snapshot(snapshot);
+    }
+
+    pub fn select_model(&mut self, model: crate::model_registry::ModelRef) -> Result<AppConfig> {
+        // Explicitly choosing the global default must also release a local thread override.
+        let thread = self.thread_model.take();
+        let pending = self.session_transport_sync_pending;
+        self.session_transport_sync_pending |= thread.is_some();
+        let result = self.update_config_in_daemon(|config| config.active_model = model);
+        if result.is_err() {
+            self.thread_model = thread;
+            self.session_transport_sync_pending = pending;
+        }
+        result
     }
 
     pub fn session(&self) -> &SessionModel {
@@ -31,15 +62,27 @@ impl DaemonRuntime {
     }
 
     fn apply_validated_config(&mut self, config: AppConfig, transport_changed: bool) {
+        let mut changed = transport_changed;
+        let mut params = None;
+        if let Some((selection, view)) = &mut self.thread_model {
+            let mut next = config.clone();
+            next.active_model = selection.model.clone();
+            changed = transport_config_will_change(view, &next);
+            *view = next;
+            params = Some(json!({
+                "modelRef": selection.model,
+                "preserveThreadModel": !self.session_transport_sync_pending,
+            }));
+        }
         self.config = config;
         if let Err(err) = self.apply_web_tool_exposure_to_daemon() {
             self.handle_daemon_error(err);
         }
-        if !transport_changed && !self.session_transport_sync_pending {
+        if !changed && !self.session_transport_sync_pending {
             return;
         }
         // The daemon re-resolves the transport from the persisted config.json.
-        match self.call_daemon("session.replaceConfig", None) {
+        match self.call_daemon("session.replaceConfig", params) {
             Ok(_) => self.session_transport_sync_pending = false,
             Err(err) => {
                 self.session_transport_sync_pending = true;

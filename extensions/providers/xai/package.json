@@ -13,7 +13,9 @@
   "dependencies": {
     "@ai-sdk/openai": "4.0.91",
     "@ai-sdk/xai": "5.0.20",
+    "@spiritagent/image-generate": "workspace:*",
     "@spiritagent/provider": "workspace:*",
+    "@spiritagent/video-generate": "workspace:*",
     "ai": "7.0.137"
   },
   "devDependencies": {

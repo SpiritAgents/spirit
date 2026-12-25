@@ -13,6 +13,7 @@ import {
   type SpiritWorkspaceTarget,
 } from "@spiritagent/extension-sdk";
 
+import { registerModelsTool } from "./models.js";
 import { registerThreadTools, resolveThreadAccess } from "./thread-tools.js";
 import { formatMoveWorkspaceApproval } from "../locales.js";
 
@@ -115,6 +116,7 @@ export function createSpiritMcpServer(context: SpiritExtensionMcpServerContext):
     { capabilities: { tools: { listChanged: true } } },
   );
 
+  registerModelsTool(server, context);
   registerThreadTools(server, context);
 
   let currentPaths: string[] = [];

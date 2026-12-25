@@ -104,6 +104,6 @@
     }
   },
   "error": {
-    "secondaryLanguageModelNotConfigured": "Вспомогательная языковая модель недоступна."
+    "sessionModelUnavailable": "Языковая модель этого чата недоступна."
   }
 }

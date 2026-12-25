@@ -13,7 +13,10 @@
   "dependencies": {
     "@ai-sdk/deepinfra": "3.0.67",
     "@ai-sdk/openai-compatible": "3.0.67",
+    "@spiritagent/image-generate": "workspace:*",
     "@spiritagent/provider": "workspace:*",
+    "@spiritagent/provider-openai": "workspace:*",
+    "@spiritagent/video-generate": "workspace:*",
     "ai": "7.0.137"
   },
   "devDependencies": {

@@ -4,9 +4,6 @@ import type { TranslucencyPreference } from "@spiritagent/api/lib/translucency";
 
 export interface ComparableSettingsFormState {
   activeModel: ModelRef;
-  imageGenerationModel?: ModelRef;
-  videoGenerationModel?: ModelRef;
-  secondaryLanguageModel?: ModelRef;
   uiLocale: string;
   translucency: TranslucencyPreference;
   composerPredictions?: boolean;
@@ -24,16 +21,6 @@ export interface ComparableSettingsFormState {
   webFetchEnabled: boolean;
 }
 
-function optionalModelRefsEqual(left: ModelRef | undefined, right: ModelRef | undefined): boolean {
-  if (left === right) {
-    return true;
-  }
-  if (!left || !right) {
-    return false;
-  }
-  return modelRefsEqual(left, right);
-}
-
 /**
  * Shallow value equality for `SettingsFormState`. Returning the previous object reference when
  * nothing changed prevents 30Hz streaming snapshot updates from churning every settings consumer.
@@ -44,9 +31,6 @@ export function settingsFormStateEqual(
 ): boolean {
   return (
     modelRefsEqual(left.activeModel, right.activeModel) &&
-    optionalModelRefsEqual(left.imageGenerationModel, right.imageGenerationModel) &&
-    optionalModelRefsEqual(left.videoGenerationModel, right.videoGenerationModel) &&
-    optionalModelRefsEqual(left.secondaryLanguageModel, right.secondaryLanguageModel) &&
     left.uiLocale === right.uiLocale &&
     left.translucency === right.translucency &&
     left.composerPredictions === right.composerPredictions &&

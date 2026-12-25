@@ -202,7 +202,7 @@ export function activate() {
     instanceId: "connect-demo",
   });
   assert.equal(disconnected.config.providers.length, 0);
-  assert.deepEqual(disconnected.clearedRoles, ["activeModel"]);
+  assert.equal(disconnected.activeModelCleared, true);
   assert.equal(disconnected.config.activeModel, undefined);
   assert.equal(raw.size, 0);
   assert.equal(await registry.archive.read("connect-demo"), undefined);

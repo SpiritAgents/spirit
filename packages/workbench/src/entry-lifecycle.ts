@@ -9,6 +9,7 @@ import {
   spiritDataDir,
 } from "@spiritagent/sessions/host/storage";
 import type { DesktopHttpHost } from "@spiritagent/http/http-host";
+import { openGeneratedMedia } from "@spiritagent/workspace/generated-media";
 import { AsyncSerialQueue } from "./host/serial-queue.js";
 
 export async function runWorkbench({
@@ -82,6 +83,7 @@ export async function runWorkbench({
     const next = createDesktopHttpHost({
       host,
       port,
+      openGeneratedMedia: (kind, basename) => openGeneratedMedia(spiritDataDir(), kind, basename),
       invokeHostCommand: invokeDesktopHostCommand,
       subscribeHostUpdates: subscribeDesktopDreamUpdates,
       subscribeWorkspaceToolTabsUpdates: subscribeDesktopWorkspaceToolTabsUpdates,

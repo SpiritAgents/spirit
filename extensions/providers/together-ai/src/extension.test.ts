@@ -147,22 +147,23 @@ describe("together-ai provider extension", () => {
       .join("");
     assert.equal(text, "Together OK.");
 
-    const img = await instance.imageGeneration!.generate({
+    const img = await instance.modelCapabilities!.imageGeneration!.invoke({
       model: "black-forest-labs/FLUX.1-schnell",
       prompt: "cat",
-      size: "1024x1024",
       signal: new AbortController().signal,
+      options: { size: "1024x1024" },
+      references: [],
     });
-    assert.equal(img.images.length, 1);
+    assert.equal(img.length, 1);
 
-    const vid = await instance.videoGeneration!.generate({
+    const vid = await instance.modelCapabilities!.videoGeneration!.invoke({
       model: "google/veo-3",
       prompt: "stars",
-      durationSeconds: 5,
-      aspectRatio: "16:9",
       signal: new AbortController().signal,
+      options: { duration: 5, aspect_ratio: "16:9" },
+      references: [],
     });
-    assert.equal(vid.videos.length, 1);
+    assert.equal(vid.length, 1);
     assert.equal(videoCreateBody?.seconds, "5");
     assert.equal(videoCreateBody?.ratio, "16:9");
     assert.equal(savedAssets.length, 2);
@@ -190,10 +191,12 @@ describe("together-ai provider extension", () => {
 
     await assert.rejects(
       () =>
-        instance.videoGeneration!.generate({
+        instance.modelCapabilities!.videoGeneration!.invoke({
           model: "google/veo-3",
           prompt: "stars",
           signal: new AbortController().signal,
+          options: {},
+          references: [],
         }),
       (err: unknown) => err instanceof ProviderContractError && err.kind === "server",
     );
@@ -201,10 +204,12 @@ describe("together-ai provider extension", () => {
     createPayload = { id: "tg_null" };
     await assert.rejects(
       () =>
-        instance.videoGeneration!.generate({
+        instance.modelCapabilities!.videoGeneration!.invoke({
           model: "google/veo-3",
           prompt: "stars",
           signal: new AbortController().signal,
+          options: {},
+          references: [],
         }),
       (err: unknown) =>
         err instanceof ProviderContractError &&

@@ -24,7 +24,7 @@ spirit
 spirit -p "your prompt here"
 ```
 
-최종 어시스턴트 텍스트만 stdout으로 출력됩니다. `-m`, `-a`, `-l`은 `-p` **앞에** 두세요. 호출이 승인 또는 [ask_questions](./agent/ask-questions.mdx)를 필요로 하면 프로세스는 실패합니다. 헤드리스는 30분 후에 타임아웃됩니다.
+CLI는 어시스턴트의 최종 답변을 stdout에 출력합니다. 이미지나 동영상을 직접 생성하면 호스트의 파일 경로를 한 줄에 하나씩 출력합니다. `-m`, `-a`, `-l`은 `-p` **앞에** 두세요. 호출이 승인 또는 [ask_questions](./agent/ask-questions.mdx)를 필요로 하면 프로세스는 실패합니다. 헤드리스는 30분 후에 타임아웃됩니다.
 
 ## 환경
 
@@ -51,7 +51,7 @@ spirit skill
 spirit session list [--json]
 spirit session export <id> --json
 spirit model list|add|remove|use|current
-spirit config show|set-base|set-image-model|clear-image-model|set-video-model|clear-video-model
+spirit config show|set-base
 spirit mcp list|show|init|enable|disable|inspect|tools|call-tool|resources|prompts|read-resource|get-prompt
 spirit hook list|validate
 spirit permission check --shell <command>|--read-file <path>

@@ -2,39 +2,38 @@
 
 import "./setup";
 
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render, within } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 
 import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 import { rememberLocalFilePreviewDataUrl } from "@spiritagent/ui/composer";
-import { ImageGenerationToolCard } from "@/components/tool-call/image-generation-tool-card";
-import { VideoGenerationToolCard } from "@/components/tool-call/video-generation-tool-card";
+import { ToolCallCollapsible } from "@/components/tool-call/tool-call-collapsible";
 import i18n from "@/lib/i18n";
 
 describe.each([
-  { toolName: "generate_image", path: "/workspace/picture.png", tag: "img", mime: "image/png" },
-  { toolName: "generate_video", path: "/workspace/movie.mp4", tag: "video", mime: "video/mp4" },
-])("$toolName", ({ toolName, path, tag, mime }) => {
+  { artifact: "image" as const, path: "/workspace/picture.png", tag: "img", mime: "image/png" },
+  { artifact: "video" as const, path: "/workspace/movie.mp4", tag: "video", mime: "video/mp4" },
+])("$artifact", ({ artifact, path, tag, mime }) => {
   function card(
     result: Partial<ToolBlockSnapshot>,
     read = async (): Promise<string | null> => null,
   ) {
     const tool: ToolBlockSnapshot = {
-      toolName,
+      toolName: "tool_call",
+      artifact,
       phase: "succeeded",
-      headline: toolName,
+      headline: "Invoke operation",
+      toolCardHeadlines: {
+        "en-US": { default: "Render", running: "Rendering preview", succeeded: "Rendered" },
+      },
       detailLines: [],
       ...result,
     };
-    return tag === "img" ? (
-      <ImageGenerationToolCard
+    return (
+      <ToolCallCollapsible
         tool={tool}
         readLocalImagePreviewDataUrl={read}
         saveLocalImageAs={async () => true}
-      />
-    ) : (
-      <VideoGenerationToolCard
-        tool={tool}
         readLocalVideoPreviewUrl={read}
         readManagedVideoPreviewUrl={read}
       />
@@ -47,6 +46,7 @@ describe.each([
     const result = tag === "img" ? { imagePaths: [path] } : { videoPaths: [path] };
     const { container, getByRole, rerender } = render(card(result, read));
     expect(read).toHaveBeenCalledWith(path);
+    expect(getByRole("group").textContent).toBe("Rendering preview");
     expect(container.querySelector(tag)).toBeNull();
 
     const url = `data:${mime};base64,YWJj`;
@@ -60,19 +60,48 @@ describe.each([
       const preview = getByRole("button", { name: /\S/ });
       preview.focus();
       expect(document.activeElement).toBe(preview);
-      fireEvent.keyDown(preview, { key: "Enter" });
+      fireEvent.click(preview);
       getByRole("dialog");
     }
   });
 
   test.each(["preview", "running"] as const)("reports generation during the %s phase", (phase) => {
     const { getByText } = render(card({ phase }));
-    const key = tag === "img" ? "tool.generateImage" : "tool.generateVideo";
-    getByText(i18n.t(key, { context: "running" }));
+    getByText("Rendering preview");
   });
 
   test("announces the tool error on failure", () => {
     const { getByRole } = render(card({ phase: "failed", outputExcerpt: "Generation failed" }));
     expect(getByRole("alert").textContent).toContain("Generation failed");
   });
+});
+
+test("each generated image opens and saves its own file", async () => {
+  const paths = ["/workspace/red.png", "/workspace/blue.png"];
+  const save = vi.fn(async () => true);
+  const { findAllByRole, getByRole } = render(
+    <ToolCallCollapsible
+      tool={{
+        toolName: "tool_call",
+        artifact: "image",
+        phase: "succeeded",
+        headline: "Rendered",
+        detailLines: [],
+        imagePaths: paths,
+      }}
+      readLocalImagePreviewDataUrl={async (path) => "data:image/png;base64," + btoa(path)}
+      readLocalVideoPreviewUrl={vi.fn()}
+      readManagedVideoPreviewUrl={vi.fn()}
+      saveLocalImageAs={save}
+    />,
+  );
+  const previews = await findAllByRole("button", { name: i18n.t("app.viewLargeImage") });
+  expect(previews).toHaveLength(2);
+  fireEvent.click(previews[1]!);
+  const dialog = getByRole("dialog");
+  expect(dialog.querySelector("img")?.src).toContain(btoa(paths[1]!));
+  await act(async () => {
+    fireEvent.click(within(dialog).getByRole("button", { name: i18n.t("app.downloadImage") }));
+  });
+  expect(save).toHaveBeenCalledExactlyOnceWith(paths[1]);
 });

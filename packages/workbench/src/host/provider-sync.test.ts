@@ -236,6 +236,9 @@ describe("DesktopHostService provider sync, profile cache, and timeouts", () => 
     ctx.setActiveApiKeyConfigured = (configured: boolean) => {
       readyFlag = configured;
     };
+    const requestEmit = vi.fn();
+    ctx.runtime.requestThrottledLiveSnapshotEmit = requestEmit;
+    let capabilities = ["languageModel"];
 
     const controller = new ProvidersConfigController(ctx);
     try {
@@ -250,6 +253,7 @@ describe("DesktopHostService provider sync, profile cache, and timeouts", () => 
                 enabled: true,
                 status: "ready",
                 credentialsConfigured: true,
+                contribution: { capabilities: ["chat"] },
                 configErrors: [],
                 models: [
                   {
@@ -258,7 +262,7 @@ describe("DesktopHostService provider sync, profile cache, and timeouts", () => 
                     isManual: false,
                     profile: {
                       name: "catalog-model",
-                      capabilities: ["languageModel"],
+                      capabilities,
                       contextLength: 128_000,
                     },
                     profileSource: "catalog",
@@ -272,6 +276,9 @@ describe("DesktopHostService provider sync, profile cache, and timeouts", () => 
       });
 
       assert.equal(controller.providerRevision(), 0);
+      assert.equal(controller.isModelReadyForSnapshot(config.activeModel), false);
+      await vi.waitFor(() => assert.equal(requestEmit.mock.calls.length, 1));
+      assert.equal(controller.isModelReadyForSnapshot(config.activeModel), true);
       await (controller as any).handleCatalogChangedNotification();
       assert.equal(readyFlag, true);
       assert.equal(controller.providerRevision(), 1);
@@ -280,6 +287,10 @@ describe("DesktopHostService provider sync, profile cache, and timeouts", () => 
         controller.resolveCachedContextLength({ providerId: "studio", name: "catalog-model" }),
         128_000,
       );
+      capabilities = [];
+      await (controller as any).handleCatalogChangedNotification();
+      assert.equal(readyFlag, false);
+      assert.equal(controller.isModelReadyForSnapshot(config.activeModel), false);
     } finally {
       controller.shutdown();
     }

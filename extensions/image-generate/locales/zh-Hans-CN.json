@@ -1,0 +1,12 @@
+{
+  "metadata": {
+    "displayName": "图片生成",
+    "description": "在线程中生成图片。",
+    "keyword": "图片"
+  },
+  "card": {
+    "default": "生成图片",
+    "running": "生成图片",
+    "succeeded": "生成图片"
+  }
+}

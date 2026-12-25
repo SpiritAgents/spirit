@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { test } from "vitest";
 
 import { McpService } from "@spiritagent/agent-core";
@@ -512,6 +514,13 @@ test("shipped built-in registry has precomputed contentHashes matching live hash
       ".content-hash",
     );
     assert.equal(existsSync(sharedRuntimeHashPath), true);
+
+    // A temporary profile can live inside the checkout. Exercise a real SDK
+    // download in a child that cannot fall back to the checkout's dependencies.
+    const probe = new URL("../test-fixtures/shared-runtime-download.mjs", import.meta.url);
+    await promisify(execFile)(process.execPath, [fileURLToPath(probe)], {
+      cwd: dirname(sharedRuntimeHashPath),
+    });
 
     const installed = await manager.list();
     assert.equal(

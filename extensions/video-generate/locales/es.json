@@ -1,0 +1,12 @@
+{
+  "metadata": {
+    "displayName": "Generación de video",
+    "description": "Genera vídeos en los hilos.",
+    "keyword": "Video"
+  },
+  "card": {
+    "default": "Generar video",
+    "running": "Generando video",
+    "succeeded": "Video generado"
+  }
+}

@@ -89,14 +89,14 @@ Agent Core маршрутизирует inference через несколько 
 
 ### Контракты инструментов хоста
 
-Встроенные инструменты определяются один раз в Agent Core (имя, описание, JSON Schema). Хосты выполняют:
+Agent Core и встроенные расширения предоставляют инструменты. Для каждого инструмента задаются имя, описание и схема JSON.
 
 - **Workspace** — `read_file`, `write_file` / `create_file` / `edit_file` / `delete_file`, `apply_patch` (V4A на поддерживаемых транспортах), `glob`, `grep`, `ls`
 - **Shell** — `shell` с одобрением, контролируемым хостом
 - **Web** — `web_fetch`; поиск через инструменты провайдера или настроенный host search
-- **Delegation** — `spirit.create_thread`, `spirit.send_message`
+- **Delegation** — `tools.spirit.models`, `tools.spirit.create_thread`, `tools.spirit.send_message`
 - **Planning** — session TODO tools (`todo_list`, `todo_write`)
-- **Multimodal** — `generate_image`, `generate_video`
+- **Multimodal** — `tools.image.generate`, `tools.video.generate`
 - **Dreams** — `dream_list`, `dream_read`, `dream_record`, `dream_update`, `dream_delete` для сводок памяти workspace
 - **LSP** — диагностика language server после правок
 

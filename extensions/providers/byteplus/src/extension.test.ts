@@ -5,7 +5,7 @@ import { describe, it } from "vitest";
 import type { ProviderStreamEvent } from "@spiritagent/provider";
 
 import { providerFixture, type SavedAsset } from "../../../../packages/provider/test/fixture.js";
-import { createArkVideoCapability } from "@spiritagent/provider/presets/ark";
+import { createArkVideoCapability } from "@spiritagent/provider-volcengine/ark";
 
 import { activate, BYTEPLUS_PROVIDER_ID } from "./extension.js";
 

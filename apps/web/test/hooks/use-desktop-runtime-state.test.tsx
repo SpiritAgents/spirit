@@ -2,11 +2,12 @@
 
 import "../components/setup";
 
-import { act, render } from "@testing-library/react";
+import { act, render, renderHook } from "@testing-library/react";
 import { StrictMode } from "react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 import { getWebClientViewingSessionId, setWebClientViewingSessionId } from "@/adapters/web";
+import { useComposerSend } from "@/hooks/composer/use-composer-send";
 import type { HostApi } from "@/host-api";
 import type { DesktopSnapshot, SessionListItem } from "@spiritagent/api/types";
 
@@ -577,6 +578,243 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
       await pFail;
     });
     expect(harness.runtime.sessions.map((s) => s.sessionId)).toEqual(["session-latest"]);
+  });
+
+  test("the first Web pane waits for its isolated bootstrap before showing a thread", async () => {
+    const { api, emitDreamSnapshot } = createMockHostApi("web");
+    const bootstrap = Promise.withResolvers<DesktopSnapshot>();
+    api.bootstrap.mockReturnValueOnce(bootstrap.promise);
+    mockHostApi = api;
+    mockHostReady = true;
+    const harness = mountRuntime();
+
+    // Registering the first visible pane before bootstrap would bind the host's foreground.
+    act(() => emitDreamSnapshot(makeSnapshot({ sessionId: "foreground", snapshotRevision: 3 })));
+    expect(harness.runtime.snapshot?.activeSession).toBeUndefined();
+    expect(harness.runtime.viewingSessionId).toBeNull();
+
+    const draft = makeSnapshot({ sessionId: "draft", snapshotRevision: 2 });
+    await act(async () => bootstrap.resolve(draft));
+    expect(harness.runtime.viewingSessionId).toBe("draft");
+    expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("draft");
+  });
+
+  test.each([undefined, {}])(
+    "a Web pane keeps its model and submission target when the host omits its slice (%j)",
+    async (paneSessions) => {
+      const initial = makeSnapshot({ sessionId: "draft", snapshotRevision: 1 });
+      const modelRef = { providerId: "prov-1", name: "model-b" };
+      const selected = makeSnapshot({
+        sessionId: "draft",
+        activeModel: modelRef,
+        snapshotRevision: 2,
+      });
+      const { api } = createMockHostApi("web", initial);
+      api.switchPaneModel = vi.fn(async () => selected);
+      api.setVisiblePaneSessions.mockResolvedValue(
+        makeSnapshot({ sessionId: "foreground", snapshotRevision: 3, paneSessions }),
+      );
+      api.submitUserTurn = vi.fn(async () => selected);
+      mockHostApi = api;
+      mockHostReady = true;
+      const harness = mountRuntime();
+      await flushMicrotasks();
+
+      await act(async () => {
+        await harness.runtime.switchPaneModel("draft", modelRef);
+        await harness.runtime.setVisiblePaneSessions(["draft"]);
+      });
+      expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("draft");
+      expect(harness.runtime.snapshot?.config.activeModel).toEqual(modelRef);
+      expect(harness.runtime.snapshot?.runtimeReady).toBe(true);
+      await act(async () => {
+        expect(await harness.runtime.sendMessage({ text: "Create" })).toBe(true);
+      });
+      expect(api.submitUserTurn).toHaveBeenCalledWith({ sessionId: "draft", text: "Create" });
+    },
+  );
+
+  test("an immediate Web turn waits for the last model selected in its pane", async () => {
+    const draft = makeSnapshot({ sessionId: "draft" });
+    const first = Promise.withResolvers<DesktopSnapshot>();
+    const last = Promise.withResolvers<DesktopSnapshot>();
+    const secondModel = { providerId: "prov-1", name: "model-b" };
+    const lastModel = { providerId: "prov-1", name: "model-c" };
+    const selected = makeSnapshot({ sessionId: "draft", activeModel: lastModel });
+    const { api } = createMockHostApi("web", draft);
+    api.switchPaneModel = vi
+      .fn()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(last.promise);
+    api.submitUserTurn = vi.fn(async () => selected);
+    mockHostApi = api;
+    mockHostReady = true;
+    const harness = mountRuntime();
+    await flushMicrotasks();
+
+    let sent!: Promise<boolean>;
+    act(() => {
+      void harness.runtime.switchPaneModel("draft", secondModel);
+      void harness.runtime.switchPaneModel("draft", lastModel);
+      sent = harness.runtime.sendMessage({ sessionId: "draft", text: "Create" });
+    });
+    expect(api.submitUserTurn).not.toHaveBeenCalled();
+    expect(api.switchPaneModel).toHaveBeenCalledTimes(1);
+    await act(async () =>
+      first.resolve(makeSnapshot({ sessionId: "draft", activeModel: secondModel })),
+    );
+    expect(api.switchPaneModel).toHaveBeenLastCalledWith({
+      sessionId: "draft",
+      modelRef: lastModel,
+    });
+    expect(api.submitUserTurn).not.toHaveBeenCalled();
+    await act(async () => {
+      last.resolve(selected);
+      expect(await sent).toBe(true);
+    });
+    expect(api.submitUserTurn).toHaveBeenCalledExactlyOnceWith({
+      sessionId: "draft",
+      text: "Create",
+    });
+    expect(harness.runtime.snapshot?.config.activeModel).toEqual(lastModel);
+  });
+
+  test("waiting for one Web pane's model neither blocks nor refocuses another pane", async () => {
+    const initial = makeSnapshot({ sessionId: "first" });
+    const sibling = makeSnapshot({ sessionId: "second" });
+    const modelRef = { providerId: "prov-1", name: "model-b" };
+    const selected = makeSnapshot({ sessionId: "first", activeModel: modelRef });
+    const { api } = createMockHostApi("web", initial);
+    const selection = Promise.withResolvers<DesktopSnapshot>();
+    api.switchPaneModel = vi.fn(() => selection.promise);
+    api.focusPaneSession = vi.fn(async () => sibling);
+    api.submitUserTurn = vi.fn(async ({ sessionId }) =>
+      sessionId === "first" ? selected : sibling,
+    );
+    mockHostApi = api;
+    mockHostReady = true;
+    const harness = mountRuntime();
+    await flushMicrotasks();
+
+    let first!: Promise<boolean>;
+    await act(async () => {
+      void harness.runtime.switchPaneModel("first", modelRef);
+      first = harness.runtime.sendMessage({ sessionId: "first", text: "One" });
+      await harness.runtime.focusPaneSession("second");
+      await harness.runtime.sendMessage({ sessionId: "second", text: "Two" });
+    });
+    expect(api.submitUserTurn).toHaveBeenCalledExactlyOnceWith({
+      sessionId: "second",
+      text: "Two",
+    });
+    await act(async () => {
+      selection.resolve(selected);
+      expect(await first).toBe(true);
+    });
+    expect(api.submitUserTurn).toHaveBeenLastCalledWith({ sessionId: "first", text: "One" });
+    expect(harness.runtime.viewingSessionId).toBe("second");
+    expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("second");
+    expect(harness.runtime.snapshot?.config.activeModel).toEqual(sibling.config.activeModel);
+  });
+
+  test("a rejected Web model switch keeps the pending message in the composer", async () => {
+    const draft = makeSnapshot({ sessionId: "draft" });
+    const { api } = createMockHostApi("web", draft);
+    const selection = Promise.withResolvers<DesktopSnapshot>();
+    api.switchPaneModel = vi.fn(() => selection.promise);
+    api.submitUserTurn = vi.fn(async () => draft);
+    mockHostApi = api;
+    mockHostReady = true;
+    const harness = mountRuntime();
+    await flushMicrotasks();
+    act(() => harness.runtime.setComposerFromPlain("Create"));
+    const composer = renderHook(() =>
+      useComposerSend({
+        runtime: harness.runtime,
+        snapshot: draft,
+        isEmptySession: true,
+        isPaneIsolated: true,
+        paneSessionId: "draft",
+        pendingApproval: undefined,
+        composerLocalFileAttachments: [],
+        getLiveComposerSegments: harness.runtime.getComposerSegments,
+        resetComposerAfterSend: harness.runtime.clearSharedComposerDraft,
+        applyForkSlash: vi.fn(),
+      }),
+    );
+
+    await act(async () => {
+      void harness.runtime.switchPaneModel("draft", { providerId: "prov-1", name: "model-b" });
+      composer.result.current.submitComposerMessage();
+      selection.reject(new Error("Model unavailable"));
+    });
+    expect(api.submitUserTurn).not.toHaveBeenCalled();
+    expect(harness.runtime.composer).toBe("Create");
+    expect(harness.runtime.runtimeError).toBe("Model unavailable");
+  });
+
+  test.each([true, false])(
+    "a projected Web session uses its own send readiness (%s)",
+    async (ready) => {
+      const viewed = makeSnapshot({ sessionId: "viewed" });
+      const foreground = makeSnapshot({
+        sessionId: "foreground",
+        paneSessions: {
+          viewed: {
+            activeSession: viewed.activeSession,
+            activeModel: { providerId: "other", name: "model-b" },
+            activeApiKeyConfigured: ready,
+            conversation: viewed.conversation,
+            isForegroundActive: false,
+          },
+        },
+      });
+      foreground.config.activeApiKeyConfigured = !ready;
+      const { api, emitDreamSnapshot } = createMockHostApi("web", viewed);
+      mockHostApi = api;
+      mockHostReady = true;
+      const harness = mountRuntime();
+      await flushMicrotasks();
+      act(() => emitDreamSnapshot(foreground));
+      expect(harness.runtime.summary.canSend).toBe(ready);
+      expect(harness.runtime.snapshot?.config.activeModel.providerId).toBe("other");
+    },
+  );
+
+  test("only submits a model selection when explicitly edited from a projected Web session", async () => {
+    const remote = makeSnapshot({
+      sessionId: "viewed",
+      activeModel: { providerId: "remote", name: "shared" },
+    });
+    const foreground = makeSnapshot({
+      sessionId: "foreground",
+      activeModel: { providerId: "local", name: "shared" },
+      paneSessions: {
+        viewed: {
+          activeSession: remote.activeSession,
+          activeModel: remote.config.activeModel,
+          conversation: remote.conversation,
+          isForegroundActive: false,
+        },
+      },
+    });
+    const { api, emitDreamSnapshot } = createMockHostApi("web", remote);
+    mockHostApi = api;
+    mockHostReady = true;
+    const harness = mountRuntime();
+    await flushMicrotasks();
+    act(() => emitDreamSnapshot(foreground));
+    expect(harness.runtime.settings.activeModel).toEqual(remote.config.activeModel);
+    api.updateConfig.mockResolvedValue(foreground);
+    await act(async () => {
+      expect(await harness.runtime.saveSettingsPatch({ composerPredictions: false })).toBe(true);
+    });
+    expect(api.updateConfig.mock.calls[0]![0]).toMatchObject({ composerPredictions: false });
+    expect(api.updateConfig.mock.calls[0]![0]).not.toHaveProperty("activeModel");
+    const clear = { providerId: "", name: "" };
+    act(() => harness.runtime.setActiveModel(clear));
+    await flushMicrotasks();
+    expect(api.updateConfig.mock.calls[1]![0]).toMatchObject({ activeModel: clear });
   });
 
   test("serializes overlapping saveSettingsPatch calls, preserves in-flight fields including uiLocale, and rolls back to host-confirmed values", async () => {

@@ -7,7 +7,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ProviderInstanceContext, ProviderStreamEvent } from "../index.js";
 import { createChatCompletionsPreset } from "./chat-completions.js";
 import { createMessagesPreset, resolveMessagesThinkingOption } from "./messages.js";
-import { createOpenAiImagesPreset } from "./openai-images.js";
 import { createResponsesPreset } from "./responses.js";
 import { applyAnthropicPromptCacheMarkers } from "./shared/prompt-cache.js";
 import { streamAiSdkTurn } from "./shared/stream-bridge.js";
@@ -75,21 +74,6 @@ describe("@spiritagent/provider presets against local loopback mock", () => {
         return;
       }
 
-      if (req.url === "/v1/images/generations") {
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end(
-          JSON.stringify({
-            data: [
-              {
-                b64_json: Buffer.from("fake-png-bytes").toString("base64"),
-                revised_prompt: "a test image",
-              },
-            ],
-          }),
-        );
-        return;
-      }
-
       res.writeHead(404).end("Not found");
     });
 
@@ -137,25 +121,6 @@ describe("@spiritagent/provider presets against local loopback mock", () => {
     expect(finish?.result.usage.inputTokens).toBe(12);
     expect(finish?.result.usage.outputTokens).toBe(4);
     expect(finish?.result.finishReason).toBe("stop");
-  });
-
-  it("saves generated image bytes through ctx.assets.save in openai-images preset", async () => {
-    const ctx = createTestContext();
-    const imageCap = createOpenAiImagesPreset(ctx, {
-      baseUrl,
-      apiKey: "test-key",
-    });
-
-    const result = await imageCap.generate({
-      model: "img-1",
-      prompt: "draw a square",
-      signal: new AbortController().signal,
-    });
-
-    expect(result.images).toHaveLength(1);
-    expect(result.images[0]?.revisedPrompt).toBe("a test image");
-    const saved = await ctx.assets.read(result.images[0]!.asset);
-    expect(Buffer.from(saved.bytes).toString("utf8")).toBe("fake-png-bytes");
   });
 });
 

@@ -49,11 +49,13 @@ export interface DeferredRuntimeRefreshIntent {
    * runs `session.replaceConfig` even when the target `modelRef` is unchanged.
    */
   refreshDaemonConfig: boolean;
+  /** A full refresh can also carry a pending preference edit for one model. */
+  preferenceModel?: ModelRef;
 }
 
 export function mergeDeferredRuntimeRefresh(
   current: DeferredRuntimeRefreshIntent | undefined,
-  incoming: { kind?: "full" | "inference-preference"; refreshDaemonConfig?: boolean } = {},
+  incoming: Partial<DeferredRuntimeRefreshIntent> = {},
 ): DeferredRuntimeRefreshIntent {
   const incomingKind = incoming.kind ?? "full";
   const kind: "full" | "inference-preference" =
@@ -62,12 +64,13 @@ export function mergeDeferredRuntimeRefresh(
     current?.refreshDaemonConfig === true ||
     incoming.refreshDaemonConfig === true ||
     incomingKind === "inference-preference";
-  return { kind, refreshDaemonConfig };
+  const preferenceModel = incoming.preferenceModel ?? current?.preferenceModel;
+  return { kind, refreshDaemonConfig, ...(preferenceModel ? { preferenceModel } : {}) };
 }
 
 export function deferRuntimeRefreshWhileBusy(
   bundle: { deferredRuntimeRefreshWhileBusy?: DeferredRuntimeRefreshIntent },
-  incoming: { kind?: "full" | "inference-preference"; refreshDaemonConfig?: boolean } = {},
+  incoming: Partial<DeferredRuntimeRefreshIntent> = {},
 ): void {
   bundle.deferredRuntimeRefreshWhileBusy = mergeDeferredRuntimeRefresh(
     bundle.deferredRuntimeRefreshWhileBusy,
@@ -143,8 +146,6 @@ export interface SessionBundle {
   contextUsage?: ConversationContextUsageSnapshot;
   /** Latest real upstream input usage for conditional service tiers; live only, never persisted. */
   lastInputTokens?: number;
-  /** Composer direct image/video generation running in the background; drives snapshot.isBusy together with runtime.isBusy. */
-  directMediaTurnInFlight?: boolean;
   /** First Worktree message: gates the LLM turn until the background bootstrap completes. Not persisted. */
   pendingWorktreeBootstrap?: PendingWorktreeBootstrap;
   /** Per-session user message queue (projected in snapshot until sent). */
@@ -168,9 +169,6 @@ export function nextMessageIdFromMessages(messages: ConversationMessageSnapshot[
 export function isSessionBundleBusy(bundle: SessionBundle | undefined): boolean {
   if (!bundle) {
     return false;
-  }
-  if (bundle.directMediaTurnInFlight === true) {
-    return true;
   }
   if (isWorktreeBootstrapInFlight(bundle.pendingWorktreeBootstrap)) {
     return true;

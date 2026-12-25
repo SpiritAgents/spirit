@@ -1,0 +1,10 @@
+{
+  "servers": {
+    "image": {
+      "displayName": "Image Generation",
+      "transport": {
+        "type": "extension"
+      }
+    }
+  }
+}

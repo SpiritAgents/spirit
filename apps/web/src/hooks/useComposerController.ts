@@ -1,8 +1,8 @@
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useRef } from "react";
 import type { TFunction } from "i18next";
 import type { ComposerRichInputHandle } from "@spiritagent/ui/composer";
 import type { DesktopRuntime, QuestionDraft } from "@/hooks/useDesktopRuntime";
-import { resolveComposerDirectMediaTool } from "@/lib/composer-direct-media";
+import { resolveComposerDirectMedia } from "@/lib/composer-direct-media";
 import { resolvePaneCanSend, resolvePaneComposerBusy } from "@/lib/pane-conversation-controls";
 import type { DesktopSnapshot } from "@spiritagent/api/types";
 import { useComposerAttachments } from "./composer/use-composer-attachments";
@@ -106,19 +106,15 @@ export function useComposerController({
     applyForkSlash: suggestions.applyForkSlash,
   });
 
-  const composerConfig = snapshot?.config;
-  const composerDirectMediaMode = useMemo(() => {
-    if (!composerConfig) {
-      return null;
-    }
-    return resolveComposerDirectMediaTool(composerConfig.activeModel, composerConfig);
-  }, [composerConfig]);
+  const composerDirectMediaMode = snapshot
+    ? resolveComposerDirectMedia(snapshot.config.activeModel, runtime.providerInstances)
+    : undefined;
 
   const composerPlaceholder = activeSessionReadOnly
     ? t("app.readOnlySession")
-    : composerDirectMediaMode === "generate_image"
+    : composerDirectMediaMode === "image"
       ? t("composer.placeholderGenerateImage")
-      : composerDirectMediaMode === "generate_video"
+      : composerDirectMediaMode === "video"
         ? t("composer.placeholderGenerateVideo")
         : isEmptySession
           ? t("composer.placeholderEmptySession")

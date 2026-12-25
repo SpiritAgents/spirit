@@ -141,7 +141,7 @@ my-extension/
 | `workspaces`               | `host.workspaces.list()` は既知のワークスペースを `{ path, label }` の配列で返します。`host.workspaces.onChange(listener)` は購読を解除する関数を返します。 |
 | `sessions`                 | `host.sessions.get(id)` で使用中のセッションのメタデータを取得し、`host.sessions.moveWorkspace(id, target)` でワークスペースの関連付けを変更または解除します。 |
 | `storage`                  | 共有データディレクトリのパスを取得                                                                             |
-| `models`                   | 既定のモデルと推論の強度を取得                                                                                 |
+| `models`                   | モデルカタログとセッションのモデルを取得 |
 | `background-sessions`      | 新しいセッションで 1 ターンを実行するか、デーモンの稼働を維持                                                  |
 | `notifications`            | システム通知の表示を要求                                                                                       |
 
@@ -460,6 +460,7 @@ export const mcpServers = {
 | `{ "scope": "tab", "argument": "tabId" }`              | 呼び出しはその文字列引数で指定されたリソースを使用します。キーに対する最初の呼び出しで確認し、以降は同じ scope とキーを持つそのサーバーのすべてのツールが確認なしで実行されます |
 | `{ "scope": "tab", "creates": true }`                  | 呼び出しのたびに確認します。結果が `_meta["spirit/access"].granted` に列挙したキーは、そのセッションで承認済みになります                     |
 | `{ "perCall": true }`                                | 呼び出しのたびに確認します（承認スキップ有効時、または `spirit/access/resolve` が `{ "skip": true }` を返した場合を除く）                                 |
+| `{ "perCall": true, "resolveInBypass": true }` | 承認を省略する設定でもアクセスを解決します。`{ requireConfirmation: true, title }` を返すと明示的な承認を求めます。 |
 | `"paths": [{ "argument": "paths", "access": "read" }]` | 文字列または文字列配列のパス引数は `read_file` と同様に認可され、正規化された絶対パスとして転送されます                                      |
 
 確認の前に、{{product.name|mdx}} は `{ name, arguments, locale }` を付けてリクエスト `spirit/access/resolve` を送信します（`sessions` ケイパビリティを宣言した `extension` トランスポートサーバーには `_meta["spirit/session"]` も付与されます）。ローカライズされた承認メッセージ `{ title, body?, requestedApprovalLevel?, notificationBody?, approvalToken? }`、確認を省略して許可する `{ skip: true }`、またはリクエストが無効な場合はエラーを返してください。エラーの場合、呼び出しは確認なしで失敗します。承認はルートセッションのメモリ上に保持され、そのサブエージェントと共有されます。一度に複数の承認が必要になる呼び出し（新しいリソースとワークスペース外のファイル）は拒否されます。
@@ -501,10 +502,44 @@ export const mcpServers = {
 
 `provider` 機能が必要です。{{product.name|mdx}} のすべてのモデルプロバイダー（組み込み `built-in/<id>` もサードパーティも）は、ホスト特権を持たない通常の拡張機能です:
 
-- **静的メタデータとクロスクライアントフォーム:** `capabilities`（`chat`、`jsonSchema`、`imageGeneration`、`videoGeneration`、`catalog`）、`models`（`{ catalog, manual }`）、`credentialSlots`、静的な `configSchema`、宣言的な `connectForm`（`string`、`secret`、`select`、`boolean`、`number`、`url`、`text`、任意の `visibleWhen`）を宣言します。接続ピッカーを開いただけでは拡張機能 JS は一切実行されません。任意の `setupView`（`contributes.ui.views[].id`）は Desktop と Web Host の両方で動作しますが、Rust CLI と ACP `--setup` のため `connectForm` は常に必須です。
-- **ランタイム契約（`@spiritagent/provider`）:** `activate()` から `providers: { [providerId]: ProviderImplementation }` を返します。ランタイム依存ゼロのルート `@spiritagent/provider` から契約型をインポートし、必要に応じて `@spiritagent/provider/presets/*`（`chat-completions`、`responses`、`messages`、`openai-images`）や `@spiritagent/provider/model-knowledge` をバンドルできます。HTTP クライアントや SDK には必ず `ctx.fetch` を渡し、ワークスペースのパスを直接読まず `ctx.assets` を使用してください。
+- **静的メタデータとクロスクライアントフォーム:** `capabilities`（`chat`、`jsonSchema`、`catalog`）、`models`（`{ catalog, manual }`）、`credentialSlots`、静的な `configSchema`、宣言的な `connectForm`（`string`、`secret`、`select`、`boolean`、`number`、`url`、`text`、任意の `visibleWhen`）を宣言します。接続ピッカーを開いただけでは拡張機能 JS は一切実行されません。任意の `setupView`（`contributes.ui.views[].id`）は Desktop と Web Host の両方で動作しますが、Rust CLI と ACP `--setup` のため `connectForm` は常に必須です。
+- **ランタイム契約（`@spiritagent/provider`）:** `activate()` から `providers: { [providerId]: ProviderImplementation }` を返します。ランタイム依存ゼロのルート `@spiritagent/provider` から契約型をインポートし、必要に応じて `@spiritagent/provider/presets/*`（`chat-completions`、`responses`、`messages`）や `@spiritagent/provider/model-knowledge` をバンドルできます。HTTP クライアントや SDK には必ず `ctx.fetch` を渡し、ワークスペースのパスを直接読まず `ctx.assets` を使用してください。
 - **`onStartup` 禁止:** プロバイダー拡張機能は `onStartup` を宣言できません（ビルド・インストール検証で拒否）。常にオンデマンドで遅延アクティブ化されます。
 - **ネイティブ `.node` アドオン禁止と自己完結バンドル:** デーモンの Node/V8 ABI は起動元に依存するため、ネイティブ `.node` バイナリは禁止です。各プロバイダー拡張機能は `node:*` のみを external とするミニファイ済み自己完結 ESM バンドルとしてビルドしてください。
+
+### `contributes.modelCapabilities`
+
+操作を定義する拡張機能には `mcp`、`models`、`sessions` が必要です。`tool` は拡張機能の MCP サーバー上のツールを指定します。`output`（`image` または `video`）でプレビュー、`headline` で各言語のカード見出しを指定します。`optionsSchema` は追加オプション専用です。`model`、`prompt`、`referenceImages.argument` はホストが処理します。
+
+`contributes.providers[].modelCapabilities` の各 ID を定義元の拡張機能に対応付け、対応する各モデルの `capabilities` に ID を含めます。HTTP リクエストはプロバイダー拡張機能に実装します。
+
+`extensionId` には機能を定義した拡張機能の ID を指定します。`options` には対応する引数名だけを `snake_case` で列挙し、対応する引数がない場合は `[]` を指定します。参照画像を受け付ける場合にのみ `maxReferenceImages` を指定します。
+
+```json
+{
+  "modelCapabilities": {
+    "imageGeneration": {
+      "extensionId": "built-in/image-generate",
+      "options": ["size", "aspect_ratio", "count"],
+      "maxReferenceImages": 10
+    },
+    "videoGeneration": {
+      "extensionId": "built-in/video-generate",
+      "options": ["duration", "aspect_ratio", "resolution"]
+    }
+  }
+}
+```
+
+```ts
+import { bindImageGeneration } from "@spiritagent/image-generate/provider";
+import { bindVideoGeneration } from "@spiritagent/video-generate/provider";
+
+const modelCapabilities = {
+  imageGeneration: bindImageGeneration({ generate: generateImages }),
+  videoGeneration: bindVideoGeneration({ generate: generateVideo }),
+};
+```
 
 ### `contributionPoints`
 
@@ -670,7 +705,9 @@ export function activate(ctx) {
 
 ### `host.models`
 
-`await host.models.getDefault("primary")` は使用中のモデルの `{ modelRef: { providerId, name }, effort? }` を返します。利用できない場合は `undefined` を返します。`"secondary"` では設定済みのセカンダリ言語モデル、条件に合う代替モデル、プライマリモデルの順に探します。認証情報はホストに保持されます。
+`models` 権限で `await host.models.list()` を呼び出すと、利用可能なプロバイダーのモデル ID、プロファイル、設定が返ります。認証情報はホストに保持されます。`await host.models.getSessionModel(sessionId)` はさらに `sessions` 権限が必要で、`{ modelRef: { providerId, name }, effort? }` を返します。セッションの言語モデルを利用できない場合は `undefined` を返します。
+
+操作を定義した拡張機能は `readSpiritSessionCallToken(meta)` で取得したトークンで `await host.models.invoke(sessionId, callToken)` を呼び出します。ホストは承認済みの MCP 引数を使い、`{ model, assets: [{ ref, mimeType?, revisedPrompt? }] }` を返します。
 
 ### `host.background`
 

@@ -5,7 +5,7 @@ description: Trabajos programados (cada hora, diariamente, semanalmente) y dispa
 
 La extensión integrada **Automatización** (`built-in/automation`) ejecuta tareas del agente en un espacio de trabajo según un horario o en respuesta a eventos. Mientras se ejecuta el demonio compartido, la extensión comprueba cada minuto los horarios y los eventos nuevos, aunque cierres la página de gestión.
 
-En Desktop, Web Host, CLI o ACP, pide al agente que cree una automatización para el espacio de trabajo actual. La herramienta `tools.automation.create_automation` usa el [modelo de lenguaje secundario](../config.mdx) que hayas configurado.
+En Desktop, Web Host, CLI o ACP, pide al agente que cree una automatización para el espacio de trabajo actual. `tools.automation.create_automation` utiliza el modelo de lenguaje y el nivel de razonamiento del hilo actual.
 
 ## Disparadores
 

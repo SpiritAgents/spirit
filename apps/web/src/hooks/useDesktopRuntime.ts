@@ -96,9 +96,6 @@ function confirmedSettingsFromSnapshot(
 ): SettingsFormState {
   return {
     activeModel: effectiveNext.config.activeModel,
-    imageGenerationModel: effectiveNext.config.imageGenerationModel,
-    videoGenerationModel: effectiveNext.config.videoGenerationModel,
-    secondaryLanguageModel: effectiveNext.config.secondaryLanguageModel,
     uiLocale: next.config.uiLocale ?? getStoredLanguagePreference(),
     translucency: parseTranslucencyPreference(next.config.translucency),
     composerPredictions: next.config.composerPredictions !== false,
@@ -138,9 +135,6 @@ export function useDesktopRuntime(): DesktopRuntime {
   const [questionError, setQuestionErrorState] = useState("");
   const [settings, setSettingsState] = useState<SettingsFormState>({
     activeModel: emptyModelRef(),
-    imageGenerationModel: undefined,
-    videoGenerationModel: undefined,
-    secondaryLanguageModel: undefined,
     uiLocale: getStoredLanguagePreference(),
     translucency: DEFAULT_TRANSLUCENCY,
     composerPredictions: true,
@@ -196,6 +190,7 @@ export function useDesktopRuntime(): DesktopRuntime {
   const pendingSettingsPatchRef = useRef<Partial<SettingsFormState>>({});
   const sessionUiCacheRef = useRef(new SessionUiLruCache<SessionUiState>());
   const pendingSessionNavigationRef = useRef<PendingSessionNavigation | null>(null);
+  const pendingPaneModelSwitchesRef = useRef(new Map<string, Promise<boolean>>());
 
   useEffect(() => {
     mountedRef.current = true;
@@ -685,12 +680,16 @@ export function useDesktopRuntime(): DesktopRuntime {
       let effectiveNext = next;
       if (isRemoteWebHostClient(api?.kind)) {
         const viewingSessionId = webViewingSessionIdRef.current.trim();
-        const incomingSessionId = next.activeSession?.sessionId?.trim() ?? "";
-        if (viewingSessionId && incomingSessionId && viewingSessionId !== incomingSessionId) {
+        // The event stream can publish the host's foreground before bootstrap assigns
+        // this tab its own session. Showing it would register the wrong visible pane.
+        if (!viewingSessionId && options?.fromFullPush) return;
+        if (viewingSessionId && viewingSessionId !== next.activeSession?.sessionId) {
+          // Another window may own the host's visible pane list. Only a real slice
+          // for this tab can replace its transcript, model and send readiness.
+          if (!next.paneSessions?.[viewingSessionId]) return;
           const projected = resolvePaneDesktopSnapshot(next, viewingSessionId);
-          if (projected) {
-            effectiveNext = projected;
-          }
+          if (projected?.activeSession?.sessionId !== viewingSessionId) return;
+          effectiveNext = projected;
         }
       }
       // While a locale transition is preparing on the host, keep extension and marketplace
@@ -748,18 +747,6 @@ export function useDesktopRuntime(): DesktopRuntime {
 
         const nextSettings: SettingsFormState = {
           activeModel: preserveIfInFlight("activeModel", effectiveNext.config.activeModel),
-          imageGenerationModel: preserveIfInFlight(
-            "imageGenerationModel",
-            effectiveNext.config.imageGenerationModel,
-          ),
-          videoGenerationModel: preserveIfInFlight(
-            "videoGenerationModel",
-            effectiveNext.config.videoGenerationModel,
-          ),
-          secondaryLanguageModel: preserveIfInFlight(
-            "secondaryLanguageModel",
-            effectiveNext.config.secondaryLanguageModel,
-          ),
           uiLocale,
           translucency,
           composerPredictions: preserveIfInFlight(
@@ -929,20 +916,11 @@ export function useDesktopRuntime(): DesktopRuntime {
           releaseInFlight();
           return true;
         }
-        const base = confirmedSettingsRef.current;
-        const nextActiveModel = patch.activeModel ?? base.activeModel;
-        const payload: SettingsFormState = {
-          ...base,
-          ...patch,
-          activeModel: nextActiveModel,
-        };
+        const payload = { ...confirmedSettingsRef.current, ...patch };
         try {
+          // A remote snapshot can show a different model from the host's foreground.
           const next = await api.updateConfig(
-            updateConfigFromSettingsForm(payload, {
-              enabled: payload.webHostEnabled,
-              host: payload.webHostHost,
-              port: payload.webHostPort,
-            }),
+            updateConfigFromSettingsForm(payload, patch.activeModel),
           );
           releaseInFlight();
           if (!mountedRef.current) {
@@ -1006,30 +984,6 @@ export function useDesktopRuntime(): DesktopRuntime {
     [api, enqueueSerializedSettingsSave, setSettings, trackInFlightSettingsFields],
   );
 
-  const saveSettingsPatch = useCallback(
-    async (patch: Partial<SettingsFormState>): Promise<boolean> => {
-      const prev = settingsRef.current;
-      const nextActiveModel = patch.activeModel ?? prev.activeModel;
-      const s = {
-        ...prev,
-        ...patch,
-        activeModel: nextActiveModel,
-      };
-      setSettings(s);
-
-      if (!api) {
-        pendingSettingsPatchRef.current = { ...pendingSettingsPatchRef.current, ...patch };
-        return true;
-      }
-
-      const trackedFields = Object.keys(patch) as (keyof SettingsFormState)[];
-      const saveSeq = ++settingsSaveSeqRef.current;
-      const releaseInFlight = trackInFlightSettingsFields(trackedFields, saveSeq);
-      return enqueueSerializedSettingsSave(patch, trackedFields, saveSeq, releaseInFlight);
-    },
-    [api, enqueueSerializedSettingsSave, setSettings, trackInFlightSettingsFields],
-  );
-
   const core: DesktopRuntimeCore = useMemo(
     () => ({
       api,
@@ -1043,6 +997,7 @@ export function useDesktopRuntime(): DesktopRuntime {
       webViewingSessionIdRef,
       sessionNavigationGenerationRef,
       pendingSessionNavigationRef,
+      pendingPaneModelSwitchesRef,
       localeSwitchInFlightRef,
       pendingUiLocaleRef,
       setBusyAction,
@@ -1087,6 +1042,24 @@ export function useDesktopRuntime(): DesktopRuntime {
       syncWebViewingSessionId,
       webViewingSessionId,
     ],
+  );
+
+  const workspace = useWorkspaceRuntime(core);
+  const saveSettingsPatch = useCallback(
+    async (patch: Partial<SettingsFormState>): Promise<boolean> => {
+      setSettings({ ...settingsRef.current, ...patch });
+
+      if (!api) {
+        pendingSettingsPatchRef.current = { ...pendingSettingsPatchRef.current, ...patch };
+        return true;
+      }
+
+      const trackedFields = Object.keys(patch) as (keyof SettingsFormState)[];
+      const saveSeq = ++settingsSaveSeqRef.current;
+      const releaseInFlight = trackInFlightSettingsFields(trackedFields, saveSeq);
+      return enqueueSerializedSettingsSave(patch, trackedFields, saveSeq, releaseInFlight);
+    },
+    [api, enqueueSerializedSettingsSave, setSettings, trackInFlightSettingsFields],
   );
 
   const providers = useProviderRuntime({
@@ -1241,8 +1214,6 @@ export function useDesktopRuntime(): DesktopRuntime {
     setBusyAction,
     setRuntimeError,
   });
-
-  const workspace = useWorkspaceRuntime(core);
 
   const session = useSessionRuntime({
     core,

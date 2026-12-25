@@ -194,6 +194,11 @@ export interface SpiritPageModels {
     name: string;
     displayName?: string;
     effort?: SpiritModelEffort;
+    modelCapabilities?: readonly {
+      id: string;
+      displayName: string;
+      description: string;
+    }[];
     profile?: {
       displayName?: string;
       description?: string;
@@ -415,12 +420,124 @@ export interface SpiritMoveSessionWorkspaceResult {
   untrustedCapabilitiesSkipped?: boolean;
 }
 
-export interface SpiritThreadCreation {
+export interface SpiritModelOptions {
+  effort?: SpiritModelEffort;
+  thinkingEnabled?: boolean;
+  serviceTier?: string;
+  mode?: string;
+}
+
+/** A snapshot of the effective model, including user profile overrides. */
+export interface SpiritCatalogModel {
+  id: string;
+  ref: SpiritModelRef;
+  providerDisplayName: string;
+  preferences: SpiritModelOptions;
+  operations?: readonly {
+    id: string;
+    displayName: string;
+    description: string;
+    /** jsPath is available only for a tool bound to this capability in the calling session. */
+    tool: { server: string; name: string; jsPath?: string };
+    output: "image" | "video";
+    optionsSchema?: {
+      type: "object";
+      properties?: Readonly<
+        Record<
+          string,
+          {
+            type: string;
+            enum?: readonly (string | number | boolean | null)[];
+            default?: unknown;
+            minLength?: number;
+            maxLength?: number;
+            minimum?: number;
+            maximum?: number;
+            pattern?: string;
+            format?: string;
+          }
+        >
+      >;
+      required?: readonly string[];
+      additionalProperties?: boolean;
+    };
+    referenceImages?: { argument: string; maxItems: number };
+  }[];
+  profile:
+    | {
+        name: string;
+        source: "catalog" | "user" | "described";
+        displayName?: string;
+        description?: string;
+        capabilities: readonly string[];
+        contextLength?: number;
+        outputLimit?: number;
+        effort?: { values: readonly SpiritModelEffort[]; default?: SpiritModelEffort };
+        thinking?:
+          | { always: true }
+          | {
+              switchable: true;
+              defaultState?: "on" | "off";
+              blockedEfforts?: readonly SpiritModelEffort[];
+            };
+        serviceTiers?: readonly {
+          id: string;
+          displayName?: string;
+          description?: string;
+          maxInputTokens?: number;
+        }[];
+        modes?: readonly string[];
+        applyPatch?: boolean;
+        dataPolicy?: "standard" | "contributor";
+        audioInputSupport?: "partial";
+        pricing?: {
+          inputPerTokenUsd?: string;
+          outputPerTokenUsd?: string;
+          cachedInputPerTokenUsd?: string;
+          imagePerUnitUsd?: string;
+          imagePerMegapixelUsd?: string;
+          requestPerCallUsd?: string;
+          additionalPricing?: Record<string, string>;
+          imageExamplePricing?: { priceUsd?: string; description?: string };
+          videoExamplePricing?: { priceUsd?: string; description?: string };
+          videoDurationPricing?: readonly {
+            resolution: string;
+            audio?: boolean;
+            costPerSecondUsd?: string;
+          }[];
+        };
+      }
+    | undefined;
+}
+
+/** These fields mirror the approved MCP arguments so the daemon can verify the full call. */
+export interface SpiritThreadModelSelection {
+  model?: string;
+  effort?: SpiritModelEffort;
+  thinking?: boolean;
+  service_tier?: string;
+  generation_options?: import("./automation.js").JsonObject;
+  mode?: string;
+}
+
+export interface SpiritThreadCreation extends SpiritThreadModelSelection {
   kind: "user" | "subagent";
   message: string;
   title?: string;
-  model?: string;
   worktree?: boolean;
+}
+
+export interface SpiritThreadMessage extends SpiritThreadModelSelection {
+  thread_id: string;
+  message: string;
+}
+
+export interface SpiritMessageTarget {
+  sameTree: boolean;
+  title?: string;
+  /** Display labels for a connection change. The approval token binds the exact destination. */
+  providerChange?: { provider: string; model: string };
+  approvalToken?: string;
 }
 
 export interface SpiritHostSessions {
@@ -431,14 +548,13 @@ export interface SpiritHostSessions {
     input: SpiritThreadCreation,
   ): Promise<SpiritSessionInfo>;
   /** Inspect a live or stored recipient before requesting per-call approval. */
-  messageTarget(senderId: string, targetId: string): Promise<{ sameTree: boolean; title?: string }>;
-  /** Accept a message for the next safe model boundary. Requires "sessions". */
-  sendMessage(
+  messageTarget(
     senderId: string,
-    callToken: string,
     targetId: string,
-    message: string,
-  ): Promise<void>;
+    selection?: SpiritThreadModelSelection,
+  ): Promise<SpiritMessageTarget>;
+  /** Accept a message for the next safe model boundary. Requires "sessions". */
+  sendMessage(senderId: string, callToken: string, input: SpiritThreadMessage): Promise<void>;
   /** Returns live session metadata by ID, or `undefined` when not found. Requires the `"sessions"` capability. */
   get(sessionId: string): Promise<SpiritSessionInfo | undefined>;
   /** Moves a live session to another existing workspace or to no-workspace. Requires the `"sessions"` capability. */
@@ -448,10 +564,20 @@ export interface SpiritHostSessions {
   ): Promise<SpiritMoveSessionWorkspaceResult>;
 }
 
+/** Workspace-safe references to artifacts saved by the selected provider. */
+export interface SpiritModelInvocationResult {
+  model: string;
+  assets: { ref: string; mimeType?: string; revisedPrompt?: string }[];
+}
+
 export interface SpiritHostModels {
-  /** Resolve a configured language model and its effort without exposing credentials. Requires "models". */
-  getDefault(
-    role: "primary" | "secondary",
+  /** Invoke the calling extension's declared operation with the original authorized MCP arguments. */
+  invoke(sessionId: string, callToken: string): Promise<SpiritModelInvocationResult>;
+  /** Read ready providers without credentials. Resolving tool paths for a session also requires "sessions". */
+  list(sessionId?: string): Promise<SpiritCatalogModel[]>;
+  /** Resolve a live session's language model and effort. Requires "models" and "sessions". */
+  getSessionModel(
+    sessionId: string,
   ): Promise<{ modelRef: SpiritModelRef; effort?: SpiritModelEffort } | undefined>;
 }
 

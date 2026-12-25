@@ -1,4 +1,5 @@
 import type { HostApi } from "../host-api";
+import { MANAGED_GENERATED_ASSET_PROTOCOL_PREFIX } from "@spiritagent/ui/rendering/managed-generated-asset";
 import type {
   ConversationMessageSnapshot,
   ConversationMessagesDelta,
@@ -53,7 +54,7 @@ const FOREIGN_RESYNC_MAX_COOLDOWN_MS = 5_000;
 const POLL_ERROR_BASE_BACKOFF_MS = 250;
 const POLL_ERROR_MAX_BACKOFF_MS = 5_000;
 
-/** The runtime confirms navigation (including reset and submit) before changing this session. */
+/** The runtime confirms navigation before changing this session. */
 let webViewingSessionId = "";
 let webViewingSessionGeneration = 0;
 
@@ -909,22 +910,62 @@ export function createWebHostApi(): HostApi {
         absolutePath,
       });
     },
-    async readLocalImagePreviewDataUrl() {
-      return null;
+    async readLocalImagePreviewDataUrl(filePath) {
+      return readGeneratedImage(baseUrl, filePath);
     },
-    async readManagedImagePreviewDataUrl() {
-      return null;
+    async readManagedImagePreviewDataUrl(reference) {
+      return readGeneratedImage(baseUrl, reference);
     },
-    async readLocalVideoPreviewUrl() {
-      return null;
+    async readLocalVideoPreviewUrl(filePath) {
+      return (await fetchGeneratedMedia(baseUrl, "video", filePath))?.blob ?? null;
     },
-    async readManagedVideoPreviewUrl() {
-      return null;
+    async readManagedVideoPreviewUrl(reference) {
+      return (await fetchGeneratedMedia(baseUrl, "video", reference))?.blob ?? null;
     },
-    async saveLocalImageAs() {
-      return false;
+    async saveLocalImageAs(filePath) {
+      const media = await fetchGeneratedMedia(baseUrl, "image", filePath);
+      if (!media) return false;
+      const download = document.createElement("a");
+      download.download = media.basename;
+      const url = URL.createObjectURL(media.blob);
+      try {
+        download.href = url;
+        download.click();
+        return true;
+      } finally {
+        setTimeout(() => URL.revokeObjectURL(url), 1_000);
+      }
     },
   } satisfies HostApi;
+}
+
+async function fetchGeneratedMedia(baseUrl: string, kind: "image" | "video", reference: string) {
+  const prefix = `${MANAGED_GENERATED_ASSET_PROTOCOL_PREFIX}${kind}/`;
+  const path = reference.trim().replaceAll("\\", "/");
+  const segments = path.split("/");
+  const basename = path.toLowerCase().startsWith(prefix)
+    ? path.slice(prefix.length)
+    : /^(?:[a-z]:)?\//iu.test(path) && segments.at(-2) === `generated-${kind}s`
+      ? segments.at(-1)
+      : undefined;
+  if (!basename || !/^[a-z0-9_-]+\.[a-z0-9]+$/iu.test(basename)) return null;
+  const params = new URLSearchParams({ kind, basename });
+  const response = await fetch(`${baseUrl}/api/generated-media?${params}`, {
+    headers: authHeaders(),
+    redirect: "error",
+  });
+  if (!response.ok || !response.headers.get("content-type")?.startsWith(`${kind}/`)) return null;
+  return { basename, blob: await response.blob() };
+}
+
+async function readGeneratedImage(baseUrl: string, reference: string): Promise<string | null> {
+  const media = await fetchGeneratedMedia(baseUrl, "image", reference);
+  if (!media) return null;
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(typeof reader.result === "string" ? reader.result : null);
+    reader.readAsDataURL(media.blob);
+  });
 }
 
 async function get<T>(baseUrl: string, path: string): Promise<T> {

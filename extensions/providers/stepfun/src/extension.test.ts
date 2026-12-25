@@ -113,13 +113,14 @@ describe("stepfun provider extension", () => {
     );
 
     const instance = await activate().providers[STEPFUN_PROVIDER_ID].createInstance(ctx);
-    const result = await instance.imageGeneration!.generate({
+    const result = await instance.modelCapabilities!.imageGeneration!.invoke({
       model: "step-image-edit-2",
       prompt: "A minimal lighthouse",
-      size: "1024x768",
       signal: new AbortController().signal,
+      options: { size: "1024x768" },
+      references: [],
     });
-    assert.equal(result.images.length, 1);
+    assert.equal(result.length, 1);
     assert.equal(seenImageBody?.size, "768x1024");
     assert.equal(savedAssets.length, 1);
     assert.equal(Buffer.from(savedAssets[0]!.bytes).toString("utf8"), "PNGDATA");
@@ -292,10 +293,12 @@ describe("stepfun provider extension", () => {
 
     await assert.rejects(
       () =>
-        instance.imageGeneration!.generate({
+        instance.modelCapabilities!.imageGeneration!.invoke({
           model: "step-image-edit-2",
           prompt: "Test",
           signal: new AbortController().signal,
+          options: {},
+          references: [],
         }),
       (err: unknown) => err instanceof ProviderContractError && err.kind === "server",
     );
@@ -303,10 +306,12 @@ describe("stepfun provider extension", () => {
     responsePayload = { data: [null] };
     await assert.rejects(
       () =>
-        instance.imageGeneration!.generate({
+        instance.modelCapabilities!.imageGeneration!.invoke({
           model: "step-image-edit-2",
           prompt: "Test",
           signal: new AbortController().signal,
+          options: {},
+          references: [],
         }),
       (err: unknown) => err instanceof ProviderContractError && err.kind === "server",
     );

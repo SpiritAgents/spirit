@@ -141,7 +141,7 @@ my-extension/
 | `workspaces`               | `host.workspaces.list()` 返回已知工作区的 `{ path, label }` 列表。`host.workspaces.onChange(listener)` 返回取消订阅的函数。 |
 | `sessions`                 | `host.sessions.get(id)` 读取活动会话的元数据，`host.sessions.moveWorkspace(id, target)` 更改或解除工作区绑定。 |
 | `storage`                  | 获取共享数据目录的路径                                                                         |
-| `models`                   | 解析默认模型及其推理强度                                                                       |
+| `models`                   | 查询模型目录与会话使用的模型 |
 | `background-sessions`      | 在新会话中运行一个回合，或保持守护进程运行                                                     |
 | `notifications`            | 请求发送系统通知                                                                               |
 
@@ -460,6 +460,7 @@ export const mcpServers = {
 | `{ "scope": "tab", "argument": "tabId" }`              | 调用作用于该字符串参数指定的资源。同一个键首次调用时询问；之后该服务器所有同 scope、同键的工具都不再询问                 |
 | `{ "scope": "tab", "creates": true }`                  | 每次调用都询问。结果在 `_meta["spirit/access"].granted` 中列出的键在本会话内获准                                          |
 | `{ "perCall": true }`                                | 每次调用都询问（除非启用跳过审批或 `spirit/access/resolve` 返回 `{ "skip": true }`）                                                                    |
+| `{ "perCall": true, "resolveInBypass": true }` | 即使开启免审批也解析访问请求。返回 `{ requireConfirmation: true, title }` 可要求明确批准。 |
 | `"paths": [{ "argument": "paths", "access": "read" }]` | 字符串或字符串数组形式的路径参数按 `read_file` 规则授权，并以规范化的绝对路径转发                                          |
 
 询问前，{{product.name|mdx}} 会发送请求 `spirit/access/resolve`（`{ name, arguments, locale }`；对于声明了 `sessions` 能力的 `extension` 传输服务器还会附带 `_meta["spirit/session"]`）。服务器返回本地化的审批文案 `{ title, body?, requestedApprovalLevel?, notificationBody?, approvalToken? }`，或返回 `{ skip: true }` 直接放行而不询问（例如无需变更的空操作），或返回错误使调用直接失败而不询问。批准记录保存在根会话的内存中，并与其子智能体共享。一次调用若同时需要多项审批（新资源加工作区外文件）会被拒绝。
@@ -581,10 +582,44 @@ export const actions = {
 
 开发提供商扩展的核心要求：
 
-- **静态元数据与跨端表单：** 声明 `capabilities`（`chat`、`jsonSchema`、`imageGeneration`、`videoGeneration`、`catalog`）、`models`（`{ catalog, manual }`）、`credentialSlots`、静态 `configSchema` 以及声明式 `connectForm`（`string`、`secret`、`select`、`boolean`、`number`、`url`、`text`，支持 `visibleWhen`）。打开连接选择器时不会执行任何扩展 JS。可选的 `setupView` 引用 `contributes.ui.views[].id`，在 Desktop 与 Web Host 均可用；但为了支持 Rust CLI 与 ACP `--setup`，始终必须同时提供 `connectForm`。
-- **运行时契约（`@spiritagent/provider`）：** 从 `activate()` 返回 `providers: { [providerId]: ProviderImplementation }`。零运行时依赖的根包 `@spiritagent/provider` 提供契约类型，按需可选引入 `@spiritagent/provider/presets/*`（`chat-completions`、`responses`、`messages`、`openai-images`）或 `@spiritagent/provider/model-knowledge`。务必向 HTTP 客户端或 SDK 传入 `ctx.fetch`，并通过 `ctx.assets` 读写附件，禁止直接访问工作区路径。
+- **静态元数据与跨端表单：** 声明 `capabilities`（`chat`、`jsonSchema`、`catalog`）、`models`（`{ catalog, manual }`）、`credentialSlots`、静态 `configSchema` 以及声明式 `connectForm`（`string`、`secret`、`select`、`boolean`、`number`、`url`、`text`，支持 `visibleWhen`）。打开连接选择器时不会执行任何扩展 JS。可选的 `setupView` 引用 `contributes.ui.views[].id`，在 Desktop 与 Web Host 均可用；但为了支持 Rust CLI 与 ACP `--setup`，始终必须同时提供 `connectForm`。
+- **运行时契约（`@spiritagent/provider`）：** 从 `activate()` 返回 `providers: { [providerId]: ProviderImplementation }`。零运行时依赖的根包 `@spiritagent/provider` 提供契约类型，按需可选引入 `@spiritagent/provider/presets/*`（`chat-completions`、`responses`、`messages`）或 `@spiritagent/provider/model-knowledge`。务必向 HTTP 客户端或 SDK 传入 `ctx.fetch`，并通过 `ctx.assets` 读写附件，禁止直接访问工作区路径。
 - **禁止声明 `onStartup`：** 提供商扩展不得在 `activationEvents` 中声明 `onStartup`（构建与安装校验会拒绝）。它们仅在已配置实例发起回合、刷新目录、测试连接、执行授权或启动受门控的 MCP 服务器时按需懒激活。
 - **禁止原生 `.node` 依赖并自包含打包：** 守护进程的 Node/V8 ABI 取决于启动方，构建检查禁止提供商扩展携带任何原生 `.node` 二进制。每个提供商扩展必须打包为压缩后的自包含 ESM bundle，只将 `node:*` 标为 external。
+
+### `contributes.modelCapabilities`
+
+定义操作的扩展需要 `mcp`、`models` 和 `sessions` 权限。`tool` 指向该扩展 MCP 服务器上的工具。`output` 取 `image` 或 `video`，决定预览类型。`headline` 提供本地化卡片标题。`optionsSchema` 只声明额外选项，`model`、`prompt` 和 `referenceImages.argument` 指定的参数由宿主处理。
+
+提供商扩展在 `contributes.providers[].modelCapabilities` 中将能力 ID 映射到定义它的扩展，在支持该能力的模型 `capabilities` 中列出 ID，并自行实现 HTTP 请求。
+
+`extensionId` 填写定义该能力的扩展 ID。`options` 只列出提供商支持的 `snake_case` 参数名，没有可选参数时填 `[]`。仅当提供商支持参考图时才填写 `maxReferenceImages`。
+
+```json
+{
+  "modelCapabilities": {
+    "imageGeneration": {
+      "extensionId": "built-in/image-generate",
+      "options": ["size", "aspect_ratio", "count"],
+      "maxReferenceImages": 10
+    },
+    "videoGeneration": {
+      "extensionId": "built-in/video-generate",
+      "options": ["duration", "aspect_ratio", "resolution"]
+    }
+  }
+}
+```
+
+```ts
+import { bindImageGeneration } from "@spiritagent/image-generate/provider";
+import { bindVideoGeneration } from "@spiritagent/video-generate/provider";
+
+const modelCapabilities = {
+  imageGeneration: bindImageGeneration({ generate: generateImages }),
+  videoGeneration: bindVideoGeneration({ generate: generateVideo }),
+};
+```
 
 ### `contributionPoints`
 
@@ -750,7 +785,9 @@ export function activate(ctx) {
 
 ### `host.models`
 
-`await host.models.getDefault("primary")` 返回当前模型的 `{ modelRef: { providerId, name }, effort? }`，不可用时返回 `undefined`。`"secondary"` 依次尝试已配置的次选语言模型、匹配的备用模型和主模型。凭据保留在宿主端。
+具备 `models` 权限时，`await host.models.list()` 返回就绪提供商的模型 ID、档案和偏好，凭据保留在宿主端。`await host.models.getSessionModel(sessionId)` 还需 `sessions` 权限，返回 `{ modelRef: { providerId, name }, effort? }`。会话的语言模型不可用时返回 `undefined`。
+
+定义操作的扩展从 `readSpiritSessionCallToken(meta)` 取得令牌后调用 `await host.models.invoke(sessionId, callToken)`。宿主使用已授权的 MCP 调用参数，返回 `{ model, assets: [{ ref, mimeType?, revisedPrompt? }] }`。
 
 ### `host.background`
 

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type {
   ThreadMessage,
   PendingWorkspaceFile,
@@ -5,6 +6,8 @@ import type {
 } from "@spiritagent/agent-core";
 import type { SessionAbortResponse } from "@spiritagent/api/types";
 
+import type { StoredSessionModel } from "@spiritagent/sessions/store/session-store";
+import { assertRecipientModel, type ThreadModelChange } from "./thread-model.js";
 import type { ServerRuntimeResult } from "./runtime-factory.js";
 
 export type TurnStopReason = "completed" | "failed" | "cancelled";
@@ -65,16 +68,16 @@ export const IDLE_GRACE_TICKS = 40;
 export interface SessionTurnSchedulerHost {
   getRuntimeResult(): ServerRuntimeResult;
   serialize<T>(action: () => Promise<T>, allowClosing?: boolean): Promise<T>;
+  rebindModel?(isStillCurrent: () => boolean, change?: ThreadModelChange): Promise<void>;
   onClientTurnStarting?(): void | Promise<void>;
   prepareUserTurnStart(
     turn: QueuedUserTurn,
     isStillCurrent: () => boolean,
   ): Promise<{
     activeSkills: ToolAgentActiveSkill[];
-    daemonTitled: boolean;
   } | null>;
   onUserTurnBroadcast(turn: QueuedUserTurn, presentationSequence: number): void;
-  onUserTurnStarted(turn: QueuedUserTurn, daemonTitled: boolean): void;
+  onUserTurnStarted(turn: QueuedUserTurn): void;
   onActiveTurnFinished(
     stopReason: TurnStopReason,
     result?: ServerTurnResult,
@@ -105,8 +108,13 @@ export class SessionTurnScheduler {
   private activeClientTurnIdValue: string | undefined;
   /** Ticks spent idle while turnActive — guards against result-less endings. */
   private idleTicksWhileActive = 0;
-  private queue: QueuedUserTurn[] = [];
-  private inbox: ThreadMessage[] = [];
+  private queue: {
+    turn: QueuedUserTurn;
+    change?: ThreadModelChange;
+    expected?: StoredSessionModel;
+  }[] = [];
+  private applying: ThreadModelChange | undefined;
+  private inbox: { message: ThreadMessage; expected: StoredSessionModel | undefined }[] = [];
   private receiving = Promise.resolve();
   /** Pending serialized submit entries awaiting or inside `host.serialize` per `clientTurnId`. */
   private readonly pendingSerializedSubmits = new Map<
@@ -132,16 +140,50 @@ export class SessionTurnScheduler {
     return this.queue.length + this.inbox.length;
   }
 
+  /** A later approval must account for switches already accepted but still waiting for idle. */
+  pendingThreadModel(): StoredSessionModel | undefined {
+    for (let index = this.queue.length - 1; index >= 0; index--) {
+      const pending = this.queue[index]?.change;
+      if (pending) return pending.model;
+    }
+    return this.applying?.model;
+  }
+
   // Never wait for a recipient's poll lock. Two agents can send while both
   // polls are waiting for their respective function results.
-  receiveThreadMessage(text: string, senderThreadId: string): Promise<void> {
+  receiveThreadMessage(
+    text: string,
+    senderThreadId: string,
+    authorize?: () => Promise<ThreadModelChange | undefined>,
+    signal?: AbortSignal,
+  ): Promise<void> {
     const receive = this.receiving.then(async () => {
+      signal?.throwIfAborted();
+      const pending = this.pendingThreadModel();
+      const current = pending ?? this.host.getRuntimeResult().modelRef;
+      const change = await authorize?.();
       const result = this.host.getRuntimeResult();
-      if (result.unconfiguredError) throw result.unconfiguredError;
-      if (result.unconfiguredReason) throw new Error(result.unconfiguredReason);
+      if (!pending && !change) {
+        if (result.unconfiguredError) throw result.unconfiguredError;
+        if (result.unconfiguredReason) throw new Error(result.unconfiguredReason);
+      }
+      signal?.throwIfAborted();
       const message = await result.runtime.prepareThreadMessage(text, senderThreadId);
+      signal?.throwIfAborted();
       if (this.disposed) throw new Error("The recipient thread was closed.");
-      this.inbox.push(message);
+      assertRecipientModel(
+        current,
+        this.pendingThreadModel() ?? this.host.getRuntimeResult().modelRef,
+      );
+      // A change waits for a fresh turn. Keep subsequent messages behind it, including
+      // when a generation model cannot receive a message at a chat tool boundary.
+      if (change || pending || this.queue.length) {
+        this.queue.push({
+          turn: this.threadTurn(message),
+          ...(change ? { change } : {}),
+          ...(current ? { expected: current } : {}),
+        });
+      } else this.inbox.push({ message, expected: current });
     });
     this.receiving = receive.catch(() => {});
     return receive;
@@ -150,16 +192,20 @@ export class SessionTurnScheduler {
   private disposed = false;
 
   takeThreadMessages(): ThreadMessage[] {
-    const messages = this.inbox.splice(0);
-    for (const message of messages) {
-      const sequence = this.host.getRuntimeResult().presentation.append({
+    const { modelRef, presentation } = this.host.getRuntimeResult();
+    // A replacement can happen after acceptance but before the next tool boundary.
+    // Leave stale messages for drainQueue to reject without entering the conversation.
+    const stale = this.inbox.findIndex(({ expected }) => !isDeepStrictEqual(expected, modelRef));
+    const accepted = this.inbox.splice(0, stale === -1 ? this.inbox.length : stale);
+    return accepted.map(({ message }) => {
+      const sequence = presentation.append({
         kind: "user",
         text: message.text,
         explicitWorkspaceFiles: [],
       });
       this.host.onUserTurnBroadcast(this.threadTurn(message), sequence);
-    }
-    return messages;
+      return message;
+    });
   }
 
   private threadTurn(message: ThreadMessage): QueuedUserTurn {
@@ -264,7 +310,7 @@ export class SessionTurnScheduler {
     if (this.isBusy() || this.queue.length > 0) {
       // Busy sessions (or sessions with already-queued turns waiting to drain) enqueue
       // to preserve strict FIFO ordering.
-      this.queue.push(turn);
+      this.queue.push({ turn });
       const position = this.queue.length;
       if (!this.isBusy() && !this.hasPendingInput()) {
         await this.drainQueue();
@@ -279,14 +325,18 @@ export class SessionTurnScheduler {
     return { accepted: true };
   }
 
-  async startUserTurn(turn: QueuedUserTurn, signal?: AbortSignal): Promise<void> {
+  async startUserTurn(
+    turn: QueuedUserTurn,
+    signal?: AbortSignal,
+    change?: ThreadModelChange,
+  ): Promise<void> {
     signal?.throwIfAborted();
-    let runtimeResult = this.host.getRuntimeResult();
-    if (runtimeResult.unconfiguredError) {
-      throw runtimeResult.unconfiguredError;
+    const current = this.host.getRuntimeResult();
+    if (!change && current.unconfiguredError) {
+      throw current.unconfiguredError;
     }
-    if (runtimeResult.unconfiguredReason) {
-      throw new Error(runtimeResult.unconfiguredReason);
+    if (!change && current.unconfiguredReason) {
+      throw new Error(current.unconfiguredReason);
     }
     this.assertIdleForeground();
 
@@ -296,23 +346,33 @@ export class SessionTurnScheduler {
     try {
       // The previous turn's completion can trigger asynchronous cleanup. Claim this
       // turn synchronously before yielding to it, including when draining the queue.
+      if (change) {
+        if (!this.host.rebindModel) throw new Error("Model switching is unavailable.");
+        this.applying = change;
+        try {
+          await this.host.rebindModel(isStillCurrent, change);
+        } finally {
+          this.applying = undefined;
+        }
+        if (!isStillCurrent()) return;
+      }
       if (!turn.threadMessage) {
         const takeover = this.host.onClientTurnStarting?.();
         if (takeover) {
           await takeover;
           if (!isStillCurrent()) return;
-          runtimeResult = this.host.getRuntimeResult();
         }
       }
-      await runtimeResult.refreshTurnConfig();
+      await this.refreshTurnConfig(isStillCurrent);
+      const runtimeResult = this.host.getRuntimeResult();
       signal?.throwIfAborted();
       if (!isStillCurrent()) {
         return;
       }
       // Session-start hooks can append system context before the first user turn.
       const startsConversation =
-        turn.displayText !== undefined &&
-        !runtimeResult.restoredFromDisk &&
+        runtimeResult.restoredFromDisk === false &&
+        !runtimeResult.presentation.truncated &&
         !runtimeResult.runtime.history().some((message) => message.role === "user");
       const prepared = await this.host.prepareUserTurnStart(
         turn,
@@ -345,7 +405,7 @@ export class SessionTurnScheduler {
         return;
       }
 
-      this.host.onUserTurnStarted(turn, prepared.daemonTitled);
+      this.host.onUserTurnStarted(turn);
       // Push the busy edge immediately so clients see the turn start.
       this.host.onSnapshotChanged();
     } catch (error) {
@@ -356,12 +416,20 @@ export class SessionTurnScheduler {
     }
   }
 
+  private async refreshTurnConfig(isStillCurrent: () => boolean): Promise<void> {
+    const changed = await this.host.getRuntimeResult().refreshTurnConfig();
+    if (changed && isStillCurrent()) {
+      if (!this.host.rebindModel) throw new Error("Model switching is unavailable.");
+      await this.host.rebindModel(isStillCurrent);
+    }
+  }
+
   async startForegroundAction<T>(action: () => Promise<T>, clientTurnId?: string): Promise<T> {
     this.assertIdleForeground();
     const generation = this.beginActiveTurn(clientTurnId);
     const isStillCurrent = (): boolean => this.generation === generation && this.turnActive;
     try {
-      await this.host.getRuntimeResult().refreshTurnConfig();
+      await this.refreshTurnConfig(isStillCurrent);
       if (!isStillCurrent()) {
         throw new Error("Turn was cancelled.");
       }
@@ -457,12 +525,29 @@ export class SessionTurnScheduler {
       runtime.hasPendingBackgroundTaskNotifications()
     ) {
       const generation = this.beginActiveTurn(undefined);
+      const isStillCurrent = (): boolean => this.generation === generation && this.turnActive;
+      let refreshFailed = false;
       try {
-        if (!(await runtime.resumeBackgroundTaskNotifications())) {
-          if (this.generation === generation) {
-            this.clearActiveTurn();
-          }
-        }
+        await this.refreshTurnConfig(isStillCurrent);
+      } catch {
+        // The task still owns its notification even if its provider is gone.
+        refreshFailed = true;
+      }
+      if (!isStillCurrent()) return;
+      const current = this.host.getRuntimeResult();
+      try {
+        // A catalog refresh can rebind the same model. It cannot authorize a
+        // different model or connection to receive the session's history.
+        const resumed = await current.runtime.resumeBackgroundTaskNotifications({
+          deliverOnly:
+            refreshFailed ||
+            !!current.unconfiguredError ||
+            !!current.unconfiguredReason ||
+            !current.modelRef ||
+            !isDeepStrictEqual(runtimeResult.modelRef, current.modelRef),
+        });
+        if (!isStillCurrent()) return;
+        if (!resumed) this.clearActiveTurn();
       } catch (error) {
         if (this.generation === generation) {
           this.clearActiveTurn();
@@ -493,9 +578,16 @@ export class SessionTurnScheduler {
       return;
     }
     const incoming = this.inbox.shift();
-    const next = incoming ? this.threadTurn(incoming) : this.queue.shift()!;
+    const {
+      turn: next,
+      change,
+      expected,
+    } = incoming
+      ? { turn: this.threadTurn(incoming.message), expected: incoming.expected }
+      : this.queue.shift()!;
     try {
-      await this.startUserTurn(next);
+      if (next.threadMessage) assertRecipientModel(expected, this.host.getRuntimeResult().modelRef);
+      await this.startUserTurn(next, undefined, change);
     } catch (err) {
       this.clearActiveTurn();
       const message = err instanceof Error ? err.message : String(err);
@@ -597,7 +689,9 @@ export class SessionTurnScheduler {
       };
     }
 
-    const queuedIndex = this.queue.findIndex((entry) => entry.clientTurnId === targetClientTurnId);
+    const queuedIndex = this.queue.findIndex(
+      ({ turn }) => turn.clientTurnId === targetClientTurnId,
+    );
     if (queuedIndex !== -1) {
       this.queue.splice(queuedIndex, 1);
       this.host.onQueuedTurnFinished("cancelled", undefined, targetClientTurnId, { queued: true });

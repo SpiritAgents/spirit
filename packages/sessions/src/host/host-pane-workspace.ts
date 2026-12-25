@@ -306,7 +306,7 @@ export function resolvePaneWorkspaceProjection(input: {
   };
 }
 
-async function resolvePaneGitSnapshotForMutation(
+export async function resolvePaneGitSnapshotForMutation(
   ctx: Pick<PaneWorkspaceHostContext, "sessionRegistry" | "requireState">,
   bundle: SessionBundle,
 ): Promise<DesktopGitSnapshot> {

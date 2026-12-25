@@ -1,11 +1,12 @@
+import { withoutRedirects } from "@spiritagent/provider/helpers";
+import { type ProviderImageGenerationCapability } from "@spiritagent/image-generate/provider";
+import { type ProviderVideoGenerationCapability } from "@spiritagent/video-generate/provider";
 import { HfInference } from "@huggingface/inference";
 
 import {
   classifyHttpStatus,
   ProviderContractError,
-  type ProviderImageGenerationCapability,
   type ProviderInstanceContext,
-  type ProviderVideoGenerationCapability,
 } from "@spiritagent/provider";
 
 import { resolveHuggingFaceInferenceProvider } from "./inference-provider.js";
@@ -90,7 +91,7 @@ export function createHuggingFaceImageCapability(
             ...(provider ? { provider: provider as never } : {}),
           },
           {
-            fetch: ctx.fetch,
+            fetch: withoutRedirects(ctx.fetch),
             signal: request.signal,
             retry_on_error: false,
           },
@@ -137,7 +138,7 @@ export function createHuggingFaceVideoCapability(
             ...(provider ? { provider: provider as never } : {}),
           },
           {
-            fetch: ctx.fetch,
+            fetch: withoutRedirects(ctx.fetch),
             signal: request.signal,
             retry_on_error: false,
           },

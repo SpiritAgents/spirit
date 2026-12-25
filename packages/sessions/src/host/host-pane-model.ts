@@ -1,16 +1,15 @@
-import type { DesktopSnapshot, SwitchPaneModelRequest } from "@spiritagent/api/types";
+import type { DesktopSnapshot, ModelRef, SwitchPaneModelRequest } from "@spiritagent/api/types";
+import { saveDefaultModel } from "./storage.js";
 import type { SessionBundle } from "./session-bundle.js";
 import type { SessionSplitHostContext } from "./session-split.js";
 import { freezePaneActiveModelIfNeeded } from "./active-model-sync.js";
 import { findProviderEntry } from "@spiritagent/config";
 
 export interface PaneModelHostContext extends SessionSplitHostContext {
-  adoptActiveModelForForeground(modelRef: import("@spiritagent/api/types").ModelRef): Promise<void>;
-  refreshRuntimeForBundle(bundle: SessionBundle): Promise<void>;
+  selectPaneModel(bundle: SessionBundle, modelRef: ModelRef): Promise<void>;
   invalidatePaneSessionSliceCache(sessionId: string): void;
   invalidateAllPaneSessionSliceCache(): void;
-  persistCurrentSessionIfNeeded(): Promise<void>;
-  assertModelAvailable?(modelRef: import("@spiritagent/api/types").ModelRef): Promise<void>;
+  assertModelAvailable(modelRef: ModelRef): Promise<void>;
 }
 
 export async function switchPaneModelCommand(
@@ -25,8 +24,11 @@ export async function switchPaneModelCommand(
       throw new Error("Split pane session ID is required.");
     }
 
-    const modelRef = request.modelRef;
-    if (!modelRef.providerId.trim() || !modelRef.name.trim()) {
+    const modelRef = {
+      providerId: request.modelRef.providerId.trim(),
+      name: request.modelRef.name.trim(),
+    };
+    if (!modelRef.providerId || !modelRef.name) {
       throw new Error("Model ref is required.");
     }
 
@@ -40,9 +42,7 @@ export async function switchPaneModelCommand(
     if (!findProviderEntry(state.config.providers, modelRef.providerId)) {
       throw new Error(`Model not found: ${modelRef.providerId}::${modelRef.name}`);
     }
-    if (ctx.assertModelAvailable) {
-      await ctx.assertModelAvailable(modelRef);
-    }
+    await ctx.assertModelAvailable(modelRef);
 
     const isForeground = registry.getActive() === bundle;
     if (ctx.visiblePaneSessionIds().length > 1) {
@@ -50,20 +50,20 @@ export async function switchPaneModelCommand(
       if (previous && previous !== bundle) {
         freezePaneActiveModelIfNeeded(previous, state);
       }
-      freezePaneActiveModelIfNeeded(bundle, state);
     }
-    bundle.activeModel = modelRef;
 
-    if (isForeground) {
-      await ctx.adoptActiveModelForForeground(modelRef);
-    } else if (bundle.runtime && !bundle.runtime.isBusy()) {
-      await ctx.refreshRuntimeForBundle(bundle);
-      await ctx.persistCurrentSessionIfNeeded();
-    }
+    // A remote viewer can select a model before the stored thread has a runtime.
+    // Commit the default only after the daemon has accepted the pane selection.
+    await ctx.selectPaneModel(bundle, modelRef);
+    if (isForeground) await saveDefaultModel(modelRef);
 
     ctx.invalidatePaneSessionSliceCache(sessionId);
     if (!isForeground) {
       ctx.invalidateAllPaneSessionSliceCache();
+      // A standalone Web viewer may open a thread before it joins a split layout.
+      if (!ctx.visiblePaneSessionIds().includes(sessionId)) {
+        return ctx.buildSnapshotProjectedForBundle(bundle);
+      }
     }
 
     return ctx.buildSnapshot();

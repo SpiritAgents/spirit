@@ -104,6 +104,6 @@
     }
   },
   "error": {
-    "secondaryLanguageModelNotConfigured": "النموذج اللغوي الثانوي غير متاح."
+    "sessionModelUnavailable": "نموذج اللغة لهذه المحادثة غير متاح."
   }
 }

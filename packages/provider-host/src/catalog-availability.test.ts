@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, vi } from "vitest";
@@ -15,7 +15,7 @@ import {
   removeManualModelFromInstance,
   updateModelPreferencesOnInstance,
 } from "./connect.js";
-import { ProviderModelNotFoundError } from "./errors.js";
+import { ProviderCapabilityUnsupportedError, ProviderModelNotFoundError } from "./errors.js";
 import { ProviderHostRegistry, type ProviderCatalogChangedEvent } from "./registry.js";
 import {
   createMemoryKeyringStore,
@@ -26,6 +26,10 @@ import {
 type RegCfg = Parameters<ProviderHostRegistry["refreshCatalog"]>[0];
 type InstallOpts = {
   capabilities?: string[];
+  modelCapabilities?: Record<
+    string,
+    import("@spiritagent/provider").ProviderModelCapabilityBinding
+  >;
   manual?: boolean;
   configFields?: string[];
   catalogTtl?: string;
@@ -77,6 +81,7 @@ async function installCatalogProvider<S>(
     displayName: label,
     icon: { type: "file", path: "icon.svg" },
     capabilities: opts.capabilities ?? ["chat", "catalog"],
+    modelCapabilities: opts.modelCapabilities,
     models: { catalog: true, manual: opts.manual ?? false },
     credentialSlots: [],
     connectForm: { fields: (opts.configFields ?? []).map(field) },
@@ -105,6 +110,166 @@ async function installCatalogProvider<S>(
     await rm(root, { recursive: true, force: true });
   }
 }
+
+test("disabling an operation owner blocks generation without breaking chat or erasing the catalog", async () => {
+  const state = { generated: 0, chats: 0 };
+  const body = `createInstance(){return {
+    catalog: {async list(){return [
+      {name:"canvas",capabilities:["illustration"]},
+      {name:"chat",capabilities:["languageModel","illustration"]},
+      {name:"unknown-task",capabilities:[]}
+    ];}},
+    chat: {async *streamTurn(){state.chats++;}},
+    jsonSchema: {async generate(){throw new Error("Unexpected structured request");}},
+    modelCapabilities: {illustration:{async invoke(){state.generated++;return [];}}}
+  };}`;
+  const ownerExtensionId = "built-in/illustrator";
+  await installCatalogProvider(
+    "studio",
+    state,
+    body,
+    {
+      capabilities: ["chat", "catalog", "jsonSchema"],
+      modelCapabilities: {
+        illustration: { extensionId: ownerExtensionId, options: ["copies"], maxReferenceImages: 1 },
+      },
+    },
+    async ({ registry, spiritDataDir, extensionId }) => {
+      const ownerDir = path.join(spiritDataDir, "..", "src", "illustrator");
+      await mkdir(path.join(ownerDir, ".spirit"), { recursive: true });
+      const pkg = { name: "illustrator", version: "1.0.0" };
+      const displayName = { message: "name" };
+      const description = { message: "description" };
+      const owner = {
+        ...pkg,
+        schemaVersion: 1,
+        sourceId: "built-in",
+        displayName,
+        description,
+        keywords: [displayName],
+        defaultLocale: "en-US",
+        messages: {
+          "en-US": { name: "Draw Illustration", description: "Draw an illustration" },
+          fr: { name: "Dessiner", description: "Dessiner une illustration" },
+        },
+        manifest: {
+          supportedHosts: ["cli", "desktop"],
+          requestedCapabilities: ["models", "sessions", "mcp"],
+          contributes: {
+            mcp: [{ name: "art", displayName, transport: "extension" }],
+            modelCapabilities: [
+              {
+                id: "illustration",
+                displayName,
+                description,
+                output: "image",
+                tool: { server: "art", name: "draw" },
+                optionsSchema: {
+                  type: "object",
+                  properties: {
+                    copies: {
+                      type: "integer",
+                      minimum: 1,
+                      maximum: 3,
+                      description: "Number of drafts",
+                    },
+                    style: { type: "string" },
+                  },
+                },
+                referenceImages: { argument: "sources", maxItems: 3 },
+                headline: { default: displayName },
+              },
+            ],
+          },
+        },
+      };
+      await writeFile(path.join(ownerDir, "package.json"), JSON.stringify(pkg));
+      await writeFile(
+        path.join(ownerDir, "mcp.json"),
+        JSON.stringify({
+          servers: { art: { displayName: "Draw Illustration", transport: { type: "extension" } } },
+        }),
+      );
+      await writeFile(path.join(ownerDir, ".spirit", "extension.json"), JSON.stringify(owner));
+      await registry.extensionManager.installPreparedDirectory({ preparedDirectoryPath: ownerDir });
+      const { config } = await connectProviderInstance(registry, {
+        extensionId,
+        providerId: "studio",
+        primeCatalog: true,
+      });
+      const inspect = async () => (await registry.inspectInstances(config, "fr"))[0]!;
+      const request = {
+        instanceId: "studio",
+        capability: "illustration",
+        ownerExtensionId,
+        model: "canvas",
+        prompt: "A tree",
+        options: {},
+        references: [],
+      };
+      const operation = (await inspect()).modelCapabilities?.[0];
+      assert.equal(operation?.displayName, "Dessiner");
+      assert.deepEqual(operation?.optionsSchema?.properties, {
+        copies: { type: "integer", minimum: 1, maximum: 3, description: "Number of drafts" },
+      });
+      assert.deepEqual(operation?.referenceImages, { argument: "sources", maxItems: 1 });
+      await assert.rejects(
+        registry.invokeModelCapability(config, { ...request, ownerExtensionId: "sample/other" }),
+        ProviderCapabilityUnsupportedError,
+      );
+      await assert.rejects(
+        registry.invokeModelCapability(config, { ...request, options: { style: "flat" } }),
+        /style/u,
+      );
+      await assert.rejects(
+        registry.invokeModelCapability(config, { ...request, options: { copies: 4 } }),
+        /copies/u,
+      );
+      await assert.rejects(
+        registry.invokeModelCapability(config, {
+          ...request,
+          references: [{ id: "one" }, { id: "two" }],
+        }),
+        /reference images/u,
+      );
+      assert.equal(state.generated, 0);
+      await registry.invokeModelCapability(config, request);
+      await registry.extensionManager.setEnabled(ownerExtensionId, false);
+      const disabled = await inspect();
+      assert.deepEqual(
+        disabled.models.map((model) => model.profile?.capabilities),
+        [[], ["languageModel"], []],
+      );
+      await assert.rejects(
+        registry.invokeModelCapability(config, request),
+        ProviderCapabilityUnsupportedError,
+      );
+      for (const modelName of ["canvas", "unknown-task"]) {
+        await assert.rejects(
+          firstChat(registry, config, "studio", modelName),
+          ProviderCapabilityUnsupportedError,
+        );
+        await assert.rejects(
+          registry.generateJsonSchema(config, {
+            instanceId: "studio",
+            modelName,
+            purpose: "agent",
+            messages: [],
+            schemaName: "output",
+            schema: { type: "object" },
+          }),
+          ProviderCapabilityUnsupportedError,
+        );
+      }
+      await firstChat(registry, config, "studio", "chat");
+      assert.deepEqual(state, { generated: 1, chats: 1 });
+      await registry.extensionManager.setEnabled(ownerExtensionId, true);
+      assert.deepEqual((await inspect()).models[0]?.profile?.capabilities, ["illustration"]);
+      await registry.invokeModelCapability(config, request);
+      assert.equal(state.generated, 2);
+    },
+  );
+});
 
 test("catalog lifecycle: A,B -> B,C exposes C for direct execution, drops A, preserves preferences & re-add restore, and never writes config.json", async () => {
   const eff: NonNullable<ModelProfile["effort"]> = { values: ["low", "high"], default: "low" };
@@ -259,7 +424,7 @@ test("hybrid provider preserves manual models across valid empty catalog, resolv
       const rmManual = (modelName: string) =>
         removeManualModelFromInstance(registry, { instanceId: id1, modelName });
       const overlap = await rmManual("shared-model");
-      assert.deepEqual(overlap.clearedRoles, []);
+      assert.equal(overlap.activeModelCleared, false);
       assert.deepEqual(overlap.config.activeModel, { providerId: id1, name: "shared-model" });
 
       await addManualModelsToInstance(registry, {
@@ -269,7 +434,7 @@ test("hybrid provider preserves manual models across valid empty catalog, resolv
       });
       const manualOnly = await rmManual("manual-only");
       assert.equal(manualOnly.removed, true);
-      assert.deepEqual(manualOnly.clearedRoles, ["activeModel"]);
+      assert.equal(manualOnly.activeModelCleared, true);
     },
   );
 });
@@ -289,14 +454,17 @@ test("cold-cache refresh failures propagate ProviderContractError and disconnect
     disposeCalls: 0,
     listCalls: 0,
   };
-  const body = `async createInstance(){if(state.blockCreate){state.onCreateEntered();await state.createGate;}return{catalog:{async list(s){state.listCalls+=1;if(state.mode==="auth")throw state.authError;if(state.mode==="malformed")return{notAnArray:true};if(state.mode==="offline")throw new Error("ECONNREFUSED upstream offline");if(state.mode==="abort")await new Promise((_,rej)=>s.addEventListener("abort",()=>rej(new Error("aborted")),{once:true}));return[{name:"recovered",capabilities:["languageModel"]}];}},chat:{async *streamTurn(){}},jsonSchema:{async generate(){return{data:{}};}},imageGeneration:{async generate(){return{images:[]};}},videoGeneration:{async generate(){return{videos:[]};}},async dispose(){state.disposeCalls+=1;}};}`;
-  const caps = ["chat", "jsonSchema", "imageGeneration", "videoGeneration", "catalog"];
+  const body = `async createInstance(){if(state.blockCreate){state.onCreateEntered();await state.createGate;}return{catalog:{async list(s){state.listCalls+=1;if(state.mode==="auth")throw state.authError;if(state.mode==="malformed")return{notAnArray:true};if(state.mode==="offline")throw new Error("ECONNREFUSED upstream offline");if(state.mode==="abort")await new Promise((_,rej)=>s.addEventListener("abort",()=>rej(new Error("aborted")),{once:true}));return[{name:"recovered",capabilities:["languageModel"]}];}},chat:{async *streamTurn(){}},jsonSchema:{async generate(){return{data:{}};}},modelCapabilities:{illustration:{async invoke(){return[];}}},async dispose(){state.disposeCalls+=1;}};}`;
+  const operationOwner = "built-in/illustrator";
 
   await installCatalogProvider(
     "cold-err",
     state,
     body,
-    { capabilities: caps },
+    {
+      capabilities: ["chat", "jsonSchema", "catalog"],
+      modelCapabilities: { illustration: { extensionId: operationOwner, options: [] } },
+    },
     async ({ registry, extensionId }) => {
       const connect = () =>
         connectProviderInstance(registry, {
@@ -324,8 +492,16 @@ test("cold-cache refresh failures propagate ProviderContractError and disconnect
       for (const run of [
         () => chat(),
         () => registry.generateJsonSchema(cfg, schemaReq),
-        () => registry.generateImage(cfg, { instanceId: "cold-err", model: "any", prompt: "cat" }),
-        () => registry.generateVideo(cfg, { instanceId: "cold-err", model: "any", prompt: "cat" }),
+        () =>
+          registry.invokeModelCapability(cfg, {
+            instanceId: "cold-err",
+            capability: "illustration",
+            ownerExtensionId: operationOwner,
+            model: "any",
+            prompt: "cat",
+            options: {},
+            references: [],
+          }),
       ]) {
         await assert.rejects(run, isAuth);
       }

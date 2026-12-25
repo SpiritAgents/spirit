@@ -138,6 +138,7 @@ function ApprovalPreviewDemoCard({
   const fileContentPreview = fileContentPreviewForApprovalRequest(entry.approval);
   const pendingApproval: PendingToolApprovalSnapshot = {
     toolName: view.title,
+    ...(view.primaryText ? { primaryText: view.primaryText } : {}),
     prompt: view.body,
     ...(entry.approval.kind === "lazy_tool_call" &&
     entry.approval.provider === "mcp" &&

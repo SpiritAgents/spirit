@@ -1,7 +1,7 @@
 import { createRequire } from "node:module";
 import { product } from "@spiritagent/product";
 
-import { Agent, fetch as undiciFetch } from "undici";
+import { Agent, fetch as undiciFetch, FormData as UndiciFormData } from "undici";
 
 import { observeLlmFetchResponse } from "./llm-retry.js";
 
@@ -100,9 +100,16 @@ export function getLlmFetch(): typeof fetch {
         (await llmFetchTransportOverride(input, mergedInit)) as Response,
       );
     }
+    // Node's built-in FormData and this dispatcher use different private field brands.
+    let body: RequestInit["body"] | UndiciFormData = mergedInit.body;
+    if (body instanceof FormData) {
+      const form = new UndiciFormData();
+      for (const [name, value] of body) form.append(name, value);
+      body = form;
+    }
     const response = await undiciFetch(
       input as Parameters<typeof undiciFetch>[0],
-      { ...mergedInit, dispatcher } as Parameters<typeof undiciFetch>[1],
+      { ...mergedInit, body, dispatcher } as Parameters<typeof undiciFetch>[1],
     );
     // undici's fetch/Response declarations diverge structurally from lib.dom's global fetch/Response.
     return observeLlmFetchResponse(response as unknown as Response);

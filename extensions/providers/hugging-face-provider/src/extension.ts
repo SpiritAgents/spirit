@@ -1,3 +1,5 @@
+import { bindImageGeneration } from "@spiritagent/image-generate/provider";
+import { bindVideoGeneration } from "@spiritagent/video-generate/provider";
 import { createHuggingFace } from "@ai-sdk/huggingface";
 
 import {
@@ -91,8 +93,10 @@ function createHuggingFaceInstance(ctx: ProviderInstanceContext): ProviderInstan
   return {
     chat: responses.chat,
     jsonSchema: responses.jsonSchema,
-    imageGeneration,
-    videoGeneration,
+    modelCapabilities: {
+      imageGeneration: bindImageGeneration(imageGeneration),
+      videoGeneration: bindVideoGeneration(videoGeneration),
+    },
     catalog: {
       async list(signal) {
         const apiKey = await requireApiKey();

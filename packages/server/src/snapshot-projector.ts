@@ -29,7 +29,17 @@ export function buildServerSnapshot(
     }
   }
 
+  const model = runtimeResult.modelRef;
   return {
+    ...(model?.selectedByThread
+      ? {
+          threadModel: {
+            providerId: model.providerId,
+            name: model.name,
+            ...(model.options ? { options: model.options } : {}),
+          },
+        }
+      : {}),
     ...(pendingUserTurn !== undefined ? { pendingUserTurn } : {}),
     pendingImagePaths: [...target.pendingImagePaths()],
     pendingMcpResources: target.pendingMcpResources().map((resource) => ({

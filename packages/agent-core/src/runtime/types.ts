@@ -1,7 +1,6 @@
 import type { SessionTranscriptMessage } from "../transcript.js";
 import type {
   AskQuestionsRequest,
-  ImageGenerationRequest,
   JsonObject,
   JsonValue,
   LlmMessage,
@@ -492,7 +491,20 @@ export type RuntimeManualHistoryCompactionResult =
       error: string;
     };
 
+export interface DirectToolTurn<ToolRequest> {
+  name: string;
+  argumentsJson: string;
+  request: ToolRequest;
+  execute(signal: AbortSignal): Promise<ToolExecutionOutput>;
+}
+
 export interface AgentRuntimeOptions<Config, State, ToolRequest> {
+  /** Run a single model operation as the whole turn, outside the language-model loop. */
+  directToolTurn?: (submission: {
+    input: string;
+    images: readonly string[];
+    files: readonly PendingWorkspaceFile[];
+  }) => DirectToolTurn<ToolRequest>;
   backgroundTasks?: {
     manager: import("./session-tasks.js").SessionTaskManager;
     scope: import("./session-tasks.js").TaskScope;
@@ -512,10 +524,6 @@ export interface AgentRuntimeOptions<Config, State, ToolRequest> {
   appendUserMessage?: (state: State, content: string) => State;
   appendUserLlmMessage?: (state: State, message: LlmMessage) => State;
   extractAssistantText: (state: State) => string | undefined;
-  generateImage?: (request: ImageGenerationRequest) => Promise<ToolExecutionOutput>;
-  generateVideo?: (
-    request: import("../ports.js").VideoGenerationRequest,
-  ) => Promise<ToolExecutionOutput>;
   truncateStateForContextRetry?: (state: State) => RuntimeStatePreparationResult<State>;
   truncateHistoryForCompaction?: (history: LlmMessage[]) => RuntimeHistoryPreparationResult;
   rebuildRetryStateAfterCompaction?: (

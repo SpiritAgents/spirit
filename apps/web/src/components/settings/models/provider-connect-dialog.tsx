@@ -366,6 +366,7 @@ export function ProviderConnectDialog({
 
         {phase === "models" ? (
           <ManualModelSection
+            provider={contribution}
             connectedInstanceId={connectedInstanceId}
             isBusy={isBusy}
             errorMessage={errorMessage}

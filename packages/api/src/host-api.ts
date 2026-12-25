@@ -308,7 +308,8 @@ export interface HostApi {
   ingestClipboardImage?(): Promise<string | null>;
   readLocalImagePreviewDataUrl(filePath: string): Promise<string | null>;
   readManagedImagePreviewDataUrl(reference: string): Promise<string | null>;
-  readLocalVideoPreviewUrl(filePath: string): Promise<string | null>;
-  readManagedVideoPreviewUrl(reference: string): Promise<string | null>;
+  /** Desktop resolves protocol URLs. Authenticated HTTP reads return blobs for the preview cache. */
+  readLocalVideoPreviewUrl(filePath: string): Promise<string | Blob | null>;
+  readManagedVideoPreviewUrl(reference: string): Promise<string | Blob | null>;
   saveLocalImageAs(filePath: string): Promise<boolean>;
 }

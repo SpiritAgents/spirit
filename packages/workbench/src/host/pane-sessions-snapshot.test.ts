@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { mkdir, rm, unlink } from "node:fs/promises";
 import path from "node:path";
-import { describe, test } from "vitest";
+import { describe, test, vi } from "vitest";
+import { RuntimeController } from "./service/runtime-controller.js";
 
 import i18n from "@spiritagent/i18n/host";
 import type { PendingAssistantAux } from "@spiritagent/api/types";
@@ -39,6 +40,29 @@ function createTestState(workspaceRoot: string) {
   };
 }
 
+test("a remote poll projects the viewed model without changing the foreground selection", () => {
+  const state = createTestState("/studio");
+  const config = { ...state.config, providers: [{ id: "p1" }, { id: "p2" }] };
+  const runtime = new RuntimeController({
+    requireState: () => ({ ...state, config }),
+    providers: {
+      isModelReadyForSnapshot: (ref: { providerId: string }) => ref.providerId === "p2",
+    },
+  } as never);
+  const base = { config };
+  vi.spyOn(runtime, "buildSnapshot").mockReturnValue(base as never);
+  vi.spyOn(runtime, "orchestrationFor").mockReturnValue({
+    conversationSnapshotView: new DesktopConversationSnapshotView(),
+  } as never);
+  const remote = createEmptySessionBundle("/studio", { id: "viewed" });
+  remote.activeModel = { providerId: "p2", name: "render" };
+  remote.messageTimeline.beginUserTurn("Illustrate");
+  const projected = runtime.buildSnapshotProjectedForBundle(remote);
+  assert.deepEqual(projected.config.activeModel, remote.activeModel);
+  assert.equal(projected.config.activeApiKeyConfigured, true);
+  assert.deepEqual(base.config.activeModel, { providerId: "p1", name: "m1" });
+});
+
 describe("buildPaneSessionsSnapshot busy caching and invalidation", () => {
   test("caches unchanged busy split panes, defers conversationSnapshotViewFor, and invalidates on pendingAux changes", () => {
     const activeBundle = createEmptySessionBundle("/workspace/main", { id: "active" });
@@ -73,11 +97,13 @@ describe("buildPaneSessionsSnapshot busy caching and invalidation", () => {
     const cache = new Map<string, PaneSessionSliceCacheEntry>();
     let viewCalls = 0;
 
+    let ready = false;
     const build = () =>
       buildPaneSessionsSnapshot({
         visiblePaneSessionIds: [activeBundle.id, busyBundle.id],
         activeBundle,
         state,
+        isModelReady: () => ready,
         getBundle: (id) => bundles.get(id),
         conversationSnapshotViewFor: () => {
           viewCalls += 1;
@@ -164,6 +190,11 @@ describe("buildPaneSessionsSnapshot busy caching and invalidation", () => {
     const ninth = build();
     assert.equal(viewCalls, 8);
     assert.equal(ninth?.[busyBundle.id]?.git?.selectedBranch, undefined);
+    assert.equal(ninth?.[busyBundle.id]?.activeApiKeyConfigured, false);
+
+    ready = true;
+    assert.equal(build()?.[busyBundle.id]?.activeApiKeyConfigured, true);
+    assert.equal(ninth?.[busyBundle.id]?.activeApiKeyConfigured, false);
   });
 
   test("invalidates cached split panes when rewindableMessageIds, activeSession, or subagent fields change", () => {
@@ -214,6 +245,7 @@ describe("buildPaneSessionsSnapshot busy caching and invalidation", () => {
         visiblePaneSessionIds: [activeBundle.id, sideBundle.id],
         activeBundle,
         state,
+        isModelReady: () => true,
         getBundle: (id) => bundles.get(id),
         conversationSnapshotViewFor: () => {
           viewCalls += 1;
@@ -298,6 +330,7 @@ describe("buildPaneSessionsSnapshot busy caching and invalidation", () => {
         visiblePaneSessionIds: [activeBundle.id, busyBundle.id],
         activeBundle,
         state,
+        isModelReady: () => true,
         getBundle: (id) => bundles.get(id),
         conversationSnapshotViewFor: () => {
           viewCalls += 1;

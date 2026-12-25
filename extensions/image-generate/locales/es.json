@@ -1,0 +1,12 @@
+{
+  "metadata": {
+    "displayName": "Generación de imágenes",
+    "description": "Genera imágenes en los hilos.",
+    "keyword": "Imagen"
+  },
+  "card": {
+    "default": "Generar imagen",
+    "running": "Generando imagen",
+    "succeeded": "Imagen generada"
+  }
+}

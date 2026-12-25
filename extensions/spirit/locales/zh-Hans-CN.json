@@ -21,7 +21,12 @@
       "title": "是否允许 {{product.name}} 将此会话移动到无工作区？"
     },
     "sendMessage": {
-      "title": "将这条消息发送到“{{thread}}”吗？"
+      "title": "将此消息发送到“{{thread}}”？"
+    },
+    "changeProvider": {
+      "title": "将“{{thread}}”切换到来自 {{provider}} 的 {{model}}？",
+      "sendTitle": "将“{{thread}}”切换到来自 {{provider}} 的 {{model}} 并发送此消息？",
+      "notice": "该线程的历史记录将分享给新提供商。"
     }
   }
 }

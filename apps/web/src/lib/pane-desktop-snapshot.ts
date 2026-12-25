@@ -56,6 +56,7 @@ export function resolvePaneDesktopSnapshot(
     if (snapshot.paneSessions) {
       return {
         ...snapshot,
+        runtimeReady: false,
         activeSession: { sessionId, displayName: "", kind: "stored", readOnly: false },
         conversation: {
           ...snapshot.conversation,
@@ -83,6 +84,7 @@ export function resolvePaneDesktopSnapshot(
           config: {
             ...snapshot.config,
             activeModel: pane.activeModel,
+            activeApiKeyConfigured: pane.activeApiKeyConfigured === true,
           },
         }
       : {}),

@@ -24,6 +24,12 @@ export type ModelServiceTier = string;
 
 export type ModelCapability = string;
 
+export type ModelCapabilityPresentation = {
+  id: string;
+  displayName: string;
+  description: string;
+};
+
 export type ModelThinkingProfile =
   | {
       switchable: true;
@@ -159,6 +165,8 @@ export type ModelPickerModelProfile = {
   displayName?: string;
   /** Resolved neutral profile (`undefined` when capabilities are explicitly unknown). */
   profile?: ModelPickerProfile;
+  /** Localized operations contributed for this model by its provider's enabled extensions. */
+  modelCapabilities?: readonly ModelCapabilityPresentation[];
   profileSource?: ModelProfileSource;
   inCatalog?: boolean;
   isManual?: boolean;

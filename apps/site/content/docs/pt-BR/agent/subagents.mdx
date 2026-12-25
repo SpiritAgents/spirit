@@ -16,3 +16,7 @@ await tools.spirit.send_message({ thread_id, message: "Also check the setup hook
 Envie perguntas e resultados para `dispatched_from_thread_id` com `send_message`. A resposta final fica na própria conversa. Na mesma árvore, a entrega é direta. Entre árvores, vale a política de aprovação atual. Uma conversa ocupada recebe a mensagem após a saída do modelo e todos os resultados das ferramentas.
 
 Altere o modelo herdado com `model` no formato `providerId::modelId`. Use `worktree: true` para isolar alterações do Git e revise e integre essas alterações separadamente.
+
+`tools.spirit.models` aceita os parâmetros opcionais `query`, `capability`, `limit` e `offset`. As duas ferramentas de conversa aceitam o `id` retornado como `model` e as opções compatíveis `effort`, `thinking`, `mode` e `service_tier`. Para modelos exclusivos de mídia, defina `generation_options` conforme `operations[].optionsSchema`. Os arquivos gerados ficam na conversa.
+
+Novas conversas herdam o modelo e as opções de quem as criou. A seleção explícita em `send_message` passa a ser o padrão do destinatário no próximo turno. A troca de provedor sempre exige aprovação para compartilhar o histórico, mesmo na mesma árvore ou no modo sem aprovação.

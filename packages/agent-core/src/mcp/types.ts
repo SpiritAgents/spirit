@@ -120,7 +120,6 @@ export interface McpToolApprovalAnnotations {
 
 export interface McpToolIndexEntry {
   eager?: boolean;
-  languageModelArgument?: string;
   server: string;
   displayName: string;
   /** `serverInfo.title` from the server's initialize result, when advertised. */

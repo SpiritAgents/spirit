@@ -1,4 +1,7 @@
-import { isProviderModelReady } from "@spiritagent/api/provider-readiness";
+import {
+  evaluateProviderModelReadiness,
+  supportsConversationModel,
+} from "@spiritagent/api/provider-readiness";
 import type { ProviderListInstancesResponse } from "@spiritagent/api/types";
 import { PROVIDER_LIST_INSTANCES } from "@spiritagent/server";
 
@@ -15,8 +18,8 @@ function isCatalogPending(candidate: ProviderListInstancesResponse["instances"][
 }
 
 /**
- * Pending catalogs can pass preflight with valid credentials. Session creation hydrates the
- * catalog and validates the active model before use.
+ * A pending catalog can supply an unknown model during session creation. A known model's
+ * effective capabilities already reflect which extensions are enabled.
  */
 export function isProviderInstancesResponseReady(
   response: ProviderListInstancesResponse | undefined,
@@ -27,9 +30,9 @@ export function isProviderInstancesResponseReady(
 
   const active = response.activeModel;
   if (active && active.providerId?.trim() && active.name?.trim()) {
-    if (isProviderModelReady(response.instances, active)) {
-      return true;
-    }
+    const readiness = evaluateProviderModelReadiness(response.instances, active);
+    if (readiness.ready) return true;
+    if (readiness.reason !== "model-missing") return false;
     const target = response.instances.find(
       (candidate) => candidate.id === active.providerId.trim(),
     );
@@ -47,7 +50,13 @@ export function isProviderInstancesResponseReady(
       candidate.enabled &&
       candidate.status === "ready" &&
       candidate.credentialsConfigured === true &&
-      (candidate.models.length > 0 || isCatalogPending(candidate)),
+      (candidate.models.some((model) =>
+        supportsConversationModel(model, {
+          capabilities: candidate.contribution?.capabilities ?? [],
+          modelCapabilities: candidate.modelCapabilities,
+        }),
+      ) ||
+        (candidate.models.length === 0 && isCatalogPending(candidate))),
   );
 }
 

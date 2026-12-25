@@ -1,40 +1,24 @@
 import { LoaderCircle } from "@spiritagent/icons/loader-circle";
 import { Search } from "@spiritagent/icons/search";
 import { AlertTriangle, Layers, RefreshCw } from "lucide-react";
-import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useIsRtl } from "@/lib/direction";
 
 import {
   ModelCatalogDetailPanel,
   buildModelCatalogDisplayTitleMap,
-  emptyModelRef,
   groupModelsByProvider,
   isEmptyModelRef,
-  isModelProfileUnknown,
-  modelCatalogHasDetailBody,
+  modelRefKey,
   modelDisplayTitleFromMap,
   modelRefsEqual,
-  type ModelRef,
 } from "@spiritagent/ui/model-picker";
 import {
-  type ModelDefaultAssignments,
-  type ModelDefaultRole,
   type SettingsModelProfile,
-  canAssignAsActiveModel,
-  canAssignAsImageGenerationModel,
-  canAssignAsSecondaryLanguageModel,
-  canAssignAsVideoGenerationModel,
-  getSupportedModelDefaultRoles,
-  modelDefaultActionLabel,
-  modelRefKey,
   resolveEffectiveModelRef,
-  settingsModelRef,
 } from "@/components/settings/models/model-defaults";
-import {
-  ModelSettingsRowButton,
-  ModelSettingsRowWithHover,
-} from "@/components/settings/models/model-settings-row";
+import { ModelSettingsRow } from "@/components/settings/models/model-settings-row";
 import {
   SETTINGS_LIST_ITEM_ANCHOR_CLASS,
   settingsAnchorProps,
@@ -48,24 +32,13 @@ import {
   filterProviderRows,
   providerRowsFromCatalog,
 } from "@/components/settings/models/provider-picker-rows";
-import type { SettingsFormState, SettingsViewProps } from "@/components/settings/types";
+import type { SettingsViewProps } from "@/components/settings/types";
 import { AlertDialog } from "@spiritagent/ui/alert-dialog";
 import { Badge } from "@spiritagent/ui/badge";
 import { Button } from "@spiritagent/ui/button";
-import { Checkbox } from "@spiritagent/ui/checkbox";
 import { DesktopFormInput } from "@spiritagent/ui/desktop-form-field";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogFooterActions,
-  DialogHeader,
-  DialogTitle,
-} from "@spiritagent/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@spiritagent/ui/dialog";
 import { EmptyCard } from "@spiritagent/ui/empty";
-import { Label } from "@spiritagent/ui/label";
-import { RovingFocusGroup } from "@spiritagent/ui/roving-focus-group";
 import { Tooltip, TooltipContent } from "@spiritagent/ui/tooltip";
 import {
   DESKTOP_SETTINGS_CARD_SURFACE,
@@ -77,9 +50,10 @@ import {
   DESKTOP_PAGE_TITLE_CLASS,
 } from "@/lib/desktop-typography";
 import { desktopModelPickerRuntime } from "@/lib/model-picker-runtime";
-import { runAfterOverlayClose } from "@spiritagent/ui/overlay-motion";
 import {
   buildNeutralPickerModels,
+  canSelectProviderModels,
+  canUseForConversation,
   contributionSelectionKey,
   providerInstanceLabel,
 } from "@/lib/provider-model-profiles";
@@ -116,26 +90,13 @@ type ProviderCardItem = {
   iconDataUrl?: string;
   iconMonochrome: boolean;
   status: "ready" | "unavailable";
+  canSelectModels: boolean;
   unavailableReason?: ProviderUnavailableReasonDto;
   unavailableDetail?: string;
   contribution?: ProviderContributionSummaryDto;
   catalog?: ProviderCatalogStatusDto;
   models: SettingsModelProfile[];
 };
-
-function modelHasSettingsHoverDetail(
-  model: SettingsModelProfile,
-  secondaryLanguageModel: ModelRef | undefined,
-): boolean {
-  return (
-    (secondaryLanguageModel !== undefined &&
-      modelRefsEqual(settingsModelRef(model), secondaryLanguageModel)) ||
-    model.profile !== undefined ||
-    isModelProfileUnknown(model) ||
-    (model.capabilities !== undefined && model.capabilities.length > 0) ||
-    modelCatalogHasDetailBody({ model })
-  );
-}
 
 /**
  * Settings catalog-info tooltip is read-only. The model picker list tooltip hosts
@@ -149,7 +110,6 @@ export function ModelsSettingsPanel({
   providerInstancesLoaded = true,
   modelsBusy,
   modelsPreviewBusy,
-  onSavePatch,
   onProviderConnect,
   onProviderDisconnect,
   onProviderModelsRefresh,
@@ -168,7 +128,6 @@ export function ModelsSettingsPanel({
   | "providerInstancesLoaded"
   | "modelsBusy"
   | "modelsPreviewBusy"
-  | "onSavePatch"
   | "onProviderConnect"
   | "onProviderDisconnect"
   | "onProviderModelsRefresh"
@@ -195,15 +154,6 @@ export function ModelsSettingsPanel({
     initialPhase?: "models";
     session: number;
   } | null>(null);
-  const [modelDefaultsDialogTarget, setModelDefaultsDialogTarget] = useState<string | null>(null);
-  const [modelDefaultsDialogOpen, setModelDefaultsDialogOpen] = useState(false);
-  const modelDefaultsDialogOpenRef = useRef(false);
-  const [modelDefaultAssignments, setModelDefaultAssignments] = useState<ModelDefaultAssignments>({
-    activeModel: false,
-    imageGenerationModel: false,
-    videoGenerationModel: false,
-    secondaryLanguageModel: false,
-  });
   const [disconnectProviderTarget, setDisconnectProviderTarget] = useState<string | null>(null);
 
   const providerConfigById = useMemo(
@@ -224,11 +174,6 @@ export function ModelsSettingsPanel({
   const catalogByExtensionAndProvider = useMemo(
     () => new Map(providerCatalog.map((item) => [contributionSelectionKey(item), item] as const)),
     [providerCatalog],
-  );
-
-  const readyModels = useMemo<SettingsModelProfile[]>(
-    () => buildNeutralPickerModels(providerInstances),
-    [providerInstances],
   );
 
   const allModels = useMemo<SettingsModelProfile[]>(
@@ -261,6 +206,7 @@ export function ModelsSettingsPanel({
           ...(contribution?.iconDataUrl ? { iconDataUrl: contribution.iconDataUrl } : {}),
           iconMonochrome: contribution?.iconMonochrome ?? false,
           status: instance.status,
+          canSelectModels: canSelectProviderModels(instance),
           ...(instance.unavailableReason ? { unavailableReason: instance.unavailableReason } : {}),
           ...(instance.unavailableDetail ? { unavailableDetail: instance.unavailableDetail } : {}),
           ...(contribution ? { contribution } : {}),
@@ -272,135 +218,17 @@ export function ModelsSettingsPanel({
   );
 
   const activeModel = resolveEffectiveModelRef(settings.activeModel, snapshot?.config.activeModel);
-  const imageGenerationModel =
-    settings.imageGenerationModel ?? snapshot?.config.imageGenerationModel;
-  const videoGenerationModel =
-    settings.videoGenerationModel ?? snapshot?.config.videoGenerationModel;
-  const secondaryLanguageModel =
-    settings.secondaryLanguageModel ?? snapshot?.config.secondaryLanguageModel;
-
-  const readyModelKeySet = useMemo(
-    () => new Set(readyModels.map((model) => modelRefKey(settingsModelRef(model)))),
-    [readyModels],
-  );
-  const loadingProviderIds = useMemo(
-    () =>
-      new Set(
-        providerInstances
-          .filter(
-            (instance) => instance.status === "ready" && instance.catalog?.state === "loading",
-          )
-          .map((instance) => instance.id),
-      ),
-    [providerInstances],
-  );
-  const unavailableDefaultRoles = useMemo(() => {
-    if (!providerInstancesLoaded) {
-      return [];
-    }
-    const roles: Array<{ roleKey: ModelDefaultRole; roleLabel: string; ref: ModelRef }> = [
-      { roleKey: "activeModel", roleLabel: t("settings.activeModelLabel"), ref: activeModel },
-      ...(secondaryLanguageModel
-        ? [
-            {
-              roleKey: "secondaryLanguageModel" as const,
-              roleLabel: t("settings.secondaryLanguageModelLabel"),
-              ref: secondaryLanguageModel,
-            },
-          ]
-        : []),
-      ...(imageGenerationModel
-        ? [
-            {
-              roleKey: "imageGenerationModel" as const,
-              roleLabel: t("settings.imageGenModelLabel"),
-              ref: imageGenerationModel,
-            },
-          ]
-        : []),
-      ...(videoGenerationModel
-        ? [
-            {
-              roleKey: "videoGenerationModel" as const,
-              roleLabel: t("settings.videoGenModelLabel"),
-              ref: videoGenerationModel,
-            },
-          ]
-        : []),
-    ];
-    return roles.filter(
-      ({ ref }) =>
-        !isEmptyModelRef(ref) &&
-        !loadingProviderIds.has(ref.providerId) &&
-        !readyModelKeySet.has(modelRefKey(ref)),
-    );
-  }, [
-    activeModel,
-    imageGenerationModel,
-    loadingProviderIds,
-    providerInstancesLoaded,
-    readyModelKeySet,
-    secondaryLanguageModel,
-    t,
-    videoGenerationModel,
-  ]);
-
-  const modelDefaultsDialogModel =
-    modelDefaultsDialogTarget === null
-      ? null
-      : (allModels.find(
-          (model) => modelRefKey(settingsModelRef(model)) === modelDefaultsDialogTarget,
-        ) ?? null);
-  const modelDefaultsDialogRef =
-    modelDefaultsDialogModel === null ? null : settingsModelRef(modelDefaultsDialogModel);
-  const canAssignActiveRole =
-    modelDefaultsDialogModel !== null &&
-    canAssignAsActiveModel(
-      modelDefaultsDialogModel,
-      modelDefaultsDialogRef !== null && modelRefsEqual(modelDefaultsDialogRef, activeModel),
-    );
-  const canAssignImageGenerationRole =
-    modelDefaultsDialogModel !== null &&
-    canAssignAsImageGenerationModel(
-      modelDefaultsDialogModel,
-      imageGenerationModel !== undefined &&
-        modelDefaultsDialogRef !== null &&
-        modelRefsEqual(modelDefaultsDialogRef, imageGenerationModel),
-    );
-  const canAssignVideoGenerationRole =
-    modelDefaultsDialogModel !== null &&
-    canAssignAsVideoGenerationModel(
-      modelDefaultsDialogModel,
-      videoGenerationModel !== undefined &&
-        modelDefaultsDialogRef !== null &&
-        modelRefsEqual(modelDefaultsDialogRef, videoGenerationModel),
-    );
-  const canAssignSecondaryLanguageModelRole =
-    modelDefaultsDialogModel !== null &&
-    canAssignAsSecondaryLanguageModel(
-      modelDefaultsDialogModel,
-      secondaryLanguageModel !== undefined &&
-        modelDefaultsDialogRef !== null &&
-        modelRefsEqual(modelDefaultsDialogRef, secondaryLanguageModel),
-    );
-  const isModelDefaultsDialogModelActive =
-    modelDefaultsDialogRef !== null && modelRefsEqual(modelDefaultsDialogRef, activeModel);
-  const isModelDefaultsDialogModelSecondary =
-    secondaryLanguageModel !== undefined &&
-    modelDefaultsDialogRef !== null &&
-    modelRefsEqual(modelDefaultsDialogRef, secondaryLanguageModel);
-  const hasModelDefaultAssignmentChanges =
-    modelDefaultsDialogModel !== null &&
-    (modelDefaultAssignments.activeModel !== isModelDefaultsDialogModelActive ||
-      modelDefaultAssignments.imageGenerationModel !==
-        (modelDefaultsDialogRef !== null &&
-          imageGenerationModel !== undefined &&
-          modelRefsEqual(modelDefaultsDialogRef, imageGenerationModel)) ||
-      modelDefaultAssignments.videoGenerationModel !==
-        (modelDefaultsDialogRef !== null &&
-          videoGenerationModel !== undefined &&
-          modelRefsEqual(modelDefaultsDialogRef, videoGenerationModel)) ||
-      modelDefaultAssignments.secondaryLanguageModel !== isModelDefaultsDialogModelSecondary);
+  const activeProvider = providerCards.find((card) => card.id === activeModel.providerId);
+  const activeModelUnavailable =
+    providerInstancesLoaded &&
+    !isEmptyModelRef(activeModel) &&
+    (!activeProvider?.canSelectModels ||
+      (activeProvider.catalog?.state !== "loading" &&
+        !activeProvider.models.some(
+          (model) =>
+            modelRefsEqual(model.ref, activeModel) &&
+            canUseForConversation(model, activeProvider.contribution),
+        )));
 
   const openProviderPicker = () => {
     setProviderQuery("");
@@ -497,173 +325,6 @@ export function ModelsSettingsPanel({
     }
   };
 
-  const openModelDefaultsDialog = (model: SettingsModelProfile) => {
-    const modelRef = settingsModelRef(model);
-    modelDefaultsDialogOpenRef.current = true;
-    setModelDefaultsDialogTarget(modelRefKey(modelRef));
-    setModelDefaultAssignments({
-      activeModel: modelRefsEqual(modelRef, activeModel),
-      imageGenerationModel:
-        imageGenerationModel !== undefined && modelRefsEqual(modelRef, imageGenerationModel),
-      videoGenerationModel:
-        videoGenerationModel !== undefined && modelRefsEqual(modelRef, videoGenerationModel),
-      secondaryLanguageModel:
-        secondaryLanguageModel !== undefined && modelRefsEqual(modelRef, secondaryLanguageModel),
-    });
-    setModelDefaultsDialogOpen(true);
-  };
-
-  const dismissModelDefaultsDialog = useCallback(() => {
-    modelDefaultsDialogOpenRef.current = false;
-    setModelDefaultsDialogOpen(false);
-    runAfterOverlayClose(() => {
-      if (!modelDefaultsDialogOpenRef.current) {
-        setModelDefaultsDialogTarget(null);
-        setModelDefaultAssignments({
-          activeModel: false,
-          imageGenerationModel: false,
-          videoGenerationModel: false,
-          secondaryLanguageModel: false,
-        });
-      }
-    });
-  }, []);
-
-  const saveModelDefaultAssignments = async () => {
-    if (!modelDefaultsDialogModel || !modelDefaultsDialogRef) {
-      return;
-    }
-
-    const patch: Partial<SettingsFormState> = {};
-
-    if (
-      modelDefaultAssignments.activeModel &&
-      !modelRefsEqual(modelDefaultsDialogRef, activeModel)
-    ) {
-      patch.activeModel = modelDefaultsDialogRef;
-    }
-
-    if (canAssignImageGenerationRole) {
-      if (
-        modelDefaultAssignments.imageGenerationModel &&
-        (imageGenerationModel === undefined ||
-          !modelRefsEqual(modelDefaultsDialogRef, imageGenerationModel))
-      ) {
-        patch.imageGenerationModel = modelDefaultsDialogRef;
-      } else if (
-        !modelDefaultAssignments.imageGenerationModel &&
-        imageGenerationModel !== undefined &&
-        modelRefsEqual(modelDefaultsDialogRef, imageGenerationModel)
-      ) {
-        patch.imageGenerationModel = undefined;
-      }
-    }
-
-    if (canAssignVideoGenerationRole) {
-      if (
-        modelDefaultAssignments.videoGenerationModel &&
-        (videoGenerationModel === undefined ||
-          !modelRefsEqual(modelDefaultsDialogRef, videoGenerationModel))
-      ) {
-        patch.videoGenerationModel = modelDefaultsDialogRef;
-      } else if (
-        !modelDefaultAssignments.videoGenerationModel &&
-        videoGenerationModel !== undefined &&
-        modelRefsEqual(modelDefaultsDialogRef, videoGenerationModel)
-      ) {
-        patch.videoGenerationModel = undefined;
-      }
-    }
-
-    if (canAssignSecondaryLanguageModelRole) {
-      if (
-        modelDefaultAssignments.secondaryLanguageModel &&
-        (secondaryLanguageModel === undefined ||
-          !modelRefsEqual(modelDefaultsDialogRef, secondaryLanguageModel))
-      ) {
-        patch.secondaryLanguageModel = modelDefaultsDialogRef;
-      } else if (
-        !modelDefaultAssignments.secondaryLanguageModel &&
-        secondaryLanguageModel !== undefined &&
-        modelRefsEqual(modelDefaultsDialogRef, secondaryLanguageModel)
-      ) {
-        patch.secondaryLanguageModel = undefined;
-      }
-    }
-
-    if (Object.keys(patch).length === 0) {
-      dismissModelDefaultsDialog();
-      return;
-    }
-
-    const saved = await onSavePatch(patch);
-    if (saved === false) {
-      return;
-    }
-    dismissModelDefaultsDialog();
-  };
-
-  const saveSingleModelDefaultRole = async (
-    model: SettingsModelProfile,
-    role: ModelDefaultRole,
-  ) => {
-    const patch: Partial<SettingsFormState> = {};
-    const modelRef = settingsModelRef(model);
-
-    if (role === "activeModel") {
-      if (!modelRefsEqual(modelRef, activeModel)) {
-        patch.activeModel = modelRef;
-      }
-    } else if (role === "imageGenerationModel") {
-      if (imageGenerationModel === undefined || !modelRefsEqual(modelRef, imageGenerationModel)) {
-        patch.imageGenerationModel = modelRef;
-      }
-    } else if (role === "videoGenerationModel") {
-      if (videoGenerationModel === undefined || !modelRefsEqual(modelRef, videoGenerationModel)) {
-        patch.videoGenerationModel = modelRef;
-      }
-    } else if (
-      secondaryLanguageModel === undefined ||
-      !modelRefsEqual(modelRef, secondaryLanguageModel)
-    ) {
-      patch.secondaryLanguageModel = modelRef;
-    }
-
-    if (Object.keys(patch).length === 0) {
-      return;
-    }
-
-    await onSavePatch(patch);
-  };
-
-  const handleModelDefaultAction = (model: SettingsModelProfile) => {
-    const supportedRoles = getSupportedModelDefaultRoles(
-      model,
-      activeModel,
-      imageGenerationModel,
-      videoGenerationModel,
-      secondaryLanguageModel,
-    );
-
-    if (supportedRoles.length === 0) {
-      openModelDefaultsDialog(model);
-      return;
-    }
-
-    if (supportedRoles.length === 1) {
-      void (async () => {
-        try {
-          await saveSingleModelDefaultRole(model, supportedRoles[0]);
-        } catch {
-          /* runtimeError */
-        }
-      })();
-      return;
-    }
-
-    openModelDefaultsDialog(model);
-  };
-
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -678,44 +339,17 @@ export function ModelsSettingsPanel({
         </Button>
       </div>
 
-      {unavailableDefaultRoles.length > 0 ? (
+      {activeModelUnavailable ? (
         <div
           role="status"
-          className="space-y-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs leading-5 text-amber-800 dark:text-amber-200"
+          className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs leading-5 text-amber-800 dark:text-amber-200"
         >
-          {unavailableDefaultRoles.map(({ roleKey, roleLabel, ref }) => (
-            <div key={roleKey} className="flex items-start justify-between gap-2">
-              <div className="flex items-start gap-2">
-                <AlertTriangle
-                  className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400"
-                  aria-hidden
-                  strokeWidth={1.75}
-                />
-                <span>
-                  {t("settings.defaultRoleUnavailableNotice", {
-                    role: roleLabel,
-                    model: ref.name,
-                  })}
-                </span>
-              </div>
-              {roleKey !== "activeModel" ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-6 shrink-0 px-2 text-xs text-amber-800 hover:bg-amber-500/15 hover:text-amber-900 dark:text-amber-200 dark:hover:text-amber-100"
-                  disabled={modelsBusy || modelsPreviewBusy}
-                  onClick={() => {
-                    void Promise.resolve(onSavePatch({ [roleKey]: emptyModelRef() })).catch(
-                      () => undefined,
-                    );
-                  }}
-                >
-                  {t("settings.clearRoleModel")}
-                </Button>
-              ) : null}
-            </div>
-          ))}
+          <AlertTriangle
+            className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400"
+            aria-hidden
+            strokeWidth={1.75}
+          />
+          <span>{t("settings.activeModelUnavailable", { model: modelRefKey(activeModel) })}</span>
         </div>
       ) : null}
 
@@ -892,73 +526,32 @@ export function ModelsSettingsPanel({
                       </Button>
                     ) : null}
                   </div>
-                ) : card.models.some((model) =>
-                    modelHasSettingsHoverDetail(model, secondaryLanguageModel),
-                  ) ? (
+                ) : (
                   <Tooltip<SettingsModelProfile>
-                    getItemId={(model) => modelRefKey(settingsModelRef(model))}
+                    getItemId={(model) => modelRefKey(model.ref)}
                     delayDuration={300}
                     disableHoverableContent
                   >
-                    <RovingFocusGroup asChild orientation="vertical">
-                      <Tooltip.Zone className={DESKTOP_SETTINGS_INSET_DIVIDERS}>
-                        {card.models.map((model) => {
-                          const modelRef = settingsModelRef(model);
-                          const supportedDefaultRoles = getSupportedModelDefaultRoles(
-                            model,
-                            activeModel,
-                            imageGenerationModel,
-                            videoGenerationModel,
-                            secondaryLanguageModel,
-                          );
-                          const defaultActionLabel = modelDefaultActionLabel(supportedDefaultRoles);
-                          const rowDisabled = modelsBusy || modelsPreviewBusy;
-                          const displayTitle = modelDisplayTitleFromMap(
-                            model,
-                            displayTitleByModelName,
-                          );
-                          const hasHoverDetail = modelHasSettingsHoverDetail(
-                            model,
-                            secondaryLanguageModel,
-                          );
-                          const removeManualModelProps = model.isManual
-                            ? {
-                                removeManualModelLabel: t("settings.removeManualModel"),
-                                onRemoveManualModel: () => {
+                    <Tooltip.Zone className={DESKTOP_SETTINGS_INSET_DIVIDERS}>
+                      {card.models.map((model) => (
+                        <ModelSettingsRow
+                          key={modelRefKey(model.ref)}
+                          model={model}
+                          displayTitle={modelDisplayTitleFromMap(model, displayTitleByModelName)}
+                          disabled={modelsBusy || modelsPreviewBusy}
+                          onRemove={
+                            model.isManual
+                              ? () => {
                                   void onProviderManualModelsRemove({
                                     instanceId: card.id,
                                     modelName: model.name,
                                   }).catch(() => undefined);
-                                },
-                              }
-                            : {};
-                          if (!hasHoverDetail) {
-                            return (
-                              <ModelSettingsRowButton
-                                key={modelRefKey(modelRef)}
-                                model={model}
-                                displayTitle={displayTitle}
-                                defaultActionLabel={defaultActionLabel}
-                                disabled={rowDisabled}
-                                onDefaultAction={() => handleModelDefaultAction(model)}
-                                {...removeManualModelProps}
-                              />
-                            );
+                                }
+                              : undefined
                           }
-                          return (
-                            <ModelSettingsRowWithHover
-                              key={modelRefKey(modelRef)}
-                              model={model}
-                              displayTitle={displayTitle}
-                              defaultActionLabel={defaultActionLabel}
-                              disabled={rowDisabled}
-                              onDefaultAction={() => handleModelDefaultAction(model)}
-                              {...removeManualModelProps}
-                            />
-                          );
-                        })}
-                      </Tooltip.Zone>
-                    </RovingFocusGroup>
+                        />
+                      ))}
+                    </Tooltip.Zone>
                     <TooltipContent
                       appearance="detail"
                       side={isRtl ? "left" : "right"}
@@ -969,261 +562,18 @@ export function ModelsSettingsPanel({
                     >
                       {(activeRow) => {
                         const row = activeRow as SettingsModelProfile | null;
-                        if (!row || !modelHasSettingsHoverDetail(row, secondaryLanguageModel)) {
-                          return null;
-                        }
-                        return (
-                          <ModelCatalogDetailPanel
-                            model={row}
-                            providerLabel={card.displayLabel}
-                            additionalBadges={
-                              secondaryLanguageModel !== undefined &&
-                              modelRefsEqual(settingsModelRef(row), secondaryLanguageModel) ? (
-                                <Badge
-                                  variant="secondary"
-                                  className="text-[10px] text-secondary-foreground"
-                                >
-                                  {t("settings.secondary")}
-                                </Badge>
-                              ) : undefined
-                            }
-                          />
-                        );
+                        return row ? (
+                          <ModelCatalogDetailPanel model={row} providerLabel={card.displayLabel} />
+                        ) : null;
                       }}
                     </TooltipContent>
                   </Tooltip>
-                ) : (
-                  <RovingFocusGroup asChild orientation="vertical">
-                    <div className={DESKTOP_SETTINGS_INSET_DIVIDERS}>
-                      {card.models.map((model) => {
-                        const modelRef = settingsModelRef(model);
-                        const supportedDefaultRoles = getSupportedModelDefaultRoles(
-                          model,
-                          activeModel,
-                          imageGenerationModel,
-                          videoGenerationModel,
-                          secondaryLanguageModel,
-                        );
-                        const defaultActionLabel = modelDefaultActionLabel(supportedDefaultRoles);
-                        const displayTitle = modelDisplayTitleFromMap(
-                          model,
-                          displayTitleByModelName,
-                        );
-                        const removeManualModelProps = model.isManual
-                          ? {
-                              removeManualModelLabel: t("settings.removeManualModel"),
-                              onRemoveManualModel: () => {
-                                void onProviderManualModelsRemove({
-                                  instanceId: card.id,
-                                  modelName: model.name,
-                                }).catch(() => undefined);
-                              },
-                            }
-                          : {};
-                        return (
-                          <ModelSettingsRowButton
-                            key={modelRefKey(modelRef)}
-                            model={model}
-                            displayTitle={displayTitle}
-                            defaultActionLabel={defaultActionLabel}
-                            disabled={modelsBusy || modelsPreviewBusy}
-                            onDefaultAction={() => handleModelDefaultAction(model)}
-                            {...removeManualModelProps}
-                          />
-                        );
-                      })}
-                    </div>
-                  </RovingFocusGroup>
                 )}
               </div>
             ))}
           </>
         )}
       </div>
-
-      <Dialog
-        open={modelDefaultsDialogOpen}
-        onOpenChange={(open) => {
-          if (open) {
-            modelDefaultsDialogOpenRef.current = true;
-            setModelDefaultsDialogOpen(true);
-          } else if (!modelsBusy && !modelsPreviewBusy) {
-            dismissModelDefaultsDialog();
-          }
-        }}
-      >
-        <DialogContent className="sm:max-w-md" showCloseButton>
-          <DialogHeader>
-            <DialogTitle>{t("settings.setAsDefault")}</DialogTitle>
-            <DialogDescription>
-              {t("settings.setAsDefaultDescription", {
-                name: modelDefaultsDialogModel
-                  ? modelDisplayTitleFromMap(modelDefaultsDialogModel, displayTitleByModelName)
-                  : "",
-              })}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-3 py-1">
-            {canAssignActiveRole ? (
-              <div
-                className="group/field flex items-start gap-3 rounded-lg border border-dialog-panel-border px-3 py-3 transition-colors data-[disabled=true]:opacity-70"
-                data-disabled={
-                  modelsBusy || modelsPreviewBusy || isModelDefaultsDialogModelActive || undefined
-                }
-              >
-                <Checkbox
-                  id="model-default-active"
-                  checked={modelDefaultAssignments.activeModel}
-                  disabled={modelsBusy || modelsPreviewBusy || isModelDefaultsDialogModelActive}
-                  onCheckedChange={(checked) =>
-                    setModelDefaultAssignments((current) => ({
-                      ...current,
-                      activeModel: checked === true || isModelDefaultsDialogModelActive,
-                    }))
-                  }
-                />
-                <div className="grid gap-1.5">
-                  <Label htmlFor="model-default-active" className={DESKTOP_LIST_ITEM_PRIMARY_CLASS}>
-                    {t("settings.activeModelLabel")}
-                  </Label>
-                  <p className="text-xs leading-5 text-muted-foreground">
-                    {isModelDefaultsDialogModelActive
-                      ? t("settings.activeModelKeepHint")
-                      : t("settings.activeModelUsage")}
-                  </p>
-                </div>
-              </div>
-            ) : null}
-            {canAssignImageGenerationRole ? (
-              <div
-                className="group/field flex items-start gap-3 rounded-lg border border-dialog-panel-border px-3 py-3 transition-colors data-[disabled=true]:opacity-70"
-                data-disabled={modelsBusy || modelsPreviewBusy || undefined}
-              >
-                <Checkbox
-                  id="model-default-image-generation"
-                  checked={modelDefaultAssignments.imageGenerationModel}
-                  disabled={modelsBusy || modelsPreviewBusy}
-                  onCheckedChange={(checked) =>
-                    setModelDefaultAssignments((current) => ({
-                      ...current,
-                      imageGenerationModel: checked === true,
-                    }))
-                  }
-                />
-                <div className="grid gap-1.5">
-                  <Label
-                    htmlFor="model-default-image-generation"
-                    className={DESKTOP_LIST_ITEM_PRIMARY_CLASS}
-                  >
-                    {t("settings.imageGenModelLabel")}
-                  </Label>
-                  <p className="text-xs leading-5 text-muted-foreground">
-                    {t("settings.imageGenModelUsage")}
-                  </p>
-                </div>
-              </div>
-            ) : null}
-            {canAssignVideoGenerationRole ? (
-              <div
-                className="group/field flex items-start gap-3 rounded-lg border border-dialog-panel-border px-3 py-3 transition-colors data-[disabled=true]:opacity-70"
-                data-disabled={modelsBusy || modelsPreviewBusy || undefined}
-              >
-                <Checkbox
-                  id="model-default-video-generation"
-                  checked={modelDefaultAssignments.videoGenerationModel}
-                  disabled={modelsBusy || modelsPreviewBusy}
-                  onCheckedChange={(checked) =>
-                    setModelDefaultAssignments((current) => ({
-                      ...current,
-                      videoGenerationModel: checked === true,
-                    }))
-                  }
-                />
-                <div className="grid gap-1.5">
-                  <Label
-                    htmlFor="model-default-video-generation"
-                    className={DESKTOP_LIST_ITEM_PRIMARY_CLASS}
-                  >
-                    {t("settings.videoGenModelLabel")}
-                  </Label>
-                  <p className="text-xs leading-5 text-muted-foreground">
-                    {t("settings.videoGenModelUsage")}
-                  </p>
-                </div>
-              </div>
-            ) : null}
-            {canAssignSecondaryLanguageModelRole ? (
-              <div
-                className="group/field flex items-start gap-3 rounded-lg border border-dialog-panel-border px-3 py-3 transition-colors data-[disabled=true]:opacity-70"
-                data-disabled={modelsBusy || modelsPreviewBusy || undefined}
-              >
-                <Checkbox
-                  id="model-default-secondary-language-model"
-                  checked={modelDefaultAssignments.secondaryLanguageModel}
-                  disabled={modelsBusy || modelsPreviewBusy}
-                  onCheckedChange={(checked) =>
-                    setModelDefaultAssignments((current) => ({
-                      ...current,
-                      secondaryLanguageModel: checked === true,
-                    }))
-                  }
-                />
-                <div className="grid gap-1.5">
-                  <Label
-                    htmlFor="model-default-secondary-language-model"
-                    className={DESKTOP_LIST_ITEM_PRIMARY_CLASS}
-                  >
-                    {t("settings.secondaryLanguageModelLabel")}
-                  </Label>
-                  <p className="text-xs leading-5 text-muted-foreground">
-                    {t("settings.secondaryLanguageModelUsage")}
-                  </p>
-                </div>
-              </div>
-            ) : null}
-            {!canAssignActiveRole &&
-            !canAssignImageGenerationRole &&
-            !canAssignVideoGenerationRole &&
-            !canAssignSecondaryLanguageModelRole ? (
-              <div className="rounded-lg border border-dashed border-dialog-panel-border px-3 py-4 text-sm text-muted-foreground">
-                {t("settings.noDefaultRolesForModel")}
-              </div>
-            ) : null}
-          </div>
-          <DialogFooter>
-            <DialogFooterActions>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={dismissModelDefaultsDialog}
-                disabled={modelsBusy || modelsPreviewBusy}
-              >
-                {t("common.cancel")}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                disabled={modelsBusy || modelsPreviewBusy || !hasModelDefaultAssignmentChanges}
-                onClick={() => {
-                  void (async () => {
-                    try {
-                      await saveModelDefaultAssignments();
-                    } catch {
-                      /* runtimeError */
-                    }
-                  })();
-                }}
-              >
-                {modelsBusy ? (
-                  <LoaderCircle className="size-4 animate-spin" strokeWidth={1.75} />
-                ) : null}
-                {t("common.save")}
-              </Button>
-            </DialogFooterActions>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       <AlertDialog
         open={disconnectProviderTarget !== null}

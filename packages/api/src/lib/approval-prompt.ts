@@ -6,6 +6,7 @@ export type ApprovalPromptTranslate = (key: string, options?: Record<string, unk
 
 export type ApprovalPromptView = {
   title: string;
+  primaryText?: string;
   body: string;
   hookMessage?: string;
   requestedApprovalLevel?: ApprovalLevel;
@@ -19,6 +20,9 @@ export function buildApprovalPromptView(
   const request = prompt.request;
   return {
     title: request ? approvalViewTitle(request, toolName, t) : toolName,
+    ...(request?.kind === "mcp_access" && request.primaryText
+      ? { primaryText: request.primaryText }
+      : {}),
     body: request ? approvalViewBody(request, t) : "",
     ...(prompt.kind === "hook"
       ? { hookMessage: prompt.message?.trim() || t("approval.hookFallback", { tool: toolName }) }

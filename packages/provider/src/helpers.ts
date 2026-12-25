@@ -95,6 +95,11 @@ export async function requireCredential(
   return value;
 }
 
+/** API redirects can replay prompts and uploads or forward custom credential headers. */
+export function withoutRedirects(fetch: typeof globalThis.fetch): typeof globalThis.fetch {
+  return (input, init) => fetch(input, { ...init, redirect: "error" });
+}
+
 export interface FetchProviderJsonOptions {
   fetch: typeof globalThis.fetch;
   url: string;

@@ -23,13 +23,13 @@ import type {
 import { forkSession } from "../src/session-fork.js";
 import { executeStoredSessionCommand } from "../src/stored-session-service.js";
 
-import { jsonSchemaResponse, response } from "./model-responses.js";
+import { isTitleRequest, titleResponse, response } from "./model-responses.js";
 import { sessionFixture, sessionManager, turnManager } from "./session-fixture.js";
 
 async function fixture() {
   const { dataDir, workspaceRoot } = await sessionFixture();
   setLlmFetchTransportOverrideForTests(async (_url, init) =>
-    JSON.parse(String(init?.body)).stream ? response("Reply.") : jsonSchemaResponse({ title: "" }),
+    isTitleRequest(JSON.parse(String(init?.body))) ? titleResponse() : response("Reply."),
   );
   const { manager, turn } = turnManager(dataDir);
   const call = <T>(method: string, params: Record<string, unknown> = {}) =>

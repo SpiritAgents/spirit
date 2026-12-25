@@ -600,7 +600,7 @@ test("createServerRuntime applies per-session effort override to resolveKnobs an
     const extManifest = JSON.parse(readFileSync(extManifestPath, "utf8")) as {
       manifest: { contributes: { providers: Array<{ capabilities: string[] }> } };
     };
-    extManifest.manifest.contributes.providers[0]!.capabilities = ["chat", "jsonSchema"];
+    extManifest.manifest.contributes.providers[0]!.capabilities = ["chat"];
     writeFileSync(extManifestPath, JSON.stringify(extManifest));
     writeFileSync(
       join(extDir, "index.mjs"),
@@ -617,25 +617,19 @@ export function activate() {
                   ${JSON.stringify(captureFilePath)},
                   JSON.stringify({ purpose: request.purpose, knobs: request.knobs }) + "\\n",
                 );
-                yield { type: "text-delta", delta: "ok" };
+                const text = request.purpose === "worktree-naming"
+                  ? JSON.stringify({ worktreeName: "spirit-wt-effort", branchName: "spirit/wt-effort" })
+                  : "ok";
+                yield { type: "text-delta", delta: text };
                 yield {
                   type: "finish",
                   result: {
                     assistant: {
                       role: "assistant",
-                      content: [{ type: "text", text: "ok" }],
+                      content: [{ type: "text", text }],
                     },
+                    finishReason: "stop",
                     usage: { inputTokens: 1, outputTokens: 1 },
-                  },
-                };
-              },
-            },
-            jsonSchema: {
-              async generate() {
-                return {
-                  value: {
-                    worktreeName: "spirit-wt-effort",
-                    branchName: "spirit/wt-effort",
                   },
                 };
               },
@@ -801,6 +795,7 @@ export function activate() {
       { purpose: "utility", knobs: { thinking: false } },
       { purpose: "agent", knobs: { thinking: false } },
       { purpose: "agent", knobs: { effort: "high", thinking: true } },
+      { purpose: "worktree-naming", knobs: { effort: "low", thinking: false } },
       { purpose: "agent", knobs: { effort: "low", thinking: false } },
       { purpose: "agent", knobs: { effort: "high", thinking: true } },
     ]);

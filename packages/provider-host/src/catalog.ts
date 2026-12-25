@@ -10,6 +10,8 @@ import type {
 } from "@spiritagent/extensions";
 import { assertResolvedViewFilePathReal } from "@spiritagent/extensions/ui-protocol";
 import type {
+  ResolvedModelCapability,
+  ProviderModelCapabilityBinding,
   ProviderConfigSchema,
   ProviderCredentialSlotDeclaration,
   ProviderManifestCapability,
@@ -67,6 +69,7 @@ export interface ProviderContributionSummary {
   iconMonochrome: boolean;
   featured: boolean;
   capabilities: ProviderManifestCapability[];
+  modelCapabilities?: ResolvedModelCapability[];
   models: { catalog: boolean; manual: boolean };
   credentialSlots: ProviderCredentialSlotDeclaration[];
   configSchema?: ProviderConfigSchema;
@@ -161,11 +164,57 @@ async function tryInlineProviderIcon(
   return readTask;
 }
 
+/** A same-named contribution cannot take the place of the declared owner. Publish
+ * only the options this adapter actually forwards, and fail closed on an invalid binding. */
+export function resolveProviderModelCapability(
+  id: string,
+  binding: ProviderModelCapabilityBinding,
+  owner: HostInstalledExtension | undefined,
+): ResolvedModelCapability | undefined {
+  if (!owner?.enabled || owner.id !== binding.extensionId) return undefined;
+  const definition = owner.manifest.contributes?.modelCapabilities?.find((item) => item.id === id);
+  if (!definition) return undefined;
+  const { optionsSchema, referenceImages, ...base } = definition;
+  const properties = optionsSchema?.properties ?? {};
+  if (
+    binding.options.some((key) => !Object.hasOwn(properties, key)) ||
+    optionsSchema?.required?.some((key) => !binding.options.includes(key)) ||
+    (binding.maxReferenceImages && !referenceImages)
+  )
+    return undefined;
+  return {
+    ...base,
+    extensionId: owner.id,
+    ...(optionsSchema
+      ? {
+          optionsSchema: {
+            ...optionsSchema,
+            additionalProperties: false,
+            properties: Object.fromEntries(binding.options.map((key) => [key, properties[key]!])),
+          },
+        }
+      : {}),
+    ...(binding.maxReferenceImages && referenceImages
+      ? {
+          referenceImages: {
+            argument: referenceImages.argument,
+            maxItems: Math.min(referenceImages.maxItems, binding.maxReferenceImages),
+          },
+        }
+      : {}),
+  };
+}
+
 export async function buildProviderContributionSummary(
   extension: HostInstalledExtension,
   contribution: HostExtensionProviderContribution,
   defaultDisplayName: string,
+  installed: ReadonlyMap<string, HostInstalledExtension>,
 ): Promise<ProviderContributionSummary> {
+  const modelCapabilities = Object.entries(contribution.modelCapabilities ?? {}).flatMap(
+    ([id, binding]) =>
+      resolveProviderModelCapability(id, binding, installed.get(binding.extensionId)) ?? [],
+  );
   const iconDataUrl = await tryInlineProviderIcon(
     extension.directoryPath,
     contribution.icon.path,
@@ -180,6 +229,7 @@ export async function buildProviderContributionSummary(
     iconMonochrome: Boolean(contribution.icon.monochrome),
     featured: Boolean(contribution.featured),
     capabilities: [...contribution.capabilities],
+    ...(modelCapabilities.length ? { modelCapabilities } : {}),
     models: {
       catalog: contribution.models.catalog,
       manual: contribution.models.manual,
@@ -226,6 +276,7 @@ export async function listProviderContributions(
     }
   }
 
+  const installed = new Map(localizedList.map((ext) => [ext.id, ext]));
   const tasks: Promise<ProviderContributionSummary>[] = [];
   for (const ext of localizedList) {
     if (!options.includeDisabled && !ext.enabled) {
@@ -234,7 +285,9 @@ export async function listProviderContributions(
     for (const contribution of ext.manifest.contributes?.providers ?? []) {
       const defaultDisplayName =
         defaultDisplayNames.get(`${ext.id}\0${contribution.id}`) ?? contribution.displayName;
-      tasks.push(buildProviderContributionSummary(ext, contribution, defaultDisplayName));
+      tasks.push(
+        buildProviderContributionSummary(ext, contribution, defaultDisplayName, installed),
+      );
     }
   }
 

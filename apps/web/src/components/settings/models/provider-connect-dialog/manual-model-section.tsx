@@ -5,8 +5,7 @@ import { useTranslation } from "react-i18next";
 import { ModelCapabilitiesCombobox } from "@/components/settings/models/model-capabilities-combobox";
 import {
   defaultCustomModelCapabilities,
-  normalizeModelCapabilitySelection,
-  type ManualModelCapability,
+  type ManualModelProvider,
 } from "@/components/settings/models/model-defaults";
 import { Button } from "@spiritagent/ui/button";
 import { DesktopFormInput } from "@spiritagent/ui/desktop-form-field";
@@ -21,6 +20,7 @@ import { parseOptionalPositiveInt } from "./form-utils";
 import type { ConnectDialogError } from "./types";
 
 type ManualModelSectionProps = {
+  provider: ManualModelProvider;
   connectedInstanceId: string | null;
   isBusy: boolean;
   errorMessage: string;
@@ -35,6 +35,7 @@ type ManualModelSectionProps = {
 };
 
 export function ManualModelSection({
+  provider,
   connectedInstanceId,
   isBusy,
   errorMessage,
@@ -47,8 +48,8 @@ export function ManualModelSection({
 }: ManualModelSectionProps) {
   const { t } = useTranslation();
   const [manualModelName, setManualModelName] = useState("");
-  const [manualCapabilities, setManualCapabilities] = useState<ManualModelCapability[]>(
-    defaultCustomModelCapabilities,
+  const [manualCapabilities, setManualCapabilities] = useState(() =>
+    defaultCustomModelCapabilities(provider),
   );
   const [manualContextLength, setManualContextLength] = useState("");
 
@@ -67,8 +68,6 @@ export function ManualModelSection({
       return;
     }
 
-    const capabilities = normalizeModelCapabilitySelection(manualCapabilities);
-
     setSubmitting(true);
     setErrorState(null);
     try {
@@ -78,7 +77,7 @@ export function ManualModelSection({
           {
             name,
             profile: {
-              capabilities: capabilities.length > 0 ? capabilities : ["languageModel"],
+              capabilities: manualCapabilities,
               ...(contextLength !== undefined ? { contextLength } : {}),
             },
           },
@@ -113,6 +112,7 @@ export function ManualModelSection({
             <Label htmlFor="connect-manual-capabilities">{t("settings.modelCapabilities")}</Label>
             <ModelCapabilitiesCombobox
               id="connect-manual-capabilities"
+              provider={provider}
               value={manualCapabilities}
               disabled={isBusy}
               onChange={setManualCapabilities}
@@ -148,7 +148,7 @@ export function ManualModelSection({
           <Button
             type="button"
             size="sm"
-            disabled={isBusy}
+            disabled={isBusy || manualCapabilities.length === 0}
             onClick={() => {
               void handleSaveManualModel();
             }}

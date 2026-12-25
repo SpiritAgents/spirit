@@ -124,17 +124,17 @@ describe("meta provider extension", () => {
     assert.match(uploadedBody, /name="purpose"\r\n\r\nuser_data/);
 
     const instance = await activate().providers[META_PROVIDER_ID].createInstance(ctx);
-    const out = await instance.imageGeneration!.generate({
+    const out = await instance.modelCapabilities!.imageGeneration!.invoke({
       model: "muse-image-1.0",
       prompt: "Add warm sunlight",
-      size: "1024x1024",
-      referenceImages: [{ id: "ref-img", mimeType: "image/png" }],
+      options: { size: "1024x1024" },
+      references: [{ id: "ref-img", mimeType: "image/png" }],
       signal: new AbortController().signal,
     });
     assert.equal(seenEditPath, "/v1/images/edits");
     assert.equal("moderation" in (seenEditBody ?? {}), false);
     assert.equal(Array.isArray(seenEditBody?.images), true);
-    assert.equal(out.images.length, 1);
+    assert.equal(out.length, 1);
     assert.equal(savedAssets.length, 1);
     assert.equal(savedAssets[0]?.mimeType, "image/png");
 
@@ -197,10 +197,12 @@ describe("meta provider extension", () => {
 
     await assert.rejects(
       () =>
-        instance.imageGeneration!.generate({
+        instance.modelCapabilities!.imageGeneration!.invoke({
           model: "muse-image-1.0",
           prompt: "Test",
           signal: new AbortController().signal,
+          options: {},
+          references: [],
         }),
       (err: unknown) => err instanceof ProviderContractError && err.kind === "server",
     );
@@ -208,10 +210,12 @@ describe("meta provider extension", () => {
     responsePayload = { data: [null] };
     await assert.rejects(
       () =>
-        instance.imageGeneration!.generate({
+        instance.modelCapabilities!.imageGeneration!.invoke({
           model: "muse-image-1.0",
           prompt: "Test",
           signal: new AbortController().signal,
+          options: {},
+          references: [],
         }),
       (err: unknown) => err instanceof ProviderContractError && err.kind === "server",
     );

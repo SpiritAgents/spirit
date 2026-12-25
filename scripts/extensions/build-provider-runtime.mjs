@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { builtinModules } from "node:module";
+import { builtinModules, createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
@@ -97,6 +97,32 @@ export async function buildBuiltInProviderRuntime({ outDir }) {
           entryFileNames: "[name].mjs",
           chunkFileNames: "chunks/[name]-[hash].mjs",
         },
+      },
+    },
+  });
+
+  // The SDK pins DNS results using a lazily required transport. Resolve the
+  // SDK's own version and ship it alongside the ESM chunks. Release packaging
+  // prunes node_modules, so the installer restores that name during staging.
+  const providerUtils = createRequire(import.meta.url).resolve("@ai-sdk/provider-utils", {
+    paths: importerAnchors.map((anchor) => path.dirname(anchor)),
+  });
+  await build({
+    configFile: false,
+    root: repoRoot,
+    logLevel: "warn",
+    build: {
+      target: "node24",
+      outDir: path.join(outDir, "node-dependencies"),
+      minify: true,
+      lib: {
+        entry: { undici: createRequire(providerUtils).resolve("undici") },
+        formats: ["cjs"],
+        fileName: (_format, name) => `${name}/index.js`,
+      },
+      rolldownOptions: {
+        platform: "node",
+        external: [/^node:/, ...builtinModules],
       },
     },
   });

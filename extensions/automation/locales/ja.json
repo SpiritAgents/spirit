@@ -104,6 +104,6 @@
     }
   },
   "error": {
-    "secondaryLanguageModelNotConfigured": "セカンダリ言語モデルが利用できません。"
+    "sessionModelUnavailable": "この会話の言語モデルを利用できません。"
   }
 }

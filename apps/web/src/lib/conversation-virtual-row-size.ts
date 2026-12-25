@@ -1,4 +1,5 @@
 import type { ConversationRenderItem } from "@/lib/conversation-process-groups";
+import { generatedMediaLayout } from "@/lib/generated-media-layout";
 import {
   conversationRenderItemGapBeforePx,
   shouldTightenAfterPreviousRenderItem,
@@ -18,9 +19,9 @@ const PROCESS_GROUP_BODY_ESTIMATE_PX = 20;
 const USER_MESSAGE_BODY_ESTIMATE_PX = 56;
 const TOOL_MESSAGE_BODY_ESTIMATE_PX = 40;
 const MCP_APP_CARD_BODY_ESTIMATE_PX = 340;
-// Media cards at their 28rem max width: square image and 16:9 video, plus the card's py-1.
-const IMAGE_GENERATION_CARD_ESTIMATE_PX = 456;
-const VIDEO_GENERATION_CARD_ESTIMATE_PX = 260;
+// Media cards have a 28rem max width, 0.5rem grid gap and 0.25rem vertical padding per side.
+const MEDIA_CARD_WIDTH_PX = 448;
+const MEDIA_CARD_GAP_PX = 8;
 const ASSISTANT_BODY_ESTIMATE_PX = 241;
 const ASSISTANT_META_BODY_ESTIMATE_PX = 80;
 const FALLBACK_BODY_ESTIMATE_PX = 120;
@@ -57,13 +58,13 @@ function bodyEstimateForMessage(message: ConversationMessageSnapshot): number {
     return USER_MESSAGE_BODY_ESTIMATE_PX;
   }
   if (message.tool) {
-    if (message.tool.phase !== "failed") {
-      if (message.tool.toolName === "generate_image") {
-        return IMAGE_GENERATION_CARD_ESTIMATE_PX;
-      }
-      if (message.tool.toolName === "generate_video") {
-        return VIDEO_GENERATION_CARD_ESTIMATE_PX;
-      }
+    if (message.tool.artifact) {
+      const { assets, aspectRatio } = generatedMediaLayout(message.tool);
+      if (!assets.length) return TOOL_MESSAGE_BODY_ESTIMATE_PX;
+      const width =
+        assets.length === 1 ? MEDIA_CARD_WIDTH_PX : (MEDIA_CARD_WIDTH_PX - MEDIA_CARD_GAP_PX) / 2;
+      const rows = Math.ceil(assets.length / 2);
+      return Math.round(rows * (width / aspectRatio + MEDIA_CARD_GAP_PX));
     }
     return message.tool.mcpApp
       ? TOOL_MESSAGE_BODY_ESTIMATE_PX + MCP_APP_CARD_BODY_ESTIMATE_PX

@@ -160,9 +160,6 @@ export async function discoverConnectedServerTooling(
       ...(annotations ? { annotations } : {}),
       ...(ui ? { ui } : {}),
       ...(isJsonObject(codeMode) && codeMode.eager === true ? { eager: true } : {}),
-      ...(isJsonObject(codeMode) && typeof codeMode.languageModelArgument === "string"
-        ? { languageModelArgument: codeMode.languageModelArgument }
-        : {}),
       ...(access ? { access } : {}),
       ...(card ? { card } : {}),
       ...(providerScope ? { providerScope } : {}),

@@ -24,7 +24,7 @@ spirit
 spirit -p "your prompt here"
 ```
 
-يُطبَع النص النهائي للمساعد فقط إلى المخرج القياسي (`stdout`). ضع الخيارات `-m` و`-a` و`-l` **قبل** `-p`. تفشل العملية إذا احتاج أي استدعاء إلى موافقة أو إلى [ask_questions](./agent/ask-questions.mdx). وتنتهي مهلة التشغيل غير التفاعلي بعد 30 دقيقة.
+يكتب الأمر نص الرد النهائي إلى المخرج القياسي (`stdout`). عند التوليد المباشر للصور أو الفيديو، يطبع مسار كل ملف على الجهاز المضيف في سطر منفصل. ضع الخيارات `-m` و`-a` و`-l` **قبل** `-p`. تفشل العملية إذا احتاج أي استدعاء إلى موافقة أو إلى [ask_questions](./agent/ask-questions.mdx). وتنتهي مهلة التشغيل غير التفاعلي بعد 30 دقيقة.
 
 ## متغيّرات البيئة
 
@@ -51,7 +51,7 @@ spirit skill
 spirit session list [--json]
 spirit session export <id> --json
 spirit model list|add|remove|use|current
-spirit config show|set-base|set-image-model|clear-image-model|set-video-model|clear-video-model
+spirit config show|set-base
 spirit mcp list|show|init|enable|disable|inspect|tools|call-tool|resources|prompts|read-resource|get-prompt
 spirit hook list|validate
 spirit permission check --shell <command>|--read-file <path>

@@ -28,20 +28,6 @@ export function needsHostActiveModelSync(
   return !modelRefsEqual(effective, state.config.activeModel);
 }
 
-export function resolvePaneModelProjection(input: {
-  bundle: SessionBundle;
-  state: HostActiveModelState;
-  isForegroundActive: boolean;
-}): { activeModel: ModelRef } | undefined {
-  if (input.isForegroundActive) {
-    return undefined;
-  }
-
-  return {
-    activeModel: resolveEffectivePaneActiveModel(input.bundle, input.state),
-  };
-}
-
 /** Capture the current global model on a pane bundle before another pane mutates host config. */
 export function freezePaneActiveModelIfNeeded(
   bundle: SessionBundle,

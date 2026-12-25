@@ -1,0 +1,12 @@
+{
+  "metadata": {
+    "displayName": "Geração de vídeo",
+    "description": "Gere vídeos em conversas.",
+    "keyword": "Vídeo"
+  },
+  "card": {
+    "default": "Gerar vídeo",
+    "running": "Gerando vídeo",
+    "succeeded": "Vídeo gerado"
+  }
+}

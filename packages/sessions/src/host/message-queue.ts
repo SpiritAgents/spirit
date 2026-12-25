@@ -89,6 +89,7 @@ function pendingWorkspaceFilesToAttachmentSnapshots(
 }
 
 export interface EnqueueUserTurnInput {
+  bundle: SessionBundle;
   text: string;
   explicitWorkspaceFiles?: PendingWorkspaceFile[];
   turnSkills?: ToolAgentActiveSkill[];
@@ -100,7 +101,7 @@ export async function enqueueUserTurnCommand(
   ctx: SessionTurnOrchestratorContext,
   input: EnqueueUserTurnInput,
 ): Promise<DesktopSnapshot> {
-  const bundle = ctx.activeBundle();
+  const { bundle } = input;
   const explicitWorkspaceFiles = input.explicitWorkspaceFiles ?? [];
   const turnSkills = input.turnSkills ?? [];
   const trimmed = input.text.trim();
@@ -123,7 +124,7 @@ export async function enqueueUserTurnCommand(
 
   const queuedItem: QueuedUserTurn = {
     queueId: randomUUID(),
-    messageId: ctx.allocateMessageId(),
+    messageId: ctx.allocateMessageId(bundle),
     text: trimmed || input.text,
     displayText,
     ...(explicitWorkspaceFiles.length > 0
@@ -135,7 +136,7 @@ export async function enqueueUserTurnCommand(
   };
 
   bundle.queuedUserTurns.push(queuedItem);
-  await ctx.persistCurrentSessionIfNeeded();
+  await ctx.persistCurrentSessionIfNeeded(bundle);
   return ctx.buildSnapshot();
 }
 

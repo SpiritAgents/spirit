@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { expect, test } from "vitest";
 
 import {
@@ -10,7 +11,7 @@ import { automationFilePath, createHostAutomationStore } from "@spiritagent/auto
 import { openSessionStore } from "@spiritagent/sessions/store/session-store";
 
 import { HostService } from "../src/host-service.js";
-import { jsonSchemaResponse, response } from "./model-responses.js";
+import { isTitleRequest, titleResponse, response } from "./model-responses.js";
 import { executeResponse } from "./runtime-fixture.js";
 import { sessionFixture, sessionManager, turnManager } from "./session-fixture.js";
 
@@ -44,16 +45,18 @@ test("a headless Code Mode turn can create an automation with per-call approval 
   const requests: string[] = [];
   setLlmFetchTransportOverrideForTests(async (_url, init) => {
     const body = String(init?.body);
-    if (!JSON.parse(body).stream) return jsonSchemaResponse({ title: "Daily review" });
+    if (isTitleRequest(JSON.parse(body))) return titleResponse("Daily review");
     requests.push(body);
     return replies.shift() ?? response("Done.");
   });
 
   await manager.startExtensions();
+  const callerModel = { providerId: "fixture", name: "next-model" };
   const { sessionId } = await manager.createSession({
     workspaceRoot,
     hostKind: "cli",
     title: "Manage tasks",
+    modelRef: callerModel,
   });
   manager.attachSession("client", { sessionId });
   const tools = (name: string) => manager.mcpCall(sessionId, "listMcpTools", { name });
@@ -78,7 +81,7 @@ test("a headless Code Mode turn can create an automation with per-call approval 
     overview,
     trigger,
     workspaceRoot,
-    modelRef,
+    modelRef: callerModel,
     approvalLevel: "bypass-approval",
     enabled: true,
   });
@@ -91,6 +94,70 @@ test("a headless Code Mode turn can create an automation with per-call approval 
   await setEnabled(true);
   expect(await tools("automation")).toMatchObject([{ name: "create_automation" }]);
   expect(await host.handle("host.listAutomations", {})).toMatchObject({ items: [{ id: item.id }] });
+});
+
+test("a scheduled task preserves an explicit default effort over the global high preference", async () => {
+  const { dataDir, workspaceRoot } = await sessionFixture(undefined, { fullCatalog: true });
+  const file = path.join(dataDir, "config.json");
+  const config = JSON.parse(await readFile(file, "utf8"));
+  const provider = config.providers[0];
+  provider.manualModels[0].profile = {
+    capabilities: ["languageModel"],
+    effort: { values: ["low", "high"] },
+  };
+  provider.modelPreferences = { [modelRef.name]: { effort: "high" } };
+  await writeFile(file, JSON.stringify(config));
+  let finish!: (sessionId: string, reason: string) => void;
+  const finished = new Promise<{ sessionId: string; reason: string }>((resolve) => {
+    finish = (sessionId, reason) => resolve({ sessionId, reason });
+  });
+  const manager = sessionManager(dataDir, {
+    broadcastTurnFinished: finish,
+    broadcastRuntimeEvent(sessionId, event) {
+      if (event.kind === "approval-requested") {
+        queueMicrotask(
+          () =>
+            void manager.replyPendingApproval(
+              sessionId,
+              { kind: "allow" },
+              event.approval.requestId,
+            ),
+        );
+      }
+    },
+  });
+  const store = createHostAutomationStore(dataDir);
+  const create = executeResponse(
+    "create",
+    `return await tools.automation.create_automation(${JSON.stringify({ overview, trigger, approval_level: "default" })});`,
+  );
+  setLlmFetchTransportOverrideForTests(async (_url, init) => {
+    const request = JSON.parse(String(init?.body));
+    if (isTitleRequest(request)) return titleResponse();
+    return request.messages.some((m: { role: string }) => m.role === "tool")
+      ? response("Scheduled.")
+      : create;
+  });
+  await manager.startExtensions();
+  const parent = await manager.createSession({ workspaceRoot, hostKind: "cli" });
+  const host = manager.extensionHostBridge.createHostProxy("fixture");
+  expect(await host.models!.getSessionModel(parent.sessionId)).toEqual({
+    modelRef,
+    effort: "high",
+  });
+  const child = await manager.createThread(parent.sessionId, "schedule", {
+    kind: "user",
+    message: "Schedule a review.",
+    title: "Scheduling",
+    effort: "default",
+  });
+  expect(await finished).toEqual({ sessionId: child.sessionId, reason: "completed" });
+  const tasks = await store.listSummaries();
+  expect(tasks).toHaveLength(1);
+  expect((await store.get(tasks[0]!.id))?.definition).toMatchObject({
+    modelRef,
+    effort: "default",
+  });
 });
 
 test("startup catches up one missed schedule with no client and journals a readable conversation", async () => {

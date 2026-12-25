@@ -17,15 +17,18 @@ description: エージェントが呼び出せるツール。
 | `web_fetch`       | `http` または `https` の URL を取得して読み取り可能な Markdown またはサポート対象の画像を返します。ホストツールであり、プロバイダーの検索ではありません                  |
 | `delay`           | バックグラウンドタスクが有効な場合に公開。指定時間（`seconds`）待機するか、バックグラウンドタスク（`task_id`）の完了まで待機します                                       |
 | `stop_task`       | バックグラウンドタスクが有効な場合に公開。実行中のバックグラウンドタスク（`task_id`）を停止します                                                                        |
-| `generate_image`  | **設定 → モデル**で画像モデルを割り当てた後に公開されます。1〜10 枚の画像を生成するか、参照画像を編集します。 |
-| `generate_video`  | **設定 → モデル**で動画モデルを割り当てた後に公開されます。短い動画を生成します。 |
+| `tools.image.generate` | 1〜10 枚の画像を生成するか、参照画像を編集します。 |
+| `tools.video.generate` | 短い動画を生成します。 |
 | `get_diagnostics` | LSP が有効で言語サーバーが準備完了のときに公開されます。`paths` を渡すとエラーと警告を返します。 |
 | `ask_questions`   | 構造化された質問。回答があるまでターンは待機します。[質問する](./ask-questions.mdx) を参照してください                                                                   |
-| `spirit.create_thread`, `spirit.send_message` | スレッドを作成してメッセージを交換します。 [サブエージェント](./subagents.mdx) |
+| `tools.spirit.models` | モデル ID、機能、制限、設定、料金を検索します。 |
+| `tools.spirit.create_thread`, `tools.spirit.send_message` | スレッドを作成してメッセージを交換します。 [サブエージェント](./subagents.mdx) |
 | `todo_list`       | 現在のスレッドの TODO を一覧表示します                                                                                                                                   |
 | `todo_write`      | 現在のセッションの TODO リスト全体を置き換えます                                                                                                                         |
 | `dream_list`      | [Dreams](../customize/dreams.mdx) がデスクトップで利用可能な場合、現在のワークスペースと Git ブランチの有効期限が切れていないサマリーを一覧表示します                    |
 | `dream_read`      | ID で完全なドリームを 1 つ読み取ります。書き込みツール（`dream_record`、`dream_update`、`dream_delete`）は会話ではなくバックグラウンドコレクターに属します               |
+
+画像や動画を生成するには、`tools.spirit.models` で `imageGeneration` または `videoGeneration` に絞り込み、取得した `id` をそのまま `model` に指定します。 モデルのオプションは `operations[].optionsSchema` で確認します。参照画像に対応する場合、その上限は `operations[].referenceImages` に表示されます。
 
 編集と削除は、デフォルトレベルで[承認](./approvals.mdx)を待ちます。`shell` も待機します。
 

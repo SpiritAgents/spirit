@@ -50,4 +50,4 @@ El recolector en segundo plano inspecciona las sesiones y mantiene los dreams co
 | `dream_update` | Actualiza un dream existente por `id` (extendiendo su caducidad de 5 días); se prefiere frente a crear duplicados        |
 | `dream_delete` | Elimina lógicamente un dream existente por `id` con un `reason` obligatorio cuando es obsoleto, engañoso o reemplazado   |
 
-Activa o desactiva la recopilación en Desktop bajo **Configuración → Dreams**. La recopilación en segundo plano utiliza el modelo de lenguaje secundario. CLI y ACP aún no conectan Dreams.
+Activa o desactiva la recopilación en Desktop bajo **Configuración → Dreams**. La recopilación en segundo plano usa el modelo de lenguaje de cada hilo y omite los hilos cuyo modelo no está disponible. CLI y ACP aún no conectan Dreams.

@@ -24,7 +24,7 @@ As sessões são salvas automaticamente à medida que a conversa avança, portan
 spirit -p "your prompt here"
 ```
 
-Somente o texto final do assistente vai para a saída padrão. Coloque `-m`, `-a` e `-l` **antes** de `-p`. O processo falha se uma chamada precisar de aprovação ou [ask_questions](./agent/ask-questions.mdx). O modo sem cabeça expira após 30 minutos.
+A CLI envia a resposta final do assistente para a saída padrão. Ao gerar imagens ou vídeos diretamente, cada linha mostra o caminho de um arquivo no host. Coloque `-m`, `-a` e `-l` **antes** de `-p`. O processo falha se uma chamada precisar de aprovação ou [ask_questions](./agent/ask-questions.mdx). O modo sem cabeça expira após 30 minutos.
 
 ## Ambiente
 
@@ -51,7 +51,7 @@ spirit skill
 spirit session list [--json]
 spirit session export <id> --json
 spirit model list|add|remove|use|current
-spirit config show|set-base|set-image-model|clear-image-model|set-video-model|clear-video-model
+spirit config show|set-base
 spirit mcp list|show|init|enable|disable|inspect|tools|call-tool|resources|prompts|read-resource|get-prompt
 spirit hook list|validate
 spirit permission check --shell <command>|--read-file <path>

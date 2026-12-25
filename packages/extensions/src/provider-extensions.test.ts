@@ -14,6 +14,7 @@ import {
   createHostExtensionManager,
   installPreparedExtensionDirectory,
 } from "./extensions.js";
+import { marketplaceSourceIdForLocator } from "./marketplace/registry-store.js";
 
 test("listing extensions honors locale overrides and leaves the registry untouched", async () => {
   const { spiritDataDir, preparedRoot } = await createExtensionWorkspace();
@@ -384,6 +385,50 @@ test("requiresProviderInstance gates both hosted MCP targets and instruction con
     providerInstances: accessor,
   })) as unknown as { providerInstances: unknown };
   assert.equal(created.providerInstances, accessor);
+});
+
+test("provider bindings preserve the case-sensitive marketplace identity of their owner", async () => {
+  const { spiritDataDir, preparedRoot } = await createExtensionWorkspace();
+  const sourceId = marketplaceSourceIdForLocator(preparedRoot);
+  const manager = createHostExtensionManager({ spiritDataDir });
+  const owner = await manager.installPreparedDirectory({
+    preparedDirectoryPath: await writePreparedExtension(path.join(preparedRoot, "owner"), {
+      name: "studio-render",
+      sourceId,
+    }),
+  });
+  const installProvider = async (extensionId: string) => {
+    const preparedDirectoryPath = await writePreparedExtension(
+      path.join(preparedRoot, "provider"),
+      {
+        name: "studio-provider",
+        sourceId,
+        manifest: {
+          requestedCapabilities: ["provider"],
+          contributes: {
+            providers: [
+              {
+                id: "studio",
+                displayName: "Studio",
+                icon: { type: "file", path: "icon.svg" },
+                capabilities: [],
+                modelCapabilities: { render: { extensionId, options: [] } },
+                models: { catalog: false, manual: true },
+                connectForm: { fields: [] },
+              },
+            ],
+          },
+        },
+        files: { "icon.svg": "<svg/>" },
+      },
+    );
+    return manager.installPreparedDirectory({ preparedDirectoryPath });
+  };
+  await assert.rejects(installProvider(`${sourceId}/studio.render`), /Invalid owner/);
+  await assert.rejects(installProvider("../studio-render"), /Invalid owner/);
+  const installed = await installProvider(owner.id);
+  const provider = (await manager.get(installed.id))?.manifest.contributes?.providers?.[0];
+  assert.equal(provider?.modelCapabilities?.render?.extensionId, `${sourceId}/studio-render`);
 });
 
 test("contributes.providers rejects malformed configSchema properties and required arrays", async () => {

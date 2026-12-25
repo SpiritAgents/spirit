@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@ai-sdk/openai": "4.0.91",
+    "@spiritagent/image-generate": "workspace:*",
     "@spiritagent/provider": "workspace:*",
     "ai": "7.0.137"
   },

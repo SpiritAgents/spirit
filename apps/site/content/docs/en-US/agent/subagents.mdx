@@ -16,3 +16,7 @@ await tools.spirit.send_message({ thread_id, message: "Also check the setup hook
 Send questions and results to the `dispatched_from_thread_id` with `send_message`. Final answers stay in their own thread. Messages within a tree go directly to the recipient. Other trees use the current approval policy. A busy recipient reads messages after the current model output and all its tool results.
 
 Optional `model` overrides the inherited model using `providerId::modelId`. Use `worktree: true` for isolated Git changes. Review and merge those changes separately.
+
+Query `tools.spirit.models` with optional `query`, `capability`, `limit` and `offset`. Use the returned `id` as `model` and pass supported options such as `effort`, `thinking`, `mode` and `service_tier` to either thread tool. For media-only models, use `generation_options` from `operations[].optionsSchema`. Generated files stay in the thread.
+
+New threads inherit the caller’s model and options. An explicit selection in `send_message` changes the recipient’s defaults at the start of a new turn. Switching providers always requires approval before sharing history, even within the same tree or in bypass mode.

@@ -1,3 +1,4 @@
+import { isModelCapability } from "@spiritagent/provider";
 import type {
   ApprovalLevel,
   AskQuestionsAnswer,
@@ -397,17 +398,6 @@ export function decodeModelRef(
   return { providerId, name };
 }
 
-export function decodeOptionalModelRef(
-  obj: Record<string, unknown>,
-  key: string,
-  options?: { allowEmpty?: boolean; fieldPath?: string },
-): ModelRef | undefined {
-  if (obj[key] === undefined) {
-    return undefined;
-  }
-  return decodeModelRef(obj[key], options?.fieldPath ?? key, options);
-}
-
 export function decodeClientHost(value: unknown, fieldPath = "clientHost"): DesktopClientHost {
   const obj = requireObject(value, fieldPath);
   const kind = requireEnum(obj, "kind", ["web"] as const, `${fieldPath}.kind`);
@@ -796,15 +786,6 @@ export function decodeProviderCredentialChannels(
   return out;
 }
 
-const MODEL_CAPABILITIES = [
-  "languageModel",
-  "image",
-  "audio",
-  "video",
-  "imageGeneration",
-  "videoGeneration",
-] as const satisfies readonly NonNullable<ModelProfileOverride["capabilities"]>[number][];
-
 const MODEL_PROFILE_OVERRIDE_ALLOWED_KEYS: ReadonlySet<string> = new Set([
   "displayName",
   "description",
@@ -951,12 +932,12 @@ function decodeModelProfileOverride(value: unknown, fieldPath: string): ModelPro
       throw new BadRequestError(`Expected "${fieldPath}.capabilities" to be an array.`);
     }
     capabilities = obj.capabilities.map((cap, index) => {
-      if (typeof cap !== "string" || !(MODEL_CAPABILITIES as readonly string[]).includes(cap)) {
+      if (!isModelCapability(cap)) {
         throw new BadRequestError(
-          `Expected "${fieldPath}.capabilities[${index}]" to be one of ${MODEL_CAPABILITIES.join(", ")}.`,
+          `Expected "${fieldPath}.capabilities[${index}]" to be a model capability ID.`,
         );
       }
-      return cap as (typeof MODEL_CAPABILITIES)[number];
+      return cap;
     });
   }
   const contextLength = optionalFiniteNumber(obj, "contextLength", `${fieldPath}.contextLength`);
@@ -1241,20 +1222,9 @@ function decodeWebHostConfigUpdate(value: unknown, fieldPath: string): DesktopWe
 function decodeDreamConfigUpdate(value: unknown, fieldPath: string): DesktopDreamConfigUpdate {
   const obj = requireObject(value, fieldPath);
   const enabled = optionalBoolean(obj, "enabled", `${fieldPath}.enabled`);
-  const collectorModel = decodeOptionalModelRef(obj, "collectorModel", {
-    allowEmpty: true,
-    fieldPath: `${fieldPath}.collectorModel`,
-  });
-  const clearCollectorModel = optionalBoolean(
-    obj,
-    "clearCollectorModel",
-    `${fieldPath}.clearCollectorModel`,
-  );
   const debugMode = optionalBoolean(obj, "debugMode", `${fieldPath}.debugMode`);
   return {
     ...(enabled !== undefined ? { enabled } : {}),
-    ...(collectorModel !== undefined ? { collectorModel } : {}),
-    ...(clearCollectorModel !== undefined ? { clearCollectorModel } : {}),
     ...(debugMode !== undefined ? { debugMode } : {}),
   };
 }
@@ -1304,16 +1274,10 @@ function decodeAgentsConfigUpdate(value: unknown, fieldPath: string): DesktopAge
 /** Only Provider Host RPCs can change provider endpoints and credentials. */
 export function decodeUpdateConfigRequest(body: unknown): UpdateConfigRequest {
   const obj = requireObject(body);
-  const activeModel = decodeModelRef(obj.activeModel, "activeModel", { allowEmpty: true });
-  const imageGenerationModel = decodeOptionalModelRef(obj, "imageGenerationModel", {
-    allowEmpty: true,
-  });
-  const videoGenerationModel = decodeOptionalModelRef(obj, "videoGenerationModel", {
-    allowEmpty: true,
-  });
-  const secondaryLanguageModel = decodeOptionalModelRef(obj, "secondaryLanguageModel", {
-    allowEmpty: true,
-  });
+  const activeModel =
+    obj.activeModel !== undefined
+      ? decodeModelRef(obj.activeModel, "activeModel", { allowEmpty: true })
+      : undefined;
   const reasoningEffort = optionalEnum(obj, "reasoningEffort", EFFORT_TOKENS);
   const effort = optionalEnum(obj, "effort", EFFORT_TOKENS);
   const reasoningMode = optionalString(obj, "reasoningMode");
@@ -1333,10 +1297,7 @@ export function decodeUpdateConfigRequest(body: unknown): UpdateConfigRequest {
     obj.agents !== undefined ? decodeAgentsConfigUpdate(obj.agents, "agents") : undefined;
 
   return {
-    activeModel,
-    ...(imageGenerationModel !== undefined ? { imageGenerationModel } : {}),
-    ...(videoGenerationModel !== undefined ? { videoGenerationModel } : {}),
-    ...(secondaryLanguageModel !== undefined ? { secondaryLanguageModel } : {}),
+    ...(activeModel !== undefined ? { activeModel } : {}),
     ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
     ...(effort !== undefined ? { effort } : {}),
     ...(reasoningMode !== undefined ? { reasoningMode } : {}),

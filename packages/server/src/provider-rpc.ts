@@ -1,21 +1,15 @@
-import { buildSpiritCoreHostPrompt } from "@spiritagent/agent-core";
 import type {
   ProviderAuthorizationStepDto,
   ProviderChangedNotification,
   ProviderInstanceSummaryDto,
 } from "@spiritagent/api/types";
-import { isEmptyModelRef, SPIRIT_CONFIG_SCHEMA_VERSION, type ModelRef } from "@spiritagent/config";
+import { SPIRIT_CONFIG_SCHEMA_VERSION } from "@spiritagent/config";
 import type {
   ExtensionSpiritConfigFile,
   ProviderInstanceConfigEntry,
   ProviderModelPreferencesPatch,
 } from "@spiritagent/config/provider-config";
-import {
-  isJsonObject,
-  type AuthorizationStep,
-  type JsonObject,
-  type ProviderAssetRef,
-} from "@spiritagent/provider";
+import { isJsonObject, type AuthorizationStep } from "@spiritagent/provider";
 import {
   addManualModelsToInstance,
   connectProviderInstance,
@@ -24,12 +18,6 @@ import {
   updateModelPreferencesOnInstance,
   updateProviderInstance,
 } from "@spiritagent/provider-host";
-import {
-  buildWorktreeNamingPrompt,
-  normalizeGeneratedWorktreeNames,
-  type GeneratedWorktreeNames,
-} from "@spiritagent/workspace/worktree-naming";
-
 import {
   PROVIDER_AUTH_BEGIN,
   PROVIDER_AUTH_CANCEL,
@@ -40,14 +28,11 @@ import {
   PROVIDER_LIST_INSTANCES,
   PROVIDER_MANUAL_MODELS_ADD,
   PROVIDER_MANUAL_MODELS_REMOVE,
-  PROVIDER_MEDIA_GENERATE_IMAGE,
-  PROVIDER_MEDIA_GENERATE_VIDEO,
   PROVIDER_MODELS_DESCRIBE,
   PROVIDER_MODELS_LIST,
   PROVIDER_MODELS_REFRESH,
   PROVIDER_MODELS_UPDATE_PREFERENCES,
   PROVIDER_UPDATE_INSTANCE,
-  PROVIDER_WORKTREE_GENERATE_NAMES,
 } from "./protocol/methods.js";
 import {
   parseAddManualModelsRequest,
@@ -56,74 +41,6 @@ import {
   parseUpdateProviderInstanceRequest,
 } from "./daemon/rpc-validators.js";
 import type { DaemonProviderRuntime } from "./provider-runtime.js";
-
-const WORKTREE_NAMES_JSON_SCHEMA: JsonObject = {
-  type: "object",
-  additionalProperties: false,
-  properties: {
-    worktreeName: { type: "string", minLength: 1 },
-    branchName: { type: "string", minLength: 1 },
-  },
-  required: ["worktreeName", "branchName"],
-};
-
-export interface GenerateWorktreeNamesWithProviderRequest {
-  task: string;
-  baseBranch: string;
-  repoRoot: string;
-  systemContext?: readonly string[];
-  instanceId?: string;
-  model?: string;
-  fallbackModelRef?: ModelRef;
-  signal?: AbortSignal;
-}
-
-export async function generateWorktreeNamesWithProvider(
-  providerRuntime: DaemonProviderRuntime,
-  request: GenerateWorktreeNamesWithProviderRequest,
-): Promise<GeneratedWorktreeNames> {
-  const config = await providerRuntime.readExtensionConfigOrEmpty();
-  const secondaryRef =
-    config.secondaryLanguageModel && !isEmptyModelRef(config.secondaryLanguageModel)
-      ? config.secondaryLanguageModel
-      : undefined;
-  const activeRef =
-    config.activeModel && !isEmptyModelRef(config.activeModel) ? config.activeModel : undefined;
-  const fallbackRef = secondaryRef ?? activeRef ?? request.fallbackModelRef;
-  const { instanceId, modelName } = resolveTargetModelRef(
-    {
-      ...(request.instanceId !== undefined ? { instanceId: request.instanceId } : {}),
-      ...(request.model !== undefined ? { model: request.model } : {}),
-    },
-    fallbackRef,
-    "worktree naming",
-  );
-  const defaultDisplayName = await resolveDefaultDisplayName(providerRuntime, config, instanceId);
-  const prompt = buildWorktreeNamingPrompt({
-    userPrompt: request.task,
-    baseBranch: request.baseBranch,
-    repoRoot: request.repoRoot,
-  });
-  const extraSystem = (request.systemContext ?? []).filter(
-    (entry): entry is string => typeof entry === "string" && entry.trim().length > 0,
-  );
-  const generated = await providerRuntime.registry.generateJsonSchema(config, {
-    instanceId,
-    modelName,
-    purpose: "utility",
-    system: [buildSpiritCoreHostPrompt(modelName, defaultDisplayName), ...extraSystem],
-    messages: [{ role: "user", content: [{ type: "text", text: prompt }] }],
-    schemaName: "worktree_names",
-    schema: WORKTREE_NAMES_JSON_SCHEMA,
-    knobsOverride: {},
-    ...(request.signal ? { signal: request.signal } : {}),
-  });
-  const output = isJsonObject(generated.value) ? generated.value : {};
-  return normalizeGeneratedWorktreeNames({
-    worktreeName: output["worktreeName"],
-    branchName: output["branchName"],
-  });
-}
 
 export const PROVIDER_METHODS = new Set<string>([
   PROVIDER_LIST_CATALOG,
@@ -140,9 +57,6 @@ export const PROVIDER_METHODS = new Set<string>([
   PROVIDER_AUTH_BEGIN,
   PROVIDER_AUTH_POLL,
   PROVIDER_AUTH_CANCEL,
-  PROVIDER_MEDIA_GENERATE_IMAGE,
-  PROVIDER_MEDIA_GENERATE_VIDEO,
-  PROVIDER_WORKTREE_GENERATE_NAMES,
 ]);
 
 export interface ProviderRpcContext {
@@ -198,75 +112,6 @@ function sanitizeAuthorizationStep(
   return structuredClone(step);
 }
 
-function extractRoleRefs(config: ExtensionSpiritConfigFile): {
-  activeModel?: ModelRef;
-  secondaryLanguageModel?: ModelRef;
-  imageGenerationModel?: ModelRef;
-  videoGenerationModel?: ModelRef;
-} {
-  return {
-    ...(config.activeModel ? { activeModel: config.activeModel } : {}),
-    ...(config.secondaryLanguageModel
-      ? { secondaryLanguageModel: config.secondaryLanguageModel }
-      : {}),
-    ...(config.imageGenerationModel ? { imageGenerationModel: config.imageGenerationModel } : {}),
-    ...(config.videoGenerationModel ? { videoGenerationModel: config.videoGenerationModel } : {}),
-  };
-}
-
-async function resolveDefaultDisplayName(
-  providerRuntime: DaemonProviderRuntime,
-  config: ExtensionSpiritConfigFile,
-  instanceId: string,
-): Promise<string> {
-  const entry = config.providers.find((candidate) => candidate.id === instanceId);
-  if (!entry) {
-    return instanceId;
-  }
-  const contributions = await providerRuntime.registry.listContributions("en-US");
-  const match = contributions.find(
-    (item) => item.extensionId === entry.extensionId && item.providerId === entry.provider,
-  );
-  return match?.defaultDisplayName ?? instanceId;
-}
-
-function resolveTargetModelRef(
-  params: Record<string, unknown>,
-  fallback: ModelRef | undefined,
-  roleLabel: string,
-): { instanceId: string; modelName: string } {
-  const explicitInstanceId = optionalString(params, "instanceId");
-  const explicitModel = optionalString(params, "model");
-  const instanceId = explicitInstanceId ?? fallback?.providerId?.trim();
-  const modelName = explicitModel ?? fallback?.name?.trim();
-  if (!instanceId || !modelName) {
-    throw new Error(`No ${roleLabel} model configured.`);
-  }
-  return { instanceId, modelName };
-}
-
-function parseAssetRefs(raw: unknown): ProviderAssetRef[] | undefined {
-  if (!Array.isArray(raw)) {
-    return undefined;
-  }
-  const refs: ProviderAssetRef[] = [];
-  for (const item of raw) {
-    if (!isJsonObject(item) || typeof item["id"] !== "string" || !item["id"].trim()) {
-      continue;
-    }
-    refs.push({
-      id: item["id"].trim(),
-      ...(typeof item["mimeType"] === "string" && item["mimeType"].trim()
-        ? { mimeType: item["mimeType"].trim() }
-        : {}),
-      ...(typeof item["filename"] === "string" && item["filename"].trim()
-        ? { filename: item["filename"].trim() }
-        : {}),
-    });
-  }
-  return refs.length > 0 ? refs : undefined;
-}
-
 export async function handleProviderRpc(
   method: string,
   rawParams: unknown,
@@ -286,7 +131,7 @@ export async function handleProviderRpc(
     case PROVIDER_LIST_INSTANCES: {
       const locale = optionalString(params, "locale");
       const read = await providerRuntime.readConfig();
-      const config =
+      const config: ExtensionSpiritConfigFile =
         read.kind === "extension"
           ? read.config
           : { schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION, providers: [] };
@@ -294,7 +139,7 @@ export async function handleProviderRpc(
       providerRuntime.scheduleBackgroundCatalogRefreshIfNeeded(config, instances);
       return {
         instances,
-        ...extractRoleRefs(config),
+        ...(config.activeModel ? { activeModel: config.activeModel } : {}),
       };
     }
 
@@ -305,7 +150,7 @@ export async function handleProviderRpc(
       await onProvidersChanged({ reason: "config", instanceId: result.instance.id });
       return {
         instance: sanitizeInstanceSummary(result.instance),
-        ...extractRoleRefs(result.config),
+        ...(result.config.activeModel ? { activeModel: result.config.activeModel } : {}),
       };
     }
 
@@ -316,7 +161,7 @@ export async function handleProviderRpc(
       await onProvidersChanged({ reason: "config", instanceId: result.instance.id });
       return {
         instance: sanitizeInstanceSummary(result.instance),
-        clearedRoles: result.clearedRoles,
+        activeModelCleared: result.activeModelCleared,
       };
     }
 
@@ -327,7 +172,7 @@ export async function handleProviderRpc(
       await onProvidersChanged({ reason: "config", instanceId: request.instanceId });
       return {
         removed: sanitizeInstanceSummary(result.removed),
-        clearedRoles: result.clearedRoles,
+        activeModelCleared: result.activeModelCleared,
         deletedCredentialSlots: result.deletedCredentialSlots,
       };
     }
@@ -388,7 +233,7 @@ export async function handleProviderRpc(
       return {
         instance: sanitizeInstanceSummary(result.instance),
         removed: result.removed,
-        clearedRoles: result.clearedRoles,
+        activeModelCleared: result.activeModelCleared,
       };
     }
 
@@ -487,93 +332,6 @@ export async function handleProviderRpc(
       const sessionId = requiredString(params, "sessionId");
       await auth.cancel(sessionId);
       return { ok: true as const };
-    }
-
-    case PROVIDER_MEDIA_GENERATE_IMAGE: {
-      const prompt = requiredString(params, "prompt");
-      const config = await providerRuntime.readExtensionConfigOrEmpty();
-      const { instanceId, modelName } = resolveTargetModelRef(
-        params,
-        config.imageGenerationModel,
-        "image generation",
-      );
-      const size = optionalString(params, "size");
-      const aspectRatio = optionalString(params, "aspectRatio");
-      const outputFormat = optionalString(params, "outputFormat");
-      const count =
-        typeof params["count"] === "number" && Number.isFinite(params["count"])
-          ? params["count"]
-          : undefined;
-      const referenceImages = parseAssetRefs(params["referenceImages"]);
-      if (referenceImages) {
-        for (const ref of referenceImages) {
-          await providerRuntime.assets.validateRpcAssetRef(ref.id);
-        }
-      }
-
-      return registry.generateImage(config, {
-        instanceId,
-        model: modelName,
-        prompt,
-        ...(size !== undefined ? { size } : {}),
-        ...(aspectRatio !== undefined ? { aspectRatio } : {}),
-        ...(count !== undefined ? { count } : {}),
-        ...(outputFormat !== undefined ? { outputFormat } : {}),
-        ...(referenceImages !== undefined ? { referenceImages } : {}),
-      });
-    }
-
-    case PROVIDER_MEDIA_GENERATE_VIDEO: {
-      const prompt = requiredString(params, "prompt");
-      const config = await providerRuntime.readExtensionConfigOrEmpty();
-      const { instanceId, modelName } = resolveTargetModelRef(
-        params,
-        config.videoGenerationModel,
-        "video generation",
-      );
-      const durationSeconds =
-        typeof params["durationSeconds"] === "number" && Number.isFinite(params["durationSeconds"])
-          ? params["durationSeconds"]
-          : undefined;
-      const aspectRatio = optionalString(params, "aspectRatio");
-      const resolution = optionalString(params, "resolution");
-      const referenceImages = parseAssetRefs(params["referenceImages"]);
-      if (referenceImages) {
-        for (const ref of referenceImages) {
-          await providerRuntime.assets.validateRpcAssetRef(ref.id);
-        }
-      }
-
-      return registry.generateVideo(config, {
-        instanceId,
-        model: modelName,
-        prompt,
-        ...(durationSeconds !== undefined ? { durationSeconds } : {}),
-        ...(aspectRatio !== undefined ? { aspectRatio } : {}),
-        ...(resolution !== undefined ? { resolution } : {}),
-        ...(referenceImages !== undefined ? { referenceImages } : {}),
-      });
-    }
-
-    case PROVIDER_WORKTREE_GENERATE_NAMES: {
-      const task = typeof params["task"] === "string" ? params["task"] : "";
-      const baseBranch = requiredString(params, "baseBranch");
-      const repoRoot = requiredString(params, "repoRoot");
-      const extraSystem = Array.isArray(params["systemContext"])
-        ? params["systemContext"].filter(
-            (entry): entry is string => typeof entry === "string" && entry.trim().length > 0,
-          )
-        : [];
-      const explicitInstanceId = optionalString(params, "instanceId");
-      const explicitModel = optionalString(params, "model");
-      return generateWorktreeNamesWithProvider(providerRuntime, {
-        task,
-        baseBranch,
-        repoRoot,
-        systemContext: extraSystem,
-        ...(explicitInstanceId !== undefined ? { instanceId: explicitInstanceId } : {}),
-        ...(explicitModel !== undefined ? { model: explicitModel } : {}),
-      });
     }
 
     default:

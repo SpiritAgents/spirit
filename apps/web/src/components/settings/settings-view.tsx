@@ -164,7 +164,6 @@ export function SettingsView({
                 providerInstancesLoaded={providerInstancesLoaded}
                 modelsBusy={modelsBusy}
                 modelsPreviewBusy={modelsPreviewBusy}
-                onSavePatch={onSavePatch}
                 onProviderConnect={onProviderConnect}
                 onProviderDisconnect={onProviderDisconnect}
                 onProviderModelsRefresh={onProviderModelsRefresh}

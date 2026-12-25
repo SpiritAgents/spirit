@@ -25,22 +25,26 @@ export function response(text: string, tool?: ToolCall | ToolCall[]): Response {
   });
 }
 
-export function jsonSchemaResponse(payload: Record<string, unknown>): Response {
-  return new Response(
-    JSON.stringify({
-      id: "fixture-json-schema",
-      object: "chat.completion",
-      created: 0,
-      model: "fixture-model",
-      choices: [
-        {
-          index: 0,
-          message: { role: "assistant", content: JSON.stringify(payload) },
-          finish_reason: "stop",
-        },
-      ],
-      usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
-    }),
-    { headers: { "Content-Type": "application/json" } },
-  );
+// The fixture only sees wire messages. Route the final requested output shape
+// separately from the scripted agent replies, even when the prefix contains JSON.
+function lastInstruction(request: { messages?: unknown }): string {
+  const content = Array.isArray(request.messages) ? request.messages.at(-1)?.content : undefined;
+  if (!Array.isArray(content)) return typeof content === "string" ? content : "";
+  return content.map((part) => part.text).join("");
+}
+
+export function isTitleRequest(request: { messages?: unknown }): boolean {
+  return lastInstruction(request).includes('{"title":');
+}
+
+export function isWorktreeNamingRequest(request: { messages?: unknown }): boolean {
+  return lastInstruction(request).includes('{"worktreeName":');
+}
+
+export function titleResponse(title = ""): Response {
+  return response(JSON.stringify({ title }));
+}
+
+export function worktreeResponse(names: { worktreeName: string; branchName: string }): Response {
+  return response(JSON.stringify(names));
 }

@@ -21,6 +21,14 @@ export async function emitConnectorExtension(options = {}) {
   const pkg = JSON.parse(pkgRaw);
   const declaration = JSON.parse(declarationRaw);
   const extensionName = declaration.name ?? path.basename(root);
+  if (options.modelOptions) {
+    const { modelOptions } = await import(pathToFileURL(path.join(root, options.modelOptions)).href);
+    for (const definition of declaration.manifest.contributes.modelCapabilities) {
+      const schema = modelOptions[definition.id];
+      if (!schema) throw new Error(`No options schema for ${definition.id}.`);
+      definition.optionsSchema = schema;
+    }
+  }
 
   const localesRoot = path.join(root, "locales");
   const messages = {};
@@ -115,5 +123,5 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
 ) {
-  await emitConnectorExtension();
+  await emitConnectorExtension({ modelOptions: process.argv[2] });
 }

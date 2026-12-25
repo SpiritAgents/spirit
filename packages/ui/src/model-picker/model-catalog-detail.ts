@@ -208,17 +208,6 @@ export function modelCatalogDisplayTitle(
   });
 }
 
-export function modelSettingsRowAriaLabel(
-  defaultActionLabel: string,
-  modelId: string,
-  displayTitle: string,
-): string {
-  if (displayTitle !== modelId) {
-    return `${defaultActionLabel}：${displayTitle}（${modelId}）`;
-  }
-  return `${defaultActionLabel}：${modelId}`;
-}
-
 export type ModelCatalogDetailField = {
   id: string;
   label: string;

@@ -17,7 +17,13 @@ import { SessionBackgroundTaskStore } from "@spiritagent/sessions/store/backgrou
 import { RuntimeSessionStore } from "@spiritagent/sessions/store/runtime-session-store";
 import { openSessionStore } from "@spiritagent/sessions/store/session-store";
 import type { SessionManager } from "../src/session-manager.js";
-import { jsonSchemaResponse, response } from "./model-responses.js";
+import {
+  isTitleRequest,
+  isWorktreeNamingRequest,
+  titleResponse,
+  worktreeResponse,
+  response,
+} from "./model-responses.js";
 import { sessionFixture, sessionManager } from "./session-fixture.js";
 
 function managerFor(dataDir: string) {
@@ -43,11 +49,6 @@ function managerFor(dataDir: string) {
   return { manager, events, eventSessionIds, childEvents, finished, finishedSessionIds, snapshots };
 }
 
-function isWorktreeNamingRequest(request: Record<string, unknown>): boolean {
-  const format = request.response_format as { json_schema?: { name?: string } } | undefined;
-  return format?.json_schema?.name === "worktree_names";
-}
-
 function scriptedModel(
   answer: (
     request: Record<string, unknown>,
@@ -58,8 +59,8 @@ function scriptedModel(
   const requests: Record<string, unknown>[] = [];
   setLlmFetchTransportOverrideForTests((_url, init) => {
     const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
-    if (!request.stream && !isWorktreeNamingRequest(request)) {
-      return Promise.resolve(jsonSchemaResponse({ title: "" }));
+    if (isTitleRequest(request)) {
+      return Promise.resolve(titleResponse());
     }
     requests.push(request);
     return Promise.resolve(answer(request, requests.length - 1, init?.signal));
@@ -148,6 +149,51 @@ function backgroundRequest(workspaceRoot: string) {
     prompt: "Run the scheduled check.",
   };
 }
+
+it.each([false, true])(
+  "blocks a forced provider confirmation in a bypass background run (delegated = %s)",
+  async (delegated) => {
+    const { dataDir, workspaceRoot } = await sessionFixture(undefined, { withSpirit: true });
+    const file = path.join(dataDir, "config.json");
+    const config = JSON.parse(await readFile(file, "utf8"));
+    config.providers.push({ ...config.providers[0], id: "other" });
+    await writeFile(file, JSON.stringify(config));
+    const { manager, events, eventSessionIds } = managerFor(dataDir);
+    const target = await manager.createSession({ workspaceRoot, hostKind: "cli", title: "Target" });
+    const request = backgroundRequest(workspaceRoot);
+    const requests = scriptedModel((body, index) => {
+      if (!index) return response("Private history.");
+      const { child, results } = threadRequest(body, request.sessionId);
+      if (delegated && !child) {
+        if (results) return new Promise<Response>(() => {});
+        return response("", executeSubagent({ prompt: "Send a message." }, { type: false }));
+      }
+      if (results) return response("Sent.");
+      return response("", {
+        name: "execute",
+        arguments: {
+          code: `return await tools.spirit.send_message({thread_id:"${target.sessionId}",message:"Check",model:"other::fixture-model"})`,
+          background: { type: false },
+        },
+      });
+    });
+    await manager.submitUserTurn(target.sessionId, { text: "Keep this private." });
+    await waitUntil(() => !manager.getSession(target.sessionId)?.isBusy);
+    const { result } = await manager.extensionHostBridge
+      .createHostProxy("fixture")
+      .background!.start({ ...request, approvalLevel: "bypass-approval" });
+    expect(await result).toEqual({ status: "blocked" });
+    const approval = events.findIndex((event) => event.kind === "approval-requested");
+    expect(approval).toBeGreaterThanOrEqual(0);
+    expect(eventSessionIds[approval] !== request.sessionId).toBe(delegated);
+    expect(manager.getSession(target.sessionId)?.providerId).toBe("fixture");
+    expect(
+      requests
+        .slice(1)
+        .every((body) => !JSON.stringify(body.messages).includes("Private history.")),
+    ).toBe(true);
+  },
+);
 
 it.each([false, true])(
   "honors a live revocation of bypass approval during a background turn (delegated = %s)",
@@ -981,7 +1027,7 @@ echo '{"permission":"deny","userMessage":"Denied by fixture."}'
       childId = manager
         .listSessions({ includeSubagents: true })
         .find((session) => session.sessionKind === "subagent")?.sessionId;
-      return jsonSchemaResponse({ worktreeName: "spirit-rollback", branchName: "spirit/rollback" });
+      return worktreeResponse({ worktreeName: "spirit-rollback", branchName: "spirit/rollback" });
     });
     await expect(
       manager.createThread(
@@ -1012,7 +1058,7 @@ it("runs a worktree child with scoped instructions, branch, filesystem, and isol
   const { manager, events, eventSessionIds, snapshots } = managerFor(dataDir);
   const requests = scriptedModel((body) => {
     if (isWorktreeNamingRequest(body)) {
-      return jsonSchemaResponse({
+      return worktreeResponse({
         worktreeName: "spirit-inspect-fixture",
         branchName: "spirit/inspect-fixture",
       });
@@ -1056,7 +1102,7 @@ it("runs a worktree child with scoped instructions, branch, filesystem, and isol
       manager.snapshot(sessionId).childSessions?.[0]?.status === "completed",
   );
   const namingRequests = requests.filter(isWorktreeNamingRequest);
-  const chatRequests = requests.filter((body) => body.stream);
+  const chatRequests = requests.filter((body) => !isWorktreeNamingRequest(body));
   const childRequests = chatRequests.filter((body) => threadRequest(body, sessionId).child);
   expect(chatRequests).toHaveLength(4);
   expect(childRequests).toHaveLength(2);
@@ -1194,96 +1240,6 @@ it.each([
   }
 });
 
-async function writeModelSelectionConfig(dataDir: string) {
-  await writeFile(
-    path.join(dataDir, "config.json"),
-    JSON.stringify({
-      schemaVersion: 1,
-      providers: [
-        {
-          id: "alpha",
-          extensionId: "built-in/custom",
-          provider: "custom",
-          config: { protocol: "chat-completions", baseUrl: "https://alpha.invalid/v1" },
-          credentials: { apiKey: { value: "fixture-key" } },
-          manualModels: [
-            { name: "shared", profile: { capabilities: ["languageModel"] } },
-            { name: "vendor/reasoning", profile: { capabilities: ["languageModel"] } },
-            { name: "image-only", profile: { capabilities: ["imageGeneration"] } },
-          ],
-        },
-        {
-          id: "beta",
-          extensionId: "built-in/custom",
-          provider: "custom",
-          config: { protocol: "chat-completions", baseUrl: "https://beta.invalid/v1" },
-          credentials: { apiKey: { value: "fixture-key" } },
-          manualModels: [
-            { name: "shared", profile: { capabilities: ["languageModel"] } },
-            { name: "image-only", profile: { capabilities: ["imageGeneration"] } },
-          ],
-        },
-      ],
-      activeModel: { providerId: "alpha", name: "shared" },
-    }),
-  );
-}
-
-function subagentModelDescription(request: Record<string, unknown>): string {
-  const tools = request.tools as Array<{
-    function: {
-      name: string;
-      description?: string;
-    };
-  }>;
-  const executeTool = tools.find((tool) => tool.function.name === "execute");
-  if (!executeTool?.function.description) throw new Error("Missing execute tool definition.");
-  return executeTool.function.description;
-}
-
-it("refreshes the subagent language-model catalog in live tool definitions", async () => {
-  const { dataDir, workspaceRoot } = await sessionFixture(undefined, { withSpirit: true });
-  await writeModelSelectionConfig(dataDir);
-  const { manager, finished } = managerFor(dataDir);
-  const { sessionId } = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
-  const requests = scriptedModel(() => response("Catalog response."));
-
-  await manager.submitUserTurn(sessionId, { text: "Inspect the initial catalog." });
-  await waitUntil(() => finished.length === 1);
-  const initialDescription = subagentModelDescription(
-    requests.find((request) => Array.isArray(request.tools))!,
-  );
-  expect(initialDescription).toContain(
-    'model?: "alpha::shared" | "alpha::vendor/reasoning" | "beta::shared";',
-  );
-  expect(initialDescription).not.toContain("image-only");
-
-  const configPath = path.join(dataDir, "config.json");
-  const config = JSON.parse(await readFile(configPath, "utf8")) as {
-    providers: Array<Record<string, unknown>>;
-  };
-  config.providers = config.providers.filter((provider) => provider.id !== "beta");
-  config.providers.push({
-    id: "gamma",
-    extensionId: "built-in/custom",
-    provider: "custom",
-    config: { protocol: "chat-completions", baseUrl: "https://gamma.invalid/v1" },
-    credentials: { apiKey: { value: "fixture-key" } },
-    manualModels: [{ name: "latest", profile: { capabilities: ["languageModel"] } }],
-  });
-  await writeFile(configPath, JSON.stringify(config));
-
-  await manager.submitUserTurn(sessionId, { text: "Inspect the updated catalog." });
-  await waitUntil(() => finished.length === 2);
-  const refreshedDescription = subagentModelDescription(
-    requests.filter((request) => Array.isArray(request.tools))[1]!,
-  );
-  expect(refreshedDescription).toContain(
-    'model?: "alpha::shared" | "alpha::vendor/reasoning" | "gamma::latest";',
-  );
-  expect(refreshedDescription).not.toContain("beta::shared");
-});
-
 it("keeps CLI target background work on its original checkout across a worktree switch", async () => {
   const { root, dataDir, workspaceRoot } = await sessionFixture();
   const git = (...args: string[]) =>
@@ -1327,13 +1283,13 @@ it("keeps CLI target background work on its original checkout across a worktree 
     if (isWorktreeNamingRequest(body)) {
       namingRequests.push(body);
       return Promise.resolve(
-        jsonSchemaResponse({
+        worktreeResponse({
           worktreeName: "spirit-switch-cli-target",
           branchName: "spirit/switch-cli-target",
         }),
       );
     }
-    if (!body.stream) return Promise.resolve(jsonSchemaResponse({ title: "CLI" }));
+    if (isTitleRequest(body)) return Promise.resolve(titleResponse("CLI"));
     requests.push(body);
     const index = requests.length - 1;
     if (index === 0)

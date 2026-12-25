@@ -47,6 +47,18 @@
           },
           "featured": true,
           "capabilities": ["chat", "jsonSchema", "catalog"],
+          "modelCapabilities": {
+            "imageGeneration": {
+              "extensionId": "built-in/image-generate",
+              "options": ["aspect_ratio"],
+              "maxReferenceImages": 10
+            },
+            "videoGeneration": {
+              "extensionId": "built-in/video-generate",
+              "options": ["duration", "resolution", "aspect_ratio"],
+              "maxReferenceImages": 3
+            }
+          },
           "models": {
             "catalog": true,
             "manual": false

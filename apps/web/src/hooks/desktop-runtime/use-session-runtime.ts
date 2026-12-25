@@ -51,6 +51,7 @@ export function useSessionRuntime({
     webViewingSessionIdRef,
     sessionNavigationGenerationRef,
     pendingSessionNavigationRef,
+    pendingPaneModelSwitchesRef,
     setBusyAction,
     setPaneSendBusySessionId,
     setRuntimeError,
@@ -209,6 +210,9 @@ export function useSessionRuntime({
           setRuntimeError(i18n.t("error.attachmentsNotSupportedWithSlash"));
           return false;
         }
+        const selection =
+          targetSessionId && pendingPaneModelSwitchesRef.current.get(targetSessionId);
+        if (selection && !(await selection)) return false;
         const next = await api.submitUserTurn({
           text: request.text,
           ...(hasLocalFiles ? { localFilePaths } : {}),
@@ -220,9 +224,7 @@ export function useSessionRuntime({
           ...(targetSessionId ? { sessionId: targetSessionId } : {}),
         });
         if (navGeneration === sessionNavigationGenerationRef.current) {
-          if (isRemoteWebHostClient(api.kind)) {
-            syncWebViewingSessionId(next.activeSession?.sessionId ?? targetSessionId);
-          }
+          // A send keeps its session ID even on the first turn. Focus may now be in another pane.
           applySnapshot(next);
           if (!targetSessionId) {
             resetComposerAfterSend();
@@ -248,6 +250,7 @@ export function useSessionRuntime({
       api,
       applySnapshot,
       composerDraftStore,
+      pendingPaneModelSwitchesRef,
       pendingSessionNavigationRef,
       refreshSessions,
       resetComposerAfterSend,
@@ -257,7 +260,6 @@ export function useSessionRuntime({
       setRuntimeError,
       snapshot,
       snapshotRef,
-      syncWebViewingSessionId,
       webViewingSessionId,
       webViewingSessionIdRef,
     ],

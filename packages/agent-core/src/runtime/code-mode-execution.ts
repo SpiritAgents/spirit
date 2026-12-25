@@ -17,16 +17,13 @@ import {
   createToolExecutionTextOutput,
   type AskQuestionsRequest,
   type AskQuestionsResult,
-  type ImageGenerationRequest,
   type JsonObject,
   type LlmContentPart,
   type PermissionMemoryTarget,
   type ToolApprovalPrompt,
   type ToolExecutionOutput,
   type ToolExecutor,
-  type VideoGenerationRequest,
 } from "../ports.js";
-import { parseRuntimeOwnedToolRequest } from "../runtime-tool-requests.js";
 import { parseShellToolResult } from "../shell-tool-result.js";
 import { TOOL_CALL_TOOL_NAME } from "../tool-gateway/definitions.js";
 import { createTurnContext, formatApprovalRejectionText } from "./helpers.js";
@@ -95,12 +92,6 @@ export interface CodeModeRuntimeHost<ToolRequest> {
     questions: AskQuestionsRequest;
     signal?: AbortSignal;
   }): Promise<AskQuestionsResult>;
-  executeGenerateImage?:
-    | ((request: ImageGenerationRequest) => Promise<ToolExecutionOutput>)
-    | undefined;
-  executeGenerateVideo?:
-    | ((request: VideoGenerationRequest) => Promise<ToolExecutionOutput>)
-    | undefined;
   formatAskQuestionsToolOutput(result: AskQuestionsResult): string;
   onTaskStateUpdateError?(status: "blocked" | "running", error: unknown): void;
 }
@@ -219,14 +210,6 @@ export function createCodeModeRuntimeHost<Config, State, ToolRequest>(
           resolveCodeModeQuestions: finishQuestions,
         });
       }),
-    get executeGenerateImage() {
-      const fn = runtime.options.generateImage;
-      return fn ? (request: ImageGenerationRequest) => fn(request) : undefined;
-    },
-    get executeGenerateVideo() {
-      const fn = runtime.options.generateVideo;
-      return fn ? (request: VideoGenerationRequest) => fn(request) : undefined;
-    },
     formatAskQuestionsToolOutput: (result) => JSON.stringify(result),
   };
 }
@@ -760,21 +743,6 @@ async function dispatchInnerExecution<ToolRequest>(
   toolName: string,
   taskContext: SessionTaskContext | undefined,
 ): Promise<ToolExecutionOutput> {
-  const runtimeOwned = parseRuntimeOwnedToolRequest(request);
-  if (runtimeOwned?.kind === "generate_image") {
-    if (!host.executeGenerateImage) {
-      throw new Error("No image generation executor is configured.");
-    }
-    return host.executeGenerateImage(runtimeOwned.request);
-  }
-
-  if (runtimeOwned?.kind === "generate_video") {
-    if (!host.executeGenerateVideo) {
-      throw new Error("No video generation executor is configured.");
-    }
-    return host.executeGenerateVideo(runtimeOwned.request);
-  }
-
   if (call.canonicalName === "delay" && host.backgroundTasks) {
     const argumentsJson = JSON.stringify(call.args ?? {});
     return executeManagedDelay({

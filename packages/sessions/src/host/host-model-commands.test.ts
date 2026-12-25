@@ -157,6 +157,39 @@ describe("updateConfigCommand (general settings)", () => {
     );
   });
 
+  it("keeps the saved default when updating settings from a thread running another provider", async () => {
+    const activeModel = { providerId: "one", name: "shared" };
+    const threadModel = { providerId: "two", name: "shared" };
+    await withCommandHarness(
+      {
+        providers: ["one", "two"].map((id) => ({
+          id,
+          extensionId: "test/demo",
+          provider: "demo",
+          config: {},
+          manualModels: [{ name: "shared" }],
+        })),
+        activeModel,
+      },
+      { activeBundle: () => ({ activeModel: threadModel, runtime: { threadModel } }) },
+      async ({ state, ctx }) => {
+        state.config.activeModel = threadModel;
+        await updateConfigCommand(ctx, { uiLocale: "ja", composerPredictions: false });
+        assert.deepEqual(state.config.activeModel, threadModel);
+        assert.deepEqual(ctx.activeBundle().activeModel, threadModel);
+        const saved = await loadConfig();
+        assert.equal(saved.uiLocale, "ja");
+        assert.equal(saved.composerPredictions, false);
+        assert.deepEqual(saved.activeModel, activeModel);
+
+        const emptyModel = { providerId: "", name: "" };
+        await updateConfigCommand(ctx, { activeModel: emptyModel });
+        assert.deepEqual(state.config.activeModel, emptyModel);
+        assert.deepEqual((await loadConfig()).activeModel, emptyModel);
+      },
+    );
+  });
+
   it("validates unavailable model references only when changing them or their settings", async () => {
     const ref = (name: string) => ({ providerId: "demo", name });
     const inspectedCalls: Array<{ providerId: string; name: string }> = [];
@@ -167,9 +200,6 @@ describe("updateConfigCommand (general settings)", () => {
           { id: "demo", extensionId: "test/demo", provider: "demo", enabled: true, config: {} },
         ],
         activeModel: ref("delisted-active"),
-        secondaryLanguageModel: ref("delisted-secondary"),
-        imageGenerationModel: ref("delisted-image"),
-        videoGenerationModel: ref("delisted-video"),
         systemNotifications: true,
       },
       {
@@ -188,15 +218,8 @@ describe("updateConfigCommand (general settings)", () => {
         },
       },
       async ({ state, ctx }) => {
-        const preservedRoles = {
-          secondaryLanguageModel: ref("delisted-secondary"),
-          imageGenerationModel: ref("delisted-image"),
-          videoGenerationModel: ref("delisted-video"),
-        };
-
         await updateConfigCommand(ctx, {
           activeModel: ref("delisted-active"),
-          ...preservedRoles,
           systemNotifications: false,
         });
         assert.equal(state.config.systemNotifications, false);
@@ -209,25 +232,14 @@ describe("updateConfigCommand (general settings)", () => {
         );
 
         inspectedCalls.length = 0;
-        await updateConfigCommand(ctx, { activeModel: ref("valid-active"), ...preservedRoles });
+        await updateConfigCommand(ctx, { activeModel: ref("valid-active") });
         assert.deepEqual(state.config.activeModel, ref("valid-active"));
         assert.deepEqual(inspectedCalls, [ref("valid-active")]);
 
-        for (const [key, missingName] of [
-          ["activeModel", "new-missing-active"],
-          ["secondaryLanguageModel", "new-missing-secondary"],
-          ["imageGenerationModel", "new-missing-image"],
-          ["videoGenerationModel", "new-missing-video"],
-        ] as const) {
-          await assert.rejects(
-            () =>
-              updateConfigCommand(ctx, {
-                activeModel: ref("valid-active"),
-                [key]: ref(missingName),
-              }),
-            new RegExp(missingName),
-          );
-        }
+        await assert.rejects(
+          () => updateConfigCommand(ctx, { activeModel: ref("new-missing-active") }),
+          /new-missing-active/,
+        );
       },
     );
   });

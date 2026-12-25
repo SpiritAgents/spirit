@@ -596,6 +596,7 @@ fn hash_tool_snapshot(tool: &ToolBlockSnapshot, h: &mut DefaultHasher) {
         parent_tool_call_id,
         tool_name,
         tool_card_headlines,
+        artifact,
         phase,
         headline,
         detail_lines,
@@ -615,6 +616,7 @@ fn hash_tool_snapshot(tool: &ToolBlockSnapshot, h: &mut DefaultHasher) {
     parent_tool_call_id.hash(h);
     tool_name.hash(h);
     tool_card_headlines.hash(h);
+    artifact.hash(h);
     (*phase as u8).hash(h);
     headline.hash(h);
     detail_lines.hash(h);
@@ -838,6 +840,7 @@ mod tests {
                     tool_call_id: Some("sh-1".to_string()),
                     parent_tool_call_id: None,
                     tool_name: "shell".to_string(),
+                    artifact: None,
                     tool_card_headlines: None,
                     phase: ToolBlockSnapshotPhase::Succeeded,
                     headline: "echo hi".to_string(),
@@ -875,6 +878,7 @@ mod tests {
                     tool_call_id: Some("call-1".to_string()),
                     parent_tool_call_id: Some("exec-1".to_string()),
                     tool_name: "read_file".to_string(),
+                    artifact: None,
                     tool_card_headlines: Some(std::collections::BTreeMap::from([(
                         "en-US".to_string(),
                         crate::view::ToolCardHeadlineCopy {

@@ -20,6 +20,7 @@ import {
 } from "@spiritagent/agent-core";
 import type { AskQuestionsResult } from "@spiritagent/agent-core";
 import type { BridgeRuntimeSnapshot } from "@spiritagent/agent-core/host-bridge";
+import { domainErrorPayload } from "@spiritagent/api/errors";
 import type {
   WorkspaceCapabilityTrustDecision,
   WorkspaceCapabilityTrustRequest,
@@ -28,7 +29,7 @@ import type {
   RuntimePresentationEntry,
   RuntimePresentationState,
 } from "../runtime-presentation.js";
-import type { ModelRef } from "@spiritagent/config";
+import { modelRefsEqual, type ModelRef } from "@spiritagent/config";
 import type { EffortToken } from "@spiritagent/provider";
 import type { HostDreamScope, HostDreamSourceSessionRef } from "@spiritagent/automations/dreams";
 import type { StoredSessionOrigin, TimelineTurnsUpdate } from "@spiritagent/api/stored-sessions";
@@ -86,6 +87,12 @@ interface RemoteDesktopRuntimeInput {
    * config.json without changing the model name, which the attach-time name comparison cannot see.
    */
   refreshDaemonConfig?: boolean;
+  /** A deliberate preference edit supersedes the thread's local options. */
+  resetThreadOptions?: boolean;
+  /** A busy viewer can attach without completing a requested config change. */
+  onConfigDeferred?: () => void;
+  /** A wrapper swap shares the previous runtime's daemon attachment. */
+  reuseAttachment?: boolean;
   sessionKind?: "default" | "side-chat" | "automation" | "dream-collector";
   origin?: Pick<StoredSessionOrigin, "automationId" | "automationRunId" | "sourceSessionId">;
   dreamScope?: HostDreamScope;
@@ -143,6 +150,7 @@ interface SessionAttachResult {
     initialized?: boolean;
     webFetchEnabled?: boolean;
     configLocked?: boolean;
+    isBusy: boolean;
   };
   snapshot: BridgeRuntimeSnapshot<DesktopToolRequest>;
 }
@@ -380,6 +388,10 @@ function buildRemoteDesktopRuntime(
   );
 }
 
+function sessionConfigInUse({ session, snapshot }: SessionAttachResult): boolean {
+  return session.configLocked === true || session.isBusy || snapshot.isBusy;
+}
+
 async function applyRemoteSessionPreferences(
   runtime: RemoteDesktopRuntime,
   input: Pick<RemoteDesktopRuntimeInput, "approvalLevel" | "webToolExposure">,
@@ -388,7 +400,7 @@ async function applyRemoteSessionPreferences(
   const updates: Promise<unknown>[] = [];
   const currentApprovalLevel = attached.session.approvalLevel ?? attached.snapshot.approvalLevel;
   // A viewer's saved preference can predate a live revocation by another client.
-  if (!attached.session.configLocked && currentApprovalLevel !== input.approvalLevel) {
+  if (!sessionConfigInUse(attached) && currentApprovalLevel !== input.approvalLevel) {
     updates.push(
       runtime.clientCall("session.setApprovalLevel", { approvalLevel: input.approvalLevel }),
     );
@@ -431,12 +443,17 @@ function daemonSessionModelDiffersFromRef(
 
 async function syncDaemonSessionModelIfNeeded(
   client: Awaited<ReturnType<typeof sharedDesktopServerClient>>,
-  input: Pick<RemoteDesktopRuntimeInput, "dataDir" | "modelRef" | "refreshDaemonConfig">,
+  input: Pick<
+    RemoteDesktopRuntimeInput,
+    "modelRef" | "refreshDaemonConfig" | "resetThreadOptions" | "onConfigDeferred"
+  >,
   attached: SessionAttachResult,
 ): Promise<SessionAttachResult> {
-  // Background and delegated turns own their model until they finish. A viewer can
-  // attach immediately and sync preferences on the next idle attach.
-  if (attached.session.configLocked) return attached;
+  const selected = attached.snapshot.threadModel;
+  const sameModel = modelRefsEqual(selected, input.modelRef);
+  if (selected && (!input.refreshDaemonConfig || (input.resetThreadOptions && !sameModel))) {
+    return attached;
+  }
   if (
     input.refreshDaemonConfig !== true &&
     !daemonSessionModelDiffersFromRef(
@@ -447,10 +464,26 @@ async function syncDaemonSessionModelIfNeeded(
   ) {
     return attached;
   }
-  await client.call("session.replaceConfig", {
-    sessionId: attached.session.sessionId,
-    modelRef: input.modelRef,
-  });
+  if (sessionConfigInUse(attached)) {
+    input.onConfigDeferred?.();
+    return attached;
+  }
+  try {
+    await client.call("session.replaceConfig", {
+      sessionId: attached.session.sessionId,
+      modelRef: input.modelRef,
+      ...(!input.refreshDaemonConfig || (!input.resetThreadOptions && sameModel)
+        ? { preserveThreadModel: true }
+        : {}),
+    });
+  } catch (error) {
+    if (domainErrorPayload(error)?.code !== "session_busy") throw error;
+    // The turn began after attach. Re-read both its snapshot and its ownership flags.
+    input.onConfigDeferred?.();
+    return client.call<SessionAttachResult>("session.attach", {
+      sessionId: attached.session.sessionId,
+    });
+  }
   const polled = await client.call<SessionPollResult>("session.poll", {
     sessionId: attached.session.sessionId,
   });
@@ -498,25 +531,25 @@ export async function openRemoteDesktopRuntime(
   const attached = await client.call<SessionAttachResult>("session.attach", {
     sessionId: created.sessionId,
   });
-  const daemonWorkspaceRoot = attached.session.workspaceRoot?.trim();
-  if (daemonWorkspaceRoot && !sameWorkspaceRoot(daemonWorkspaceRoot, input.workspaceRoot)) {
-    await client.call("session.detach", { sessionId: created.sessionId });
-    throw new Error(`The session belongs to a different workspace: ${daemonWorkspaceRoot}`);
-  }
-  const synced = await syncDaemonSessionModelIfNeeded(client, input, attached);
-  const restoredFromDisk =
-    created.restoredFromDisk === true || synced.session.restoredFromDisk === true;
-  const isFreshEmptyDraft =
-    !restoredFromDisk &&
-    synced.session.initialized === false &&
-    !synced.snapshot.isBusy &&
-    !synced.snapshot.hasPendingApproval &&
-    !synced.snapshot.hasPendingQuestions &&
-    (synced.snapshot.childSessions?.length ?? 0) === 0 &&
-    (synced.snapshot.pendingImagePaths?.length ?? 0) === 0 &&
-    (synced.snapshot.pendingMcpResources?.length ?? 0) === 0;
-  const runtime = buildRemoteDesktopRuntime(client, created.sessionId, restoredFromDisk, input);
+  let runtime: RemoteDesktopRuntime | undefined;
   try {
+    const daemonWorkspaceRoot = attached.session.workspaceRoot?.trim();
+    if (daemonWorkspaceRoot && !sameWorkspaceRoot(daemonWorkspaceRoot, input.workspaceRoot)) {
+      throw new Error(`The session belongs to a different workspace: ${daemonWorkspaceRoot}`);
+    }
+    const synced = await syncDaemonSessionModelIfNeeded(client, input, attached);
+    const restoredFromDisk =
+      created.restoredFromDisk === true || synced.session.restoredFromDisk === true;
+    const isFreshEmptyDraft =
+      !restoredFromDisk &&
+      synced.session.initialized === false &&
+      !synced.snapshot.isBusy &&
+      !synced.snapshot.hasPendingApproval &&
+      !synced.snapshot.hasPendingQuestions &&
+      (synced.snapshot.childSessions?.length ?? 0) === 0 &&
+      (synced.snapshot.pendingImagePaths?.length ?? 0) === 0 &&
+      (synced.snapshot.pendingMcpResources?.length ?? 0) === 0;
+    runtime = buildRemoteDesktopRuntime(client, created.sessionId, restoredFromDisk, input);
     await runtime.initializeFromSnapshot(synced.snapshot, input.restorePresentation, {
       skipArchiveExport: isFreshEmptyDraft,
     });
@@ -524,7 +557,10 @@ export async function openRemoteDesktopRuntime(
     await applyRemoteSessionPreferences(runtime, input, synced);
     return runtime;
   } catch (error) {
-    await runtime.close().catch(() => undefined);
+    await runtime?.dispose().catch(() => undefined);
+    if (!input.reuseAttachment) {
+      await client.call("session.detach", { sessionId: created.sessionId }).catch(() => undefined);
+    }
     throw error;
   }
 }
@@ -539,6 +575,20 @@ interface ChildEventDrain {
 
 export class RemoteDesktopRuntime {
   composerPrediction: import("@spiritagent/api/types").ComposerPrediction | undefined;
+  get threadModel() {
+    return this.snapshot.threadModel;
+  }
+  async generateWorktreeNames(input: {
+    task: string;
+    baseBranch: string;
+    repoRoot: string;
+  }): Promise<{ worktreeName: string; branchName: string }> {
+    return this.client.call("session.generateWorktreeNames", {
+      sessionId: this.sessionId,
+      ...input,
+    });
+  }
+
   async setComposerPredictionInterest(active: boolean): Promise<void> {
     await this.client.call("session.setComposerPredictionInterest", {
       sessionId: this.sessionId,
@@ -739,7 +789,9 @@ export class RemoteDesktopRuntime {
     rewind?: { messageId: number; messageIndex: number; timelineTurns: number },
   ): Promise<void> {
     await this.awaitMutations();
-    this.snapshot = { ...this.snapshot, isBusy: true };
+    const previous = this.snapshot;
+    const submitting = { ...previous, isBusy: true };
+    this.snapshot = submitting;
     const clientTurnId = randomUUID();
     this.pendingLocalClientTurnIds.add(clientTurnId);
     try {
@@ -754,6 +806,9 @@ export class RemoteDesktopRuntime {
       });
     } catch (error) {
       this.pendingLocalClientTurnIds.delete(clientTurnId);
+      // A rejected submission has no turn-finished event. Only undo our own
+      // optimistic state, since another client's notification can arrive first.
+      if (this.snapshot === submitting) this.snapshot = previous;
       throw error;
     }
   }

@@ -1,10 +1,5 @@
-import type {
-  ProviderChatCapability,
-  ProviderTurnRequest,
-  ProviderUsage,
-} from "@spiritagent/provider";
-
-export type ComposerPredictionContext = Omit<ProviderTurnRequest, "signal" | "purpose">;
+import type { ProviderChatCapability, ProviderUsage } from "@spiritagent/provider";
+import { sampleFork, type ForkRequestContext } from "./request-fork.js";
 
 const schema = {
   type: "object",
@@ -47,55 +42,18 @@ export function parseComposerPrediction(text: string): string | null | undefined
   return line && Array.from(line).length <= 240 ? line : undefined;
 }
 
-// Consume the provider directly. The normal streaming runtime can execute a tool
-// as soon as its arguments are complete, before the terminal response arrives.
 export async function sampleComposerPrediction(
   chat: ProviderChatCapability,
-  context: ComposerPredictionContext,
+  context: ForkRequestContext,
   signal: AbortSignal,
 ): Promise<ComposerPredictionResult> {
-  let usage: ProviderUsage | undefined;
-  const result = (
-    outcome: ComposerPredictionResult["outcome"],
-    suggestion: string | null = null,
-  ): ComposerPredictionResult => ({ outcome, suggestion, ...(usage ? { usage } : {}) });
-  if (signal.aborted) return result("cancelled");
-  try {
-    for await (const event of chat.streamTurn({
-      ...context,
-      purpose: "composer-prediction",
-      signal,
-      messages: [
-        ...context.messages,
-        { role: "user", content: [{ type: "text", text: instruction }] },
-      ],
-    })) {
-      if (signal.aborted) return result("cancelled");
-      if (event.type === "usage") usage = event.usage;
-      else if (event.type === "error") return result("failed");
-      else if (event.type === "finish") {
-        usage = event.result.usage;
-        const { assistant, finishReason } = event.result;
-        if (
-          assistant.toolCalls?.length ||
-          assistant.content.some((p) => p.type === "tool-call" || p.type === "provider-tool") ||
-          finishReason === "tool-calls"
-        )
-          return result("tool");
-        if (finishReason !== "stop") return result("invalid");
-        const value = parseComposerPrediction(
-          assistant.content.map((p) => (p.type === "text" ? p.text : "")).join(""),
-        );
-        return value === undefined
-          ? result("invalid")
-          : value === null
-            ? result("abstained")
-            : result("suggested", value);
-      } else if (event.type !== "text-delta" && event.type !== "reasoning-delta")
-        return result("tool");
-    }
-  } catch {
-    return result(signal.aborted ? "cancelled" : "failed");
-  }
-  return result("failed");
+  const sample = await sampleFork(chat, context, "composer-prediction", instruction, signal);
+  const usage = sample.usage ? { usage: sample.usage } : {};
+  if (sample.outcome !== "text") return { suggestion: null, outcome: sample.outcome, ...usage };
+  const suggestion = parseComposerPrediction(sample.text);
+  return {
+    suggestion: suggestion ?? null,
+    outcome: suggestion === undefined ? "invalid" : suggestion === null ? "abstained" : "suggested",
+    ...usage,
+  };
 }

@@ -3,7 +3,7 @@ import {
   HIDDEN_TOOL_NAMES,
   aggregateProcessToolCounts,
   isCountableProcessTool,
-  isProcessGroupExcludedToolName,
+  isProcessGroupExcludedTool,
 } from "@/lib/process-tool-category";
 import type { ProcessToolCounts } from "@/lib/process-tool-category";
 import {
@@ -76,7 +76,7 @@ export function isProcessEligibleMetaMessage(
       }
       return true;
     }
-    return !isProcessGroupExcludedToolName(message.tool.toolName);
+    return !isProcessGroupExcludedTool(message.tool);
   }
   // Before the first reasoning chunk the host supplies an empty pending row and a separate status.
   if (message.aux?.compaction?.trim() || (message.pending && pendingAuxKind === "compacting")) {

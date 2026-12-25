@@ -224,13 +224,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
       return;
     }
     void sessionManager
-      .refreshExtensions()
-      .then(() => {
-        if (!closed) {
-          return sessionManager.rebindUnconfiguredSessions(event.instanceId);
-        }
-        return undefined;
-      })
+      .refreshExtensions(event.instanceId)
       .catch((error: unknown) => {
         if (!closed) {
           log(

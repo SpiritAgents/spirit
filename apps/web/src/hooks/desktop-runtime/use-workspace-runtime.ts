@@ -34,6 +34,7 @@ export function useWorkspaceRuntime(core: DesktopRuntimeCore) {
     webViewingSessionIdRef,
     sessionNavigationGenerationRef,
     pendingSessionNavigationRef,
+    pendingPaneModelSwitchesRef,
     setBusyAction,
     beginWorkspaceSwitch,
     setQuestionError,
@@ -161,18 +162,30 @@ export function useWorkspaceRuntime(core: DesktopRuntimeCore) {
       if (!api) {
         return false;
       }
+      // Model changes and sends from one pane must reach the host in selection order.
+      const pending = pendingPaneModelSwitchesRef.current;
+      const previous = pending.get(sessionId);
+      const change = (async () => {
+        if (previous) await previous;
+        try {
+          const next = await api.switchPaneModel({ sessionId, modelRef });
+          applySnapshot(next);
+          setQuestionError("");
+          setRuntimeError("");
+          return true;
+        } catch (error) {
+          setRuntimeError(describeError(error));
+          return false;
+        }
+      })();
+      pending.set(sessionId, change);
       try {
-        const next = await api.switchPaneModel({ sessionId, modelRef });
-        applySnapshot(next);
-        setQuestionError("");
-        setRuntimeError("");
-        return true;
-      } catch (error) {
-        setRuntimeError(describeError(error));
-        return false;
+        return await change;
+      } finally {
+        if (pending.get(sessionId) === change) pending.delete(sessionId);
       }
     },
-    [api, applySnapshot, setQuestionError, setRuntimeError],
+    [api, applySnapshot, pendingPaneModelSwitchesRef, setQuestionError, setRuntimeError],
   );
 
   const setPanePendingGitBranch = useCallback(

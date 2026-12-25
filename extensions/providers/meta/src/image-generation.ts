@@ -1,10 +1,12 @@
+import { downloadProviderMedia } from "@spiritagent/provider/presets/media-download";
+import { type ProviderImageGenerationCapability } from "@spiritagent/image-generate/provider";
 import {
   ProviderContractError,
   type ProviderGeneratedMediaItem,
-  type ProviderImageGenerationCapability,
   type ProviderInstanceContext,
 } from "@spiritagent/provider";
 import {
+  withoutRedirects,
   asRecord,
   fetchProviderJson,
   readNonEmptyString,
@@ -76,14 +78,14 @@ export function createMetaImageGeneration(
         n: count,
         size,
         response_format: "b64_json",
-        ...(request.outputFormat ? { output_format: request.outputFormat } : {}),
+        output_format: request.outputFormat ?? "webp",
         ...(editing && encodedReferences ? { images: encodedReferences } : {}),
       };
 
       const apiKey = await options.apiKey();
       // Muse Image rejects OpenAI's moderation field; it is deliberately never forwarded.
       const rawPayload = await fetchProviderJson({
-        fetch: ctx.fetch,
+        fetch: withoutRedirects(ctx.fetch),
         url: `${baseUrl}/images/${editing ? "edits" : "generations"}`,
         method: "POST",
         headers: {
@@ -109,7 +111,7 @@ export function createMetaImageGeneration(
         rawOutputFormat === "webp" || rawOutputFormat === "png" || rawOutputFormat === "jpeg"
           ? rawOutputFormat
           : (request.outputFormat ?? "webp");
-      const mediaType = `image/${outputFormat === "jpg" ? "jpeg" : outputFormat}`;
+      const fallbackMimeType = `image/${outputFormat === "jpg" ? "jpeg" : outputFormat}`;
 
       const images: ProviderGeneratedMediaItem[] = [];
       for (const rawItem of data) {
@@ -122,22 +124,19 @@ export function createMetaImageGeneration(
           });
         }
         let bytes: Uint8Array;
+        let mediaType = fallbackMimeType;
         const b64 = readNonEmptyString(item.b64_json);
         const imageUrl = readNonEmptyString(item.url);
         if (b64) {
           bytes = new Uint8Array(Buffer.from(b64, "base64"));
         } else if (imageUrl) {
-          const downloadRes = await ctx.fetch(imageUrl, { signal: request.signal });
-          if (!downloadRes.ok) {
-            const errText = await downloadRes.text().catch(() => "");
-            throw new ProviderContractError({
-              kind: "network",
-              retryable: true,
-              message: `Muse Image download failed (${downloadRes.status}): ${errText.trim() || downloadRes.statusText}`,
-              detail: { status: downloadRes.status },
-            });
-          }
-          bytes = new Uint8Array(await downloadRes.arrayBuffer());
+          ({ data: bytes, mediaType } = await downloadProviderMedia({
+            url: imageUrl,
+            baseUrl,
+            fetch: ctx.fetch,
+            signal: request.signal,
+            fallbackMimeType,
+          }));
         } else {
           throw new ProviderContractError({
             kind: "server",

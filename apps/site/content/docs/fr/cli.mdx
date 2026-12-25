@@ -24,7 +24,7 @@ Les sessions sont enregistrées automatiquement au fil de la conversation ; il n
 spirit -p "your prompt here"
 ```
 
-Seul le texte final de l'assistant va sur stdout. Mettez `-m`, `-a`, et `-l` **avant** `-p`. Le processus échoue si un appel nécessite une approbation ou [ask_questions](./agent/ask-questions.mdx). Le mode sans tête expire après 30 minutes.
+La réponse finale de l’assistant est écrite sur stdout. Quand le modèle génère directement des images ou des vidéos, chaque ligne indique le chemin d’un fichier sur la machine hôte. Mettez `-m`, `-a`, et `-l` **avant** `-p`. Le processus échoue si un appel nécessite une approbation ou [ask_questions](./agent/ask-questions.mdx). Le mode sans tête expire après 30 minutes.
 
 ## Environnement
 
@@ -51,7 +51,7 @@ spirit skill
 spirit session list [--json]
 spirit session export <id> --json
 spirit model list|add|remove|use|current
-spirit config show|set-base|set-image-model|clear-image-model|set-video-model|clear-video-model
+spirit config show|set-base
 spirit mcp list|show|init|enable|disable|inspect|tools|call-tool|resources|prompts|read-resource|get-prompt
 spirit hook list|validate
 spirit permission check --shell <command>|--read-file <path>

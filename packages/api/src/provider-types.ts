@@ -10,6 +10,7 @@ import type {
   ConnectFormDefinition,
   JsonObject,
   KnobValidationField,
+  ResolvedModelCapability,
   ModelProfile,
   ModelProfileOverride,
   ModelProfileSource,
@@ -38,6 +39,7 @@ export interface ProviderContributionSummaryDto {
   iconMonochrome: boolean;
   featured: boolean;
   capabilities: ProviderManifestCapability[];
+  modelCapabilities?: ResolvedModelCapability[];
   models: { catalog: boolean; manual: boolean };
   credentialSlots: ProviderCredentialSlotDeclaration[];
   configSchema?: ProviderConfigSchema;
@@ -79,6 +81,7 @@ export interface ProviderInspectedInstanceDto {
   credentialsConfigured: boolean;
   configErrors: string[];
   models: ProviderInspectedModelDto[];
+  modelCapabilities?: ResolvedModelCapability[];
   catalog?: ProviderCatalogStatusDto;
 }
 
@@ -107,9 +110,6 @@ export interface ProviderListInstancesRequest {
 export interface ProviderListInstancesResponse {
   instances: ProviderInspectedInstanceDto[];
   activeModel?: ModelRef;
-  secondaryLanguageModel?: ModelRef;
-  imageGenerationModel?: ModelRef;
-  videoGenerationModel?: ModelRef;
 }
 
 export interface ProviderConnectRequest {
@@ -131,9 +131,6 @@ export interface ProviderConnectRequest {
 export interface ProviderConnectResponse {
   instance: ProviderInstanceSummaryDto;
   activeModel?: ModelRef;
-  secondaryLanguageModel?: ModelRef;
-  imageGenerationModel?: ModelRef;
-  videoGenerationModel?: ModelRef;
 }
 
 export interface ProviderDisconnectRequest {
@@ -143,7 +140,7 @@ export interface ProviderDisconnectRequest {
 
 export interface ProviderDisconnectResponse {
   removed: ProviderInstanceSummaryDto;
-  clearedRoles: string[];
+  activeModelCleared: boolean;
   deletedCredentialSlots: string[];
 }
 
@@ -187,7 +184,7 @@ export interface ProviderManualModelsRemoveRequest {
 export interface ProviderManualModelsRemoveResponse {
   instance: ProviderInstanceSummaryDto;
   removed: boolean;
-  clearedRoles: string[];
+  activeModelCleared: boolean;
 }
 
 export interface ProviderModelsUpdatePreferencesRequest {
@@ -283,19 +280,4 @@ export interface ProviderAuthCancelRequest {
 
 export interface ProviderAuthCancelResponse {
   ok: true;
-}
-
-export interface ProviderWorktreeGenerateNamesRequest {
-  instanceId?: string;
-  model?: string;
-  task: string;
-  baseBranch: string;
-  repoRoot: string;
-  workspaceRoot?: string;
-  systemContext?: string[];
-}
-
-export interface ProviderWorktreeGenerateNamesResponse {
-  worktreeName: string;
-  branchName: string;
 }

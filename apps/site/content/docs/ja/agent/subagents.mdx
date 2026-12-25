@@ -16,3 +16,7 @@ await tools.spirit.send_message({ thread_id, message: "Also check the setup hook
 質問や結果は `send_message` で `dispatched_from_thread_id` に送ります。最終回答はそのスレッド内に残ります。同じツリー内では直接送信され、別のツリーには現在の承認設定が適用されます。処理中の相手にはモデルの出力が終わり、すべてのツールの結果が揃ってから届きます。
 
 モデルは継承されます。変更するには `model` に `providerId::modelId` を指定します。`worktree: true` で Git の変更を分離した場合は、別途レビューしてマージしてください。
+
+`tools.spirit.models` は `query`、`capability`、`limit`、`offset` で検索できます。両方のスレッドツールで取得した `id` を `model` に指定し、対応する `effort`、`thinking`、`mode`、`service_tier` を設定できます。メディア生成専用モデルでは `operations[].optionsSchema` に従って `generation_options` を指定します。生成ファイルはスレッドに保存されます。
+
+新しいスレッドは呼び出し元のモデルと設定を継承します。`send_message` で明示した設定は次のターンから送信先の既定値になります。プロバイダーを切り替えて履歴を共有するには、同じツリー内でも承認を省略する設定でも、必ず承認が必要です。

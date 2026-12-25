@@ -50,11 +50,10 @@ Kernfelder auf oberster Ebene:
 
 - `providers` – verbundene Anbieterinstanzen (nur Benutzerabsicht: Erweiterungsbindung, Verbindungskonfiguration, Zugangsdatenkanäle, optionale `manualModels` sowie dünn besetzte `modelPreferences` für semantische Regler und optionale `profile`-Overrides)
 - `activeModel`
-- `imageGenerationModel` / `videoGenerationModel` / `secondaryLanguageModel`
 - `permission` – Zulassungsregeln für Berechtigungen
 - `webHost` – Einstellungen der [Remote-Steuerung](./customize/remote-control.mdx) und Einträge gekoppelter Geräte
 
-`activeModel` und die anderen Modell-Slots sind Modellreferenzen: `{ "providerId": "…", "name": "…" }`, wobei `providerId` eine `providers[].id` (die Instanz-ID) ist und `name` gegen den Anbieterkatalog oder `manualModels` dieser Instanz aufgelöst wird.
+`activeModel` speichert eine Modellreferenz im Format `{ "providerId": "…", "name": "…" }`, wobei `providerId` eine `providers[].id` (die Instanz-ID) ist und `name` gegen den Anbieterkatalog oder `manualModels` dieser Instanz aufgelöst wird.
 
 Unbekannte Schlüssel auf oberster Ebene in `config.json` bleiben bei Abschnitts-Merges und Schreibvorgängen erhalten (Pass-through), sodass nicht verwandte Tool- oder zukünftige Einstellungen Aktualisierungen überstehen.
 
@@ -166,8 +165,8 @@ Instanzbezogene Anbieterkataloge in `{spiritDataDir}/provider-models/<instanceId
 - **Effektive Modelle:** gültige Katalogmodelle + explizite `manualModels`, überlagert mit `modelPreferences`.
 - **Katalogaktualisierungen verändern `config.json` niemals.** Fügt ein Upstream-Katalog ein Modell hinzu, steht es nach einer Aktualisierung automatisch bereit (verbundene Clients aktualisieren sich über Daemon-Benachrichtigungen), ohne `config.json` zu schreiben. Ein gültiger leerer Katalog leert Katalogeinträge und behält `manualModels` bei.
 - **Profil-Auflösungsreihenfolge:** `modelPreferences[name].profile` (Benutzer-Override) → archiviertes Katalogprofil → `manualModels[].profile` → `describeModel(name)` der Erweiterung → expliziter `unknown`-Zustand.
-- **Aus dem Katalog entfernte Modelle & Erhalt von Präferenzen:** Streicht ein Upstream-Katalog ein Modell, verschwindet es aus den Auswahllisten, während sein Eintrag in `modelPreferences` erhalten bleibt und bei einer Rückkehr automatisch wiederhergestellt wird. Bestehende Rollen-Slots und Sitzungen, die dieses Modell referenzieren, bleiben lesbar und zeigen einen Hinweis auf die Nichtverfügbarkeit, statt stillschweigend das Modell zu wechseln.
-- **Unbekannte Fähigkeiten (`unknown`)** sind ein expliziter Zustand: Die Oberfläche zeigt ein Abzeichen, es werden keine semantischen Regler gesendet, Medien werden nicht entfernt, und das Modell erscheint nicht in der Modellauswahl von Unteragenten.
+- **Aus dem Katalog entfernte Modelle & Erhalt von Präferenzen:** Streicht ein Upstream-Katalog ein Modell, verschwindet es aus den Auswahllisten, während sein Eintrag in `modelPreferences` erhalten bleibt und bei einer Rückkehr automatisch wiederhergestellt wird. Bestehende Sitzungen, die dieses Modell referenzieren, bleiben lesbar und zeigen einen Hinweis auf die Nichtverfügbarkeit, statt stillschweigend das Modell zu wechseln.
+- **Unbekannte Fähigkeiten (`unknown`)** Die Oberfläche kennzeichnet Modelle ohne Profil mit einem Abzeichen. Medien bleiben erhalten und es werden keine modellspezifischen Optionen gesendet. Manuell hinzugefügte Modelle ohne Profil können für Chats verwendet werden. Ist ein Profil vorhanden, muss es für Chats `languageModel` enthalten.
 
 ### Remote-Steuerung (`webHost`)
 

@@ -45,7 +45,7 @@
             "path": "provider-icon.svg",
             "monochrome": false
           },
-          "capabilities": ["chat", "jsonSchema", "videoGeneration", "catalog"],
+          "capabilities": ["chat", "jsonSchema", "catalog"],
           "models": {
             "catalog": true,
             "manual": false
@@ -126,6 +126,17 @@
                 "helpUrl": "https://openrouter.ai/keys"
               }
             ]
+          },
+          "modelCapabilities": {
+            "imageGeneration": {
+              "extensionId": "built-in/image-generate",
+              "options": ["aspect_ratio"],
+              "maxReferenceImages": 10
+            },
+            "videoGeneration": {
+              "extensionId": "built-in/video-generate",
+              "options": ["duration", "resolution", "aspect_ratio"]
+            }
           }
         }
       ]

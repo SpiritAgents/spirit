@@ -142,7 +142,7 @@ Declare capabilities in `manifest.requestedCapabilities`. The daemon provides `h
 | `workspaces`               | `host.workspaces.list()` returns known workspaces as `{ path, label }`. `host.workspaces.onChange(listener)` returns an unsubscribe function. |
 | `sessions`                 | `host.sessions.get(id)` reads live session metadata. `host.sessions.moveWorkspace(id, target)` changes or clears the workspace binding. |
 | `storage`                  | Read the shared data directory path                                                                        |
-| `models`                   | Resolve default models and their effort settings                                                           |
+| `models`                   | Read the model catalog and resolve a session's model |
 | `background-sessions`      | Run a turn in a new session or keep the daemon running                                                     |
 | `notifications`            | Request system notifications                                                                               |
 
@@ -461,6 +461,7 @@ An extension-owned MCP server using the `extension` transport can declare `_meta
 | `{ "scope": "tab", "argument": "tabId" }` | The call uses the resource named by that string argument. The first call on a key asks; after that, every tool of the server with the same scope and key runs without asking |
 | `{ "scope": "tab", "creates": true }`    | Each call asks. Keys the result lists in `_meta["spirit/access"].granted` are approved for the session                                   |
 | `{ "perCall": true }`                    | Each call asks (unless bypass-approval is enabled or `spirit/access/resolve` returns `{ "skip": true }`)                                 |
+| `{ "perCall": true, "resolveInBypass": true }` | Resolve the call even in bypass mode. Return `{ requireConfirmation: true, title }` to require explicit approval. |
 | `"paths": [{ "argument": "paths", "access": "read" }]` | String or string-array path arguments are authorized like `read_file` and forwarded as canonical absolute paths              |
 
 Before asking, {{product.name|mdx}} sends the request `spirit/access/resolve` with `{ name, arguments, locale }` (and `_meta["spirit/session"]` for `extension`-transport servers whose extension declares the `sessions` capability). Answer `{ title, body?, requestedApprovalLevel?, notificationBody?, approvalToken? }` with the localized approval prompt, `{ skip: true }` to allow the call without prompting (for example a no-op), or an error when the request is invalid, which fails the call without asking. Approvals stay in memory for the root session and are shared with its subagents. A call that would need several approvals at once (a new resource and an outside file) is refused.
@@ -582,10 +583,44 @@ Requires the `provider` capability. Every model provider in {{product.name|mdx}}
 
 Key requirements for provider extensions:
 
-- **Static metadata & cross-client form:** Declare `capabilities` (`chat`, `jsonSchema`, `imageGeneration`, `videoGeneration`, `catalog`), `models` (`{ catalog, manual }`), `credentialSlots`, static `configSchema`, and declarative `connectForm` (`string`, `secret`, `select`, `boolean`, `number`, `url`, `text` with optional `visibleWhen`). Opening the connect picker executes zero extension JS. An optional `setupView` referencing `contributes.ui.views[].id` works on both Desktop and Web Host, but `connectForm` is always required for Rust CLI and ACP `--setup`.
-- **Runtime contract (`@spiritagent/provider`):** Export `providers: { [providerId]: ProviderImplementation }` from `activate()`. Depend on the zero-runtime-dependency root `@spiritagent/provider` for contract types, and optionally bundle `@spiritagent/provider/presets/*` (`chat-completions`, `responses`, `messages`, `openai-images`) or `@spiritagent/provider/model-knowledge`. Always pass `ctx.fetch` into HTTP clients/SDKs and use `ctx.assets` instead of reading workspace paths directly.
+- **Static metadata & cross-client form:** Declare `capabilities` (`chat`, `jsonSchema`, `catalog`), `models` (`{ catalog, manual }`), `credentialSlots`, static `configSchema`, and declarative `connectForm` (`string`, `secret`, `select`, `boolean`, `number`, `url`, `text` with optional `visibleWhen`). Opening the connect picker executes zero extension JS. An optional `setupView` referencing `contributes.ui.views[].id` works on both Desktop and Web Host, but `connectForm` is always required for Rust CLI and ACP `--setup`.
+- **Runtime contract (`@spiritagent/provider`):** Export `providers: { [providerId]: ProviderImplementation }` from `activate()`. Depend on the zero-runtime-dependency root `@spiritagent/provider` for contract types, and optionally bundle `@spiritagent/provider/presets/*` (`chat-completions`, `responses`, `messages`) or `@spiritagent/provider/model-knowledge`. Always pass `ctx.fetch` into HTTP clients/SDKs and use `ctx.assets` instead of reading workspace paths directly.
 - **No `onStartup`:** Provider extensions must not declare `onStartup` in `activationEvents` (rejected at build/install time). They activate lazily when a configured instance runs a turn, refreshes its catalog, tests a connection, runs authorization, or starts a gated MCP server.
 - **No native `.node` addons & self-contained bundle:** The Daemon's Node/V8 ABI depends on its launcher, so native `.node` binaries are forbidden and rejected at build time. Bundle each provider extension as a minified, self-contained ESM bundle externalizing only `node:*`.
+
+### `contributes.modelCapabilities`
+
+The extension that defines an operation needs `mcp`, `models` and `sessions`. Point `tool` at a tool on its extension MCP server. Set `output` to `image` or `video` for previews and use `headline` for localized card titles. Reserve `optionsSchema` for extra options. The host handles `model`, `prompt` and `referenceImages.argument`.
+
+Map each ID in `contributes.providers[].modelCapabilities` to its owning extension. Include the ID in each supported model’s `capabilities` and implement the HTTP request in the provider extension.
+
+Set `extensionId` to the ID of the extension that defines the capability. List only supported `snake_case` argument names in `options`. Use `[]` if there are none. Include `maxReferenceImages` only when the provider accepts reference images.
+
+```json
+{
+  "modelCapabilities": {
+    "imageGeneration": {
+      "extensionId": "built-in/image-generate",
+      "options": ["size", "aspect_ratio", "count"],
+      "maxReferenceImages": 10
+    },
+    "videoGeneration": {
+      "extensionId": "built-in/video-generate",
+      "options": ["duration", "aspect_ratio", "resolution"]
+    }
+  }
+}
+```
+
+```ts
+import { bindImageGeneration } from "@spiritagent/image-generate/provider";
+import { bindVideoGeneration } from "@spiritagent/video-generate/provider";
+
+const modelCapabilities = {
+  imageGeneration: bindImageGeneration({ generate: generateImages }),
+  videoGeneration: bindVideoGeneration({ generate: generateVideo }),
+};
+```
 
 ### `contributionPoints`
 
@@ -751,7 +786,9 @@ Return an object, or export the same fields from the module.
 
 ### `host.models`
 
-`await host.models.getDefault("primary")` returns `{ modelRef: { providerId, name }, effort? }` for the active model or `undefined` if unavailable. `"secondary"` tries the configured secondary language model, a matching fallback, then the primary model. Credentials stay on the host.
+With `models`, `await host.models.list()` returns model IDs, profiles, and preferences from ready providers. Credentials stay on the host. `await host.models.getSessionModel(sessionId)` also requires `sessions` and returns `{ modelRef: { providerId, name }, effort? }` or `undefined` if the session has no available language model.
+
+The extension that defines an operation calls `await host.models.invoke(sessionId, callToken)` with the token from `readSpiritSessionCallToken(meta)`. The host uses the authorized MCP arguments and returns `{ model, assets: [{ ref, mimeType?, revisedPrompt? }] }`.
 
 ### `host.background`
 

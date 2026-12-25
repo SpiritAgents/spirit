@@ -20,6 +20,63 @@ function persistedTimelineTurns(messages: ConversationMessageSnapshot[]) {
 }
 
 describe("timeline-projection", () => {
+  it("preserves ordered host artifacts and the contribution on replay and timeline restore", () => {
+    const target = {
+      provider: "mcp",
+      server: "studio",
+      tool: "render",
+      arguments: { prompt: "Draft", count: 2 },
+    };
+    const headlines = { "en-US": { default: "Render", succeeded: "Rendered" } };
+    const projected = projectConversationMessagesFromSession({
+      timeline: [],
+      llmHistory: [],
+      presentationEntries: [
+        { kind: "user", sequence: 1, text: "Draft two versions" },
+        {
+          kind: "runtime",
+          sequence: 2,
+          event: {
+            kind: "tool-execution-finished",
+            execution: {
+              toolCallId: "inner",
+              parentToolCallId: "outer",
+              toolName: "tool_call",
+              request: {
+                kind: "lazyToolGateway",
+                name: "tool_call",
+                argumentsJson: JSON.stringify(target),
+                mcpToolCard: { artifact: "image", headlines },
+              },
+              artifacts: [
+                { kind: "image", path: "/first.png" },
+                { kind: "image", path: " " },
+                { kind: "image", path: "/second.png" },
+              ],
+              output: JSON.stringify({ images: [{ path: "/untrusted.png" }] }),
+              failed: false,
+            },
+          },
+        },
+      ],
+    });
+    const hydrated = projectConversationMessagesFromSession({
+      timeline: persistedTimelineTurns(projected),
+      llmHistory: [],
+    });
+    for (const messages of [projected, hydrated]) {
+      const tool = messages.find((message) => message.tool)?.tool;
+      expect(tool).toMatchObject({
+        parentToolCallId: "outer",
+        phase: "succeeded",
+        artifact: "image",
+        imagePaths: ["/first.png", "/second.png"],
+        toolCardHeadlines: headlines,
+      });
+      expect(JSON.parse(tool?.argsExcerpt ?? "{}")).toEqual(target);
+    }
+  });
+
   it.each(["Page 03", undefined])(
     "replays native cards with input detail %s or a result fallback and preserves the MCP input and parent",
     (detail) => {

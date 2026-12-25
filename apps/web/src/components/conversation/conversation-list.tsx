@@ -55,7 +55,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { elementScroll, useVirtualizer } from "@tanstack/react-virtual";
 import {
   AsyncBlockScrollAnchorProvider,
   createAsyncBlockHeightCache,
@@ -639,6 +639,14 @@ export function ConversationList({
     scrollMargin,
     // Update row positions and container height before pinning in the same animation frame.
     directDomUpdates: true,
+    scrollToFn: (offset, options, instance) => {
+      // A resize adjustment runs before directDomUpdates publishes the new height.
+      // Near the tail, the browser would clamp the adjusted offset to the old scroll range.
+      if (sizingRef.current && (options.adjustments ?? 0) > 0) {
+        sizingRef.current.style.height = `${instance.getTotalSize()}px`;
+      }
+      elementScroll(offset, options, instance);
+    },
     onChange: (instance) => {
       // Scroll-only notifications near the bottom must not pull the reader to the end.
       const totalSize = instance.getTotalSize();
@@ -654,8 +662,6 @@ export function ConversationList({
     },
   });
 
-  // Async blocks above the viewport need compensation even during backward scrolling.
-  // Keep the default adjustment policy for ordinary rows.
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) => {
     const now = performance.now();
     const pending = pendingAsyncResizeByKeyRef.current.get(item.key);
@@ -671,7 +677,6 @@ export function ConversationList({
       itemStart: item.start,
       itemEnd: item.end,
       scrollOffsetWithAdj,
-      scrollDirection: instance.scrollDirection,
     });
   };
 
@@ -1088,7 +1093,7 @@ export function ConversationList({
             ) : null}
             <div
               key={`${sessionId || "__no-session__"}:${conversationListScopeKey}:e${conversationListRemountEpoch}`}
-              // The virtualizer owns container height and row transforms.
+              // The virtualizer and its scrollToFn own container height and row transforms.
               ref={setContainerRef}
               data-spirit-surface="conversation-list"
               className="relative w-full"

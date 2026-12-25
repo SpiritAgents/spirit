@@ -1398,20 +1398,9 @@ function parseWebHostConfigUpdate(raw: unknown, field: string): DesktopWebHostCo
 function parseDreamConfigUpdate(raw: unknown, field: string): DesktopDreamConfigUpdate {
   const obj = requirePlainRecord(raw, field);
   const enabled = optionalBooleanField(obj, "enabled", `${field}.enabled`);
-  const collectorModel =
-    obj["collectorModel"] !== undefined
-      ? parseModelRefValue(obj["collectorModel"], `${field}.collectorModel`, { allowEmpty: true })
-      : undefined;
-  const clearCollectorModel = optionalBooleanField(
-    obj,
-    "clearCollectorModel",
-    `${field}.clearCollectorModel`,
-  );
   const debugMode = optionalBooleanField(obj, "debugMode", `${field}.debugMode`);
   return {
     ...(enabled !== undefined ? { enabled } : {}),
-    ...(collectorModel !== undefined ? { collectorModel } : {}),
-    ...(clearCollectorModel !== undefined ? { clearCollectorModel } : {}),
     ...(debugMode !== undefined ? { debugMode } : {}),
   };
 }
@@ -1421,24 +1410,6 @@ export function parseUpdateConfigRequest(raw: unknown, field = "request"): Updat
   const activeModel = parseModelRefValue(obj["activeModel"], `${field}.activeModel`, {
     allowEmpty: true,
   });
-  const imageGenerationModel =
-    obj["imageGenerationModel"] !== undefined
-      ? parseModelRefValue(obj["imageGenerationModel"], `${field}.imageGenerationModel`, {
-          allowEmpty: true,
-        })
-      : undefined;
-  const videoGenerationModel =
-    obj["videoGenerationModel"] !== undefined
-      ? parseModelRefValue(obj["videoGenerationModel"], `${field}.videoGenerationModel`, {
-          allowEmpty: true,
-        })
-      : undefined;
-  const secondaryLanguageModel =
-    obj["secondaryLanguageModel"] !== undefined
-      ? parseModelRefValue(obj["secondaryLanguageModel"], `${field}.secondaryLanguageModel`, {
-          allowEmpty: true,
-        })
-      : undefined;
   const reasoningEffort = optionalEnumField(
     obj,
     "reasoningEffort",
@@ -1492,9 +1463,6 @@ export function parseUpdateConfigRequest(raw: unknown, field = "request"): Updat
 
   return {
     activeModel,
-    ...(imageGenerationModel !== undefined ? { imageGenerationModel } : {}),
-    ...(videoGenerationModel !== undefined ? { videoGenerationModel } : {}),
-    ...(secondaryLanguageModel !== undefined ? { secondaryLanguageModel } : {}),
     ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
     ...(effort !== undefined ? { effort } : {}),
     ...(reasoningMode !== undefined ? { reasoningMode } : {}),

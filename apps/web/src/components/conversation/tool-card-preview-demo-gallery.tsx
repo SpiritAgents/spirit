@@ -11,7 +11,7 @@ import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 const demoImageDataUrlCache = new Map<string, string>();
 
 /**
- * Locally painted PNGs (no network, no disk) so the generate_image cards and zoom dialog
+ * Locally painted PNGs (no network, no disk) so the generated image cards and zoom dialog
  * exercise the real preview pipeline in the demo.
  */
 function demoGeneratedImageDataUrl(filePath: string): string | null {

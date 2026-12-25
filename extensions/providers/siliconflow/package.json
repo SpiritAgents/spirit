@@ -13,7 +13,9 @@
   "dependencies": {
     "@ai-sdk/anthropic": "4.0.78",
     "@ai-sdk/openai-compatible": "3.0.67",
+    "@spiritagent/image-generate": "workspace:*",
     "@spiritagent/provider": "workspace:*",
+    "@spiritagent/video-generate": "workspace:*",
     "ai": "7.0.137"
   },
   "devDependencies": {

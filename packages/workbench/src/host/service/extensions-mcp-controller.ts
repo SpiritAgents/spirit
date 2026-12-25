@@ -1069,11 +1069,13 @@ export class ExtensionsMcpController {
 
     if (this.ctx.isActiveRuntimeBusy()) {
       deferRuntimeRefreshWhileBusy(this.ctx.activeBundle());
-      return;
+    } else {
+      await this.ctx.runtime.refreshRuntime();
+      this.ctx.setLastRuntimeError("");
     }
-
-    await this.ctx.runtime.refreshRuntime();
-    this.ctx.setLastRuntimeError("");
+    // Only the caller receives the command response. All other viewers need
+    // the updated capability list even when a turn defers the runtime refresh.
+    this.ctx.runtime.emitLiveSnapshotUpdate();
   }
 
   async refreshSharedMcpConfigAfterExtensionMutation(): Promise<void> {

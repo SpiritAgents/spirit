@@ -1,3 +1,5 @@
+import { bindImageGeneration } from "@spiritagent/image-generate/provider";
+import { bindVideoGeneration } from "@spiritagent/video-generate/provider";
 import { createXai } from "@ai-sdk/xai";
 import type { ToolSet } from "ai";
 
@@ -14,15 +16,11 @@ import {
   readBoolean,
   requireCredential,
 } from "@spiritagent/provider/helpers";
-import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
 
-import {
-  isXaiImageGenerationModelName,
-  isXaiVideoGenerationModelName,
-  parseXaiCatalogPayload,
-} from "./catalog.js";
+import { describeXaiModel, parseXaiCatalogPayload } from "./catalog.js";
 import { createXaiImageGeneration } from "./image-generation.js";
+import { createXaiVideoGeneration } from "./video-generation.js";
 
 export { parseXaiCatalogPayload };
 
@@ -113,10 +111,10 @@ function createXaiInstance(ctx: ProviderInstanceContext): ProviderInstance {
     },
   });
 
-  const imageGeneration = createXaiImageGeneration(ctx, {
+  const mediaOptions = {
     baseUrl: parsed.baseUrl,
     apiKey: requireApiKey,
-  });
+  };
 
   async function fetchModelsPayload(signal: AbortSignal): Promise<unknown> {
     const apiKey = await requireApiKey();
@@ -134,6 +132,16 @@ function createXaiInstance(ctx: ProviderInstanceContext): ProviderInstance {
   return {
     chat: {
       async *streamTurn(request) {
+        // These samples consume text only. Keeping local tool definitions
+        // would require enabling a provider-side search in the fork.
+        if (
+          request.purpose === "composer-prediction" ||
+          request.purpose === "session-title" ||
+          request.purpose === "worktree-naming"
+        ) {
+          yield* responses.chat.streamTurn({ ...request, tools: [] });
+          return;
+        }
         if (
           xaiResponsesRejectsLocalFunctionTools({
             webSearchEnabled: parsed.webSearchEnabled,
@@ -146,7 +154,10 @@ function createXaiInstance(ctx: ProviderInstanceContext): ProviderInstance {
             error: {
               kind: "invalid-request",
               retryable: false,
-              message: xaiResponsesLocalToolsUnsupportedMessage(),
+              message:
+                request.purpose === "dream-collector"
+                  ? "SpaceXSI Responses cannot run dream tools without provider-side search."
+                  : xaiResponsesLocalToolsUnsupportedMessage(),
             },
           };
           return;
@@ -155,26 +166,17 @@ function createXaiInstance(ctx: ProviderInstanceContext): ProviderInstance {
       },
     },
     jsonSchema: responses.jsonSchema,
-    imageGeneration,
+    modelCapabilities: {
+      imageGeneration: bindImageGeneration(createXaiImageGeneration(ctx, mediaOptions)),
+      videoGeneration: bindVideoGeneration(createXaiVideoGeneration(ctx, mediaOptions)),
+    },
     catalog: {
       async list(signal) {
         const payload = await fetchModelsPayload(signal);
         return parseXaiCatalogPayload(payload);
       },
     },
-    describeModel(name: string) {
-      const trimmed = name.trim();
-      if (isXaiImageGenerationModelName(trimmed)) {
-        return {
-          name: trimmed,
-          capabilities: ["imageGeneration"],
-        };
-      }
-      if (isXaiVideoGenerationModelName(trimmed)) {
-        return undefined;
-      }
-      return describeModelFromKnowledge(name);
-    },
+    describeModel: describeXaiModel,
     async testConnection(signal: AbortSignal): Promise<void> {
       await fetchModelsPayload(signal);
     },

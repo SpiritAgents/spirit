@@ -11,10 +11,6 @@ import type {
   HostAuthorizationDecision,
   HostBuiltinToolDefinitionEnvironment,
   HostBuiltinToolService,
-  HostGeneratedImageFile,
-  HostGeneratedImageSaveRequest,
-  HostGeneratedVideoFile,
-  HostGeneratedVideoSaveRequest,
   HostJsonValue,
   HostMcpAdapter,
   HostMcpStatusSnapshot,
@@ -45,7 +41,6 @@ import {
   executeReadFile,
   resolveReadFileTarget,
 } from "./fs-tools.js";
-import { saveGeneratedImage, saveGeneratedVideo } from "./media-tools.js";
 import { parseFunctionCallRequest, parseToolCommand } from "./parse-requests.js";
 import { executeGlob, executeLs, executeSearchFiles } from "./search-tools.js";
 import { ShellToolController } from "./shell-tool.js";
@@ -268,14 +263,6 @@ export class NodeHostToolService<
             ...(request.multiline !== undefined ? { multiline: request.multiline } : {}),
           },
         );
-      case "generate_image":
-        throw new Error(
-          "generate_image must be handled by the Agent runtime, not the built-in host tool executor",
-        );
-      case "generate_video":
-        throw new Error(
-          "generate_video must be handled by the Agent runtime, not the built-in host tool executor",
-        );
       case "ask_questions":
         throw new Error(
           "ask_questions must be suspended by the runtime for user input, not executed directly",
@@ -344,18 +331,6 @@ export class NodeHostToolService<
           todos: await this.requireTodoStore().write(request.todos),
         });
     }
-  }
-
-  async saveGeneratedImage(
-    request: HostGeneratedImageSaveRequest,
-  ): Promise<HostGeneratedImageFile> {
-    return saveGeneratedImage(this.serviceContext.spiritDataDir, request);
-  }
-
-  async saveGeneratedVideo(
-    request: HostGeneratedVideoSaveRequest,
-  ): Promise<HostGeneratedVideoFile> {
-    return saveGeneratedVideo(this.serviceContext.spiritDataDir, request);
   }
 
   /** Canonical absolute path `read_file` would read for `input`. */

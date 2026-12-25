@@ -12,7 +12,7 @@ import { SPIRIT_CONFIG_SCHEMA_VERSION } from "@spiritagent/config";
 import type { SessionBundle } from "@spiritagent/sessions/host/session-bundle";
 import { loadConfig, setSpiritDataDirOverride } from "@spiritagent/sessions/host/storage";
 
-import { assertBackgroundModelReady } from "./provider-readiness.js";
+import { backgroundModelIssue } from "./provider-readiness.js";
 import { ProvidersConfigController } from "./service/providers-config-controller.js";
 import { RuntimeController } from "./service/runtime-controller.js";
 import type { HostState, WorkbenchServiceContext } from "./service/service-context.js";
@@ -36,6 +36,19 @@ function makeInstance(
     enabled: true,
     status: "ready",
     credentialsConfigured: true,
+    contribution: {
+      extensionId: "built-in/custom",
+      providerId: "custom",
+      displayName: "Custom",
+      defaultDisplayName: "Custom",
+      iconMonochrome: false,
+      featured: false,
+      capabilities: ["chat"],
+      models: { catalog: false, manual: true },
+      credentialSlots: [],
+      connectForm: { fields: [] },
+      catalogTtlMs: 60_000,
+    },
     configErrors: [],
     models: [
       {
@@ -79,6 +92,23 @@ describe("Workbench provider readiness parity (send gate & background preflight)
       expectedErrorMatch: /missing model/,
     },
     {
+      name: "disabled operation on a credentialed model",
+      instance: makeInstance({
+        models: [
+          {
+            name: "studio-pro",
+            inCatalog: false,
+            isManual: true,
+            profile: { name: "studio-pro", capabilities: [], source: "user" },
+            profileSource: "user",
+          },
+        ],
+      }),
+      modelRef: { providerId: "studio", name: "studio-pro" },
+      expectedReady: false,
+      expectedErrorMatch: /missing model/,
+    },
+    {
       name: "disabled instance",
       instance: makeInstance({
         enabled: false,
@@ -88,7 +118,7 @@ describe("Workbench provider readiness parity (send gate & background preflight)
       }),
       modelRef: { providerId: "studio", name: "studio-pro" },
       expectedReady: false,
-      expectedErrorMatch: /missing credentials \(Disabled by user\)/,
+      expectedErrorMatch: /missing model \(Disabled by user\)/,
     },
   ];
 
@@ -120,19 +150,17 @@ describe("Workbench provider readiness parity (send gate & background preflight)
         instances: testCase.instance ? [testCase.instance] : [],
       };
 
-      const preflight = () =>
-        assertBackgroundModelReady({
-          config,
-          modelRef: testCase.modelRef,
-          missingModelMessage: "missing model",
-          missingCredentialMessage: "missing credentials",
-          listInstances: async () => listResponse,
-        });
+      const issue = backgroundModelIssue({
+        instances: listResponse.instances,
+        modelRef: testCase.modelRef,
+        missingModelMessage: "missing model",
+        missingCredentialMessage: "missing credentials",
+      });
       if (testCase.expectedReady) {
-        await preflight();
+        assert.equal(issue, undefined);
       } else {
         assert.ok(testCase.expectedErrorMatch);
-        await assert.rejects(preflight, testCase.expectedErrorMatch);
+        assert.match(issue ?? "", testCase.expectedErrorMatch);
       }
 
       const runtimeCtx = {

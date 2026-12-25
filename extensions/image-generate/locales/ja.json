@@ -1,0 +1,12 @@
+{
+  "metadata": {
+    "displayName": "画像生成",
+    "description": "スレッド内で画像を生成します。",
+    "keyword": "画像"
+  },
+  "card": {
+    "default": "画像生成",
+    "running": "画像生成中",
+    "succeeded": "画像生成完了"
+  }
+}

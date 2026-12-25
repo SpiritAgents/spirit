@@ -1,5 +1,3 @@
-import type { ProviderManifestCapability } from "@spiritagent/provider";
-
 export type ProviderInstanceUnavailableReason =
   | "extension-missing"
   | "extension-disabled"
@@ -44,9 +42,9 @@ export class ProviderModelNotFoundError extends Error {
 
 export class ProviderCapabilityUnsupportedError extends Error {
   readonly instanceId: string;
-  readonly capability: ProviderManifestCapability;
+  readonly capability: string;
 
-  constructor(instanceId: string, capability: ProviderManifestCapability) {
+  constructor(instanceId: string, capability: string) {
     super(`Provider instance "${instanceId}" does not support capability "${capability}".`);
     this.name = "ProviderCapabilityUnsupportedError";
     this.instanceId = instanceId;

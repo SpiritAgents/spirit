@@ -12,7 +12,6 @@ import { emptyHookRunResult, type HookRunner } from "../hooks/types.js";
 import type { NestedAgentsNotification, NestedAgentsTrackerPort } from "../nested-agents.js";
 import {
   createLlmMessageContentFromText,
-  createLlmMessageContentFromTextAndImages,
   createToolExecutionTextOutput,
   llmMessageTextContent,
   type AuthorizationDecision,
@@ -168,12 +167,6 @@ function createRuntimeOptions(input: {
   backgroundTasks?: boolean;
   hookRunner?: HookRunner;
   nestedAgentsTracker?: NestedAgentsTrackerPort;
-  generateImage?: NonNullable<
-    AgentRuntimeOptions<undefined, TestState, TestRequest>["generateImage"]
-  >;
-  generateVideo?: NonNullable<
-    AgentRuntimeOptions<undefined, TestState, TestRequest>["generateVideo"]
-  >;
   onEvent?: (event: RuntimeEvent<TestRequest>) => void;
 }) {
   const manager = input.backgroundTasks
@@ -229,8 +222,6 @@ function createRuntimeOptions(input: {
         : {}),
       ...(input.hookRunner ? { hookRunner: input.hookRunner } : {}),
       ...(input.nestedAgentsTracker ? { nestedAgentsTracker: input.nestedAgentsTracker } : {}),
-      ...(input.generateImage ? { generateImage: input.generateImage } : {}),
-      ...(input.generateVideo ? { generateVideo: input.generateVideo } : {}),
       ...(input.onEvent ? { onEvent: input.onEvent } : {}),
     },
   };
@@ -596,6 +587,50 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
     await runtime.shutdown();
   });
 
+  it("forwards explicitly read images to the model alongside the read_file card", async () => {
+    const image = { type: "image" as const, path: "/repo/diagram.png" };
+    const transport = createScriptedTransport([
+      {
+        kind: "execute",
+        id: "read",
+        code: 'return await tools.read_file({ path: "diagram.png" });',
+      },
+      { kind: "final", text: "Reviewed." },
+    ]);
+    const toolExecutor = createBaseToolExecutor({
+      codeModeToolDescriptors: () => [
+        {
+          canonicalName: "read_file",
+          toolName: "read_file",
+          jsPath: "read_file",
+          description: "Read file.",
+          inputSchema: { type: "object", properties: { path: { type: "string" } } },
+          lazy: false,
+        },
+      ],
+      execute: async () => ({ summaryText: "Diagram attached", content: [image] }),
+    });
+    const runtime = new AgentRuntime(createRuntimeOptions({ transport, toolExecutor }).options);
+    try {
+      const result = await runtime.submitUserTurn("Review the diagram");
+      expect(result.kind).toBe("completed");
+      expect(
+        runtime
+          .history()
+          .filter((message) => message.role === "user")
+          .at(-1)?.content,
+      ).toContainEqual(image);
+      const cards = runtime
+        .drainEvents()
+        .filter((event) => event.kind === "tool-execution-finished");
+      expect(
+        cards.find(({ execution }) => execution.toolName === "read_file")?.execution.artifacts,
+      ).toEqual([{ kind: "image", path: image.path }]);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
   it("discovers nested AGENTS.md from executed inner calls", async () => {
     const discoveredInputs: Array<{ toolName: string; request: unknown }> = [];
     const tracker: NestedAgentsTrackerPort = {
@@ -670,74 +705,6 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
       outerFinished?.kind === "tool-execution-finished" &&
         !outerFinished.execution.output.includes("<nested_agents>"),
     ).toBe(true);
-    await runtime.shutdown();
-  });
-
-  it("keeps inner generate_image and generate_video artifacts on inner tool cards", async () => {
-    const events: RuntimeEvent<TestRequest>[] = [];
-    const transport = createScriptedTransport([
-      {
-        kind: "execute",
-        id: "call_media",
-        code: 'await tools.generate_image({ prompt: "sunset" }); await tools.generate_video({ prompt: "waves" });',
-      },
-      { kind: "final", text: "rendered media" },
-    ]);
-    const toolExecutor = createBaseToolExecutor({
-      codeModeToolDescriptors: () => [
-        {
-          canonicalName: "generate_image",
-          toolName: "generate_image",
-          jsPath: "generate_image",
-          description: "Generate image.",
-          inputSchema: { type: "object", properties: { prompt: { type: "string" } } },
-          lazy: false,
-        },
-        {
-          canonicalName: "generate_video",
-          toolName: "generate_video",
-          jsPath: "generate_video",
-          description: "Generate video.",
-          inputSchema: { type: "object", properties: { prompt: { type: "string" } } },
-          lazy: false,
-        },
-      ],
-    });
-    const { options } = createRuntimeOptions({
-      transport,
-      toolExecutor,
-      generateImage: async () => ({
-        content: createLlmMessageContentFromTextAndImages("generated image", ["/tmp/sunset.png"]),
-        summaryText: "generated image",
-      }),
-      generateVideo: async () => ({
-        content: createLlmMessageContentFromTextAndImages(
-          "generated video",
-          [],
-          ["/tmp/waves.mp4"],
-        ),
-        summaryText: "generated video",
-      }),
-      onEvent: (event) => events.push(event),
-    });
-    const runtime = new AgentRuntime(options);
-    await runtime.submitUserTurn("create image and video");
-
-    const imgEvent = events.find(
-      (event) =>
-        event.kind === "tool-execution-finished" && event.execution.toolName === "generate_image",
-    );
-    expect(imgEvent?.kind === "tool-execution-finished" && imgEvent.execution.artifacts).toEqual([
-      { kind: "image", path: "/tmp/sunset.png" },
-    ]);
-
-    const vidEvent = events.find(
-      (event) =>
-        event.kind === "tool-execution-finished" && event.execution.toolName === "generate_video",
-    );
-    expect(vidEvent?.kind === "tool-execution-finished" && vidEvent.execution.artifacts).toEqual([
-      { kind: "video", path: "/tmp/waves.mp4" },
-    ]);
     await runtime.shutdown();
   });
 

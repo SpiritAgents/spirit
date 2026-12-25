@@ -141,7 +141,7 @@ my-extension/
 | `workspaces`               | تعيد `host.workspaces.list()` مساحات العمل المعروفة في قائمة من كائنات `{ path, label }`. وتعيد `host.workspaces.onChange(listener)` دالة لإلغاء الاشتراك. |
 | `sessions`                 | تقرأ `host.sessions.get(id)` بيانات الجلسة النشطة الوصفية. وتغيّر `host.sessions.moveWorkspace(id, target)` ارتباط الجلسة بمساحة العمل أو تزيله. |
 | `storage`                  | الحصول على مسار مجلد البيانات المشترك                                                                                       |
-| `models`                   | تحديد النماذج الافتراضية ومستوى الجهد لكل منها                                                                              |
+| `models`                   | استعراض فهرس النماذج والوصول إلى نموذج الجلسة |
 | `background-sessions`      | تشغيل جولة في جلسة جديدة أو إبقاء الخدمة الخلفية قيد التشغيل                                                                |
 | `notifications`            | طلب إشعارات النظام                                                                                                          |
 
@@ -460,6 +460,7 @@ export const mcpServers = {
 | `{ "scope": "tab", "argument": "tabId" }`              | يستخدم الاستدعاء المورد المسمّى بهذا الوسيط النصي. يطلب الاستدعاء الأول على مفتاح معيّن الموافقة؛ وبعدها تعمل كل أدوات الخادم بنفس النطاق والمفتاح دون مطالبة |
 | `{ "scope": "tab", "creates": true }`                  | يطلب كل استدعاء الموافقة، وتُعتمَد المفاتيح التي تدرجها النتيجة في `_meta["spirit/access"].granted` لبقية الجلسة                     |
 | `{ "perCall": true }`                                | يطلب كل استدعاء الموافقة (ما لم يكن تجاوز الموافقة مفعّلًا أو أرجع `spirit/access/resolve` القيمة `{ "skip": true }`)                                   |
+| `{ "perCall": true, "resolveInBypass": true }` | يتحقق من الوصول حتى في وضع تجاوز الموافقة. أعد `{ requireConfirmation: true, title }` لطلب موافقة صريحة. |
 | `"paths": [{ "argument": "paths", "access": "read" }]` | تُفوَّض وسائط المسارات (سلسلة نصية أو مصفوفة سلاسل) كما في `read_file` وتُمرَّر كمسارات مطلقة قانونية                              |
 
 قبل طرح السؤال، يرسل {{product.name|mdx}} الطلب `spirit/access/resolve` مع `{ name, arguments, locale }` (مع `_meta["spirit/session"]` لخوادم النقل `extension` التي تُعلن قدرتها `sessions`). أجب بـ `{ title, body?, requestedApprovalLevel?, notificationBody?, approvalToken? }` بنص المطالبة المترجم، أو `{ skip: true }` للسماح بالاستدعاء دون مطالبة، أو بخطأ عندما يكون الطلب غير صالح، ما يُفشل الاستدعاء دون مطالبة. تبقى الموافقات في الذاكرة للجلسة الجذرية وتُشارَك مع وكلائها الفرعيين. ويُرفَض أي استدعاء يحتاج إلى عدة موافقات معًا في وقت واحد (مثل مورد جديد وملف خارجي).
@@ -581,10 +582,44 @@ export const actions = {
 
 المتطلبات الرئيسية لإضافات المزوّدين:
 
-- **بيانات وصفية ساكنة ونموذج اتصال عابر للعملاء:** أعلن عن `capabilities` (`chat` و`jsonSchema` و`imageGeneration` و`videoGeneration` و`catalog`) و`models` (`{ catalog, manual }`) و`credentialSlots` و`configSchema` الساكنة ونموذج الاتصال الإعلاني `connectForm` (`string` و`secret` و`select` و`boolean` و`number` و`url` و`text` مع خيار `visibleWhen`). لا ينفّذ فتح منتقي الاتصال أي شيفرة JavaScript من الإضافة. ويعمل خيار `setupView` الذي يشير إلى `contributes.ui.views[].id` على كل من Desktop وWeb Host، غير أن `connectForm` يظل إلزاميًا دائمًا لدعم Rust CLI وACP `--setup`.
-- **عقد وقت التشغيل (`@spiritagent/provider`):** صدّر `providers: { [providerId]: ProviderImplementation }` من `activate()`. اعتمد على الحزمة الجذرية عديمة التبعيات وقت التشغيل `@spiritagent/provider` لأنواع العقد، ويمكنك اختياريًا حزم `@spiritagent/provider/presets/*` (`chat-completions` و`responses` و`messages` و`openai-images`) أو `@spiritagent/provider/model-knowledge`. مرّر `ctx.fetch` دائمًا إلى عملاء HTTP وحزم SDK، واستخدم `ctx.assets` بدلًا من قراءة مسارات مساحة العمل مباشرةً.
+- **بيانات وصفية ساكنة ونموذج اتصال عابر للعملاء:** أعلن عن `capabilities` (`chat` و`jsonSchema` و`catalog`) و`models` (`{ catalog, manual }`) و`credentialSlots` و`configSchema` الساكنة ونموذج الاتصال الإعلاني `connectForm` (`string` و`secret` و`select` و`boolean` و`number` و`url` و`text` مع خيار `visibleWhen`). لا ينفّذ فتح منتقي الاتصال أي شيفرة JavaScript من الإضافة. ويعمل خيار `setupView` الذي يشير إلى `contributes.ui.views[].id` على كل من Desktop وWeb Host، غير أن `connectForm` يظل إلزاميًا دائمًا لدعم Rust CLI وACP `--setup`.
+- **عقد وقت التشغيل (`@spiritagent/provider`):** صدّر `providers: { [providerId]: ProviderImplementation }` من `activate()`. اعتمد على الحزمة الجذرية عديمة التبعيات وقت التشغيل `@spiritagent/provider` لأنواع العقد، ويمكنك اختياريًا حزم `@spiritagent/provider/presets/*` (`chat-completions` و`responses` و`messages`) أو `@spiritagent/provider/model-knowledge`. مرّر `ctx.fetch` دائمًا إلى عملاء HTTP وحزم SDK، واستخدم `ctx.assets` بدلًا من قراءة مسارات مساحة العمل مباشرةً.
 - **حظر `onStartup`:** يُحظر على إضافات المزوّدين إعلان `onStartup` في `activationEvents` (يُرفَض ذلك وقت البناء والتثبيت). فهي تتفعّل كسولًا عندما يُنفّذ مثيل مُعدّ دورًا، أو يحدّث كتالوجه، أو يختبر اتصالًا، أو يجري تفويضًا، أو يشغّل خادم MCP محكومًا بشرط.
 - **حظر الإضافات الثنائية `.node` وحزمة مكتفية ذاتيًا:** تعتمد واجهة Node/V8 ABI الخاصة بالخدمة الخلفية على مشغّلها، لذا تُحظر ملفات `.node` الثنائية وتُرفَض وقت البناء. احزم كل إضافة مزوّد كحزمة ESM مصغَّرة ومكتفية ذاتيًا لا تُخرج إلى الخارج سوى وحدات `node:*`.
+
+### `contributes.modelCapabilities`
+
+تعرّف الإضافة المالكة العملية، وتتطلب `mcp` و`models` و`sessions`. يجب أن تشير `tool` إلى أداة خادم MCP في الإضافة. حدّد `output` بقيمة `image` أو `video` للمعاينة، واستخدم `headline` لعناوين البطاقة المترجمة. خَصّص `optionsSchema` للخيارات الإضافية فقط، إذ يدير المضيف `model` و`prompt` و`referenceImages.argument`.
+
+اربط كل معرّف في `contributes.providers[].modelCapabilities` بمعرّف الإضافة المالكة. أدرج المعرّف في `capabilities` للنماذج المتوافقة ونفّذ طلب HTTP في إضافة المزوّد.
+
+في `extensionId` اذكر الإضافة التي تعرّف القدرة. ضع في `options` أسماء الوسائط التي يدعمها المزوّد بصيغة `snake_case`، أو `[]` إن لم يدعم أيًّا منها. أضف `maxReferenceImages` فقط إذا كان يقبل صورًا مرجعية.
+
+```json
+{
+  "modelCapabilities": {
+    "imageGeneration": {
+      "extensionId": "built-in/image-generate",
+      "options": ["size", "aspect_ratio", "count"],
+      "maxReferenceImages": 10
+    },
+    "videoGeneration": {
+      "extensionId": "built-in/video-generate",
+      "options": ["duration", "aspect_ratio", "resolution"]
+    }
+  }
+}
+```
+
+```ts
+import { bindImageGeneration } from "@spiritagent/image-generate/provider";
+import { bindVideoGeneration } from "@spiritagent/video-generate/provider";
+
+const modelCapabilities = {
+  imageGeneration: bindImageGeneration({ generate: generateImages }),
+  videoGeneration: bindVideoGeneration({ generate: generateVideo }),
+};
+```
 
 ### `contributionPoints`
 
@@ -750,7 +785,9 @@ export function activate(ctx) {
 
 ### `host.models`
 
-تعيد `await host.models.getDefault("primary")` الكائن `{ modelRef: { providerId, name }, effort? }` للنموذج النشط أو `undefined` عند عدم توفره. يجرب `"secondary"` أولًا نموذج اللغة الثانوي المُعدّ، ثم نموذجًا احتياطيًا مناسبًا، وأخيرًا النموذج الأساسي. تبقى بيانات الاعتماد لدى المضيف.
+بصلاحية `models` تعيد `await host.models.list()` نماذج المزوّدين الجاهزين مع معرّفاتها وملفات تعريفها وتفضيلاتها، وتبقى بيانات الاعتماد على المضيف. تتطلّب `await host.models.getSessionModel(sessionId)` صلاحية `sessions` أيضًا وتعيد `{ modelRef: { providerId, name }, effort? }` أو `undefined` إذا لم يتوفر نموذج لغة للجلسة.
+
+تستخدم الإضافة المالكة `await host.models.invoke(sessionId, callToken)` لتنفيذ عملية مسجّلة بوسائط استدعاء MCP المعتمدة. احصل على الرمز من `readSpiritSessionCallToken(meta)`. النتيجة `{ model, assets: [{ ref, mimeType?, revisedPrompt? }] }`.
 
 ### `host.background`
 

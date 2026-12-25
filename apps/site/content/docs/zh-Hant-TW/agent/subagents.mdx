@@ -16,3 +16,7 @@ await tools.spirit.send_message({ thread_id, message: "Also check the setup hook
 用 `send_message` 向 `dispatched_from_thread_id` 指向的對話串提問或回報結果。最終答覆只留在原對話串。同一協作樹內直接傳送，跨樹沿用目前的核准模式。接收方忙碌時，訊息會在模型輸出結束且所有工具結果傳回後插入。
 
 預設沿用建立者的模型，也可用 `model` 指定 `providerId::modelId`。需要隔離 Git 變更時設定 `worktree: true`，之後另行審查及合併。
+
+用 `tools.spirit.models` 查詢目錄，可傳入 `query`、`capability`、`limit` 和 `offset`。兩個對話串工具都接受傳回的 `id` 作為 `model`，並支援模型可用的 `effort`、`thinking`、`mode` 和 `service_tier`。使用純媒體生成模型時，依 `operations[].optionsSchema` 填入 `generation_options`，產生的檔案會儲存於接收端對話串。
+
+新對話串會繼承建立者的模型與選項。透過 `send_message` 指定模型或選項時，接收端會在下一輪開始時更新預設值。即使在同一協作樹內或啟用免核准模式，切換供應商前也必須先取得分享歷史紀錄的核准。

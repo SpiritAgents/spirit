@@ -1,3 +1,5 @@
+import { bindImageGeneration } from "@spiritagent/image-generate/provider";
+import { bindVideoGeneration } from "@spiritagent/video-generate/provider";
 import {
   isJsonObject,
   type JsonObject,
@@ -13,12 +15,9 @@ import {
   requireCredential,
 } from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
-import {
-  createArkVideoCapability,
-  parseArkCatalogPayload,
-} from "@spiritagent/provider/presets/ark";
+import { createArkVideoCapability, parseArkCatalogPayload } from "./ark.js";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
-import { createOpenAiImagesPreset } from "@spiritagent/provider/presets/openai-images";
+import { createOpenAiImagesPreset } from "@spiritagent/provider-openai/images";
 import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
 
 export const VOLCENGINE_PROVIDER_ID = "volcengine";
@@ -113,8 +112,10 @@ function createVolcengineInstance(ctx: ProviderInstanceContext): ProviderInstanc
   return {
     chat: facets.chat,
     jsonSchema: facets.jsonSchema,
-    imageGeneration,
-    videoGeneration,
+    modelCapabilities: {
+      imageGeneration: bindImageGeneration(imageGeneration),
+      videoGeneration: bindVideoGeneration(videoGeneration),
+    },
     catalog: {
       async list(signal) {
         const payload = await fetchModelsPayload(signal);

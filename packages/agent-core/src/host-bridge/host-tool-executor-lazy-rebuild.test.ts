@@ -57,7 +57,6 @@ function createExecutor(mcp: McpService): HostToolExecutorProxy {
 test("defers merged tool definition rebuilds across setters and skips unchanged refreshCaches", async () => {
   const { mcp, bumpRevision, counts } = createTrackedMcpService();
   const executor = createExecutor(mcp);
-  let models = ["provider-a::model-1"];
 
   executor.setLocalHostService({
     toolDefinitionEnvironment: () => TOOL_DEFINITION_ENVIRONMENT,
@@ -68,7 +67,6 @@ test("defers merged tool definition rebuilds across setters and skips unchanged 
   executor.setBuiltInLazyTools([]);
   executor.setTodoToolDefinitions([]);
   executor.setDreamToolDefinitions([]);
-  executor.setLanguageModelSelectorResolver(() => models);
   await executor.refreshCaches();
 
   // Zero rebuilds until a caller actually reads definitions or descriptors.
@@ -97,19 +95,14 @@ test("defers merged tool definition rebuilds across setters and skips unchanged 
   );
   assert.deepEqual(counts(), { toolDefsCalls: 2, toolIndexCalls: 2 });
 
-  // Changing language model selectors lazily triggers a rebuild on read.
-  models = ["provider-a::model-1", "provider-b::model-2"];
-  executor.toolDefinitionsJson();
-  assert.deepEqual(counts(), { toolDefsCalls: 3, toolIndexCalls: 3 });
-
   // Mutating a setter marks dirty without eagerly rebuilding until read.
   executor.setWebFetchEnabled(false);
-  assert.deepEqual(counts(), { toolDefsCalls: 3, toolIndexCalls: 3 });
+  assert.deepEqual(counts(), { toolDefsCalls: 2, toolIndexCalls: 2 });
   assert.equal(
     executor.codeModeToolDescriptors().some((d) => d.canonicalName === "web_fetch"),
     false,
   );
-  assert.deepEqual(counts(), { toolDefsCalls: 4, toolIndexCalls: 4 });
+  assert.deepEqual(counts(), { toolDefsCalls: 3, toolIndexCalls: 3 });
 });
 
 test("rebuilds lazily when LSP ready providers change dynamically", async () => {

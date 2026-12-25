@@ -2,6 +2,7 @@
 
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { MANAGED_GENERATED_ASSET_PROTOCOL_PREFIX } from "@spiritagent/ui/rendering/managed-generated-asset";
 
 import { createWebHostApi } from "../../src/adapters/web.ts";
 
@@ -61,6 +62,80 @@ test("reuses a stored device token on subsequent visits", async () => {
   await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
   const [, init] = fetchMock.mock.calls[0];
   assert.equal(init.headers.Authorization, "Bearer stored-fake-token");
+});
+
+test("generated previews and downloads share device access without exposing local paths or tokens in URLs", async () => {
+  window.localStorage.setItem(storageKey, "preview-token");
+  const image = "1ab25917-3ae5-4214-a066-d15577fe5358.gif";
+  const video = "d3b6291b-24d6-43a7-b7ee-3038fe4a8868.webm";
+  const fetchMock = vi.fn(async (url) => {
+    const type = url.includes("kind=image") ? "image/gif" : "video/webm";
+    return {
+      ok: true,
+      headers: new Headers({ "content-type": type }),
+      blob: async () => new Blob(["GIF89a"], { type }),
+    };
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  const api = createWebHostApi();
+  assert.equal(await api.readLocalImagePreviewDataUrl(`/private/${image}`), null);
+  assert.equal(
+    await api.readManagedVideoPreviewUrl(
+      `${MANAGED_GENERATED_ASSET_PROTOCOL_PREFIX}video/../${video}`,
+    ),
+    null,
+  );
+  assert.equal(await api.saveLocalImageAs(`/private/${image}`), false);
+  assert.equal(fetchMock.mock.calls.length, 0);
+  const path = `/private/data/generated-images/${image}`;
+  const ref = `${MANAGED_GENERATED_ASSET_PROTOCOL_PREFIX}image/${image}`;
+  const preview = await api.readLocalImagePreviewDataUrl(path);
+  assert.equal(preview, "data:image/gif;base64,R0lGODlh");
+  assert.equal(await api.readManagedImagePreviewDataUrl(ref), preview);
+  assert.equal(
+    (await api.readLocalVideoPreviewUrl(`C:\\data\\generated-videos\\${video}`)).type,
+    "video/webm",
+  );
+  assert.equal(
+    (
+      await api.readManagedVideoPreviewUrl(
+        `${MANAGED_GENERATED_ASSET_PROTOCOL_PREFIX}video/${video}`,
+      )
+    ).type,
+    "video/webm",
+  );
+
+  const save = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function () {
+    assert.equal(this.download, image);
+    assert.equal(this.href, "blob:saved-image");
+  });
+  const revokeObjectURL = vi.fn();
+  vi.stubGlobal(
+    "URL",
+    Object.assign(Object.create(URL), {
+      createObjectURL: () => "blob:saved-image",
+      revokeObjectURL,
+    }),
+  );
+  vi.useFakeTimers();
+  try {
+    assert.equal(await api.saveLocalImageAs(path), true);
+    expect(save).toHaveBeenCalledOnce();
+    await vi.runOnlyPendingTimersAsync();
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:saved-image");
+  } finally {
+    save.mockRestore();
+    vi.useRealTimers();
+  }
+  for (const [url, init] of fetchMock.mock.calls) {
+    assert.ok(
+      [
+        `/api/generated-media?kind=image&basename=${image}`,
+        `/api/generated-media?kind=video&basename=${video}`,
+      ].includes(url),
+    );
+    assert.equal(init.headers.Authorization, "Bearer preview-token");
+  }
 });
 
 test("clears a rejected token and stops event-stream retries", async () => {

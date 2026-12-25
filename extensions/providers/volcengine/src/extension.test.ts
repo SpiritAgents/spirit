@@ -152,12 +152,14 @@ describe("volcengine provider extension", () => {
       ),
     );
 
-    const imgResult = await instance.imageGeneration!.generate({
+    const imgResult = await instance.modelCapabilities!.imageGeneration!.invoke({
       model: "doubao-seedream-3-0-t2i",
       prompt: "misty mountains",
       signal: new AbortController().signal,
+      options: {},
+      references: [],
     });
-    assert.equal(imgResult.images.length, 1);
+    assert.equal(imgResult.length, 1);
     assert.equal(savedAssets.length, 1);
 
     for await (const event of instance.chat!.streamTurn({

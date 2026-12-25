@@ -22,8 +22,6 @@ import {
   McpAppToolApprovalRequiredError,
 } from "@spiritagent/agent-core";
 import type { BridgeRuntimeSnapshot } from "@spiritagent/agent-core/host-bridge";
-import { resolveModelProfile } from "@spiritagent/sessions/host/model-config-access";
-import { resolveSecondaryLanguageModelProfile } from "@spiritagent/sessions/host/secondary-language-model";
 import { nestedThreadCallId, deriveSessionTitleFallbackSeed } from "@spiritagent/sessions";
 import type {
   DesktopExtensionMoveSessionWorkspaceResult,
@@ -33,7 +31,9 @@ import type {
 } from "@spiritagent/sessions/host/extension-host-adapter";
 import { projectConversationMessagesFromSession } from "@spiritagent/sessions/host/timeline-projection";
 import type { EffortToken } from "@spiritagent/provider";
-import { listResolvedLanguageModelSelectors } from "@spiritagent/provider-host";
+import { computeInstanceConfigHash } from "@spiritagent/provider-host";
+import { isProviderModelReady } from "@spiritagent/api/provider-readiness";
+import { listSessionModels } from "./session-model-catalog.js";
 import type {
   SessionRewindResult,
   StoredSessionTitleSource,
@@ -53,7 +53,10 @@ import type {
   WorkspaceCapabilityTrustRequest,
 } from "@spiritagent/api/workspace-trust";
 import type { HostDreamScope, HostDreamSourceSessionRef } from "@spiritagent/automations/dreams";
-import { emptyModelRef, isEmptyModelRef, type ModelRef } from "@spiritagent/config";
+import { modelRefsEqual, type ModelRef } from "@spiritagent/config";
+import { forkSession } from "./session-fork.js";
+import type { SpiritThreadModelSelection } from "@spiritagent/extension-sdk";
+import { assertRecipientModel, resolveThreadModel, threadApprovalToken } from "./thread-model.js";
 import {
   applyWorkspaceCapabilityTrustDecision,
   canonicalizeWorkspaceRoot,
@@ -80,6 +83,7 @@ import {
   type SessionStore,
   type StoredSessionOrigin,
   type StoredSession,
+  type StoredSessionModel,
 } from "@spiritagent/sessions/store/session-store";
 
 import {
@@ -95,8 +99,8 @@ import { ExtensionMcpHub } from "./extension-mcp-hub.js";
 import { DaemonExtensionRuntime } from "./extension-runtime.js";
 import { WorkspaceMcpServiceCache } from "@spiritagent/mcp/workspace-service-cache";
 import { createExtensionMcpExtraConfigs } from "./mcp-registry.js";
+import { invokeModelTool } from "./runtime-factory/model-capabilities.js";
 import { DaemonProviderRuntime } from "./provider-runtime.js";
-import { generateWorktreeNamesWithProvider } from "./provider-rpc.js";
 import { buildServerSnapshot } from "./snapshot-projector.js";
 import { SessionTitleService } from "./session-title-service.js";
 import type { SessionWorkspaceChangedParams } from "./protocol/methods.js";
@@ -133,6 +137,7 @@ export type SessionLifecycleEvent =
       kind: "approval-requested";
       sessionId?: string;
       requestId?: string;
+      requireConfirmation?: boolean;
     }
   | {
       kind: "questions-requested";
@@ -311,8 +316,6 @@ export interface SessionManagerCallbacks {
   extensionRuntime?: DaemonExtensionRuntime;
   /** Shared persistent Daemon provider runtime; if omitted, SessionManager creates and owns one. */
   providerRuntime?: DaemonProviderRuntime;
-  /** Optional session title generator; defaults to a SessionTitleService backed by providerRuntime. */
-  titleService?: SessionTitleService;
   /** Shared capability-routed reverse Host RPC bridge; if omitted, SessionManager creates one. */
   extensionHostBridge?: ExtensionHostBridge;
   log?: (message: string) => void;
@@ -331,7 +334,8 @@ export interface CreateSessionParams {
   worktreeBranch?: string;
   approvalLevel?: ApprovalLevel;
   webFetchEnabled?: boolean;
-  modelRef?: ModelRef;
+  modelRef?: StoredSessionModel;
+  expectedInstanceHash?: string;
   effort?: EffortToken;
   sessionKind?: ServerSessionKind;
   /** Where the session came from; stored when the session is created. */
@@ -452,7 +456,7 @@ export class SessionManager {
   private readonly backgroundSessions: BackgroundSessions;
   private readonly unattendedInputs = new Set<string>();
   private readonly pendingTrustRequests = new Map<string, PendingTrustRequest>();
-  private readonly titleService: SessionTitleService;
+  private readonly titleService = new SessionTitleService();
   private readonly pendingExtensionUi = new Map<
     string,
     {
@@ -500,8 +504,6 @@ export class SessionManager {
       });
     this.extensionHostBridge =
       callbacks.extensionHostBridge ?? new ExtensionHostBridge(callbacks.log);
-    this.titleService =
-      callbacks.titleService ?? new SessionTitleService({ providerRuntime: this.providerRuntime });
     this.mcpRegistry = new WorkspaceMcpServiceCache(
       spiritDataDir,
       createExtensionMcpExtraConfigs({
@@ -532,18 +534,32 @@ export class SessionManager {
       background: this.backgroundSessions,
       storage: { getDataDirectory: () => this.spiritDataDir },
       models: {
-        getDefault: async (role) => {
-          const config = await this.providerRuntime.readExtensionConfigOrEmpty();
-          const profile =
-            role === "secondary"
-              ? resolveSecondaryLanguageModelProfile({
-                  ...config,
-                  activeModel: config.activeModel ?? emptyModelRef(),
-                })?.profile
-              : resolveModelProfile(config, config.activeModel);
-          return profile
-            ? { modelRef: profile.ref, ...(profile.effort ? { effort: profile.effort } : {}) }
-            : undefined;
+        invoke: async (sender, token, extensionId) => {
+          const source = this.requireSession(sender).runtimeResult;
+          const call = source.mcpService.takeSessionCall(token, sender);
+          if (call.extensionId !== extensionId) throw new Error("Model call owner changed.");
+          return invokeModelTool(this.providerRuntime, call);
+        },
+        list: async (sessionId) =>
+          listSessionModels(
+            this.providerRuntime,
+            sessionId ? this.requireSession(sessionId).runtimeResult : undefined,
+          ),
+        getSessionModel: async (sessionId) => {
+          const session = this.sessions.get(sessionId);
+          if (!session || session.closing || session.runtimeResult.unconfiguredReason)
+            return undefined;
+          const { transportConfig, lastInputTokens } = session.runtimeResult;
+          const { instanceId, model, profile } = transportConfig;
+          if (!instanceId || !model || (profile && !profile.capabilities.includes("languageModel")))
+            return undefined;
+          const effort =
+            session.runtimeResult.modelRef?.options?.effort ??
+            transportConfig.resolveKnobs(lastInputTokens()).effort;
+          return {
+            modelRef: { providerId: instanceId, name: model },
+            ...(effort ? { effort } : {}),
+          };
         },
       },
       workspaces: {
@@ -555,26 +571,17 @@ export class SessionManager {
         createThread: async (sender, token, request) => {
           const source = this.requireSession(sender).runtimeResult;
           const call = source.mcpService.takeSessionCall(token, sender);
-          if (!isDeepStrictEqual(call.args, request)) throw new Error("Thread request changed.");
+          if (call.toolName !== "create_thread" || !isDeepStrictEqual(call.args, request))
+            throw new Error("Thread request changed.");
           return this.createThread(sender, call.toolCallId, request, call.signal);
         },
-        messageTarget: async (...args) => this.messageTarget(...args),
-        sendMessage: async (sender, token, target, text) => {
+        messageTarget: async (...args) => (await this.messageTarget(...args)).review,
+        sendMessage: async (sender, token, request) => {
           const source = this.requireSession(sender).runtimeResult;
           const call = source.mcpService.takeSessionCall(token, sender);
-          if (
-            typeof call.args.thread_id !== "string" ||
-            call.args.thread_id.trim() !== target ||
-            call.args.message !== text
-          )
+          if (call.toolName !== "send_message" || !isDeepStrictEqual(call.args, request))
             throw new Error("Message request changed.");
-          if (
-            !this.messageTarget(sender, target).sameTree &&
-            !call.approved &&
-            source.approvalLevelSnapshot() !== "bypass-approval"
-          )
-            throw new Error("Cross-tree messaging requires approval.");
-          await this.sendMessage(sender, target, text);
+          await this.sendMessage(sender, request.thread_id.trim(), request.message, request, call);
         },
         moveWorkspace: (sessionId, target) => this.moveSessionWorkspace(sessionId, target),
       },
@@ -805,12 +812,56 @@ export class SessionManager {
     return this.createSessionInner(params, params.requireExisting === true);
   }
 
+  private forkDreamCollector(sessionId: string, params: CreateSessionParams) {
+    const ref = params.dreamSourceSession;
+    const scope = params.dreamScope;
+    const source = ref && this.store.getSession(ref.sessionId);
+    const route = source?.requestSource;
+    // A collector has its own instructions and dream-only tools. Fork the
+    // answering model, never the model selected for the source's next turn.
+    if (
+      !ref ||
+      !scope ||
+      !source ||
+      !route ||
+      source.updatedAtUnixMs !== ref.savedAtUnixMs ||
+      source.gitBranch !== scope.gitBranch ||
+      canonicalizeWorkspaceRoot(source.workspaceRoot) !==
+        canonicalizeWorkspaceRoot(scope.workspaceRoot) ||
+      canonicalizeWorkspaceRoot(source.workspaceRoot) !==
+        canonicalizeWorkspaceRoot(params.workspaceRoot) ||
+      !modelRefsEqual(route.model, params.modelRef) ||
+      this.sessions.get(source.id)?.turns.isBusy() ||
+      this.store.getSession(sessionId)
+    ) {
+      throw new Error("The dream source or its model changed. Retry collection.");
+    }
+    const fork = forkSession({
+      target: "dream-collector",
+      sourceSessionId: source.id,
+      targetSessionId: sessionId,
+      ...(source.origin?.promptCacheKey ? { promptCacheKey: source.origin.promptCacheKey } : {}),
+      snapshot: () => route,
+    });
+    return {
+      origin: { sourceSessionId: source.id, promptCacheKey: fork.promptCacheKey },
+      modelRef: fork.snapshot.model,
+      expectedInstanceHash: fork.snapshot.instanceHash,
+      dreamKnobs: fork.snapshot.knobs,
+      requireConfiguredModel: true,
+    };
+  }
+
   private async createSessionInner(
     params: CreateSessionParams,
     requireExisting = false,
     backgroundOwner?: string,
   ): Promise<ServerSessionInfo> {
     const sessionId = params.sessionId?.trim() || createSessionId();
+    const dream =
+      params.sessionKind === "dream-collector" && !requireExisting
+        ? this.forkDreamCollector(sessionId, params)
+        : undefined;
     if (params.sessionKind !== "dream-collector") {
       await this.ensureExtensionsReady();
     }
@@ -834,7 +885,9 @@ export class SessionManager {
       ...(params.worktreeBranch ? { worktreeBranch: params.worktreeBranch } : {}),
       taskOwner: await (this.taskOwner ??= createBackgroundTaskOwner(this.spiritDataDir)),
       ...(params.modelRef ? { modelRef: params.modelRef } : {}),
-      ...(params.effort !== undefined ? { effort: params.effort } : {}),
+      ...(params.expectedInstanceHash ? { expectedInstanceHash: params.expectedInstanceHash } : {}),
+      ...(!dream && params.effort !== undefined ? { effort: params.effort } : {}),
+      ...dream,
       ...(params.sessionKind === "dream-collector"
         ? {
             providerRuntime: this.providerRuntime,
@@ -923,7 +976,11 @@ export class SessionManager {
           return config.kind === "extension" && config.config["composerPredictions"] !== false;
         },
         sample: (signal, completed) =>
-          session.runtimeResult.predictComposerMessage(signal, completed),
+          session.runtimeResult.predictComposerMessage(
+            signal,
+            completed,
+            session.runtimeResult.requestSource,
+          ),
         publish: (prediction) =>
           this.callbacks.broadcastComposerPrediction?.(sessionId, prediction),
       }),
@@ -936,6 +993,7 @@ export class SessionManager {
       pendingActiveSkills: [],
       createParams: {
         ...params,
+        ...(runtimeResult.modelRef ? { modelRef: runtimeResult.modelRef } : {}),
         workspaceRoot: runtimeResult.workspaceRoot,
         workLocation: runtimeResult.workLocation,
         ...(runtimeResult.worktreePath ? { worktreePath: runtimeResult.worktreePath } : {}),
@@ -978,6 +1036,33 @@ export class SessionManager {
       getRuntimeResult: () => getSession().runtimeResult,
       serialize: (action, allowClosing) =>
         this.serializeSession(getSession(), action, allowClosing),
+      rebindModel: async (isStillCurrent, change) => {
+        const session = getSession();
+        const model = change?.model ?? session.runtimeResult.modelRef;
+        if (!model) throw new Error("No active model configured.");
+        const ensureCurrent = () => {
+          if (session.closing || !isStillCurrent()) throw new Error("The message was cancelled.");
+          assertRecipientModel(change ? change.previous : model, session.runtimeResult.modelRef);
+        };
+        ensureCurrent();
+        session.predictions.stop();
+        const fresh = await this.reconfigureSessionWorkspace(session, session.info.workspaceRoot, {
+          model,
+          includeWorkspaceScope: session.includeWorkspaceScope,
+          ...(session.allowWorkspaceHooks !== undefined
+            ? { allowWorkspaceHooks: session.allowWorkspaceHooks }
+            : {}),
+          includeWorkspaceMcp: session.includeWorkspaceMcp,
+          beforeReplace: ensureCurrent,
+        });
+        session.runtimeResult = fresh;
+        session.createParams.modelRef = model;
+        delete session.createParams.effort;
+        session.info.model = model.name;
+        session.info.providerId = model.providerId;
+        await fresh.persist();
+        this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
+      },
       onClientTurnStarting: () => {
         const session = getSession();
         if (this.backgroundSessions.takeOver(sessionId) || session.backgroundParentId) {
@@ -1013,7 +1098,13 @@ export class SessionManager {
           return null;
         }
         if (!turn.threadMessage) session.pendingActiveSkills = [];
-        return { activeSkills, daemonTitled };
+        // Arm the title fork before streaming starts. Some transports emit
+        // immediately and others defer even opening the request until a poll.
+        const profile = session.runtimeResult.transportConfig.profile;
+        if (daemonTitled && (!profile || profile.capabilities.includes("languageModel"))) {
+          this.scheduleSessionTitleGenerationIfNeeded(session);
+        }
+        return { activeSkills };
       },
       onUserTurnBroadcast: (turn, presentationSequence) => {
         this.callbacks.broadcastUserTurnSubmitted?.(sessionId, turn, presentationSequence);
@@ -1030,16 +1121,13 @@ export class SessionManager {
           );
         }
       },
-      onUserTurnStarted: (turn, daemonTitled) => {
+      onUserTurnStarted: (turn) => {
         const session = getSession();
         session.agentTurn = Boolean(turn.threadMessage);
         delete session.childError;
         this.notifyAncestors(session);
         if (session.agentTurn && session.info.sessionKind === "default")
           this.callbacks.onBackgroundSessionChanged?.(sessionId, true);
-        if (daemonTitled) {
-          this.scheduleSessionTitleGenerationIfNeeded(getSession(), turn.text);
-        }
       },
       onActiveTurnFinished: (stopReason, result, clientTurnId) => {
         const session = getSession();
@@ -1078,7 +1166,7 @@ export class SessionManager {
           !session.backgroundParentId &&
           (session.info.sessionKind === "default" || session.info.sessionKind === "side-chat") &&
           !session.turns.queuedCount() &&
-          session.runtimeResult.runtime.history().length
+          session.runtimeResult.requestSource
         ) {
           session.predictions.settled(result?.kind === "completed");
         }
@@ -1096,10 +1184,16 @@ export class SessionManager {
       },
       onBusyChanged: (isBusy) => {
         const session = getSession();
+        const wasBusy = session.info.isBusy;
         session.info.isBusy = isBusy;
         if (isBusy) {
           session.predictions.invalidate();
+          session.runtimeResult.clearAgentRequest();
           this.ensurePump(session);
+        } else if (wasBusy) {
+          // A cancelled or locally handled turn may never contact the provider.
+          session.runtimeResult.cancelPendingRequestFork();
+          session.runtimeResult.requestSource = session.runtimeResult.captureRequestSource();
         }
       },
       onPersistError: (error) => {
@@ -1149,7 +1243,7 @@ export class SessionManager {
     return origin?.threadRootId ?? sessionId;
   }
 
-  private messageTarget(senderId: string, targetId: string) {
+  private recipient(senderId: string, targetId: string) {
     this.requireSession(senderId);
     const target = this.sessions.get(targetId);
     const saved = target ? undefined : this.store.getSession(targetId);
@@ -1160,22 +1254,94 @@ export class SessionManager {
     ) {
       throw new Error("Unknown recipient thread.");
     }
+    return { target, saved };
+  }
+
+  private async messageTarget(
+    senderId: string,
+    targetId: string,
+    input: SpiritThreadModelSelection = {},
+    signal?: AbortSignal,
+  ) {
+    const { target, saved } = this.recipient(senderId, targetId);
     const title = target?.info.title ?? saved?.title;
+    const current =
+      target?.turns.pendingThreadModel() ?? target?.runtimeResult.modelRef ?? saved?.modelRef;
+    const change = await resolveThreadModel(
+      this.providerRuntime,
+      input,
+      current,
+      target?.runtimeResult.lastInputTokens(),
+      signal,
+    );
+    const changesProvider =
+      change &&
+      (current?.providerId !== change.model.providerId ||
+        current.instanceHash !== change.model.instanceHash);
+    const sameTree = this.threadRoot(senderId) === this.threadRoot(targetId);
     return {
-      sameTree: this.threadRoot(senderId) === this.threadRoot(targetId),
-      ...(title ? { title } : {}),
+      change,
+      review: {
+        sameTree,
+        ...(title ? { title } : {}),
+        ...(changesProvider
+          ? {
+              providerChange: {
+                provider: change.providerDisplayName,
+                model: change.modelDisplayName,
+              },
+            }
+          : {}),
+        ...(!sameTree || changesProvider
+          ? {
+              approvalToken: threadApprovalToken(senderId, targetId, current, change),
+            }
+          : {}),
+      },
     };
   }
 
-  async sendMessage(senderId: string, targetId: string, message: string): Promise<void> {
-    this.messageTarget(senderId, targetId);
+  async sendMessage(
+    senderId: string,
+    targetId: string,
+    message: string,
+    selection: SpiritThreadModelSelection = {},
+    authorization?: { approved: boolean; approvalToken?: string; signal?: AbortSignal },
+  ): Promise<void> {
+    this.recipient(senderId, targetId);
     if (!message.trim()) throw new Error("A message is required.");
     if (!this.sessions.has(targetId)) {
       const sender = this.requireSession(senderId);
       await this.resumeSession(targetId, sender.info.workspaceRoot, sender.info.hostKind);
     }
     const target = this.requireSession(targetId);
-    await target.turns.receiveThreadMessage(message, senderId);
+    await target.turns.receiveThreadMessage(
+      message,
+      senderId,
+      async () => {
+        const { review, change } = await this.messageTarget(
+          senderId,
+          targetId,
+          selection,
+          authorization?.signal,
+        );
+        // This runs inside the recipient's delivery queue. An earlier message can change
+        // the effective provider while the caller is waiting for approval.
+        if (authorization?.approvalToken && authorization.approvalToken !== review.approvalToken)
+          throw new Error("The recipient changed. Request approval again.");
+        if (review.providerChange && (!authorization?.approved || !authorization.approvalToken))
+          throw new Error("Changing the recipient's provider requires explicit approval.");
+        if (
+          !review.sameTree &&
+          authorization &&
+          !authorization.approved &&
+          this.requireSession(senderId).runtimeResult.approvalLevelSnapshot() !== "bypass-approval"
+        )
+          throw new Error("Cross-tree messaging requires approval.");
+        return change;
+      },
+      authorization?.signal,
+    );
     this.ensurePump(target, { immediate: true });
   }
 
@@ -1193,28 +1359,17 @@ export class SessionManager {
       !["user", "subagent"].includes(request.kind)
     )
       throw new Error("Invalid thread request.");
-    let selectedModel: ModelRef | undefined;
-    if (request.model !== undefined) {
-      const extConfig = await this.providerRuntime.readExtensionConfigOrEmpty();
-      const inspected = await this.providerRuntime.registry.inspectInstances(extConfig);
-      signal?.throwIfAborted();
-      const allowedSelectors = listResolvedLanguageModelSelectors(inspected);
-      const normalized = request.model.trim();
-      if (!allowedSelectors.includes(normalized)) {
-        throw new Error(`Invalid language model selector: ${request.model}`);
-      }
-      const sepIdx = normalized.indexOf("::");
-      selectedModel = {
-        providerId: normalized.slice(0, sepIdx),
-        name: normalized.slice(sepIdx + 2),
-      };
-    }
-    const { instanceId, model } = parent.runtimeResult.transportConfig;
-    const inheritedModel =
-      selectedModel ??
-      (instanceId && model
-        ? { providerId: instanceId, name: model }
-        : parent.createParams.modelRef);
+    const current = parent.runtimeResult.modelRef;
+    const selection = await resolveThreadModel(
+      this.providerRuntime,
+      request,
+      current,
+      undefined,
+      signal,
+    );
+    signal?.throwIfAborted();
+    const inheritedModel = selection?.model ?? current;
+    if (!inheritedModel) throw new Error("Choose an exact model ID from tools.spirit.models.");
     const backgroundOwner = this.backgroundOwner(parentSessionId);
     const child = request.kind === "subagent";
     const target = await this.createSessionInner(
@@ -1228,10 +1383,7 @@ export class SessionManager {
           threadRootId: this.threadRoot(parentSessionId),
           ...(child ? { subagentOrigin: { parentSessionId, parentToolCallId } } : {}),
         },
-        ...(inheritedModel && !isEmptyModelRef(inheritedModel) ? { modelRef: inheritedModel } : {}),
-        ...(!selectedModel && parent.createParams.effort !== undefined
-          ? { effort: parent.createParams.effort }
-          : {}),
+        modelRef: { ...inheritedModel, selectedByThread: true },
         approvalLevel: parent.runtimeResult.approvalLevelSnapshot(),
         ...(parent.createParams.hostUiPromptSection
           ? { hostUiPromptSection: parent.createParams.hostUiPromptSection }
@@ -1318,6 +1470,15 @@ export class SessionManager {
     await this.syncSessionMcpService(session);
   }
 
+  async generateWorktreeNames(
+    sessionId: string,
+    input: { task: string; baseBranch: string; repoRoot: string },
+  ) {
+    const session = this.requireSession(sessionId);
+    if (session.turns.isBusy()) throw new Error("Cannot name a worktree during an active turn.");
+    return session.runtimeResult.generateWorktreeNames(input, session.runtimeResult.requestSource);
+  }
+
   async setSessionWorktree(
     sessionId: string,
     options: { task?: string; signal?: AbortSignal; submit?: () => Promise<void> } = {},
@@ -1333,16 +1494,8 @@ export class SessionManager {
     }
     const boot = await prepareThreadWorktree({
       parentWorkspaceRoot: session.info.workspaceRoot,
-      generateWorktreeNames: ({ task, baseBranch, repoRoot, signal }) =>
-        generateWorktreeNamesWithProvider(this.providerRuntime, {
-          task,
-          baseBranch,
-          repoRoot,
-          ...(session.createParams.modelRef
-            ? { fallbackModelRef: session.createParams.modelRef }
-            : {}),
-          ...(signal ? { signal } : {}),
-        }),
+      generateWorktreeNames: (request) =>
+        session.runtimeResult.generateWorktreeNames(request, session.runtimeResult.requestSource),
       task: options.task?.trim() || session.info.title?.trim() || "Continue session",
       ...(options.signal ? { signal: options.signal } : {}),
     });
@@ -1657,6 +1810,7 @@ export class SessionManager {
       includeWorkspaceMcp?: boolean;
       workLocation?: import("@spiritagent/api/work-location").WorkLocationKind;
       beforeReplace?: () => void;
+      model?: StoredSessionModel;
     } = {},
   ): Promise<ServerRuntimeResult> {
     const current = session.runtimeResult;
@@ -1669,6 +1823,7 @@ export class SessionManager {
         ? false
         : (options.includeWorkspaceMcp ?? includeWorkspaceScope);
     const lastInputTokens = current.lastInputTokens();
+    const modelRef = options.model ?? current.modelRef;
     const mcpService = this.sessionMcpService(
       session.info.sessionId,
       workspaceRoot,
@@ -1681,10 +1836,8 @@ export class SessionManager {
         spiritDataDir: this.spiritDataDir,
         sessionId: current.sessionId,
         ...(session.info.title ? { title: session.info.title } : {}),
-        ...(session.createParams.modelRef ? { modelRef: session.createParams.modelRef } : {}),
-        ...(session.createParams.effort !== undefined
-          ? { effort: session.createParams.effort }
-          : {}),
+        ...(modelRef ? { modelRef } : {}),
+        ...(options.model ? { requireConfiguredModel: true } : {}),
         mcpService,
         extensionRuntime: this.extensionRuntime,
         providerRuntime: this.providerRuntime,
@@ -2047,7 +2200,15 @@ export class SessionManager {
     }
     if (event.kind === "approval-requested" || event.kind === "questions-requested") {
       const { requestId } = event.kind === "approval-requested" ? event.approval : event.questions;
-      const interaction = { kind: event.kind, ...(requestId ? { requestId } : {}) };
+      const request =
+        event.kind === "approval-requested" ? event.approval.prompt.request : undefined;
+      const interaction = {
+        kind: event.kind,
+        ...(requestId ? { requestId } : {}),
+        ...(request?.kind === "mcp_access" && request.requireConfirmation === true
+          ? { requireConfirmation: true }
+          : {}),
+      };
       this.emitSessionLifecycle(sessionId, interaction);
       const owner = this.backgroundOwner(sessionId);
       if (owner && owner !== sessionId) {
@@ -2277,8 +2438,11 @@ export class SessionManager {
       const files = await restoreHostFileChanges(
         await this.store.listFileChangesAfter(sessionId, checkpoint.sequence),
       );
+      this.titleService.cancel(sessionId);
       session.predictions.invalidate();
       const restored = await this.store.rewindToCheckpoint(sessionId, checkpoint.id);
+      session.runtimeResult.clearAgentRequest();
+      session.runtimeResult.requestSource = this.store.getSession(sessionId)?.requestSource;
       runtime.replaceFromArchive(restored.archive);
       session.runtimeResult.presentation.clear();
       await session.runtimeResult.restoreTaskNotifications();
@@ -2304,12 +2468,12 @@ export class SessionManager {
     });
   }
 
-  private scheduleSessionTitleGenerationIfNeeded(session: ServerSession, userText: string): void {
+  private scheduleSessionTitleGenerationIfNeeded(session: ServerSession): void {
     const sessionId = session.info.sessionId;
     this.titleService.scheduleIfNeeded({
       sessionId,
-      history: session.runtimeResult.runtime.history(),
-      userText,
+      previousHistory: session.runtimeResult.runtime.history(),
+      generate: session.runtimeResult.generateSessionTitle,
       onGenerated: (title) => {
         const live = this.sessions.get(sessionId);
         if (!live) {
@@ -2431,6 +2595,7 @@ export class SessionManager {
 
   async rename(sessionId: string, title: string): Promise<void> {
     const session = this.requireSession(sessionId);
+    this.titleService.cancel(sessionId);
     const trimmed = title.trim();
     if (trimmed) {
       session.info.title = trimmed;
@@ -2466,7 +2631,10 @@ export class SessionManager {
         throw new Error("desktop timeline must be an array");
       }
       await runtime.settlePendingTaskNotifications();
+      this.titleService.cancel(sessionId);
       session.predictions.invalidate();
+      session.runtimeResult.clearAgentRequest();
+      session.runtimeResult.requestSource = undefined;
       runtime.replaceFromArchive(archive);
       session.runtimeResult.presentation.clear();
       // Import the matching UI baseline before any new journal events can arrive.
@@ -3187,39 +3355,71 @@ export class SessionManager {
   // Config / hooks / mode
 
   /** Refresh foreground bindings while live tasks retain their original execution environment. */
-  async replaceConfig(sessionId: string, modelRef?: ModelRef): Promise<void> {
+  async replaceConfig(
+    sessionId: string,
+    modelRef?: ModelRef,
+    preserveThreadModel = false,
+  ): Promise<void> {
     const session = this.requireSession(sessionId);
     // Interest may arrive while a provider is rebinding, including during cold resume.
     session.pendingConfigChanges++;
     try {
-      await this.replaceSessionConfig(session, modelRef);
+      await this.replaceSessionConfig(session, modelRef, preserveThreadModel);
     } finally {
       session.pendingConfigChanges--;
     }
     if (!session.pendingConfigChanges) session.predictions.schedule();
   }
 
-  private async replaceSessionConfig(session: ServerSession, modelRef?: ModelRef): Promise<void> {
+  private async replaceSessionConfig(
+    session: ServerSession,
+    modelRef: ModelRef | undefined,
+    preserveThreadModel: boolean,
+  ): Promise<void> {
     const { sessionId } = session.info;
     const assertAvailable = () => {
       if (this.backgroundSessions.has(sessionId) || session.backgroundParentId) {
-        throw new Error("Session configuration is in use by a background or delegated turn.");
+        throw new DomainError(
+          "session_busy",
+          "Session configuration is in use by a background or delegated turn.",
+          { sessionId },
+        );
+      }
+      if (session.turns.isBusy() || session.turns.hasPendingInput()) {
+        throw new DomainError("session_busy", "Cannot change models during an active turn.", {
+          sessionId,
+        });
       }
     };
     assertAvailable();
-    session.predictions.stop();
-    session.runtimeResult.runtime.abort();
     await this.serializeSession(session, async () => {
+      // Another client can submit between the viewer's attach and this serialized change.
       assertAvailable();
-      if (modelRef?.providerId?.trim() && modelRef?.name?.trim()) {
-        session.createParams.modelRef = {
+      session.predictions.stop();
+      // A catalog refresh or passive viewer cannot opt the recipient out of its
+      // selection. Read it under the session lock, after any in-flight switch.
+      const selected = session.runtimeResult.modelRef;
+      let nextModel: StoredSessionModel | undefined;
+      if (
+        preserveThreadModel &&
+        selected &&
+        (selected.selectedByThread || !modelRef || modelRefsEqual(selected, modelRef))
+      ) {
+        nextModel = selected;
+      } else if (modelRef?.providerId?.trim() && modelRef?.name?.trim()) {
+        nextModel = {
           providerId: modelRef.providerId.trim(),
           name: modelRef.name.trim(),
+          ...(selected?.selectedByThread && modelRefsEqual(selected, modelRef)
+            ? {
+                selectedByThread: true,
+                ...(selected.generationOptions
+                  ? { generationOptions: selected.generationOptions }
+                  : {}),
+              }
+            : {}),
         };
-      } else {
-        delete session.createParams.modelRef;
       }
-      delete session.createParams.effort;
       const old = session.runtimeResult;
       await old.runSessionEnd("switch");
       old.runtime.abort();
@@ -3229,7 +3429,7 @@ export class SessionManager {
         workspaceRoot: session.createParams.workspaceRoot,
         spiritDataDir: this.spiritDataDir,
         sessionId: old.sessionId,
-        ...(session.createParams.modelRef ? { modelRef: session.createParams.modelRef } : {}),
+        ...(nextModel ? { modelRef: nextModel } : {}),
         mcpService: this.sessionMcpService(
           sessionId,
           session.createParams.workspaceRoot,
@@ -3258,6 +3458,9 @@ export class SessionManager {
       });
       this.attachDesktopMcpUiOpener(sessionId, fresh, session.createParams.hostKind);
       this.bindSessionAccess(session, fresh);
+      if (nextModel) session.createParams.modelRef = nextModel;
+      else delete session.createParams.modelRef;
+      delete session.createParams.effort;
       session.runtimeResult = fresh;
       session.info.model = fresh.transportConfig.model;
       if (fresh.transportConfig.instanceId) {
@@ -3731,7 +3934,7 @@ export class SessionManager {
   }
 
   /** Re-read installed extensions into every live session (post install/remove). */
-  refreshExtensions(): Promise<void> {
+  refreshExtensions(changedInstanceId?: string): Promise<void> {
     return this.trackExtensionOperation(async () => {
       const { signal } = this.extensionLifecycle;
       await this.extensionRuntime.manager.refreshContributionPoints(signal);
@@ -3744,6 +3947,9 @@ export class SessionManager {
         if (signal.aborted) return;
         await session.runtimeResult.refreshExtensions();
       }
+      // An installed capability can make an existing model usable even if its
+      // provider catalog did not change while the thread was open.
+      if (!signal.aborted) await this.rebindUnconfiguredSessions(changedInstanceId);
     });
   }
 
@@ -3777,28 +3983,23 @@ export class SessionManager {
         session.closing ||
         this.sessions.get(sessionId) !== session ||
         session.runtimeResult.unconfiguredError === undefined ||
+        session.backgroundParentId ||
+        this.backgroundSessions.has(sessionId) ||
         session.turns.isBusy()
       ) {
         continue;
       }
-      const targetRef = session.createParams.modelRef ?? extConfig.activeModel;
-      if (!targetRef?.providerId?.trim() || !targetRef?.name?.trim()) {
+      const targetRef: StoredSessionModel | undefined =
+        session.runtimeResult.modelRef ?? session.createParams.modelRef ?? extConfig.activeModel;
+      if (!targetRef || (instanceId !== undefined && targetRef.providerId !== instanceId)) continue;
+      if (!isProviderModelReady(inspected, targetRef)) continue;
+      const instance = extConfig.providers.find((entry) => entry.id === targetRef.providerId);
+      if (
+        !instance ||
+        (targetRef.instanceHash && targetRef.instanceHash !== computeInstanceConfigHash(instance))
+      )
         continue;
-      }
-      if (instanceId !== undefined && targetRef.providerId !== instanceId) {
-        continue;
-      }
-      const readyInstance = inspected.find(
-        (item) =>
-          item.id === targetRef.providerId &&
-          item.enabled &&
-          item.status === "ready" &&
-          item.models.some((model) => model.name === targetRef.name),
-      );
-      if (!readyInstance) {
-        continue;
-      }
-      await this.replaceConfig(sessionId, session.createParams.modelRef);
+      await this.replaceConfig(sessionId, targetRef, true);
     }
   }
 

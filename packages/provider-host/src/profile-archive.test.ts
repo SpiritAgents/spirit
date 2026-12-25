@@ -9,7 +9,6 @@ import type { ModelProfile } from "@spiritagent/provider";
 import {
   computeCredentialFingerprint,
   deepEqualJson,
-  listResolvedLanguageModelSelectors,
   pickDefaultActiveModelName,
   ProviderModelArchive,
   resolveEffectiveProviderModel,
@@ -242,52 +241,48 @@ test("resolveEffectiveProviderModels merges catalog + manual + preferences witho
   assert.equal(nonMember, undefined);
 
   assert.equal(
-    pickDefaultActiveModelName([
-      { name: "model-paint", profile: { ...SAMPLE_IMAGE_GEN_MODEL, source: "catalog" } },
-      { name: "model-alpha", profile: { ...SAMPLE_CHAT_MODEL, source: "catalog" } },
-    ]),
+    pickDefaultActiveModelName(
+      [
+        {
+          name: "model-paint",
+          isManual: false,
+          profile: { ...SAMPLE_IMAGE_GEN_MODEL, source: "catalog" },
+        },
+        {
+          name: "model-alpha",
+          isManual: false,
+          profile: { ...SAMPLE_CHAT_MODEL, source: "catalog" },
+        },
+      ],
+      { capabilities: ["chat"], modelCapabilities: [{ id: "imageGeneration" }] },
+    ),
     "model-alpha",
   );
 });
 
-test("listResolvedLanguageModelSelectors filters inspected profiles and excludes unknown, non-language, uncredentialed, disabled, and unavailable models", () => {
-  const selectors = listResolvedLanguageModelSelectors([
+test("initial selection skips input-only models and disconnected operations and allows manual chat", () => {
+  const candidates = [
     {
-      id: "ready-inst",
-      enabled: true,
-      status: "ready",
-      credentialsConfigured: true,
-      models: [
-        { name: "model-alpha", profile: { capabilities: ["languageModel", "image"] } },
-        { name: "model-paint", profile: { capabilities: ["imageGeneration"] } },
-        { name: "unknown-model", profile: undefined },
-        { name: "manual-chat", profile: { capabilities: ["languageModel"] } },
-      ],
+      name: "input",
+      isManual: false,
+      profile: { name: "input", capabilities: ["image"], source: "catalog" as const },
     },
     {
-      id: "missing-creds-inst",
-      enabled: true,
-      status: "ready",
-      credentialsConfigured: false,
-      models: [{ name: "m0", profile: { capabilities: ["languageModel"] } }],
+      name: "model-paint",
+      isManual: false,
+      profile: { ...SAMPLE_IMAGE_GEN_MODEL, source: "catalog" as const },
     },
-    {
-      id: "disabled-inst",
-      enabled: false,
-      status: "unavailable",
-      credentialsConfigured: true,
-      models: [{ name: "m1", profile: { capabilities: ["languageModel"] } }],
-    },
-    {
-      id: "unavail-inst",
-      enabled: true,
-      status: "unavailable",
-      credentialsConfigured: true,
-      models: [{ name: "m2", profile: { capabilities: ["languageModel"] } }],
-    },
-  ]);
-
-  assert.deepEqual(selectors, ["ready-inst::manual-chat", "ready-inst::model-alpha"]);
+    { name: "custom", isManual: true, profile: undefined },
+  ];
+  assert.equal(pickDefaultActiveModelName(candidates, { capabilities: [] }), undefined);
+  assert.equal(pickDefaultActiveModelName(candidates, { capabilities: ["chat"] }), "custom");
+  assert.equal(
+    pickDefaultActiveModelName(candidates, {
+      capabilities: [],
+      modelCapabilities: [{ id: "imageGeneration" }],
+    }),
+    "model-paint",
+  );
 });
 
 test("ProviderModelArchive caches reads by stat, detects external writes/deletes, and freezes cached records", async () => {

@@ -1,3 +1,5 @@
+import { bindImageGeneration } from "@spiritagent/image-generate/provider";
+import { bindVideoGeneration } from "@spiritagent/video-generate/provider";
 import {
   isJsonObject,
   normalizeEffortToken,
@@ -27,6 +29,7 @@ import { createMessagesPreset } from "@spiritagent/provider/presets/messages";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
 
+import { createOpenRouterImageCapability } from "./image.js";
 import {
   buildOpenRouterAnthropicReasoningBody,
   createOpenRouterAnthropicReasoningFetch,
@@ -163,36 +166,47 @@ export function parseOpenRouterCatalogPayload(payload: unknown): ModelProfile[] 
     }
 
     const outputModalities = readOpenRouterOutputModalities(record);
-    let isImageOnly = false;
-    if (outputModalities.length > 0) {
-      const hasText = outputModalities.includes("text");
-      const hasImage = outputModalities.includes("image");
-      if (!hasText && !hasImage) {
-        continue;
-      }
-      if (hasImage && !hasText) {
-        isImageOnly = true;
+    const inputModalities = readOpenRouterInputModalities(record);
+    const known = describeModelFromKnowledge(id);
+    const capabilities: ModelCapability[] = [];
+    // An explicit catalog declaration takes precedence over upstream knowledge.
+    // An input modality alone never implies the corresponding output capability.
+    const hasText =
+      outputModalities.length > 0
+        ? outputModalities.includes("text")
+        : (known?.capabilities.includes("languageModel") ?? true);
+    if (hasText && (!inputModalities.length || inputModalities.includes("text")))
+      capabilities.push("languageModel");
+    for (const [modality, capability] of [
+      ["image", "imageGeneration"],
+      ["video", "videoGeneration"],
+    ] as const) {
+      if (
+        outputModalities.length
+          ? outputModalities.includes(modality)
+          : known?.capabilities.includes(capability)
+      ) {
+        capabilities.push(capability);
       }
     }
+    if (!capabilities.length) continue;
     seen.add(id);
-
-    const capabilities: ModelCapability[] = isImageOnly ? ["imageGeneration"] : ["languageModel"];
-    if (!isImageOnly) {
-      const inputModalities = readOpenRouterInputModalities(record);
-      if (inputModalities.includes("image")) capabilities.push("image");
-      if (inputModalities.includes("audio")) capabilities.push("audio");
-      if (inputModalities.includes("video")) capabilities.push("video");
+    for (const input of ["image", "audio", "video"] as const) {
+      if (
+        inputModalities.length
+          ? inputModalities.includes(input)
+          : known?.capabilities.includes(input)
+      ) {
+        capabilities.push(input);
+      }
     }
+    const chat = capabilities.includes("languageModel");
 
     const displayName = readNonEmptyString(record.name);
     const description = readNonEmptyString(record.description);
     const contextLength = readPositiveInteger(record.context_length);
+    const outputLimit = readPositiveInteger(asRecord(record.top_provider)?.max_completion_tokens);
     const pricing = readOpenRouterPricing(record);
-    const known = describeModelFromKnowledge(id, capabilities);
-    const mergedCapabilities =
-      isImageOnly || !known
-        ? capabilities
-        : [...new Set<ModelCapability>([...known.capabilities, ...capabilities])];
 
     const apiEfforts = readOpenRouterSupportedEfforts(record);
     const effort = known?.effort
@@ -202,22 +216,23 @@ export function parseOpenRouterCatalogPayload(payload: unknown): ModelProfile[] 
         : undefined;
 
     const canonicalAuthor = readCanonicalSlugAuthor(record.canonical_slug);
-    const serviceTiers = isImageOnly
-      ? undefined
-      : openRouterServiceTiersForModel(canonicalAuthor, id, known?.serviceTiers);
+    const serviceTiers = chat
+      ? openRouterServiceTiersForModel(canonicalAuthor, id, known?.serviceTiers)
+      : undefined;
 
     const profile: ModelProfile = {
-      ...(known && !isImageOnly ? known : { name: id, capabilities: mergedCapabilities }),
+      ...(chat ? known : undefined),
       name: id,
-      capabilities: mergedCapabilities,
+      capabilities,
       ...(displayName !== undefined ? { displayName } : {}),
       ...(description !== undefined ? { description } : {}),
       ...(contextLength !== undefined ? { contextLength } : {}),
-      ...(effort !== undefined ? { effort } : {}),
+      ...(outputLimit !== undefined ? { outputLimit } : {}),
+      ...(chat && effort !== undefined ? { effort } : {}),
       ...(pricing !== undefined ? { pricing } : {}),
       ...(serviceTiers !== undefined ? { serviceTiers } : {}),
     };
-    if (!isImageOnly && serviceTiers === undefined) {
+    if (serviceTiers === undefined) {
       delete profile.serviceTiers;
     }
     profiles.push(profile);
@@ -332,6 +347,10 @@ export function createOpenRouterInstance(
     }
     return created;
   };
+  const imageGeneration = createOpenRouterImageCapability(ctx, {
+    baseUrl: parsed.baseUrl,
+    requireApiKey,
+  });
   const videoGeneration = createOpenRouterVideoCapability(ctx, {
     baseUrl: parsed.baseUrl,
     requireApiKey,
@@ -389,7 +408,10 @@ export function createOpenRouterInstance(
         return defaultFacets.jsonSchema.generate(request);
       },
     },
-    videoGeneration,
+    modelCapabilities: {
+      imageGeneration: bindImageGeneration(imageGeneration),
+      videoGeneration: bindVideoGeneration(videoGeneration),
+    },
     catalog: {
       async list(signal) {
         const payload = await fetchModelsPayload(signal);

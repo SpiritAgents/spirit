@@ -43,7 +43,8 @@ pub struct ModelAddCommand {
     /// Unified effort token: default, none, minimal, low, medium, high, xhigh, max.
     #[arg(long, value_name = "token")]
     pub effort: Option<String>,
-    #[arg(long = "capability", value_name = "capability", value_parser = ["languageModel", "image", "audio", "video", "imageGeneration", "videoGeneration"])]
+    /// Model capability ID (repeatable). Use languageModel, image, audio, video or a provider operation.
+    #[arg(long = "capability", value_name = "id", value_parser = clap::builder::NonEmptyStringValueParser::new())]
     pub capabilities: Vec<String>,
     #[arg(long, value_name = "context_length")]
     pub context_length: Option<u64>,
@@ -78,20 +79,6 @@ pub enum ConfigCommand {
         #[arg(value_name = "url")]
         url: String,
     },
-    /// Set the default image generation model
-    SetImageModel {
-        #[arg(value_name = "name")]
-        name: String,
-    },
-    /// Clear the configured image generation model
-    ClearImageModel,
-    /// Set the default video generation model
-    SetVideoModel {
-        #[arg(value_name = "name")]
-        name: String,
-    },
-    /// Clear the configured video generation model
-    ClearVideoModel,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
@@ -375,9 +362,55 @@ fn format_inspected_model_knobs(model: &ProviderInspectedModel) -> String {
     }
 }
 
-fn format_inspected_model_capabilities(model: &ProviderInspectedModel) -> String {
+fn validate_manual_model_capabilities(
+    contribution: &ProviderContributionSummary,
+    requested: &[String],
+) -> Result<()> {
+    let mut available = vec!["image", "audio", "video"];
+    if contribution.capabilities.iter().any(|id| id == "chat") {
+        available.insert(0, "languageModel");
+    }
+    available.extend(
+        contribution
+            .model_capabilities
+            .iter()
+            .map(|item| item.id.as_str()),
+    );
+    if let Some(invalid) = requested
+        .iter()
+        .find(|id| !available.contains(&id.as_str()))
+    {
+        return Err(anyhow!(
+            "{}",
+            t!(
+                "cli.model.error.capability_invalid",
+                received = invalid,
+                expected = available.join(", "),
+            )
+        ));
+    }
+    Ok(())
+}
+
+fn format_inspected_model_capabilities(
+    instance: &ProviderInspectedInstance,
+    model: &ProviderInspectedModel,
+) -> String {
     match model.profile.as_ref() {
-        Some(profile) if !profile.capabilities.is_empty() => profile.capabilities.join(", "),
+        Some(profile) if !profile.capabilities.is_empty() => profile
+            .capabilities
+            .iter()
+            .map(|id| {
+                instance
+                    .contribution
+                    .as_ref()
+                    .and_then(|provider| {
+                        provider.model_capabilities.iter().find(|cap| &cap.id == id)
+                    })
+                    .map_or_else(|| id.clone(), |cap| format!("{} ({id})", cap.display_name))
+            })
+            .collect::<Vec<_>>()
+            .join(", "),
         _ => t!("cli.model.status.unknown").into_owned(),
     }
 }
@@ -393,7 +426,7 @@ fn print_inspected_instances_models(instances: &[ProviderInspectedInstance]) {
                     provider_id = instance.id,
                     status = format_inspected_model_status(instance, model),
                     knobs = format_inspected_model_knobs(model),
-                    capabilities = format_inspected_model_capabilities(model),
+                    capabilities = format_inspected_model_capabilities(instance, model),
                 )
             );
         }
@@ -763,8 +796,11 @@ pub fn handle_model_cli(action: ModelCommand) -> Result<()> {
             if let Some(provider_arg) = provider.as_deref()
                 && parsed_options.is_empty()
                 && credential_channels.is_empty()
-                && instances.instances.iter().any(|i| i.id == provider_arg)
+                && let Some(instance) = instances.instances.iter().find(|i| i.id == provider_arg)
             {
+                if let Some(contribution) = instance.contribution.as_ref() {
+                    validate_manual_model_capabilities(contribution, &capabilities)?;
+                }
                 let added =
                     runtime.provider_manual_models_add(&ProviderManualModelsAddRequest {
                         instance_id: provider_arg.to_string(),
@@ -807,6 +843,7 @@ pub fn handle_model_cli(action: ModelCommand) -> Result<()> {
                         )
                     )
                 })?;
+            validate_manual_model_capabilities(contribution, &capabilities)?;
 
             let mut config = Map::new();
             for field in &contribution.connect_form.fields {
@@ -980,7 +1017,7 @@ pub fn handle_config_cli(action: ConfigCommand) -> Result<()> {
     let config_store = DaemonConfigStore;
     let app_paths = DefaultAppPaths::new();
     let workspace_root = env::current_dir()?;
-    let mut cfg = config_store.load()?;
+    let cfg = config_store.load()?;
 
     match action {
         ConfigCommand::Show => {
@@ -996,28 +1033,6 @@ pub fn handle_config_cli(action: ConfigCommand) -> Result<()> {
             println!(
                 "{}",
                 t!("cli.config.active_model", model = cfg.active_model_name())
-            );
-            println!(
-                "{}",
-                t!(
-                    "cli.config.image_generation_model",
-                    model = cfg
-                        .image_generation_model
-                        .as_ref()
-                        .map(|model_ref| model_ref.name.as_str())
-                        .unwrap_or(t!("cli.common.unset").as_ref())
-                )
-            );
-            println!(
-                "{}",
-                t!(
-                    "cli.config.video_generation_model",
-                    model = cfg
-                        .video_generation_model
-                        .as_ref()
-                        .map(|model_ref| model_ref.name.as_str())
-                        .unwrap_or(t!("cli.common.unset").as_ref())
-                )
             );
             println!("{}", t!("cli.config.models_header"));
             print_inspected_instances_models(&listed.instances);
@@ -1053,38 +1068,6 @@ pub fn handle_config_cli(action: ConfigCommand) -> Result<()> {
                 ..ProviderUpdateInstanceRequest::default()
             })?;
             println!("{}", t!("cli.config.api_base_updated", url = trimmed));
-        }
-        ConfigCommand::SetImageModel { name } => {
-            let mut runtime = DaemonRuntime::new_host_only(workspace_root)?;
-            let listed = runtime.provider_list_instances_warmed(None)?;
-            let model_ref = crate::cli_bootstrap::resolve_model_ref_selector_from_instances(
-                &name,
-                &listed.instances,
-            )?;
-            cfg.image_generation_model = Some(model_ref);
-            config_store.save(&cfg)?;
-            println!("{}", t!("cli.config.image_model_set", name = name));
-        }
-        ConfigCommand::ClearImageModel => {
-            cfg.image_generation_model = None;
-            config_store.save(&cfg)?;
-            println!("{}", t!("cli.config.image_model_cleared"));
-        }
-        ConfigCommand::SetVideoModel { name } => {
-            let mut runtime = DaemonRuntime::new_host_only(workspace_root)?;
-            let listed = runtime.provider_list_instances_warmed(None)?;
-            let model_ref = crate::cli_bootstrap::resolve_model_ref_selector_from_instances(
-                &name,
-                &listed.instances,
-            )?;
-            cfg.video_generation_model = Some(model_ref);
-            config_store.save(&cfg)?;
-            println!("{}", t!("cli.config.video_model_set", name = name));
-        }
-        ConfigCommand::ClearVideoModel => {
-            cfg.video_generation_model = None;
-            config_store.save(&cfg)?;
-            println!("{}", t!("cli.config.video_model_cleared"));
         }
     }
 
@@ -1656,6 +1639,37 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn manual_capabilities_follow_the_selected_provider() {
+        use clap::FromArgMatches;
+
+        let command = ModelAddCommand::augment_args(clap::Command::new("add"));
+        let matches = command
+            .try_get_matches_from(["add", "draw", "--capability", "illustration"])
+            .unwrap();
+        let args = ModelAddCommand::from_arg_matches(&matches).unwrap();
+        let instance: ProviderInspectedInstance = serde_json::from_value(json!({
+            "id": "studio",
+            "extensionId": "built-in/studio",
+            "provider": "studio",
+            "contribution": {
+                "extensionId": "built-in/studio",
+                "providerId": "studio",
+                "displayName": "Studio",
+                "defaultDisplayName": "Studio",
+                "modelCapabilities": [{ "id": "illustration", "displayName": "Draw Illustration" }]
+            },
+            "models": [{ "name": "draw", "profile": { "name": "draw", "capabilities": ["illustration"] } }]
+        })).unwrap();
+        let contribution = instance.contribution.as_ref().unwrap();
+        validate_manual_model_capabilities(contribution, &args.capabilities).unwrap();
+        assert!(validate_manual_model_capabilities(contribution, &["other".into()]).is_err());
+        assert_eq!(
+            format_inspected_model_capabilities(&instance, &instance.models[0]),
+            "Draw Illustration (illustration)"
+        );
+    }
+
+    #[test]
     fn parse_key_value_option_parses_and_preserves_equals_in_value() {
         rust_i18n::set_locale("en-US");
         assert_eq!(
@@ -1710,6 +1724,7 @@ mod tests {
                 icon_monochrome: false,
                 featured: false,
                 capabilities: vec!["chat".to_string()],
+                model_capabilities: Vec::new(),
                 models: Default::default(),
                 credential_slots: Vec::new(),
                 config_schema: Some(json!({

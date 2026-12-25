@@ -130,7 +130,7 @@ function createHarness(): FakeRuntimeHarness {
       if (!isStillCurrent()) {
         return null;
       }
-      return { activeSkills: turn.activeSkills, daemonTitled: false };
+      return { activeSkills: turn.activeSkills };
     },
     onUserTurnBroadcast: () => {},
     onUserTurnStarted: () => {},
@@ -589,11 +589,13 @@ describe("SessionTurnScheduler", () => {
     const submitA = h.scheduler.submitUserTurn({ text: "Turn A", clientTurnId: "turn-a" });
     await prepareEntered;
     h.scheduler["queue"].push({
-      text: "Turn B",
-      clientTurnId: "turn-b",
-      explicitImages: [],
-      explicitWorkspaceFiles: [],
-      activeSkills: [],
+      turn: {
+        text: "Turn B",
+        clientTurnId: "turn-b",
+        explicitImages: [],
+        explicitWorkspaceFiles: [],
+        activeSkills: [],
+      },
     });
 
     // Turn C queues behind Turn A on host.serialize BEFORE abort(A) schedules persist+drainQueue.

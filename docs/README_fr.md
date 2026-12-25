@@ -89,14 +89,14 @@ Les capacités natives (recherche web Open Responses, recherche et interpréteur
 
 ### Contrats d’outils hôte
 
-Les outils intégrés sont définis une fois dans Agent Core (nom, description, JSON Schema). Les hôtes exécutent :
+Agent Core et les extensions intégrées fournissent des outils. Chaque outil déclare un nom, une description et un schéma JSON.
 
 - **Workspace** — `read_file`, `write_file` / `create_file` / `edit_file` / `delete_file`, `apply_patch` (V4A sur transports supportés), `glob`, `grep`, `ls`
 - **Shell** — `shell` avec approbation contrôlée par l’hôte
 - **Web** — `web_fetch` ; recherche via outils fournisseur ou recherche hôte configurée
-- **Delegation** — `spirit.create_thread`, `spirit.send_message`
+- **Delegation** — `tools.spirit.models`, `tools.spirit.create_thread`, `tools.spirit.send_message`
 - **Planning** — outils TODO de session (`todo_list`, `todo_write`)
-- **Multimodal** — `generate_image`, `generate_video`
+- **Multimodal** — `tools.image.generate`, `tools.video.generate`
 - **Dreams** — `dream_list`, `dream_read`, `dream_record`, `dream_update`, `dream_delete` pour résumés de mémoire workspace
 - **LSP** — diagnostics language server après éditions
 

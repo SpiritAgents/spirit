@@ -27,11 +27,13 @@ description: 透過統一表單與無頭 OAuth 連線內建或第三方供應商
 
 依執行個體儲存於 `{spiritDataDir}/provider-models/<instanceId>.json` 的供應商目錄（預設 TTL 24 小時，憑證指紋變更時自動失效）是目錄驅動模型的單一事實來源，決定其成員、名稱、順序與客觀中繼資料——`capabilities`（`languageModel`、`image`、`audio`、`video`、`imageGeneration`、`videoGeneration`）、`contextLength`、`outputLimit`、支援的語意旋鈕、`applyPatch` 與僅供顯示的 `pricing`。
 
+`built-in/image-generate` 和 `built-in/video-generate` 定義生成能力與工具，供應商擴充套件負責傳送 HTTP 請求。手動新增模型時，可為供應商支援的每項能力各傳一次 `--capability <id>`。
+
 - **目錄重新整理絕不回寫 `config.json`。** `config.json` 僅儲存你的使用者意圖：執行個體、擴充功能連線設定、憑證通道、選填的 `manualModels`（僅手動或混合供應商上明確宣告的模型）以及稀疏的 `modelPreferences`（各模型的語意旋鈕與選填的 `profile` 覆寫）。有效模型集合為即時目錄加上 `manualModels`，再套用 `modelPreferences`。見[設定](./config.mdx)。
 - **即時目錄可用性：** 上游目錄新增模型後，重新整理目錄即可自動可用（線上客戶端透過守護程式通知更新），無須匯入 `config.json`。合法的空目錄會清空目錄成員並維持 `manualModels` 不變。移除模型僅作用於 `manualModels`——目錄模型無法透過設定移除或隱藏。
 - **解析順序：** `modelPreferences[name].profile` → 檔案庫目錄檔案 → `manualModels[].profile` → 擴充功能 `describeModel(name)` → 明確 `unknown`。
-- **目錄移除模型與偏好保留：** 當上游目錄不再列出某個模型時，它會從可選清單中消失，而對應的 `modelPreferences` 會被保留並在模型重新出現時自動還原；參照該模型的歷史角色槽位與工作階段維持可讀，並顯示不可用提示，不會靜默切換模型。
-- **能力未知（`unknown`）：** 缺乏已知檔案的模型會在 UI 顯示明確徽章、不送出語意旋鈕、不執行媒體剝離，且不納入子智慧體可選模型清單。
+- **目錄移除模型與偏好保留：** 當上游目錄不再列出某個模型時，它會從可選清單中消失，而對應的 `modelPreferences` 會被保留並在模型重新出現時自動還原；參照該模型的既有工作階段維持可讀，並顯示不可用提示，不會靜默切換模型。
+- **能力未知（`unknown`）** 介面會為沒有設定檔的模型顯示徽章。請求會保留媒體內容並略過模型專屬參數。手動新增且沒有設定檔的模型可用於對話。有設定檔的模型須宣告 `languageModel` 才能用於對話。
 
 ## 統一語意旋鈕
 

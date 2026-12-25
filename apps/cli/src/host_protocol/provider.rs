@@ -130,6 +130,13 @@ pub struct ProviderCredentialSlotDeclaration {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ModelCapabilityPresentation {
+    pub id: String,
+    pub display_name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProviderContributionSummary {
     pub extension_id: String,
     pub provider_id: String,
@@ -143,6 +150,8 @@ pub struct ProviderContributionSummary {
     pub featured: bool,
     #[serde(default)]
     pub capabilities: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub model_capabilities: Vec<ModelCapabilityPresentation>,
     #[serde(default)]
     pub models: ProviderModelsSupport,
     #[serde(default)]
@@ -340,12 +349,6 @@ pub struct ProviderListInstancesResponse {
     pub instances: Vec<ProviderInspectedInstance>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_model: Option<ModelRef>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub secondary_language_model: Option<ModelRef>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub image_generation_model: Option<ModelRef>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub video_generation_model: Option<ModelRef>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -410,12 +413,6 @@ pub struct ProviderConnectResponse {
     pub instance: ProviderInstanceSummary,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_model: Option<ModelRef>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub secondary_language_model: Option<ModelRef>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub image_generation_model: Option<ModelRef>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub video_generation_model: Option<ModelRef>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -440,8 +437,7 @@ pub struct ProviderUpdateInstanceRequest {
 #[serde(rename_all = "camelCase")]
 pub struct ProviderUpdateInstanceResponse {
     pub instance: ProviderInstanceSummary,
-    #[serde(default)]
-    pub cleared_roles: Vec<String>,
+    pub active_model_cleared: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -486,8 +482,7 @@ pub struct ProviderManualModelsAddResponse {
 pub struct ProviderManualModelsRemoveResponse {
     pub instance: ProviderInstanceSummary,
     pub removed: bool,
-    #[serde(default)]
-    pub cleared_roles: Vec<String>,
+    pub active_model_cleared: bool,
 }
 
 /// Tri-state field patch for JSON merge/patch RPCs:

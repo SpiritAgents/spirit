@@ -15,6 +15,14 @@ export type StoredSessionKind =
 
 export type StoredSessionTitleSource = "seed" | "llm" | "manual";
 
+/** Bounds of the settled history seen by the model that answered, independent
+ * of any model selected for a future turn. The end index is exclusive. */
+export interface SessionRequestSource {
+  model: ModelRef;
+  start: number;
+  end: number;
+}
+
 /** Where a session came from, when it was not started directly by a user. */
 export interface StoredSessionOrigin {
   subagentOrigin?: SubagentSessionOrigin;
@@ -37,6 +45,7 @@ export interface StoredSessionListItem {
   gitBranch?: string;
   pinnedAtUnixMs?: number;
   modifiedAtUnixMs: number;
+  requestSource?: SessionRequestSource;
   /** Absolute path of the session's agent-readable transcript. */
   transcriptPath: string;
   automationId?: string;

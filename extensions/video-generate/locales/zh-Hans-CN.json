@@ -1,0 +1,12 @@
+{
+  "metadata": {
+    "displayName": "视频生成",
+    "description": "在线程中生成视频。",
+    "keyword": "视频"
+  },
+  "card": {
+    "default": "生成视频",
+    "running": "生成视频",
+    "succeeded": "生成视频"
+  }
+}

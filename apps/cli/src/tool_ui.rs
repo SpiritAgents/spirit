@@ -85,7 +85,7 @@ pub(crate) fn tool_request_from_host_value(value: Value) -> anyhow::Result<ToolU
         .and_then(|value| value.as_str().map(ToOwned::to_owned))
         .ok_or_else(|| anyhow!("tool request is missing name"))?;
 
-    Ok(ToolUiRequest::new(name, Value::Object(object)))
+    Ok(ToolUiRequest::from_host(name, object))
 }
 
 #[cfg(test)]

@@ -52,13 +52,9 @@
       "types": "./dist/presets/messages.d.ts",
       "default": "./dist/presets/messages.js"
     },
-    "./presets/openai-images": {
-      "types": "./dist/presets/openai-images.d.ts",
-      "default": "./dist/presets/openai-images.js"
-    },
-    "./presets/ark": {
-      "types": "./dist/presets/ark.d.ts",
-      "default": "./dist/presets/ark.js"
+    "./presets/media-download": {
+      "types": "./dist/presets/media-download.d.ts",
+      "default": "./dist/presets/media-download.js"
     },
     "./presets/moonshot-files": {
       "types": "./dist/presets/moonshot-files.d.ts",

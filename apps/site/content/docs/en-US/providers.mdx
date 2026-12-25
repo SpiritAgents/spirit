@@ -29,11 +29,13 @@ Authorization runs through headless steps (`open-url` or `device-code`) supporte
 
 Per-instance provider catalogs in `{spiritDataDir}/provider-models/<instanceId>.json` (default 24h TTL, invalidated when credential fingerprints change) are the single source of truth for catalog-backed models' membership, names, ordering, and objective metadata — `capabilities` (`languageModel`, `image`, `audio`, `video`, `imageGeneration`, `videoGeneration`), `contextLength`, `outputLimit`, supported semantic knobs, `applyPatch`, and display-only `pricing`.
 
+`built-in/image-generate` and `built-in/video-generate` define generation capabilities and tools. The provider extension sends the HTTP requests. When adding a manual model, repeat `--capability <id>` for each capability the provider supports.
+
 - **Catalog refresh never mutates `config.json`.** `config.json` stores only your user intent: instances, opaque extension config, credential channels, optional `manualModels` (explicitly declared models on manual-only or hybrid providers), and sparse `modelPreferences` (per-model semantic knobs and optional `profile` overrides). Effective models are the live catalog plus `manualModels`, overlaid with `modelPreferences`. See [Config](./config.mdx).
 - **Live catalog availability:** Models added upstream appear automatically on catalog refresh (and live clients update via Daemon notifications) without importing into `config.json`. A valid empty catalog clears catalog members while keeping `manualModels` intact. Removing a model only applies to `manualModels` — catalog models cannot be removed or hidden via config.
 - **Resolution order:** `modelPreferences[name].profile` → archived catalog profile → `manualModels[].profile` → extension `describeModel(name)` → explicit `unknown`.
-- **Removed catalog models & preference preservation:** If an upstream catalog stops listing a model, it disappears from selectable lists, while its `modelPreferences` are preserved and restored automatically if the model returns. Historical role slots and sessions referencing that model stay readable and show an unavailable prompt rather than silently switching models.
-- **Unknown capabilities (`unknown`):** Models without a known profile show an explicit badge in the UI, send no semantic knobs, skip media stripping, and are excluded from subagent selectable model lists.
+- **Removed catalog models & preference preservation:** If an upstream catalog stops listing a model, it disappears from selectable lists, while its `modelPreferences` are preserved and restored automatically if the model returns. Existing sessions referencing that model stay readable and show an unavailable prompt rather than silently switching models.
+- **Unknown capabilities (`unknown`)** The UI marks models without a profile with a badge. Requests keep media intact and omit model-specific options. Manually added models without a profile can handle chat. A model with a profile must declare `languageModel` to handle chat.
 
 ## Unified semantic knobs
 

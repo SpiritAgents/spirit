@@ -513,7 +513,7 @@ function pathPassesDefaultIgnoredDirectories(relativePath: string): boolean {
   return !segments.some((segment) => DEFAULT_IGNORED_DIRECTORY_NAMES.has(segment));
 }
 
-async function resolveWorkspaceFileReferencePath(
+export async function resolveWorkspaceFileReferencePath(
   workspaceRoot: string,
   referencePath: string,
 ): Promise<{ absolutePath: string; relativePath: string }> {
@@ -534,10 +534,8 @@ async function resolveWorkspaceFileReferencePath(
   }
 
   const segments = normalizedReferencePath.split("/").filter((segment) => segment.length > 0);
-  for (const segment of segments) {
-    if (segment === "." || segment === "..") {
-      throw new Error(`Referencing files outside the workspace is not supported: ${referencePath}`);
-    }
+  if (segments.includes("..")) {
+    throw new Error(`Referencing files outside the workspace is not supported: ${referencePath}`);
   }
 
   const workspaceRootResolved = await canonicalWorkspaceRoot(workspaceRoot);

@@ -21,6 +21,7 @@ import {
   SESSION_DETACH,
   SESSION_EXPORT_ARCHIVE,
   SESSION_EXPORT_STATE,
+  SESSION_GENERATE_WORKTREE_NAMES,
   SESSION_GET_DESKTOP_TIMELINE,
   SESSION_LIST,
   SESSION_MCP,
@@ -86,6 +87,7 @@ export const SESSION_METHODS = new Set([
   SESSION_EXPORT_ARCHIVE,
   SESSION_EXPORT_STATE,
   SESSION_PUSH_DESKTOP_TIMELINE,
+  SESSION_GENERATE_WORKTREE_NAMES,
   SESSION_GET_DESKTOP_TIMELINE,
   SESSION_ACTIVATE_SKILL,
   SESSION_ADD_PENDING_IMAGE,
@@ -443,6 +445,20 @@ export function createSessionRpcHandler(deps: SessionRpcDeps) {
       case SESSION_COMPACT_HISTORY:
         await sessionManager.compactHistory(readSessionId(params));
         return { accepted: true };
+      case SESSION_GENERATE_WORKTREE_NAMES: {
+        const sessionId = readSessionId(params);
+        registry.requireAttachedToSession(clientState, sessionId);
+        const { task, baseBranch, repoRoot } = params;
+        if (
+          typeof task !== "string" ||
+          typeof baseBranch !== "string" ||
+          !baseBranch.trim() ||
+          typeof repoRoot !== "string" ||
+          !repoRoot.trim()
+        )
+          throw new Error("Expected a task, base branch and repository root.");
+        return sessionManager.generateWorktreeNames(sessionId, { task, baseBranch, repoRoot });
+      }
       case SESSION_SET_COMPOSER_PREDICTION_INTEREST: {
         const sessionId = readSessionId(params);
         registry.requireAttachedToSession(clientState, sessionId);
@@ -604,6 +620,7 @@ export function createSessionRpcHandler(deps: SessionRpcDeps) {
             typeof (modelRef as Record<string, unknown>)["name"] === "string"
             ? (modelRef as { providerId: string; name: string })
             : undefined,
+          params["preserveThreadModel"] === true,
         );
         return { ok: true };
       }

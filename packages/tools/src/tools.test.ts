@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { ToolApprovalController } from "./approval-descriptors.js";
 import { NodeHostToolService, detectShellForTools, type HostToolExecutionOutput } from "./tools.js";
@@ -32,34 +32,6 @@ test("set_thread_title accepts only a nonempty title and requires no approval", 
   }
   const request = await parse({ title: "Release" });
   assert.deepEqual(await service.authorize(request), { kind: "allowed" });
-});
-
-test("generate_image request parsing retains provider-neutral generation and edit options", async () => {
-  const service = new NodeHostToolService({ workspaceRoot: "/tmp", spiritDataDir: "/tmp" });
-  assert.deepEqual(
-    await service.requestFromFunctionCall(
-      "generate_image",
-      JSON.stringify({
-        prompt: "Edit the references",
-        size: "1024x768",
-        count: 2,
-        output_format: "png",
-        reasoning_strength: "high",
-        response_format: "b64_json",
-        reference_images: ["one.png", "two.webp"],
-      }),
-    ),
-    {
-      name: "generate_image",
-      prompt: "Edit the references",
-      size: "1024x768",
-      count: 2,
-      output_format: "png",
-      reasoning_strength: "high",
-      response_format: "b64_json",
-      reference_images: ["one.png", "two.webp"],
-    },
-  );
 });
 
 function createMockImageFetch(): typeof fetch {
@@ -213,36 +185,6 @@ test("web_fetch returns blocked-image text without image part for remote image r
   }
 });
 
-const MINIMAL_MP4_BYTES = Buffer.from([
-  0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32, 0x00, 0x00, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-]);
-
-test("saveGeneratedVideo returns a managed markdown reference instead of a raw local path", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-generated-video-ref-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
-
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    const saved = await service.saveGeneratedVideo({
-      data: MINIMAL_MP4_BYTES,
-      mediaType: "video/mp4",
-      prompt: "concept video",
-      model: "test-video-model",
-    });
-
-    assert.equal(dirname(saved.path), join(spiritDataDir, "generated-videos"));
-    assert.equal(
-      saved.markdownRef,
-      `${product.urlProtocol}://generated/video/${encodeURIComponent(basename(saved.path))}`,
-    );
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
 test("read_file accepts Spirit-managed generated image refs without leaking local paths", async () => {
   const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-managed-image-read-"));
   const spiritDataDir = join(workspaceRoot, ".spirit-data");
@@ -260,18 +202,13 @@ test("read_file accepts Spirit-managed generated image refs without leaking loca
       },
     );
 
-    const saved = await service.saveGeneratedImage({
-      data: Buffer.from(ONE_PIXEL_PNG_BASE64, "base64"),
-      mediaType: "image/png",
-      prompt: "concept image",
-      model: "test-image-model",
-    });
-
-    assert.equal(dirname(saved.path), join(spiritDataDir, "generated-images"));
-    assert.equal(
-      saved.markdownRef,
-      `${product.urlProtocol}://generated/image/${encodeURIComponent(basename(saved.path))}`,
-    );
+    const file = join(spiritDataDir, "generated-images", "preview.png");
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, Buffer.from(ONE_PIXEL_PNG_BASE64, "base64"));
+    const saved = {
+      path: file,
+      markdownRef: `${product.urlProtocol}://generated/image/preview.png`,
+    };
     const mixedCaseRef = saved.markdownRef.replace(
       `${product.urlProtocol}://generated/image/`,
       `${product.urlProtocol.toUpperCase()}://GENERATED/image/`,

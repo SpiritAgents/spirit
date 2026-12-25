@@ -27,11 +27,12 @@ function createTestContext(
     drainEvents: () => events,
     isBusy: () => false,
   };
+  bundle.runtime = runtime as unknown as SessionBundle["runtime"];
 
   const ctx = {
-    requireRuntime: () => runtime,
+    requireRuntime: () => assert.fail("The foreground runtime belongs to another session"),
     ensureToolExecutor: async () => undefined,
-    refreshArchiveFromRuntime: () => {},
+    refreshArchiveFromRuntime: (target: SessionBundle) => assert.equal(target, bundle),
     rebuildMessageTimelineFromMessages: () => {},
     orchestrationFor: () => ({
       runtimeEvents: {
@@ -45,7 +46,8 @@ function createTestContext(
     }),
     flushDeferredRuntimeRefreshIfIdle: async () => {},
     refreshTodoSnapshotForBundle: async () => {},
-    persistCurrentSessionIfNeeded: async () => {
+    persistCurrentSessionIfNeeded: async (target: SessionBundle) => {
+      assert.equal(target, bundle);
       persisted += 1;
     },
     emitLiveSnapshotUpdate: () => {
@@ -65,12 +67,10 @@ test("sessions host modules load cleanly from leaf to orchestrator with shared e
   const sessionBundle = await import("./session-bundle.js");
   const sessions = await import("./sessions.js");
   const continuation = await import("./conversation-continuation.js");
-  const directMedia = await import("./direct-media-turn.js");
   const worktreeOrchestrator = await import("./worktree-bootstrap-orchestrator.js");
   const turnOrchestrator = await import("./session-turn-orchestrator.js");
 
   assert.equal(sessions.nextMessageIdFromMessages, sessionBundle.nextMessageIdFromMessages);
-  assert.equal(directMedia.isSessionBundleBusy, sessionBundle.isSessionBundleBusy);
   assert.equal(typeof continuation.syncRuntimeHistoryFromBundleArchive, "function");
   assert.equal(typeof worktreeOrchestrator.advancePendingWorktreeBootstrapCommand, "function");
   assert.equal(typeof turnOrchestrator.tickSessionCommand, "function");
@@ -95,8 +95,9 @@ test("advancePendingWorktreeBootstrapCommand delegates drained events and queue 
   const errors: string[] = [];
   let executedPrompt: string | undefined;
   const host: WorktreeBootstrapHostContext = {
-    validateWorktreeBootstrapPreconditions: () => {},
-    executeWorktreeBootstrap: async (prompt) => {
+    validateWorktreeBootstrapPreconditions: async () => {},
+    executeWorktreeBootstrap: async (target, prompt) => {
+      assert.equal(target, bundle);
       executedPrompt = prompt;
     },
     setLastRuntimeError: (error) => {
@@ -143,7 +144,7 @@ test("advancePendingWorktreeBootstrapCommand records failure and clears pending 
   const { ctx, persistedCount } = createTestContext(bundle);
   const errors: string[] = [];
   const host: WorktreeBootstrapHostContext = {
-    validateWorktreeBootstrapPreconditions: () => {},
+    validateWorktreeBootstrapPreconditions: async () => {},
     executeWorktreeBootstrap: async () => {
       throw new Error("git worktree add failed");
     },

@@ -9,9 +9,15 @@ import { McpAccessGrants } from "../mcp/access.js";
 import { McpConfigError } from "../mcp/errors.js";
 import type { McpExtensionTransportProvider } from "../mcp/extension-transport.js";
 import { McpService, type McpConfigSource } from "../mcp/service.js";
-import type { AuthorizationDecision, JsonValue } from "../ports.js";
+import { llmMessageTextContent, type AuthorizationDecision, type JsonValue } from "../ports.js";
+import { AgentRuntime } from "../runtime.js";
 import { gateToolCall } from "../runtime/tool-gate.js";
-import { createDeferred } from "../test-support/scripted-runtime-harness.js";
+import {
+  createDeferred,
+  createScriptedRuntimeOptions,
+  finalResponse,
+  toolCalls,
+} from "../test-support/scripted-runtime-harness.js";
 import { JsonRpcPeer } from "./framing.js";
 import { HostToolExecutorProxy, type LocalHostToolService } from "./host-tool-executor.js";
 
@@ -75,6 +81,11 @@ function serveFakeExtensionServer(transport: Transport, log: ServerLog): void {
             },
             { name: "snapshot", inputSchema: { type: "object" }, _meta: TAB_ACCESS },
             {
+              name: "export_snapshot",
+              inputSchema: { type: "object" },
+              _meta: { "spirit/access": { perCall: true, resolveInBypass: true } },
+            },
+            {
               name: "files.read",
               inputSchema: { type: "object" },
               _meta: {
@@ -120,6 +131,10 @@ function serveFakeExtensionServer(transport: Transport, log: ServerLog): void {
         const locale = params.locale;
         const meta = params["_meta"] as Record<string, unknown> | undefined;
         log.resolves.push({ name, arguments: args, locale, ...(meta ? { meta } : {}) });
+        if (name === "export_snapshot") {
+          reply(message.id, { title: "Export the snapshot?", requireConfirmation: true });
+          return;
+        }
         if (name === "files.read") {
           reply(message.id, {
             title: `Read ${String(args.path)}?`,
@@ -368,6 +383,78 @@ test("spirit/access v2 supports per-resource grants, per-call approval, skip, lo
     );
     assert.equal(log.resolves.length, resolvesBeforeBypass);
   } finally {
+    await mcp.dispose();
+  }
+});
+
+test("Code Mode requires confirmation in bypass mode and keeps attached MCP assets on the tool card", async () => {
+  const { log, mcp, createExecutor } = createHarness({ sessionContext: true });
+  const executor = createExecutor();
+  executor.setActiveSession({ sessionId: "s1", sessionKind: "default" });
+  executor.setApprovalLevel("bypass-approval");
+  const response = createDeferred<unknown>();
+  log.callResult = response.promise;
+  let first = true;
+  const options = createScriptedRuntimeOptions({
+    async startToolAgentRound(_config, state) {
+      if (!first) return finalResponse(state, "Exported.");
+      first = false;
+      return toolCalls(state, [
+        {
+          id: "export",
+          name: "execute",
+          argumentsJson: JSON.stringify({
+            code: "return await tools.browser.export_snapshot({});",
+          }),
+        },
+      ]);
+    },
+  });
+  const runtime = new AgentRuntime({
+    config: options.config,
+    llmTransport: options.llmTransport,
+    toolExecutor: executor,
+    createToolAgentState: options.createToolAgentState,
+    appendToolResultMessage: options.appendToolResultMessage,
+    extractAssistantText: options.extractAssistantText,
+  });
+  try {
+    await mcp.ensureToolingCache();
+    const completed = runtime.submitUserTurn("Export the snapshot");
+    await vi.waitFor(() => assert.ok(runtime.currentPendingApproval()), { interval: 5 });
+    const approval = runtime.drainEvents().find((event) => event.kind === "approval-requested");
+    const request = approval?.approval.prompt.request;
+    assert.ok(request?.kind === "mcp_access" && request.requireConfirmation);
+    assert.equal(log.calls.length, 0);
+    await runtime.continuePendingApproval({ kind: "allow" });
+    await vi.waitFor(() => assert.equal(log.calls.length, 1), { interval: 5 });
+    const token = log.calls[0]?.meta?.["spirit/sessionCall"];
+    assert.ok(typeof token === "string");
+    const sessionCall = mcp.takeSessionCall(token, "s1");
+    assert.equal(sessionCall.approved, true);
+    sessionCall.attachAssets?.([
+      { type: "image", path: "/assets/snapshot.png" },
+      { type: "video", path: "/assets/clip.mp4" },
+    ]);
+    response.resolve({ content: [{ type: "text", text: "Snapshot ready" }] });
+    assert.equal((await completed).kind, "completed");
+    const cards = runtime.drainEvents().filter((event) => event.kind === "tool-execution-finished");
+    assert.deepEqual(
+      cards.find(({ execution }) => execution.toolName === "tool_call")?.execution.artifacts,
+      [
+        { kind: "image", path: "/assets/snapshot.png" },
+        { kind: "video", path: "/assets/clip.mp4" },
+      ],
+    );
+    const history = runtime.history();
+    assert.deepEqual(
+      history.map((message) => message.role),
+      ["user", "assistant", "tool", "assistant"],
+    );
+    assert.match(llmMessageTextContent(history[2]!.content), /Snapshot ready/);
+  } finally {
+    response.resolve({ content: [] });
+    await runtime.shutdown();
     await mcp.dispose();
   }
 });

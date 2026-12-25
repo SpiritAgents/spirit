@@ -23,7 +23,7 @@ test("reconnecting a 0-model provider pre-fills existingConfig and manual provid
     defaultDisplayName: "Custom",
     iconMonochrome: false,
     featured: false,
-    capabilities: [],
+    capabilities: ["chat", "catalog"],
     models: { catalog: true, manual: true },
     credentialSlots: [],
     catalogTtlMs: 0,
@@ -78,7 +78,6 @@ test("reconnecting a 0-model provider pre-fills existingConfig and manual provid
           providerInstances={[instance]}
           modelsBusy={false}
           modelsPreviewBusy={false}
-          onSavePatch={vi.fn()}
           onProviderConnect={vi.fn()}
           onProviderDisconnect={vi.fn()}
           onProviderModelsRefresh={vi.fn()}
@@ -226,7 +225,6 @@ test("updates the capabilities tooltip when hovering a different model", async (
           providerInstances={[manualInstance, catalogInstance]}
           modelsBusy={false}
           modelsPreviewBusy={false}
-          onSavePatch={vi.fn()}
           onProviderConnect={vi.fn()}
           onProviderDisconnect={vi.fn()}
           onProviderModelsRefresh={vi.fn()}
@@ -243,8 +241,8 @@ test("updates the capabilities tooltip when hovering a different model", async (
 
   expect(screen.queryByText("Unknown Capabilities")).toBeNull();
 
-  const unknownRow = screen.getByRole("button", { name: /custom-alpha/i });
-  const knownRow = screen.getByRole("button", { name: /Catalog Beta/i });
+  const unknownRow = screen.getByRole("group", { name: /custom-alpha/i });
+  const knownRow = screen.getByRole("group", { name: /Catalog Beta/i });
 
   const originalElementFromPoint = document.elementFromPoint;
   try {
@@ -294,7 +292,6 @@ test("empty providerInstances renders the empty state instead of resurrecting st
           providerInstances={[]}
           modelsBusy={false}
           modelsPreviewBusy={false}
-          onSavePatch={vi.fn()}
           onProviderConnect={vi.fn()}
           onProviderDisconnect={vi.fn()}
           onProviderModelsRefresh={vi.fn()}

@@ -87,6 +87,8 @@ pub struct ToolBlockSnapshot {
     pub tool_name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_card_headlines: Option<LocalizedToolCardHeadlines>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifact: Option<crate::view::ToolArtifactKind>,
     pub phase: ToolBlockSnapshotPhase,
     pub headline: String,
     pub detail_lines: Vec<String>,
@@ -382,6 +384,7 @@ fn tool_snapshot_from_block(block: &ToolUiBlock) -> ToolBlockSnapshot {
         parent_tool_call_id: block.parent_tool_call_id.clone(),
         tool_name: block.tool_name.clone(),
         tool_card_headlines: block.tool_card_headlines.clone(),
+        artifact: block.artifact,
         phase: match block.phase {
             ToolUiPhase::Preview => ToolBlockSnapshotPhase::Preview,
             ToolUiPhase::PendingApproval => ToolBlockSnapshotPhase::PendingApproval,
@@ -406,6 +409,7 @@ fn tool_block_from_snapshot(snapshot: &ToolBlockSnapshot) -> ToolUiBlock {
         parent_tool_call_id: snapshot.parent_tool_call_id.clone(),
         tool_name: snapshot.tool_name.clone(),
         tool_card_headlines: snapshot.tool_card_headlines.clone(),
+        artifact: snapshot.artifact,
         phase: match snapshot.phase {
             ToolBlockSnapshotPhase::Preview => ToolUiPhase::Preview,
             ToolBlockSnapshotPhase::PendingApproval => ToolUiPhase::PendingApproval,

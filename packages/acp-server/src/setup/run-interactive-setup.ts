@@ -22,6 +22,7 @@ import type {
   ProviderModelsListResponse,
   ProviderModelsRefreshResponse,
 } from "@spiritagent/api/types";
+import { manualModelCapabilityChoices } from "@spiritagent/api/provider-readiness";
 import type {
   ProviderCredentialChannel,
   ProviderManualModelEntry,
@@ -29,7 +30,7 @@ import type {
 import type { ModelRef } from "@spiritagent/config/schema";
 import {
   isConnectFormFieldVisible,
-  MODEL_CAPABILITIES,
+  supportsConversationModel,
   validateProviderConfigAgainstSchema,
   type ConnectFormField,
   type JsonObject,
@@ -553,10 +554,12 @@ export async function runTerminalAuthorizationFlow(
 
 async function promptManualModels(params: {
   prompts: SetupPromptAdapter;
+  contribution: ProviderContributionSummaryDto;
   describeModel?: (name: string) => Promise<ModelProfile | undefined>;
   existingNames: Set<string>;
 }): Promise<ProviderManualModelEntry[]> {
   const { prompts, describeModel, existingNames } = params;
+  const choices = manualModelCapabilityChoices(params.contribution);
   const added: ProviderManualModelEntry[] = [];
   let addMore = true;
 
@@ -567,17 +570,24 @@ async function promptManualModels(params: {
     });
     const name = rawName.trim();
     const described = describeModel ? await describeModel(name).catch(() => undefined) : undefined;
-    const defaultCapabilities: readonly ModelCapability[] =
-      described && described.capabilities.length > 0 ? described.capabilities : ["languageModel"];
+    const defaults =
+      described?.capabilities ??
+      (params.contribution.capabilities.includes("chat")
+        ? ["languageModel"]
+        : [params.contribution.modelCapabilities?.[0]?.id]);
 
     const capabilities = await prompts.checkbox<ModelCapability>({
       message: `Capabilities for ${name}`,
-      choices: MODEL_CAPABILITIES.map((cap) => ({
-        name: cap,
-        value: cap,
-        checked: defaultCapabilities.includes(cap),
+      choices: choices.map((choice) => ({
+        name: "displayName" in choice ? `${choice.displayName} (${choice.id})` : choice.id,
+        value: choice.id,
+        checked: defaults.includes(choice.id),
       })),
-      validate: (selected) => (selected.length > 0 ? true : "Select at least one capability."),
+      validate: (selected) =>
+        supportsConversationModel(
+          { profile: { capabilities: selected.map((choice) => choice.value) } },
+          params.contribution,
+        ) || "Select a language model or a generation capability.",
     });
 
     const profile = buildManualModelProfileOverride(capabilities, described);
@@ -753,12 +763,15 @@ export async function runInteractiveProviderSetup(
         discoveredModels = refreshed?.models ?? [];
       }
 
-      if (discoveredModels.length > 0) {
+      const selectableModels = discoveredModels.filter((model) =>
+        supportsConversationModel(model, contribution),
+      );
+      if (selectableModels.length > 0) {
         writeLine(
           `Discovered ${discoveredModels.length} ${discoveredModels.length === 1 ? "model" : "models"} from ${contribution.displayName}.`,
         );
         const activeModelName = await selectActiveModelName(
-          discoveredModels.map((model) => ({
+          selectableModels.map((model) => ({
             name: model.name,
             ...(model.profile?.displayName !== undefined
               ? { displayName: model.profile.displayName }
@@ -809,16 +822,17 @@ export async function runInteractiveProviderSetup(
 
       if (!contribution.models.manual) {
         writeLine(
-          `[acp-server] Model catalog for ${contribution.displayName} returned no models; refresh models later once the catalog is available.`,
+          `No available conversation models for ${contribution.displayName}. Refresh the catalog later.`,
         );
         return {
           contribution,
           instance: initialConnect.instance,
+          models: discoveredModels,
         };
       }
 
       writeLine(
-        `[acp-server] Model catalog for ${contribution.displayName} returned no models; enter a model ID manually.`,
+        `No available conversation models for ${contribution.displayName}. Enter a model ID manually.`,
       );
     }
 
@@ -839,6 +853,7 @@ export async function runInteractiveProviderSetup(
 
     const manualModels = await promptManualModels({
       prompts,
+      contribution,
       describeModel,
       existingNames: new Set<string>(),
     });

@@ -24,8 +24,6 @@ import type {
   PaneSessionSlice,
   ProviderListInstancesResponse,
   ProviderModelsListResponse,
-  ProviderWorktreeGenerateNamesRequest,
-  ProviderWorktreeGenerateNamesResponse,
   WorkspaceContentInvalidation,
 } from "@spiritagent/api/types";
 import type { WorkspaceCapabilityTrustRequest } from "@spiritagent/api/workspace-trust";
@@ -99,6 +97,14 @@ export interface BundleOrchestration {
   conversationSnapshotView: DesktopConversationSnapshotView;
 }
 
+export interface RuntimeRefreshOptions {
+  /** A picker action must either bind this model now or fail the command. */
+  selectedModel?: ModelRef;
+  preferenceModel?: ModelRef;
+  refreshDaemonConfig?: boolean;
+  skipMetadataRefresh?: boolean;
+}
+
 export interface WorkbenchServiceContext {
   // Core host state
   readonly sessionRegistry: SessionRegistry;
@@ -133,14 +139,7 @@ export interface WorkbenchServiceContext {
       skipMetadataRefresh?: boolean;
     }): Promise<void>;
     refreshActiveModelTransportConfig(): Promise<void>;
-    refreshRuntimeForBundle(
-      bundle: SessionBundle,
-      options?: {
-        inferencePreferenceOnly?: boolean;
-        refreshDaemonConfig?: boolean;
-        skipMetadataRefresh?: boolean;
-      },
-    ): Promise<void>;
+    refreshRuntimeForBundle(bundle: SessionBundle, options?: RuntimeRefreshOptions): Promise<void>;
     flushDeferredRuntimeRefreshIfIdle(bundle?: SessionBundle): Promise<void>;
     ensureToolExecutor(
       bundle?: SessionBundle,
@@ -246,14 +245,11 @@ export interface WorkbenchServiceContext {
   // Provider and config operations
   providers: {
     providerRevision(): number;
+    isModelReadyForSnapshot(ref: ModelRef): boolean;
     callDaemonProviderRpc<Result = unknown>(method: string, params?: unknown): Promise<Result>;
     providerListInstances(): Promise<ProviderListInstancesResponse>;
     invalidateProviderInstancesCache?(): void;
     providerModelsList(request: { instanceId: string }): Promise<ProviderModelsListResponse>;
-    providerWorktreeGenerateNames(
-      request: ProviderWorktreeGenerateNamesRequest,
-    ): Promise<ProviderWorktreeGenerateNamesResponse>;
-    resolveModelCapabilities(ref: ModelRef): readonly string[] | undefined;
     resolveCachedContextLength(ref: ModelRef): number | undefined;
     hasAttemptedContextUsageCatalog(ref: ModelRef): boolean;
     refreshContextUsageCatalogForBundle(
@@ -328,7 +324,7 @@ export interface WorkbenchServiceContext {
       workspaceRoot: string,
     ): WorkspaceContentInvalidation | undefined;
     applyRecordedWorkspaceFileChange(change: HostRecordedFileChange): void;
-    executeWorktreeBootstrapForActiveBundle(userPrompt: string): Promise<void>;
+    executeWorktreeBootstrap(bundle: SessionBundle, userPrompt: string): Promise<void>;
     syncHostWorkspaceRootToActiveBundle(bundle?: SessionBundle): Promise<boolean>;
     adoptWorkspaceRootForActiveBundle(
       workspaceRoot: string,

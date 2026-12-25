@@ -1,0 +1,12 @@
+{
+  "metadata": {
+    "displayName": "توليد الصور",
+    "description": "أنشئ صورًا في المحادثات.",
+    "keyword": "صورة"
+  },
+  "card": {
+    "default": "توليد صورة",
+    "running": "جارٍ توليد الصورة",
+    "succeeded": "تم توليد الصورة"
+  }
+}

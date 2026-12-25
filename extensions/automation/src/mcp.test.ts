@@ -31,7 +31,7 @@ const time = { overview: "Hourly review", trigger: { kind: "time", schedule: { k
 async function connect(tool = createAutomationMcpTool()) {
   const state = { workspaceRoot: "/a", model: "first", generation: "initial", filter: "active" };
   const getSession = vi.fn(async () => ({ workspaceRoot: state.workspaceRoot }));
-  const getDefault = vi.fn(async () => ({
+  const getSessionModel = vi.fn(async () => ({
     modelRef: { providerId: "fixture", name: state.model },
   }));
   const validate = vi.fn<AutomationTasks["validate"]>(async (trigger, locale) =>
@@ -55,7 +55,7 @@ async function connect(tool = createAutomationMcpTool()) {
     {
       host: {
         sessions: { get: getSession },
-        models: { getDefault },
+        models: { getSessionModel },
       } as unknown as SpiritDesktopActionHost,
       product: { name: "Spirit" },
       locale: "en-US",
@@ -112,7 +112,7 @@ async function connect(tool = createAutomationMcpTool()) {
     state,
     changed,
     getSession,
-    getDefault,
+    getSessionModel,
     validate,
     save,
     preview,
@@ -160,7 +160,7 @@ test("malformed previews fail schema validation before consulting host or provid
       await assert.rejects(f.preview(input), /Invalid arguments/);
     }
     expect(f.getSession).not.toHaveBeenCalled();
-    expect(f.getDefault).not.toHaveBeenCalled();
+    expect(f.getSessionModel).not.toHaveBeenCalled();
     expect(f.validate).not.toHaveBeenCalled();
   } finally {
     await f.close();
@@ -172,6 +172,7 @@ test("approval is bound to the original session, defaults, provider generation a
   try {
     f.tool.update([contribution]);
     const [first, second] = await Promise.all([f.preview(args), f.preview(time, "s2")]);
+    expect(f.getSessionModel.mock.calls).toEqual([["s1"], ["s2"]]);
     const initial = { ...f.state };
     for (const key of ["workspaceRoot", "model", "generation", "filter"] as const) {
       f.state[key] = "changed";

@@ -16,3 +16,7 @@ await tools.spirit.send_message({ thread_id, message: "Also check the setup hook
 Sende Fragen und Ergebnisse mit `send_message` an `dispatched_from_thread_id`. Die abschließende Antwort bleibt im eigenen Thread. Innerhalb eines Baums erfolgt die Zustellung direkt, sonst gilt die aktuelle Freigaberegel. Beschäftigte Threads erhalten Nachrichten nach der laufenden Modellausgabe und allen zugehörigen Werkzeugergebnissen.
 
 Mit `model` im Format `providerId::modelId` lässt sich das geerbte Modell ändern. `worktree: true` isoliert Git-Änderungen, die separat geprüft und zusammengeführt werden müssen.
+
+`tools.spirit.models` akzeptiert optional `query`, `capability`, `limit` und `offset`. Beide Thread-Werkzeuge unterstützen die zurückgegebene `id` als `model` und je nach Modell `effort`, `thinking`, `mode` und `service_tier`. Bei reinen Medienmodellen folgt `generation_options` dem Schema `operations[].optionsSchema`. Erzeugte Dateien bleiben im Thread.
+
+Neue Threads erben Modell und Optionen des Aufrufers. Angaben in `send_message` werden ab der nächsten Runde zum Standard des Empfängers. Beim Anbieterwechsel muss die Freigabe des Verlaufs immer bestätigt werden, auch im selben Baum und im Bypass-Modus.

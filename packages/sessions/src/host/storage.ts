@@ -51,7 +51,6 @@ export type DesktopWorkspaceBinding = "project" | "none";
 
 export interface DesktopDreamConfigFile {
   enabled: boolean;
-  collectorModel?: ModelRef;
   debugMode: boolean;
 }
 
@@ -75,9 +74,6 @@ export interface DesktopConfigFile {
   schemaVersion: typeof SPIRIT_CONFIG_SCHEMA_VERSION;
   providers: ProviderEntry[];
   activeModel: ModelRef;
-  imageGenerationModel?: ModelRef;
-  videoGenerationModel?: ModelRef;
-  secondaryLanguageModel?: ModelRef;
   recentWorkspaces?: string[];
   /** When `none`, cwd is the user home directory and workspace-scoped instructions/MCP are skipped. */
   workspaceBinding?: DesktopWorkspaceBinding;
@@ -190,11 +186,27 @@ export async function loadConfig(): Promise<DesktopConfigFile> {
   return normalizeConfig(raw as Partial<DesktopConfigFile>);
 }
 
-export async function saveConfig(config: DesktopConfigFile): Promise<void> {
+/** Change only the default, preserving concurrent settings and other open threads. */
+export async function saveDefaultModel(activeModel: ModelRef): Promise<void> {
+  await createConfigStore({ dataDir: spiritDataDir() }).update((current) => ({
+    ...current,
+    activeModel,
+  }));
+}
+
+export async function saveConfig(
+  config: DesktopConfigFile,
+  options?: { preserveActiveModel?: boolean },
+): Promise<void> {
   await createConfigStore({ dataDir: spiritDataDir() }).write(
     { ...config },
     {
-      preserveSections: ["webHost", "providers", "recentWorkspaces"],
+      preserveSections: [
+        "webHost",
+        "providers",
+        "recentWorkspaces",
+        ...(options?.preserveActiveModel ? ["activeModel"] : []),
+      ],
     },
   );
 }
@@ -309,7 +321,7 @@ export function normalizeAgentsConfig(raw: unknown): DesktopAgentsConfigFile {
 }
 
 function normalizeConfig(raw: Partial<DesktopConfigFile>): DesktopConfigFile {
-  // Preserve role references while their provider exists. The provider host resolves
+  // Preserve the active model while its provider exists. The provider host resolves
   // model availability from the live catalog and manually configured models.
   const providers = Array.isArray(raw.providers) ? raw.providers : [];
 
@@ -319,27 +331,10 @@ function normalizeConfig(raw: Partial<DesktopConfigFile>): DesktopConfigFile {
       ? parsedActive
       : emptyModelRef();
 
-  const imageGenerationModel = normalizeRoleModelRefForExistingProvider(
-    raw.imageGenerationModel,
-    providers,
-  );
-  const videoGenerationModel = normalizeRoleModelRefForExistingProvider(
-    raw.videoGenerationModel,
-    providers,
-  );
-  const dreams = normalizeDreamConfig(raw.dreams, providers);
-  const secondaryLanguageModel = normalizeRoleModelRefForExistingProvider(
-    raw.secondaryLanguageModel ?? dreams.collectorModel,
-    providers,
-  );
-
   return {
     schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION,
     providers,
     activeModel: resolvedActive,
-    ...(imageGenerationModel ? { imageGenerationModel } : {}),
-    ...(videoGenerationModel ? { videoGenerationModel } : {}),
-    ...(secondaryLanguageModel ? { secondaryLanguageModel } : {}),
     recentWorkspaces: normalizeRecentWorkspaceRoots(raw.recentWorkspaces),
     workspaceBinding: normalizeWorkspaceBinding(raw.workspaceBinding),
     ...(typeof raw.lastProjectWorkspaceRoot === "string" && raw.lastProjectWorkspaceRoot.trim()
@@ -354,7 +349,7 @@ function normalizeConfig(raw: Partial<DesktopConfigFile>): DesktopConfigFile {
     trayIcon: raw.trayIcon !== false,
     onboardingCompleted: raw.onboardingCompleted === true,
     webHost: normalizeWebHostConfig(raw.webHost),
-    dreams,
+    dreams: normalizeDreamConfig(raw.dreams),
     agents: normalizeAgentsConfig(raw.agents),
     // Rule-level validation lives in permissions/config-io; desktop only
     // round-trips the block so saves do not strip it.
@@ -367,25 +362,11 @@ function normalizeConfig(raw: Partial<DesktopConfigFile>): DesktopConfigFile {
   };
 }
 
-function normalizeRoleModelRefForExistingProvider(
-  value: unknown,
-  providers: readonly ProviderEntry[],
-): ModelRef | undefined {
-  const ref = parseModelRef(value);
-  if (!ref || !findProviderEntry(providers, ref.providerId)) {
-    return undefined;
-  }
-  return ref;
-}
-
 export function normalizeDreamConfig(
   raw?: Partial<DesktopDreamConfigFile>,
-  providers: readonly ProviderEntry[] = [],
 ): DesktopDreamConfigFile {
-  const collectorModel = normalizeRoleModelRefForExistingProvider(raw?.collectorModel, providers);
   return {
     enabled: raw?.enabled === true,
-    ...(collectorModel ? { collectorModel } : {}),
     debugMode: raw?.debugMode === true,
   };
 }

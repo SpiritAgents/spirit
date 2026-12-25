@@ -8,7 +8,7 @@ import { openSessionStore } from "@spiritagent/sessions/store/session-store";
 
 import { executeStoredSessionCommand } from "../src/stored-session-service.js";
 import { sessionFixture, sessionManager } from "./session-fixture.js";
-import { jsonSchemaResponse, response } from "./model-responses.js";
+import { isTitleRequest, titleResponse, response } from "./model-responses.js";
 
 const waitFor = (condition: () => boolean) =>
   expect.poll(condition, { timeout: 8000, interval: 20 }).toBe(true);
@@ -17,7 +17,7 @@ function scriptedModel(reply: (request: Record<string, unknown>) => Response | P
   const calls: Record<string, unknown>[] = [];
   setLlmFetchTransportOverrideForTests(async (_url, init) => {
     const req = JSON.parse(String(init?.body)) as Record<string, unknown>;
-    if (!req.stream) return jsonSchemaResponse({ title: "" });
+    if (isTitleRequest(req)) return titleResponse();
     calls.push(req);
     return reply(req);
   });

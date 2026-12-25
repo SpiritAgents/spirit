@@ -15,7 +15,7 @@ import type { SessionStore, StoredSession } from "@spiritagent/sessions/store/se
 export function forkSession<T>(input: {
   sourceSessionId: string;
   promptCacheKey?: string;
-  target: "ephemeral" | "default" | "side-chat";
+  target: "ephemeral" | "default" | "side-chat" | "dream-collector";
   targetSessionId?: string;
   snapshot: () => T;
 }) {

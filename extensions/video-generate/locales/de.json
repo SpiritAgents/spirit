@@ -1,0 +1,12 @@
+{
+  "metadata": {
+    "displayName": "Videogenerierung",
+    "description": "Videos in Threads erzeugen.",
+    "keyword": "Video"
+  },
+  "card": {
+    "default": "Video generieren",
+    "running": "Erzeuge Video",
+    "succeeded": "Video erzeugt"
+  }
+}
