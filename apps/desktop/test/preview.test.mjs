@@ -1,0 +1,170 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import path from "node:path";
+import { onTestFinished, test, vi } from "vitest";
+
+import { SPIRIT_CONFIG_SCHEMA_VERSION } from "@spiritagent/config/schema";
+import { PRODUCT_BUILD_ID } from "@spiritagent/product";
+import { registerInstance } from "../../../packages/server/dist/src/instance-registry.js";
+import {
+  acceptUpgrade,
+  rejectUpgrade,
+} from "../../../packages/server/dist/src/ws/websocket-server.js";
+import { matchesCommand, previewIdentity, seedPreview, stop } from "../scripts/preview.mjs";
+import { createTempDir } from "./electron/fixtures/temp-dir.mjs";
+
+vi.mock("node:child_process", async (original) => ({
+  ...(await original()),
+  spawnSync: vi.fn(),
+}));
+
+test("a preview follows the real checkout across branch changes and aliases", () => {
+  const home = createTempDir();
+  const other = createTempDir();
+  const profile = previewIdentity(home, "feat/desktop/sidebar", home);
+  const alias = path.join(other, "alias");
+  symlinkSync(home, alias, "junction");
+  assert.equal(previewIdentity(alias, "fix/desktop/layout", home).root, profile.root);
+  assert.notEqual(previewIdentity(other, "feat/desktop/sidebar", home).root, profile.root);
+  assert.match(profile.name, /Sidebar/);
+});
+
+test("first launch seeds model and language preferences once without granting workspace permissions", async () => {
+  const home = createTempDir();
+  const profile = previewIdentity(home, "", home);
+  mkdirSync(profile.root, { recursive: true });
+  const model = { providerId: "local", name: "model" };
+  const provider = { id: "local", extensionId: "local", provider: "test", config: {} };
+  const config = {
+    schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION,
+    providers: [provider],
+    activeModel: model,
+    uiLocale: "en-US",
+    permission: { shell: "allow" },
+    webHost: { enabled: true },
+    recentWorkspaces: [home],
+  };
+  const source = path.join(home, "config.json");
+  writeFileSync(source, JSON.stringify(config));
+  await seedPreview(profile, home);
+  writeFileSync(source, JSON.stringify({ ...config, uiLocale: "fr" }));
+  await seedPreview(profile, home);
+  const target = path.join(profile.data, "config.json");
+  const copy = JSON.parse(readFileSync(target, "utf8"));
+  assert.deepEqual(copy.providers, [provider]);
+  assert.deepEqual(copy.activeModel, model);
+  assert.equal(copy.uiLocale, "en-US");
+  assert.equal(copy.permission, undefined);
+  assert.equal(copy.webHost, undefined);
+  assert.ok(!copy.recentWorkspaces.includes(home));
+  if (process.platform !== "win32") assert.equal(statSync(target).mode & 0o777, 0o600);
+});
+
+function previewCommands(profile) {
+  const desktop = path.resolve(import.meta.dirname, "..");
+  const main = execFileSync("git", ["worktree", "list", "--porcelain", "-z"], { encoding: "utf8" })
+    .split("\0")[0]
+    .slice("worktree ".length);
+  const executable = path.join(
+    main,
+    "apps/desktop/.dev-electron/Spirit.app/Contents/MacOS/Electron",
+  );
+  const entry = path.join(desktop, "dist-electron/electron/main.js");
+  const server = path.resolve(desktop, "../../packages/server/dist/src/entry.js");
+  return {
+    desktop: `${executable} ${entry} --spirit-preview=${profile.root}`,
+    daemon: `${executable} ${server} serve`,
+  };
+}
+
+test("stale PID records cannot target another checkout or a normal Desktop process", () => {
+  const home = createTempDir();
+  const profile = previewIdentity(home, "main", home);
+  const { desktop } = previewCommands(profile);
+  assert.ok(matchesCommand(desktop, profile, "desktop"));
+  assert.ok(!matchesCommand(desktop.replace(profile.root, "/another/profile"), profile, "desktop"));
+  assert.ok(!matchesCommand(desktop.split(" --spirit-preview=")[0], profile, "desktop"));
+});
+
+async function previewFixture({ respond = true } = {}) {
+  const home = createTempDir();
+  const profile = previewIdentity(home, "main", home);
+  const commands = previewCommands(profile);
+  const host = "127.0.0.1";
+  const health = { ok: true, productBuildId: PRODUCT_BUILD_ID, instanceId: "preview", pid: 42 };
+  const server = createServer();
+  server.on("upgrade", (req, socket) => {
+    if (req.url !== "/?token=fixture") return rejectUpgrade(socket, 401, "Unauthorized");
+    const connection = acceptUpgrade(req, socket);
+    connection.on("message", (data) => {
+      const { id, method } = JSON.parse(data);
+      if (respond && method === "server.health") {
+        connection.send(JSON.stringify({ jsonrpc: "2.0", id, result: health }));
+      }
+    });
+  });
+  await new Promise((resolve, reject) => server.once("error", reject).listen(0, host, resolve));
+  onTestFinished(() => server.close());
+  const record = {
+    instanceId: health.instanceId,
+    pid: health.pid,
+    host,
+    port: server.address().port,
+    version: "test",
+    startedAt: new Date().toISOString(),
+  };
+  await registerInstance(profile.data, record);
+  writeFileSync(path.join(profile.data, "server.token"), "fixture");
+  writeFileSync(path.join(profile.root, "desktop.json"), JSON.stringify({ pid: 41 }));
+  const stopped = [];
+  spawnSync.mockImplementation((_, args) => ({
+    status: 0,
+    stdout: { 41: commands.desktop, 42: commands.daemon }[args[2]] ?? "unrelated",
+  }));
+  const kill = vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
+    if (stopped.includes(pid)) throw new Error("Process exited");
+    if (signal === "SIGTERM") stopped.push(pid);
+    return true;
+  });
+  onTestFinished(() => kill.mockRestore());
+  return { profile, record, health, stopped };
+}
+
+test("stop authenticates the preview daemon and skips unrelated live PIDs", async () => {
+  const { profile, record, stopped } = await previewFixture();
+  await registerInstance(profile.data, { ...record, instanceId: "stale", pid: 43 });
+  await stop(profile);
+  assert.deepEqual(stopped, [41, 42]);
+});
+
+test("stop can replace an authenticated preview from a previous product build", async () => {
+  const { profile, health, stopped } = await previewFixture();
+  health.productBuildId = "previous-build";
+  await stop(profile);
+  assert.deepEqual(stopped, [41, 42]);
+});
+
+test.each([{ instanceId: "another" }, { pid: 43 }, { productBuildId: "previous-build", pid: 43 }])(
+  "a reused daemon command cannot authorize a signal with mismatched health %j",
+  async (mismatch) => {
+    const { profile, health, stopped } = await previewFixture();
+    Object.assign(health, mismatch);
+    await stop(profile);
+    assert.deepEqual(stopped, [41]);
+  },
+);
+
+test("failed authentication leaves the existing window and daemon running", async () => {
+  const { profile, stopped } = await previewFixture();
+  writeFileSync(path.join(profile.data, "server.token"), "invalid");
+  await assert.rejects(stop(profile), /Cannot verify preview daemon/);
+  assert.deepEqual(stopped, []);
+});
+
+test("a stalled health handshake times out before closing the window", async () => {
+  const { profile, stopped } = await previewFixture({ respond: false });
+  await assert.rejects(stop(profile), (error) => /timed out/.test(error.cause?.message));
+  assert.deepEqual(stopped, []);
+});
