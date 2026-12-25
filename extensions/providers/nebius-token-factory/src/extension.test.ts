@@ -28,7 +28,16 @@ describe("nebius-token-factory provider extension", () => {
                 status: "active",
                 context_length: 131072,
                 architecture: { modality: "text+image+video->text" },
-                pricing: { prompt: "0.00000003", completion: "0.00000009" },
+                pricing: {
+                  prompt: "0.00000003",
+                  completion: "0.00000009",
+                  input_cache_read: "0.00000001",
+                  image: "0",
+                  request: "0",
+                  price_per_video_second: "0.125",
+                  price_per_minute: "0.5",
+                  unknown_meter: "1.50",
+                },
               },
               {
                 id: "example/embedding",
@@ -131,6 +140,15 @@ describe("nebius-token-factory provider extension", () => {
     assert.equal(models.length, 1);
     assert.equal(models[0]?.name, "example/multimodal-chat");
     assert.deepEqual(models[0]?.capabilities, ["languageModel", "image", "video"]);
+    assert.deepEqual(models[0]?.pricing, {
+      inputPerTokenUsd: "0.00000003",
+      outputPerTokenUsd: "0.00000009",
+      cachedInputPerTokenUsd: "0.00000001",
+      imagePerUnitUsd: "0",
+      requestPerCallUsd: "0",
+      pricePerMinuteUsd: "0.5",
+      videoDurationPricing: [{ resolution: "default", costPerSecondUsd: "0.125" }],
+    });
     assert.equal(models[0]?.effort, undefined);
     assert.equal(models[0]?.thinking, undefined);
 

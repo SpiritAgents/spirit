@@ -277,6 +277,20 @@ describe("xai provider extension", () => {
     assert.equal(responseBodies[1]?.service_tier, "priority");
   });
 
+  it("distinguishes a disabled long-context tier from an unspecified threshold", () => {
+    const entry = {
+      id: "text-model",
+      prompt_text_token_price: 10000,
+      completion_text_token_price_long_context: 30000,
+    };
+    assert.deepEqual(parseXaiCatalogModelEntry(entry)?.pricing?.longContextPricing, {
+      outputPerTokenUsd: "0.000003",
+    });
+    assert.deepEqual(parseXaiCatalogModelEntry({ ...entry, long_context_threshold: 0 })?.pricing, {
+      inputPerTokenUsd: "0.000001",
+    });
+  });
+
   it("lists dynamic SpaceXSI metadata over loopback and forwards xhigh", async () => {
     const responseBodies: Array<Record<string, unknown>> = [];
     const { baseUrl } = await startServer(async (req, res) => {
@@ -307,6 +321,10 @@ describe("xai provider extension", () => {
                 cached_prompt_text_token_price: 5000,
                 prompt_image_token_price: 20000,
                 completion_text_token_price: 60000,
+                long_context_threshold: 200000,
+                prompt_text_token_price_long_context: 40000,
+                completion_text_token_price_long_context: 120000,
+                cached_prompt_text_token_price_long_context: 10000,
                 capabilities: {
                   reasoning_effort: ["low", "medium", "high", "xhigh"],
                   default_reasoning_effort: "high",
@@ -316,7 +334,11 @@ describe("xai provider extension", () => {
                 id: "grok-imagine-image-2.0",
                 context_length: 64_000,
                 image_price: 600_000_000,
-                pricing: [{ quality: "low", resolution: "1k", price_per_image: 400_000_000 }],
+                pricing: [
+                  { quality: "medium", resolution: "1k", price_per_image: 700_000_000 },
+                  { quality: "low", resolution: "1.5k", price_per_image: 500_000_000 },
+                  { quality: "low", resolution: "1k", price_per_image: 400_000_000 },
+                ],
               },
               {
                 id: "grok-imagine-video-1.5",
@@ -366,7 +388,26 @@ describe("xai provider extension", () => {
     const grok46 = listed[1]!;
     const grokImage = listed[2]!;
     assert.deepEqual(grokImage.capabilities, ["image", "imageGeneration"]);
-    assert.equal(grokImage.pricing?.imagePerUnitUsd, "0.06");
+    assert.deepEqual(grokImage.pricing, {
+      imagePerUnitUsd: "0.06",
+      imagePricingTiers: [
+        { quality: "low", resolution: "1k", priceUsd: "0.04" },
+        { quality: "low", resolution: "1.5k", priceUsd: "0.05" },
+        { quality: "medium", resolution: "1k", priceUsd: "0.07" },
+      ],
+    });
+    assert.deepEqual(grok46.pricing, {
+      inputPerTokenUsd: "0.000002",
+      outputPerTokenUsd: "0.000006",
+      cachedInputPerTokenUsd: "0.0000005",
+      imageInputPerTokenUsd: "0.000002",
+      longContextPricing: {
+        thresholdTokens: 200000,
+        inputPerTokenUsd: "0.000004",
+        outputPerTokenUsd: "0.000012",
+        cachedInputPerTokenUsd: "0.000001",
+      },
+    });
     assert.deepEqual(grok46.effort, {
       values: ["low", "medium", "high", "xhigh"],
       default: "high",

@@ -4,6 +4,7 @@ import {
   type ModelCapability,
   type ModelEffortProfile,
   type ModelPricingProfile,
+  type ModelImagePricingTier,
   type ModelProfile,
 } from "@spiritagent/provider";
 import {
@@ -18,7 +19,6 @@ import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledg
 
 /** SpaceXSI `/v1/models` integer prices are denominated in `1e-10 USD` ticks (`1e10` ticks = `$1`). */
 const XAI_USD_TICK_SCALE = 1e10;
-const XAI_TICKS_PER_MILLION_USD_SCALE = 1e4;
 
 const XAI_VIDEO_MODEL_PATTERN = /(?:^|[-_/])video(?:$|[-_./])/iu;
 const XAI_IMAGE_GENERATION_MODEL_PATTERN = /(?:^|[-_/])imagine-image(?:$|[-_./])/iu;
@@ -59,36 +59,6 @@ function readPositiveXaiTicksAsUsd(value: unknown): string | undefined {
     return undefined;
   }
   return formatUsdDecimal(ticks / XAI_USD_TICK_SCALE);
-}
-
-function formatUsdDisplay(amount: number): string {
-  if (amount === 0) {
-    return "$0";
-  }
-  const abs = Math.abs(amount);
-  if (abs >= 0.01) {
-    return `$${amount.toFixed(2)}`;
-  }
-  if (abs >= 0.0001) {
-    return `$${amount.toFixed(4)}`;
-  }
-  return `$${amount.toExponential(2)}`;
-}
-
-function formatXaiTicksPerMillionLabel(ticks: number): string {
-  return `${formatUsdDisplay(ticks / XAI_TICKS_PER_MILLION_USD_SCALE)} / M tokens`;
-}
-
-function formatCompactTokenThreshold(tokens: number): string {
-  if (tokens >= 1_000_000) {
-    const millions = tokens / 1_000_000;
-    return `${Number.isInteger(millions) ? millions : millions.toFixed(1).replace(/\.0$/u, "")}M`;
-  }
-  if (tokens >= 1_000) {
-    const thousands = tokens / 1_000;
-    return `${Number.isInteger(thousands) ? thousands : thousands.toFixed(1).replace(/\.0$/u, "")}K`;
-  }
-  return String(tokens);
 }
 
 function hasImageTierPricingEntries(value: unknown): boolean {
@@ -173,68 +143,48 @@ function readXaiLanguagePricing(record: Record<string, unknown>): ModelPricingPr
   const outputPerTokenUsd = readXaiTicksAsUsd(record.completion_text_token_price);
   const cachedInputPerTokenUsd = readXaiTicksAsUsd(record.cached_prompt_text_token_price);
 
-  const additionalPricing: Record<string, string> = {};
-  const promptImageTicks = readPositiveFiniteNumber(record.prompt_image_token_price);
-  if (promptImageTicks !== undefined) {
-    additionalPricing.prompt_image_tokens = formatXaiTicksPerMillionLabel(promptImageTicks);
-  }
-
-  const rawLongContextThreshold = record.long_context_threshold;
-  const longContextThreshold = readPositiveInteger(rawLongContextThreshold);
-  const longContextDisabled =
-    rawLongContextThreshold !== undefined && longContextThreshold === undefined;
-
-  if (!longContextDisabled) {
-    const thresholdSuffix =
-      longContextThreshold !== undefined
-        ? ` (>${formatCompactTokenThreshold(longContextThreshold)})`
-        : "";
-
-    const longInputTicks = readPositiveFiniteNumber(record.prompt_text_token_price_long_context);
-    if (longInputTicks !== undefined) {
-      additionalPricing.long_context_input = `${formatXaiTicksPerMillionLabel(longInputTicks)}${thresholdSuffix}`;
-    }
-
-    const longCachedInputTicks = readPositiveFiniteNumber(
-      record.cached_prompt_text_token_price_long_context,
-    );
-    if (longCachedInputTicks !== undefined) {
-      additionalPricing.long_context_cached_input = `${formatXaiTicksPerMillionLabel(longCachedInputTicks)}${thresholdSuffix}`;
-    }
-
-    const longOutputTicks = readPositiveFiniteNumber(
-      record.completion_text_token_price_long_context,
-    );
-    if (longOutputTicks !== undefined) {
-      additionalPricing.long_context_output = `${formatXaiTicksPerMillionLabel(longOutputTicks)}${thresholdSuffix}`;
-    }
-  }
-
-  const hasAdditional = Object.keys(additionalPricing).length > 0;
-  if (!inputPerTokenUsd && !outputPerTokenUsd && !cachedInputPerTokenUsd && !hasAdditional) {
-    return undefined;
-  }
-
-  return {
+  const imageInputPerTokenUsd = readPositiveXaiTicksAsUsd(record.prompt_image_token_price);
+  const longContextPricing = readLongContextPricing(record);
+  const pricing: ModelPricingProfile = {
     ...(inputPerTokenUsd !== undefined ? { inputPerTokenUsd } : {}),
     ...(outputPerTokenUsd !== undefined ? { outputPerTokenUsd } : {}),
     ...(cachedInputPerTokenUsd !== undefined ? { cachedInputPerTokenUsd } : {}),
-    ...(hasAdditional ? { additionalPricing } : {}),
+    ...(imageInputPerTokenUsd !== undefined ? { imageInputPerTokenUsd } : {}),
+    ...(longContextPricing ? { longContextPricing } : {}),
+  };
+  return Object.keys(pricing).length > 0 ? pricing : undefined;
+}
+
+function readLongContextPricing(
+  record: Record<string, unknown>,
+): ModelPricingProfile["longContextPricing"] {
+  // An explicit zero disables the tier. Keep published rates when no threshold is specified.
+  const thresholdTokens = record.long_context_threshold;
+  if (
+    thresholdTokens !== undefined &&
+    (typeof thresholdTokens !== "number" ||
+      !Number.isSafeInteger(thresholdTokens) ||
+      thresholdTokens <= 0)
+  ) {
+    return undefined;
+  }
+  const inputPerTokenUsd = readPositiveXaiTicksAsUsd(record.prompt_text_token_price_long_context);
+  const outputPerTokenUsd = readPositiveXaiTicksAsUsd(
+    record.completion_text_token_price_long_context,
+  );
+  const cachedInputPerTokenUsd = readPositiveXaiTicksAsUsd(
+    record.cached_prompt_text_token_price_long_context,
+  );
+  if (!inputPerTokenUsd && !outputPerTokenUsd && !cachedInputPerTokenUsd) return undefined;
+  return {
+    ...(thresholdTokens !== undefined ? { thresholdTokens } : {}),
+    ...(inputPerTokenUsd ? { inputPerTokenUsd } : {}),
+    ...(outputPerTokenUsd ? { outputPerTokenUsd } : {}),
+    ...(cachedInputPerTokenUsd ? { cachedInputPerTokenUsd } : {}),
   };
 }
 
-function normalizePricingKeySegment(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9.]+/gu, "_")
-    .replace(/^_+|_+$/gu, "");
-}
-
-function compareImageTierEntry(
-  a: { quality?: string; resolution?: string },
-  b: { quality?: string; resolution?: string },
-): number {
+function compareImageTierEntry(a: ModelImagePricingTier, b: ModelImagePricingTier): number {
   const qa = a.quality ?? "";
   const qb = b.quality ?? "";
   const rankA = QUALITY_SORT_ORDER[qa] ?? Number.MAX_SAFE_INTEGER;
@@ -260,7 +210,7 @@ function readXaiImagePricing(record: Record<string, unknown>): ModelPricingProfi
   const imagePerUnitUsd = readPositiveXaiTicksAsUsd(record.image_price);
 
   const rawTiers = Array.isArray(record.pricing) ? record.pricing : [];
-  const parsedTiers: Array<{ quality?: string; resolution?: string; priceUsd: string }> = [];
+  const imagePricingTiers: ModelImagePricingTier[] = [];
   for (const item of rawTiers) {
     const tier = asRecord(item);
     if (!tier) {
@@ -270,36 +220,20 @@ function readXaiImagePricing(record: Record<string, unknown>): ModelPricingProfi
     if (priceUsd === undefined) {
       continue;
     }
-    const rawQuality = readNonEmptyString(tier.quality);
-    const rawResolution = readNonEmptyString(tier.resolution);
-    const quality = rawQuality ? normalizePricingKeySegment(rawQuality) : undefined;
-    const resolution = rawResolution ? normalizePricingKeySegment(rawResolution) : undefined;
-    parsedTiers.push({
+    const quality = readNonEmptyString(tier.quality)?.toLowerCase();
+    const resolution = readNonEmptyString(tier.resolution);
+    if (!quality && !resolution) continue;
+    imagePricingTiers.push({
       ...(quality ? { quality } : {}),
       ...(resolution ? { resolution } : {}),
       priceUsd,
     });
   }
-  parsedTiers.sort(compareImageTierEntry);
-
-  const additionalPricing: Record<string, string> = {};
-  for (const tier of parsedTiers) {
-    const parts = ["image", tier.quality, tier.resolution].filter((part): part is string =>
-      Boolean(part),
-    );
-    if (parts.length > 1) {
-      additionalPricing[parts.join("_")] = tier.priceUsd;
-    }
-  }
-
-  const hasAdditional = Object.keys(additionalPricing).length > 0;
-  if (imagePerUnitUsd === undefined && !hasAdditional) {
-    return undefined;
-  }
-
+  imagePricingTiers.sort(compareImageTierEntry);
+  if (!imagePerUnitUsd && !imagePricingTiers.length) return undefined;
   return {
-    ...(imagePerUnitUsd !== undefined ? { imagePerUnitUsd } : {}),
-    ...(hasAdditional ? { additionalPricing } : {}),
+    ...(imagePerUnitUsd ? { imagePerUnitUsd } : {}),
+    ...(imagePricingTiers.length ? { imagePricingTiers } : {}),
   };
 }
 

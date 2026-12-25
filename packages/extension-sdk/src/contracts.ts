@@ -497,7 +497,19 @@ export interface SpiritCatalogModel {
           imagePerUnitUsd?: string;
           imagePerMegapixelUsd?: string;
           requestPerCallUsd?: string;
-          additionalPricing?: Record<string, string>;
+          imageInputPerTokenUsd?: string;
+          pricePerMinuteUsd?: string;
+          longContextPricing?: {
+            thresholdTokens?: number;
+            inputPerTokenUsd?: string;
+            outputPerTokenUsd?: string;
+            cachedInputPerTokenUsd?: string;
+          };
+          imagePricingTiers?: readonly {
+            quality?: string;
+            resolution?: string;
+            priceUsd: string;
+          }[];
           imageExamplePricing?: { priceUsd?: string; description?: string };
           videoExamplePricing?: { priceUsd?: string; description?: string };
           videoDurationPricing?: readonly {

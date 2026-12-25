@@ -1,5 +1,4 @@
 import type {
-  ModelCatalogPricing,
   ModelPickerModelProfile,
   ModelPickerProfile,
   ProviderEntryMeta,
@@ -180,9 +179,7 @@ function inspectedModelToPickerProfile(
         ...(model.profile.audioInputSupport !== undefined
           ? { audioInputSupport: model.profile.audioInputSupport }
           : {}),
-        ...(model.profile.pricing !== undefined
-          ? { pricing: model.profile.pricing as ModelCatalogPricing }
-          : {}),
+        ...(model.profile.pricing !== undefined ? { pricing: model.profile.pricing } : {}),
       }
     : undefined;
 

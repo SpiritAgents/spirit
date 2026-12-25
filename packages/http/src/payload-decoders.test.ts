@@ -348,11 +348,23 @@ describe("domain payload decoders", () => {
           name: "m",
           profile: {
             pricing: {
-              additionalPricing: JSON.parse('{"__proto__":"0.01"}') as unknown,
+              imagePricingTiers: [{ resolution: "1K", priceUsd: "0.01", unknownField: true }],
             },
           },
         }),
-      /Forbidden key/,
+      /Unknown key.*imagePricingTiers/,
     );
+  });
+
+  it("round-trips partial long-context rates and image tiers in manual model edits", () => {
+    const pricing = {
+      imageInputPerTokenUsd: "0",
+      pricePerMinuteUsd: "0.2",
+      longContextPricing: { thresholdTokens: 200000, cachedInputPerTokenUsd: "0.000001" },
+      imagePricingTiers: [{ quality: "low", resolution: "1K", priceUsd: "0.02" }],
+    };
+    expect(
+      decodeProviderManualModelEntry({ name: "m", profile: { pricing } }).profile?.pricing,
+    ).toEqual(pricing);
   });
 });

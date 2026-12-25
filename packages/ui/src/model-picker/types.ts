@@ -2,8 +2,12 @@
  * profiles; no provider-specific wire shapes appear on this boundary. */
 
 import type { ModelRef } from "@spiritagent/api/model-ref";
+import type {
+  ModelPricingProfile as ModelCatalogPricing,
+  ModelVideoDurationPricing as ModelCatalogVideoDurationPricing,
+} from "@spiritagent/api/types";
 
-export type { ModelRef };
+export type { ModelRef, ModelCatalogPricing, ModelCatalogVideoDurationPricing };
 
 export const EFFORT_TOKENS = [
   "default",
@@ -60,25 +64,6 @@ export type ModelEffortProfile = {
 export type ModelProfileSource = "user" | "catalog" | "described" | "unknown";
 
 export type ModelKnobValidationField = "effort" | "thinkingEnabled" | "serviceTier" | "mode";
-
-export type ModelCatalogVideoDurationPricing = {
-  resolution: string;
-  audio?: boolean;
-  costPerSecondUsd?: string;
-};
-
-export type ModelCatalogPricing = {
-  inputPerTokenUsd?: string;
-  outputPerTokenUsd?: string;
-  cachedInputPerTokenUsd?: string;
-  imagePerUnitUsd?: string;
-  requestPerCallUsd?: string;
-  additionalPricing?: Record<string, string>;
-  imagePerMegapixelUsd?: string;
-  imageExamplePricing?: { priceUsd?: string; description?: string };
-  videoExamplePricing?: { priceUsd?: string; description?: string };
-  videoDurationPricing?: ModelCatalogVideoDurationPricing[];
-};
 
 /** Neutral objective capabilities and host-visible semantics produced by a provider extension. */
 export type ModelPickerProfile = {

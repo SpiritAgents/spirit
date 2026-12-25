@@ -1,4 +1,4 @@
-import { isModelCapability } from "@spiritagent/provider";
+import { isModelCapability, parseModelPricingProfile } from "@spiritagent/provider";
 import type {
   ApprovalLevel,
   AskQuestionsAnswer,
@@ -802,28 +802,6 @@ const MODEL_PROFILE_OVERRIDE_ALLOWED_KEYS: ReadonlySet<string> = new Set([
   "pricing",
 ]);
 
-const MODEL_PRICING_ALLOWED_KEYS: ReadonlySet<string> = new Set([
-  "inputPerTokenUsd",
-  "outputPerTokenUsd",
-  "cachedInputPerTokenUsd",
-  "imagePerUnitUsd",
-  "requestPerCallUsd",
-  "additionalPricing",
-  "imagePerMegapixelUsd",
-  "imageExamplePricing",
-  "videoExamplePricing",
-  "videoDurationPricing",
-]);
-
-const MODEL_PRICING_STRING_KEYS = [
-  "inputPerTokenUsd",
-  "outputPerTokenUsd",
-  "cachedInputPerTokenUsd",
-  "imagePerUnitUsd",
-  "requestPerCallUsd",
-  "imagePerMegapixelUsd",
-] as const;
-
 function assertAllowedProfileKeys(
   obj: Record<string, unknown>,
   allowed: ReadonlySet<string>,
@@ -834,79 +812,6 @@ function assertAllowedProfileKeys(
       throw new BadRequestError(`Unknown key "${key}" in "${fieldPath}".`);
     }
   }
-}
-
-function decodeModelPricingProfile(
-  value: unknown,
-  fieldPath: string,
-): NonNullable<ModelProfileOverride["pricing"]> {
-  const obj = requireObject(value, fieldPath);
-  assertAllowedProfileKeys(obj, MODEL_PRICING_ALLOWED_KEYS, fieldPath);
-  const pricing: NonNullable<ModelProfileOverride["pricing"]> = {};
-  for (const key of MODEL_PRICING_STRING_KEYS) {
-    const val = optionalString(obj, key, { fieldPath: `${fieldPath}.${key}` });
-    if (val !== undefined) {
-      pricing[key] = val;
-    }
-  }
-  if (obj.additionalPricing !== undefined) {
-    const additionalObj = requireObject(obj.additionalPricing, `${fieldPath}.additionalPricing`);
-    const additional: Record<string, string> = {};
-    for (const [k, v] of Object.entries(additionalObj)) {
-      if (k === "__proto__" || k === "constructor" || k === "prototype") {
-        throw new BadRequestError(`Forbidden key "${k}" in "${fieldPath}.additionalPricing".`);
-      }
-      if (v === undefined) continue;
-      if (typeof v !== "string") {
-        throw new BadRequestError(`Expected "${fieldPath}.additionalPricing.${k}" to be a string.`);
-      }
-      additional[k] = v;
-    }
-    pricing.additionalPricing = additional;
-  }
-  for (const exampleKey of ["imageExamplePricing", "videoExamplePricing"] as const) {
-    if (obj[exampleKey] !== undefined) {
-      const exPath = `${fieldPath}.${exampleKey}`;
-      const exObj = requireObject(obj[exampleKey], exPath);
-      assertAllowedProfileKeys(exObj, new Set(["priceUsd", "description"]), exPath);
-      const priceUsd = optionalString(exObj, "priceUsd", { fieldPath: `${exPath}.priceUsd` });
-      const description = optionalString(exObj, "description", {
-        fieldPath: `${exPath}.description`,
-      });
-      pricing[exampleKey] = {
-        ...(priceUsd !== undefined ? { priceUsd } : {}),
-        ...(description !== undefined ? { description } : {}),
-      };
-    }
-  }
-  if (obj.videoDurationPricing !== undefined) {
-    if (!Array.isArray(obj.videoDurationPricing)) {
-      throw new BadRequestError(`Expected "${fieldPath}.videoDurationPricing" to be an array.`);
-    }
-    pricing.videoDurationPricing = obj.videoDurationPricing.map((entry, index) => {
-      const entryPath = `${fieldPath}.videoDurationPricing[${index}]`;
-      const entryObj = requireObject(entry, entryPath);
-      assertAllowedProfileKeys(
-        entryObj,
-        new Set(["resolution", "audio", "costPerSecondUsd"]),
-        entryPath,
-      );
-      const resolution = requireString(entryObj, "resolution", {
-        nonEmpty: true,
-        fieldPath: `${entryPath}.resolution`,
-      });
-      const audio = optionalBoolean(entryObj, "audio", `${entryPath}.audio`);
-      const costPerSecondUsd = optionalString(entryObj, "costPerSecondUsd", {
-        fieldPath: `${entryPath}.costPerSecondUsd`,
-      });
-      return {
-        resolution,
-        ...(audio !== undefined ? { audio } : {}),
-        ...(costPerSecondUsd !== undefined ? { costPerSecondUsd } : {}),
-      };
-    });
-  }
-  return pricing;
 }
 
 function decodeModelProfileOverride(value: unknown, fieldPath: string): ModelProfileOverride {
@@ -1075,7 +980,7 @@ function decodeModelProfileOverride(value: unknown, fieldPath: string): ModelPro
   const applyPatch = optionalBoolean(obj, "applyPatch", `${fieldPath}.applyPatch`);
   const pricing =
     obj.pricing !== undefined
-      ? decodeModelPricingProfile(obj.pricing, `${fieldPath}.pricing`)
+      ? parseModelPricingProfile(obj.pricing, `${fieldPath}.pricing`, BadRequestError)
       : undefined;
 
   return {

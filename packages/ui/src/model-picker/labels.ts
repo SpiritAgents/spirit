@@ -54,7 +54,10 @@ export type ModelPickerLabels = {
   detailBurstRatio: string;
   detailFeatures: string;
   detailPerMinute: string;
-  detailAdditionalPricing: string;
+  detailImageInput: string;
+  detailLongContext: string;
+  detailImageQuality: (quality: string) => string;
+  detailPerImage: (value: string) => string;
   detailDataPolicy: string;
   detailAudioSupport: string;
   detailDataPolicyStandard: string;
@@ -174,7 +177,21 @@ export function buildModelPickerLabels(t: LabelTranslator): ModelPickerLabels {
     detailBurstRatio: t("settings.modelDetailLabelBurstRatio"),
     detailFeatures: t("settings.modelDetailLabelFeatures"),
     detailPerMinute: t("settings.modelDetailLabelPerMinute"),
-    detailAdditionalPricing: t("settings.modelDetailLabelAdditionalPricing"),
+    detailImageInput: t("settings.modelDetailLabelImageInput"),
+    detailLongContext: t("settings.modelDetailLabelLongContext"),
+    detailImageQuality: (quality) => {
+      switch (quality.toLowerCase()) {
+        case "low":
+          return t("settings.modelDetailImageQualityLow");
+        case "medium":
+          return t("settings.modelDetailImageQualityMedium");
+        case "high":
+          return t("settings.modelDetailImageQualityHigh");
+        default:
+          return quality;
+      }
+    },
+    detailPerImage: (value) => t("settings.modelDetailPricingPerImage", { value }),
     detailDataPolicy: t("settings.modelDetailLabelDataPolicy"),
     detailAudioSupport: t("settings.modelDetailLabelAudioSupport"),
     detailDataPolicyStandard: t("settings.modelDetailDataPolicyStandard"),

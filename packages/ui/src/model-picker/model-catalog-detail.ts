@@ -108,23 +108,7 @@ export function modelHasCatalogDetail(entry: ModelCatalogEntry | undefined): boo
   ) {
     return true;
   }
-  const pricing = entry.pricing;
-  if (!pricing) {
-    return false;
-  }
-  if (pricing.videoDurationPricing && pricing.videoDurationPricing.length > 0) {
-    return true;
-  }
-  return Boolean(
-    pricing.inputPerTokenUsd?.trim() ||
-    pricing.outputPerTokenUsd?.trim() ||
-    pricing.imagePerUnitUsd?.trim() ||
-    pricing.requestPerCallUsd?.trim() ||
-    pricing.imagePerMegapixelUsd?.trim() ||
-    pricing.imageExamplePricing?.priceUsd?.trim() ||
-    pricing.videoExamplePricing?.priceUsd?.trim() ||
-    Object.keys(pricing.additionalPricing ?? {}).length > 0,
-  );
+  return pricingHasAnyValue(entry.pricing);
 }
 
 function modelCatalogHasTechnicalMetadata(entry: ModelCatalogEntry): boolean {
@@ -208,11 +192,9 @@ export function modelCatalogDisplayTitle(
   });
 }
 
-export type ModelCatalogDetailField = {
-  id: string;
-  label: string;
-  value: string;
-};
+export type ModelCatalogDetailField =
+  | { id: string; label: string; value: string }
+  | { id: string; label: string; heading: true };
 
 export function modelCatalogHasDetailBody(input: {
   model: ModelPickerModelProfile;
@@ -267,7 +249,12 @@ function pricingHasAnyValue(pricing: ModelCatalogPricing | undefined): boolean {
     pricing.imagePerMegapixelUsd?.trim() ||
     pricing.imageExamplePricing?.priceUsd?.trim() ||
     pricing.videoExamplePricing?.priceUsd?.trim() ||
-    Object.keys(pricing.additionalPricing ?? {}).length > 0,
+    pricing.imageInputPerTokenUsd?.trim() ||
+    pricing.imagePricingTiers?.length ||
+    pricing.pricePerMinuteUsd?.trim() ||
+    pricing.longContextPricing?.inputPerTokenUsd?.trim() ||
+    pricing.longContextPricing?.outputPerTokenUsd?.trim() ||
+    pricing.longContextPricing?.cachedInputPerTokenUsd?.trim(),
   );
 }
 
@@ -410,28 +397,13 @@ export function buildModelCatalogDetailFields(input: {
   }
   const pricing = input.pricing ?? metadata?.pricing;
   if (pricing) {
-    const inputPrice = formatUsdPerMillionTokens(pricing.inputPerTokenUsd);
-    if (inputPrice) {
+    fields.push(...tokenPriceFields(pricing, labels));
+    const imageInput = formatUsdPerMillionTokens(pricing.imageInputPerTokenUsd);
+    if (imageInput) {
       fields.push({
-        id: "input",
-        label: labels.detailInput,
-        value: `${inputPrice} / M tokens`,
-      });
-    }
-    const outputPrice = formatUsdPerMillionTokens(pricing.outputPerTokenUsd);
-    if (outputPrice) {
-      fields.push({
-        id: "output",
-        label: labels.detailOutput,
-        value: `${outputPrice} / M tokens`,
-      });
-    }
-    const cachedInputPrice = formatUsdPerMillionTokens(pricing.cachedInputPerTokenUsd);
-    if (cachedInputPrice) {
-      fields.push({
-        id: "cached-input",
-        label: labels.detailCachedInput,
-        value: `${cachedInputPrice} / M tokens`,
+        id: "image-input",
+        label: labels.detailImageInput,
+        value: `${imageInput} / M tokens`,
       });
     }
     const imagePrice = formatUsdFlatRate(pricing.imagePerUnitUsd);
@@ -441,6 +413,17 @@ export function buildModelCatalogDetailFields(input: {
         label: labels.detailImage,
         value: imagePrice,
       });
+    }
+    for (const [index, tier] of (pricing.imagePricingTiers ?? []).entries()) {
+      const price = formatUsdFlatRate(tier.priceUsd);
+      const quality = tier.quality?.trim();
+      const resolution = tier.resolution?.trim().replace(/^(\d+(?:\.\d+)?)k$/u, "$1K");
+      const label = [quality && labels.detailImageQuality(quality), resolution]
+        .filter(Boolean)
+        .join(" · ");
+      if (label && price) {
+        fields.push({ id: `image-tier-${index}`, label, value: labels.detailPerImage(price) });
+      }
     }
     const imageMegapixelPrice = formatUsdFlatRate(pricing.imagePerMegapixelUsd);
     if (imageMegapixelPrice) {
@@ -466,27 +449,9 @@ export function buildModelCatalogDetailFields(input: {
         value: requestPrice,
       });
     }
-    for (const [key, rawPrice] of Object.entries(pricing.additionalPricing ?? {})) {
-      const price = formatUsdFlatRate(rawPrice) ?? rawPrice;
-      if (key === "price_per_video_second") {
-        fields.push({
-          id: "additional-price-per-video-second",
-          label: labels.detailVideo,
-          value: labels.detailVideoPerSecond(price),
-        });
-      } else if (key === "price_per_minute") {
-        fields.push({
-          id: "additional-price-per-minute",
-          label: labels.detailPerMinute,
-          value: `${price} / min`,
-        });
-      } else {
-        fields.push({
-          id: `additional-${key}`,
-          label: labels.detailAdditionalPricing,
-          value: `${humanizeAdditionalPricingKey(key)}: ${price}`,
-        });
-      }
+    const perMinute = formatUsdFlatRate(pricing.pricePerMinuteUsd);
+    if (perMinute) {
+      fields.push({ id: "per-minute", label: labels.detailPerMinute, value: `${perMinute} / min` });
     }
     for (const [index, tier] of (pricing.videoDurationPricing ?? []).entries()) {
       const costPerSecond = formatUsdFlatRate(tier.costPerSecondUsd);
@@ -507,16 +472,36 @@ export function buildModelCatalogDetailFields(input: {
         value: videoExample,
       });
     }
+    if (pricing.longContextPricing) {
+      const longContext = tokenPriceFields(pricing.longContextPricing, labels, "long-context-");
+      if (longContext.length) {
+        const threshold = pricing.longContextPricing.thresholdTokens;
+        const suffix = threshold ? ` (>${formatCompactTokenCount(threshold)})` : "";
+        fields.push(
+          { id: "long-context", heading: true, label: labels.detailLongContext + suffix },
+          ...longContext,
+        );
+      }
+    }
   }
   return fields;
 }
 
-function humanizeAdditionalPricingKey(key: string): string {
-  return key
-    .split("_")
-    .filter(Boolean)
-    .map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)}`)
-    .join(" ");
+function tokenPriceFields(
+  pricing: ModelCatalogPricing,
+  labels: ModelPickerLabels,
+  prefix = "",
+): ModelCatalogDetailField[] {
+  const fields: ModelCatalogDetailField[] = [];
+  for (const [id, label, rate] of [
+    ["input", labels.detailInput, pricing.inputPerTokenUsd],
+    ["output", labels.detailOutput, pricing.outputPerTokenUsd],
+    ["cached-input", labels.detailCachedInput, pricing.cachedInputPerTokenUsd],
+  ] as const) {
+    const price = formatUsdPerMillionTokens(rate);
+    if (price) fields.push({ id: prefix + id, label, value: `${price} / M tokens` });
+  }
+  return fields;
 }
 
 function appendTechnicalDetailField(
@@ -553,7 +538,7 @@ function videoDurationPricingRowLabel(
   if (tier.audio === true) {
     return labels.detailVideoResolutionWithAudio(tier.resolution);
   }
-  return tier.resolution;
+  return tier.resolution === "default" ? labels.detailVideo : tier.resolution;
 }
 
 function videoDurationPricingFieldId(
@@ -591,19 +576,14 @@ function parseUsdAmount(value: string | undefined): number | undefined {
   return parsed;
 }
 
+// Fractional cents are common for metered media, even when the price exceeds one cent.
+const usdNumber = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 8,
+  useGrouping: false,
+});
+
 function formatUsd(amount: number): string {
-  if (amount === 0) {
-    return "$0";
-  }
-  const abs = Math.abs(amount);
-  if (abs >= 1) {
-    return `$${amount.toFixed(2)}`;
-  }
-  if (abs >= 0.01) {
-    return `$${amount.toFixed(2)}`;
-  }
-  if (abs >= 0.0001) {
-    return `$${amount.toFixed(4)}`;
-  }
-  return `$${amount.toExponential(2)}`;
+  if (amount === 0) return "$0";
+  return `$${Math.abs(amount) < 0.0001 ? amount.toExponential(2) : usdNumber.format(amount)}`;
 }

@@ -226,7 +226,9 @@ test("validateExtensionProviderConfigShell validates model profile pricing overr
               pricing: {
                 inputPerTokenUsd: "0.000001",
                 outputPerTokenUsd: "0.000002",
-                additionalPricing: { audio: "0.000005" },
+                imageInputPerTokenUsd: "0.000005",
+                imagePricingTiers: [{ quality: "high", priceUsd: "0.04" }],
+                longContextPricing: { thresholdTokens: 200000, inputPerTokenUsd: "0.000004" },
                 imageExamplePricing: { priceUsd: "0.04", description: "1024x1024" },
                 videoDurationPricing: [
                   { resolution: "720p", audio: true, costPerSecondUsd: "0.08" },
@@ -247,6 +249,10 @@ test("validateExtensionProviderConfigShell validates model profile pricing overr
     "invalid",
     { unknownField: "1" },
     { videoDurationPricing: [{ resolution: "" }] },
+    { longContextPricing: { thresholdTokens: 1.5, inputPerTokenUsd: "0.01" } },
+    { longContextPricing: { thresholdTokens: 100 } },
+    { imagePricingTiers: [{ priceUsd: "0.04" }] },
+    { imagePricingTiers: [{ resolution: "1k", priceUsd: 1 }] },
   ]) {
     assert.throws(
       () =>

@@ -168,14 +168,23 @@ export function ModelCatalogDetailPanel({
       ) : null}
       {hasDetailFields ? (
         <div className={cn(sectionPaddingLast, "space-y-2 text-xs")}>
-          {detailFields.map((field) => (
-            <ModelCatalogDetailFieldSection
-              key={field.id}
-              label={field.label}
-              value={field.value}
-              density={density}
-            />
-          ))}
+          {detailFields.map((field) =>
+            "heading" in field ? (
+              <h4
+                key={field.id}
+                className="border-t border-border/40 pt-2 font-medium text-foreground"
+              >
+                {field.label}
+              </h4>
+            ) : (
+              <ModelCatalogDetailFieldSection
+                key={field.id}
+                label={field.label}
+                value={field.value}
+                density={density}
+              />
+            ),
+          )}
         </div>
       ) : null}
     </div>

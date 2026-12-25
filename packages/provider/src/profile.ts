@@ -133,14 +133,26 @@ export interface ModelExamplePricing {
   description?: string;
 }
 
-/** Normalized display-only pricing metadata; Spirit does not meter or bill. */
-export interface ModelPricingProfile {
+export interface ModelTokenPricing {
   inputPerTokenUsd?: string;
   outputPerTokenUsd?: string;
   cachedInputPerTokenUsd?: string;
+}
+
+export interface ModelImagePricingTier {
+  quality?: string;
+  resolution?: string;
+  priceUsd: string;
+}
+
+/** Normalized display-only pricing metadata. Spirit does not meter or bill. */
+export interface ModelPricingProfile extends ModelTokenPricing {
+  imageInputPerTokenUsd?: string;
+  longContextPricing?: ModelTokenPricing & { thresholdTokens?: number };
+  imagePricingTiers?: ModelImagePricingTier[];
+  pricePerMinuteUsd?: string;
   imagePerUnitUsd?: string;
   requestPerCallUsd?: string;
-  additionalPricing?: Record<string, string>;
   imagePerMegapixelUsd?: string;
   imageExamplePricing?: ModelExamplePricing;
   videoExamplePricing?: ModelExamplePricing;

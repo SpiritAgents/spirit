@@ -2,6 +2,7 @@ import type { ModelRef, ProviderEntry } from "@spiritagent/config";
 import type {
   EffortToken,
   ModelCapability,
+  ModelPricingProfile,
   ModelServiceTierProfile,
   ModelThinkingProfile,
 } from "@spiritagent/provider";
@@ -194,6 +195,8 @@ export type DesktopModelReasoningMode = string;
 
 export type DesktopModelCapability = ModelCapability | "document";
 
+export type { ModelPricingProfile, ModelVideoDurationPricing } from "@spiritagent/provider";
+
 export interface PreviewModelCatalogVideoDurationPricing {
   resolution: string;
   costPerSecondUsd: string;
@@ -205,15 +208,8 @@ export interface PreviewModelCatalogExamplePricing {
   description: string;
 }
 
-export interface PreviewModelCatalogPricing {
-  inputPerTokenUsd?: string;
-  outputPerTokenUsd?: string;
-  cachedInputPerTokenUsd?: string;
-  imagePerUnitUsd?: string;
-  requestPerCallUsd?: string;
-  additionalPricing?: Record<string, string>;
+export interface PreviewModelCatalogPricing extends ModelPricingProfile {
   videoDurationPricing?: PreviewModelCatalogVideoDurationPricing[];
-  imagePerMegapixelUsd?: string;
   imageExamplePricing?: PreviewModelCatalogExamplePricing;
   videoExamplePricing?: PreviewModelCatalogExamplePricing;
 }

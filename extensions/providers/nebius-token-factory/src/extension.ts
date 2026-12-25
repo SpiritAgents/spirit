@@ -2,6 +2,7 @@ import type {
   JsonObject,
   ModelCapability,
   ModelProfile,
+  ModelPricingProfile,
   ProviderImplementation,
   ProviderInstance,
   ProviderInstanceContext,
@@ -32,8 +33,6 @@ export function normalizeNebiusProtocol(value: unknown): NebiusProtocol {
       return "chat-completions";
   }
 }
-
-const COMMON_PRICING_FIELDS = new Set(["prompt", "completion", "input_cache_read", "request"]);
 
 export interface NebiusProviderConfig {
   protocol: NebiusProtocol;
@@ -69,28 +68,28 @@ function readModalities(value: unknown): { inputs: Set<string>; outputs: Set<str
   return inputs.size > 0 && outputs.size > 0 ? { inputs, outputs } : undefined;
 }
 
-function readNebiusPricing(record: Record<string, unknown>): Record<string, unknown> | undefined {
+function readNebiusPricing(record: Record<string, unknown>): ModelPricingProfile | undefined {
   const pricing = asRecord(record.pricing);
   if (!pricing) {
     return undefined;
-  }
-  const additionalPricing: Record<string, string> = {};
-  for (const [key, value] of Object.entries(pricing)) {
-    const price = readNonEmptyString(value);
-    if (!COMMON_PRICING_FIELDS.has(key) && price) {
-      additionalPricing[key] = price;
-    }
   }
   const inputPerTokenUsd = readNonEmptyString(pricing.prompt);
   const outputPerTokenUsd = readNonEmptyString(pricing.completion);
   const cachedInputPerTokenUsd = readNonEmptyString(pricing.input_cache_read);
   const requestPerCallUsd = readNonEmptyString(pricing.request);
-  const result: Record<string, unknown> = {
+  const imagePerUnitUsd = readNonEmptyString(pricing.image);
+  const costPerSecondUsd = readNonEmptyString(pricing.price_per_video_second);
+  const pricePerMinuteUsd = readNonEmptyString(pricing.price_per_minute);
+  const result: ModelPricingProfile = {
     ...(inputPerTokenUsd ? { inputPerTokenUsd } : {}),
     ...(outputPerTokenUsd ? { outputPerTokenUsd } : {}),
     ...(cachedInputPerTokenUsd ? { cachedInputPerTokenUsd } : {}),
     ...(requestPerCallUsd ? { requestPerCallUsd } : {}),
-    ...(Object.keys(additionalPricing).length > 0 ? { additionalPricing } : {}),
+    ...(imagePerUnitUsd ? { imagePerUnitUsd } : {}),
+    ...(costPerSecondUsd
+      ? { videoDurationPricing: [{ resolution: "default", costPerSecondUsd }] }
+      : {}),
+    ...(pricePerMinuteUsd ? { pricePerMinuteUsd } : {}),
   };
   return Object.keys(result).length > 0 ? result : undefined;
 }

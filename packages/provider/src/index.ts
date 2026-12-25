@@ -1,5 +1,6 @@
 export * from "./types.js";
 export * from "./profile.js";
+export * from "./pricing.js";
 export * from "./connect-form.js";
 export * from "./error.js";
 export * from "./contract.js";
