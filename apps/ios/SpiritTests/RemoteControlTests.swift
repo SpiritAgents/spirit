@@ -530,7 +530,7 @@ func remoteSnapshotMapperCoverage() throws {
         RemotePendingToolApprovalSnapshot(
             requestId: "ap-1",
             toolName: "Run Shell Command",
-            prompt: "Run status check",
+            prompt: "git status",
             shellCommand: "git status",
             hasRememberTarget: true
         )
@@ -568,7 +568,7 @@ func remoteSnapshotMapperCoverage() throws {
     let levelApproval = RemoteSnapshotMapper.mapPendingApproval(
         try JSONDecoder().decode(
             RemotePendingToolApprovalSnapshot.self,
-            from: Data(#"{"toolName":"Start Thread","prompt":"Run checks","shellCommand":"ls","requestedApprovalLevel":"bypass-approval"}"#.utf8)
+            from: Data(#"{"toolName":"Start Thread","prompt":"Run checks","requestedApprovalLevel":"bypass-approval"}"#.utf8)
         )
     )
     #expect(levelApproval.body == .requestedLevel(prompt: "Run checks", level: .bypassApproval))
@@ -1682,3 +1682,14 @@ func conversationStoreReconcilesRepeatedPromptByMinServerID() throws {
 }
 
 
+
+@Test("A cross-thread message approval displays the message even when the prompt is empty")
+func crossThreadMessageApproval() throws {
+    let data = Data(#"""
+    {"toolName":"Send message to Review?","primaryText":"Please check the preview.","prompt":""}
+    """#.utf8)
+    let snapshot = try JSONDecoder().decode(RemotePendingToolApprovalSnapshot.self, from: data)
+    let approval = RemoteSnapshotMapper.mapPendingApproval(snapshot)
+    #expect(approval.primaryText == "Please check the preview.")
+    #expect(approval.body == .none)
+}

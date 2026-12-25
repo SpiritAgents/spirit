@@ -350,6 +350,7 @@ struct RemotePendingToolApprovalSnapshot: Decodable, Equatable, Sendable {
     let requestId: String?
     let toolName: String
     let prompt: String
+    var primaryText: String?
     let shellCommand: String?
     let mcpToolCallArgumentsJson: String?
     let fileDiffPreviews: [RemoteFileDiffPreviewPayload]?
@@ -362,6 +363,7 @@ struct RemotePendingToolApprovalSnapshot: Decodable, Equatable, Sendable {
         case requestId
         case toolName
         case prompt
+        case primaryText
         case shellCommand
         case mcpToolCallArgumentsJson
         case fileDiffPreviews
@@ -375,6 +377,7 @@ struct RemotePendingToolApprovalSnapshot: Decodable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.requestId = try? container.decodeIfPresent(String.self, forKey: .requestId)
         self.toolName = (try? container.decode(String.self, forKey: .toolName)) ?? ""
+        self.primaryText = try? container.decode(String.self, forKey: .primaryText)
         self.prompt = (try? container.decode(String.self, forKey: .prompt)) ?? ""
         self.shellCommand = try? container.decodeIfPresent(String.self, forKey: .shellCommand)
         self.mcpToolCallArgumentsJson = try? container.decodeIfPresent(String.self, forKey: .mcpToolCallArgumentsJson)

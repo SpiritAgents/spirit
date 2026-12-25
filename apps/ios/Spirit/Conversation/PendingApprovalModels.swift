@@ -89,6 +89,7 @@ struct PendingApprovalRequest: Identifiable, Equatable, Sendable {
     let requestID: String?
     let toolName: String
     let title: String
+    let primaryText: String?
     let body: ApprovalPreviewBody
     let hookMessage: String?
     let canAlwaysAllow: Bool
@@ -98,6 +99,7 @@ struct PendingApprovalRequest: Identifiable, Equatable, Sendable {
         requestID: String? = nil,
         toolName: String,
         title: String,
+        primaryText: String? = nil,
         body: ApprovalPreviewBody,
         hookMessage: String? = nil,
         canAlwaysAllow: Bool = false
@@ -106,6 +108,7 @@ struct PendingApprovalRequest: Identifiable, Equatable, Sendable {
         self.requestID = requestID
         self.toolName = toolName
         self.title = title
+        self.primaryText = primaryText
         self.body = body
         self.hookMessage = hookMessage
         self.canAlwaysAllow = canAlwaysAllow

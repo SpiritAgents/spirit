@@ -513,6 +513,7 @@ enum RemoteSnapshotMapper {
             requestID: snapshot.requestId,
             toolName: snapshot.toolName,
             title: title,
+            primaryText: trimmedNonEmpty(snapshot.primaryText),
             body: body,
             hookMessage: snapshot.hookMessage,
             canAlwaysAllow: snapshot.hasRememberTarget

@@ -191,7 +191,8 @@ final class ConversationStore {
         pendingQuestionsBySessionID[sessionKey] = questions
         lastServerBusyBySessionID[sessionKey] = snapshot.conversation.isBusy
         // Matches web behavior: composer shows stop button while busy and not waiting on user card.
-        isBusyBySessionID[sessionKey] = snapshot.conversation.isBusy && approval == nil && questions == nil
+        isBusyBySessionID[sessionKey] = (snapshot.conversation.isBusy || pendingOptimisticUserBubbles[sessionKey] != nil)
+            && approval == nil && questions == nil
     }
 
     func resetSession(_ sessionID: String?) {

@@ -19,6 +19,14 @@ struct PendingApprovalCardView: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
                 headerSection
+                if let primaryText = request.primaryText {
+                    CappedScrollView(axes: .vertical, maxHeight: 108) {
+                        Text(primaryText)
+                            .font(.footnote)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
                 previewBodySection
                 actionButtonsRow
             }
