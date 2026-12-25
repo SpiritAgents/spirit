@@ -2,7 +2,7 @@
 
 import "./setup";
 
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
 import { ModelsSettingsPanel } from "@/components/settings/models/models-settings-panel";
@@ -15,7 +15,7 @@ import type {
 } from "@spiritagent/api/types";
 import { UiTestProviders } from "./ui-test-providers";
 
-test("provider cards expose refresh, manual add/remove, catalog loading/empty states, and unavailable current model", () => {
+function renderProviderCards() {
   const hybridContribution: ProviderContributionSummaryDto = {
     extensionId: "built-in/hybrid-cloud",
     providerId: "hybrid-cloud",
@@ -203,6 +203,33 @@ test("provider cards expose refresh, manual add/remove, catalog loading/empty st
     </UiTestProviders>,
   );
 
+  return { onProviderModelsRefresh, onProviderManualModelsRemove };
+}
+
+test("arrow keys move within one provider and only the focused model exposes its action to Tab", async () => {
+  renderProviderCards();
+  const first = screen.getByRole("group", { name: /Alpha/ });
+  const next = screen.getByRole("group", { name: /Series 3.8/ });
+  const remove = within(first).getByRole("button", { name: "Remove Manual Model" });
+
+  const list = screen.getByRole("group", { name: "Hybrid Catalog Mode" });
+  expect(list.tabIndex).toBe(0);
+  act(() => list.focus());
+  expect(document.activeElement).toBe(first);
+  fireEvent.keyDown(first, { key: "ArrowDown" });
+  await waitFor(() => expect(document.activeElement).toBe(next));
+  expect(next.tabIndex).toBe(0);
+  expect(first.tabIndex).toBe(-1);
+  expect(remove.tabIndex).toBe(-1);
+
+  fireEvent.keyDown(next, { key: "ArrowUp" });
+  await waitFor(() => expect(document.activeElement).toBe(first));
+  expect(next.tabIndex).toBe(-1);
+  expect(remove.tabIndex).toBe(0);
+});
+
+test("provider cards expose refresh, manual add/remove, catalog loading/empty states, and unavailable current model", () => {
+  const { onProviderModelsRefresh, onProviderManualModelsRemove } = renderProviderCards();
   const cardForLabel = (label: string): HTMLElement => {
     const labelEl = screen.getByText(label);
     const card = labelEl.closest("div.overflow-hidden");

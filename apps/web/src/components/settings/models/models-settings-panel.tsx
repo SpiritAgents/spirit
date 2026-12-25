@@ -39,6 +39,7 @@ import { Button } from "@spiritagent/ui/button";
 import { DesktopFormInput } from "@spiritagent/ui/desktop-form-field";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@spiritagent/ui/dialog";
 import { EmptyCard } from "@spiritagent/ui/empty";
+import { RovingFocusGroup } from "@spiritagent/ui/roving-focus-group";
 import { Tooltip, TooltipContent } from "@spiritagent/ui/tooltip";
 import {
   DESKTOP_SETTINGS_CARD_SURFACE,
@@ -532,25 +533,32 @@ export function ModelsSettingsPanel({
                     delayDuration={300}
                     disableHoverableContent
                   >
-                    <Tooltip.Zone className={DESKTOP_SETTINGS_INSET_DIVIDERS}>
-                      {card.models.map((model) => (
-                        <ModelSettingsRow
-                          key={modelRefKey(model.ref)}
-                          model={model}
-                          displayTitle={modelDisplayTitleFromMap(model, displayTitleByModelName)}
-                          disabled={modelsBusy || modelsPreviewBusy}
-                          onRemove={
-                            model.isManual
-                              ? () => {
-                                  void onProviderManualModelsRemove({
-                                    instanceId: card.id,
-                                    modelName: model.name,
-                                  }).catch(() => undefined);
-                                }
-                              : undefined
-                          }
-                        />
-                      ))}
+                    <Tooltip.Zone asChild>
+                      <RovingFocusGroup
+                        orientation="vertical"
+                        role="group"
+                        aria-label={card.displayLabel}
+                        className={DESKTOP_SETTINGS_INSET_DIVIDERS}
+                      >
+                        {card.models.map((model) => (
+                          <ModelSettingsRow
+                            key={modelRefKey(model.ref)}
+                            model={model}
+                            displayTitle={modelDisplayTitleFromMap(model, displayTitleByModelName)}
+                            disabled={modelsBusy || modelsPreviewBusy}
+                            onRemove={
+                              model.isManual
+                                ? () => {
+                                    void onProviderManualModelsRemove({
+                                      instanceId: card.id,
+                                      modelName: model.name,
+                                    }).catch(() => undefined);
+                                  }
+                                : undefined
+                            }
+                          />
+                        ))}
+                      </RovingFocusGroup>
                     </Tooltip.Zone>
                     <TooltipContent
                       appearance="detail"
