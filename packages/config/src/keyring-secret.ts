@@ -9,6 +9,30 @@ import {
 
 const KEYRING_SERVICE = "Spirit";
 
+// Preview profiles inherit existing provider slots read-only. All overrides
+// (including extension secrets) live in a separate OS keyring service.
+function privateService(service: string): string {
+  const id = process.env.SPIRIT_PREVIEW_ID;
+  return id && service === KEYRING_SERVICE ? `${service} Preview ${id}` : service;
+}
+
+function inheritsProviderSlot(service: string, account: string): boolean {
+  const prefix = "provider::";
+  const providers = process.env.SPIRIT_PREVIEW_PROVIDERS;
+  if (!providers || privateService(service) === service || !account.startsWith(prefix)) {
+    return false;
+  }
+  // Only the slot key is delimiter-free. Instance IDs can contain commas and "::".
+  const separator = account.lastIndexOf("::");
+  if (separator <= prefix.length || separator + 2 === account.length) return false;
+  try {
+    const ids: unknown = JSON.parse(providers);
+    return Array.isArray(ids) && ids.includes(account.slice(prefix.length, separator));
+  } catch {
+    return false;
+  }
+}
+
 /** Windows Credential Manager UTF-16 blob limit (bytes). */
 export const KEYRING_MAX_UTF16_BYTES = 2560;
 
@@ -73,6 +97,7 @@ export function invalidateKeyringPasswordCache(service?: string, account?: strin
     keyringReadCache.clear();
     return;
   }
+  service = privateService(service);
   if (account !== undefined) {
     keyringReadCache.delete(`0\0${service}\0${account}`);
     keyringReadCache.delete(`1\0${service}\0${account}`);
@@ -148,13 +173,13 @@ function usesSharedAccessGroup(service: string): boolean {
   return service === KEYRING_SERVICE && sharedMacKeychainAccessGroup() !== undefined;
 }
 
-function readKeyringEntry(service: string, account: string): string | undefined {
+// Keep a confirmed miss (null) distinct from an inaccessible entry (undefined).
+function readKeyringEntry(service: string, account: string): string | null | undefined {
   if (usesSharedAccessGroup(service)) {
-    return getSharedMacKeychainPassword(service, account);
+    return getSharedMacKeychainPassword(service, account) ?? null;
   }
   try {
-    const value = new Entry(service, account).getPassword();
-    return value ?? undefined;
+    return new Entry(service, account).getPassword() ?? null;
   } catch {
     return undefined;
   }
@@ -191,11 +216,30 @@ function deleteShardRange(service: string, account: string, start: number, end: 
  * refreshing the in-process read cache with the authoritative result. Safe for transactional
  * read-modify-write callers holding an external lock (e.g. `withExtensionSecretLock`).
  */
-export function getKeyringPassword(service: string, account: string): string | undefined {
-  const key = keyringCacheKey(service, account);
+export function getKeyringPassword(
+  service: string,
+  account: string,
+  source: "managed" | "local" | "external" = "managed",
+): string | undefined {
   const now = Date.now();
-  const primary = readKeyringEntry(service, account);
-  if (primary === undefined) {
+  const inherited = source !== "external" && inheritsProviderSlot(service, account);
+  const originalService = service;
+  if (source !== "external") service = privateService(service);
+  const key = keyringCacheKey(service, account);
+  let primary = readKeyringEntry(service, account);
+  if (inherited && primary === null) {
+    if (source === "local") {
+      // A missing private value says nothing about the normal inherited read.
+      invalidateKeyringPasswordCache(service, account);
+      return undefined;
+    }
+    // Read the primary and every shard from the same service.
+    service = originalService;
+    primary = readKeyringEntry(service, account);
+  } else if (inherited && primary === "") {
+    primary = undefined;
+  }
+  if (primary === undefined || primary === null) {
     setCachedKeyringEntry(key, undefined, now);
     return undefined;
   }
@@ -209,9 +253,9 @@ export function getKeyringPassword(service: string, account: string): string | u
   let joined = "";
   for (let index = 0; index < shardCount; index += 1) {
     const shard = readKeyringEntry(service, shardKeyringAccount(account, index));
-    if (shard === undefined) {
+    if (shard === undefined || shard === null) {
       // Do not cache an incomplete/corrupt sharded read.
-      invalidateKeyringPasswordCache(service, account);
+      keyringReadCache.delete(key);
       return undefined;
     }
     joined += shard;
@@ -225,16 +269,22 @@ export function getKeyringPassword(service: string, account: string): string | u
  * hot non-transactional read paths. Transactional read-modify-write callers should use
  * {@link getKeyringPassword} directly under their lock.
  */
-export function getCachedKeyringPassword(service: string, account: string): string | undefined {
-  const key = keyringCacheKey(service, account);
+export function getCachedKeyringPassword(
+  service: string,
+  account: string,
+  source: "managed" | "external" = "managed",
+): string | undefined {
+  const key = keyringCacheKey(source === "external" ? service : privateService(service), account);
   const cached = getCachedKeyringEntry(key, Date.now());
   if (cached !== undefined) {
     return cached.value;
   }
-  return getKeyringPassword(service, account);
+  return getKeyringPassword(service, account, source);
 }
 
 export function setKeyringPassword(service: string, account: string, password: string): void {
+  const inherited = inheritsProviderSlot(service, account);
+  service = privateService(service);
   const key = keyringCacheKey(service, account);
   // Always read the authoritative primary entry directly from the OS keyring on writes so a
   // stale in-process read cache can never skip shard cleanup or corrupt cross-process updates.
@@ -252,10 +302,11 @@ export function setKeyringPassword(service: string, account: string, password: s
       return;
     }
 
-    // When replacing an existing sharded entry with another sharded entry, remove the old
-    // primary marker first so a partial shard write failure or unlocked concurrent reader
-    // fails closed (undefined) instead of stitching old and new shards together.
-    if (prevShardCount !== undefined) {
+    // Hide the old marker before replacing shards. A missing preview primary would
+    // reveal the shared credential during the write and after a partial failure.
+    if (inherited && prevShardCount !== undefined) {
+      writeKeyringEntry(service, account, "");
+    } else if (prevShardCount !== undefined) {
       try {
         deleteKeyringEntry(service, account);
       } catch {
@@ -279,6 +330,13 @@ export function setKeyringPassword(service: string, account: string, password: s
 }
 
 export function deleteKeyringPassword(service: string, account: string): void {
+  if (inheritsProviderSlot(service, account)) {
+    // An empty local slot masks the inherited value across restarts.
+    setKeyringPassword(service, account, "");
+    invalidateKeyringPasswordCache(service, account);
+    return;
+  }
+  service = privateService(service);
   const key = keyringCacheKey(service, account);
   try {
     const primary = readKeyringEntry(service, account);

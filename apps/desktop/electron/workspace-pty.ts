@@ -9,6 +9,7 @@ import {
   defaultShellForPty,
   shellDisplayNameForResolvedShell,
 } from "@spiritagent/process/default-terminal-shell";
+import { buildUserShellEnvironment } from "@spiritagent/process/shell-environment";
 
 const require = createRequire(import.meta.url);
 
@@ -74,12 +75,7 @@ function resolveValidatedCwd(raw: string): string {
 }
 
 function buildPtyEnv(): Record<string, string> {
-  const merged: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (typeof value === "string") {
-      merged[key] = value;
-    }
-  }
+  const merged = buildUserShellEnvironment(process.env);
   if (!merged.COLORTERM) {
     merged.COLORTERM = "truecolor";
   }

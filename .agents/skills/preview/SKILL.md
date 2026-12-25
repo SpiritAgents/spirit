@@ -7,30 +7,20 @@ description: Build the full Spirit workspace and run Desktop from local dist fil
 
 Keep this workflow active in the current conversation until the user stops the preview or switches modes. Start on invocation. If the request includes edits, finish and verify them first. Repeat the cycle once after each subsequent change request and on explicit restarts. Skip read-only turns.
 
-1. Run `pnpm run build` from the repository root. Keep the current app running until the build succeeds. If the build remains blocked, report the failure and leave the existing instance alone.
-2. On macOS, check the shared runtime below before quitting anything. Identify this checkout's Desktop main process by its executable and this checkout's absolute `main.js` argument. Other worktrees can use the same executable. If this checkout's instance is running, quit it gracefully and wait for exit so the single-instance lock is released. Leave unrelated apps and shared daemons alone.
-3. Launch Electron with `apps/desktop/dist-electron/electron/main.js` and an empty or unset `VITE_DEV_SERVER_URL` so it loads `apps/web/dist/index.html`. Keep it running after the turn. Skip Vite, dev watchers and installer packaging.
-4. Confirm the new main process and renderer stay up. If backend changes may be hidden by a reused daemon, check which version is serving the preview before claiming they took effect.
-
 ## macOS
 
-Reuse the main Git worktree's signed development bundle to keep the Keychain identity stable. Build and load code from the current checkout. If its tray icons are missing, run `node apps/desktop/scripts/gen-brand-assets.mjs` here. From this checkout's root, check the main worktree's Electron version:
+Run these commands from the current worktree root.
 
-```zsh
-IFS= read -r -d '' first < <(git worktree list --porcelain -z)
-app="${first#worktree }/apps/desktop/.dev-electron/Spirit.app"
-entry="$PWD/apps/desktop/dist-electron/electron/main.js"
-expected="$(cd apps/desktop && node -p "require('electron/package.json').version")"
-test -x "$app/Contents/MacOS/Electron" && test -f "$entry" &&
-  test "$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")" = "$expected"
-```
+1. Run `pnpm run preview:desktop`. It builds the full workspace before replacing this worktree's preview, starts the dist app in the background and waits for the renderer and private daemon. If the build fails, leave the previous preview running.
+2. Report the returned window name and readiness. Keep the preview running and the user's foreground free. Never activate the window for verification.
+3. Use `pnpm run preview:desktop:status` to check it and `pnpm run preview:desktop:stop` when asked to stop it. Leave other worktrees, the normal app and shared daemons alone.
 
-If the bundle is missing, prepare it once in the main worktree using its `apps/desktop/scripts/gen-brand-assets.mjs` and `apps/desktop/scripts/ensure-dev-electron-bundle.mjs`, then recheck. If the check still fails, report the mismatch and leave the running instance alone. Never rebuild an existing shared bundle or silently switch to a worktree-local bundle for preview.
+Use the main Git worktree's signed development bundle to keep the macOS Keychain identity stable. The launcher checks the bundle and Electron version before stopping anything. It loads this checkout's absolute entry point and dist files. Never rebuild an existing shared bundle or substitute a checkout-local executable.
 
-Launch in the same shell to avoid the watcher in Desktop's `start` command:
+If the bundle is missing, prepare it once in the main worktree using its `apps/desktop/scripts/gen-brand-assets.mjs` and `apps/desktop/scripts/ensure-dev-electron-bundle.mjs`, then retry. Report a version mismatch and keep the existing preview running. If macOS asks for Keychain permission, let the user respond and check status again. Never dismiss the prompt or change credential access.
 
-```sh
-open -n "$app" \
-  --env VITE_DEV_SERVER_URL= --env "PATH=$PATH" \
-  --args "$entry"
-```
+The first launch imports provider and model settings from the configured Spirit data directory. Preview is intended for trusted local changes and can use real credentials and refresh configured model catalogs. Respect the user's network restrictions.
+
+## Other platforms
+
+Build with `pnpm run build` before replacing a running preview. Launch the local Electron executable with `apps/desktop/dist-electron/electron/main.js` and an empty `VITE_DEV_SERVER_URL` to load `apps/web/dist/index.html`. Skip watchers, Vite and packaging. Verify the renderer and backend version before claiming changes took effect. Worktree isolation and background launch are currently macOS-only.

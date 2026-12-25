@@ -6,6 +6,7 @@ const backend = vi.hoisted(() => ({
   gets: 0,
   sets: 0,
   deletes: 0,
+  failGetKey: undefined as string | undefined,
   failSetAccount: undefined as string | undefined,
 }));
 
@@ -27,7 +28,8 @@ vi.mock("@napi-rs/keyring", () => ({
 
     getPassword() {
       backend.gets += 1;
-      return backend.entries.get(this.key);
+      if (this.key === backend.failGetKey) throw new Error("simulated access failure");
+      return backend.entries.get(this.key) ?? null;
     }
 
     setPassword(password: string) {
@@ -68,6 +70,7 @@ beforeEach(() => {
   backend.gets = 0;
   backend.sets = 0;
   backend.deletes = 0;
+  backend.failGetKey = undefined;
   backend.failSetAccount = undefined;
   invalidateKeyringPasswordCache();
   vi.useRealTimers();
@@ -209,4 +212,90 @@ test("sharded-to-sharded update fails closed if a shard write throws mid-update"
 
   // Must fail closed (undefined) instead of returning a stitched hybrid of new shard 0 + old shards 1..2.
   assert.equal(getKeyringPassword("Spirit", "oauth"), undefined);
+});
+
+test("a preview can shadow inherited provider credentials without mutating shared or sibling secrets", () => {
+  const service = "Spirit";
+  const slot = "provider::primary::token";
+  const original = "a".repeat(KEYRING_MAX_CHUNK_UTF16_BYTES);
+  setKeyringPassword(service, slot, original);
+  setKeyringPassword(service, "provider::other::token", "other");
+  setKeyringPassword(service, "extension::sample::token", "extension");
+  try {
+    vi.stubEnv("SPIRIT_PREVIEW_ID", "first");
+    vi.stubEnv("SPIRIT_PREVIEW_PROVIDERS", JSON.stringify(["primary"]));
+    assert.equal(getCachedKeyringPassword(service, slot), original);
+    assert.equal(getCachedKeyringPassword(service, "provider::other::token"), undefined);
+    assert.equal(getCachedKeyringPassword(service, "extension::sample::token"), undefined);
+    setKeyringPassword(service, "extension::sample::token", "private");
+    setKeyringPassword(service, slot, "replacement");
+    assert.equal(getKeyringPassword(service, slot), "replacement");
+    vi.stubEnv("SPIRIT_PREVIEW_ID", "second");
+    assert.equal(getCachedKeyringPassword(service, slot), original);
+    deleteKeyringPassword(service, slot);
+    invalidateKeyringPasswordCache();
+    assert.equal(getKeyringPassword(service, slot), undefined);
+    vi.stubEnv("SPIRIT_PREVIEW_ID", "first");
+    assert.equal(getKeyringPassword(service, slot), "replacement");
+  } finally {
+    vi.unstubAllEnvs();
+  }
+  assert.equal(getKeyringPassword(service, slot), original);
+  assert.equal(getKeyringPassword(service, "extension::sample::token"), "extension");
+});
+
+test("preview inheritance matches complete provider IDs and rejects malformed lists", () => {
+  const ids = ["a,b", "a", "b", "main", "main::other", "x::y"];
+  for (const id of ids) setKeyringPassword("Spirit", `provider::${id}::key`, id);
+  try {
+    vi.stubEnv("SPIRIT_PREVIEW_ID", "test");
+    const allowed = ["a,b", "main", "x::y"];
+    vi.stubEnv("SPIRIT_PREVIEW_PROVIDERS", JSON.stringify(allowed));
+    for (const id of ids) {
+      const value = getKeyringPassword("Spirit", `provider::${id}::key`);
+      assert.equal(value, allowed.includes(id) ? id : undefined);
+    }
+    for (const invalid of ["main", JSON.stringify("main")]) {
+      vi.stubEnv("SPIRIT_PREVIEW_PROVIDERS", invalid);
+      assert.equal(getKeyringPassword("Spirit", "provider::main::key"), undefined);
+    }
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test("private keyring read failures never reveal a shadowed or deleted credential", () => {
+  const account = "provider::demo::key";
+  setKeyringPassword("Spirit", account, "shared");
+  try {
+    vi.stubEnv("SPIRIT_PREVIEW_ID", "test");
+    vi.stubEnv("SPIRIT_PREVIEW_PROVIDERS", JSON.stringify(["demo"]));
+    setKeyringPassword("Spirit", account, "private");
+    backend.failGetKey = `Spirit Preview test\0${account}`;
+    assert.equal(getKeyringPassword("Spirit", account), undefined);
+    backend.failGetKey = undefined;
+    deleteKeyringPassword("Spirit", account);
+    backend.failGetKey = `Spirit Preview test\0${account}`;
+    assert.equal(getCachedKeyringPassword("Spirit", account), undefined);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test("partial preview shard replacement keeps the shared credential masked", () => {
+  const account = "provider::demo::key";
+  setKeyringPassword("Spirit", account, "shared");
+  try {
+    vi.stubEnv("SPIRIT_PREVIEW_ID", "test");
+    vi.stubEnv("SPIRIT_PREVIEW_PROVIDERS", JSON.stringify(["demo"]));
+    setKeyringPassword("Spirit", account, "a".repeat(3_200));
+    backend.failSetAccount = `${account}::shard::1`;
+    assert.throws(() => setKeyringPassword("Spirit", account, "b".repeat(3_200)), /shard write/);
+    assert.equal(getCachedKeyringPassword("Spirit", account), undefined);
+    invalidateKeyringPasswordCache();
+    assert.equal(getKeyringPassword("Spirit", account), undefined);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+  assert.equal(getKeyringPassword("Spirit", account), "shared");
 });

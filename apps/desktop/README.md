@@ -89,6 +89,18 @@ pnpm run test:lib     # Build Electron shell and run its tests
 pnpm run test:host    # Shared web renderer and host tests (@spiritagent/web)
 ```
 
+## Worktree previews on macOS
+
+Run `pnpm run preview:desktop` at the repository root to build the full workspace and open a background window from the local dist files. All worktrees use the same signed `apps/desktop/.dev-electron/Spirit.app` from the main Git worktree to preserve Keychain identity. The launcher checks its Electron version before replacing a preview. No Vite server or watcher is needed. The window name includes the branch label and a short worktree ID. A detached checkout uses Preview as the label.
+
+- `pnpm run preview:desktop:status` reports the window name, readiness and process IDs.
+- `pnpm run preview:desktop:stop` stops only this checkout's Desktop and daemon.
+- Run `pnpm run preview:desktop` again to replace both after a successful build. A failed build leaves the previous processes running.
+
+Each real checkout path gets a persistent profile under `~/.spirit-previews/<id>/`. Switching branches in place keeps that profile. The first launch imports providers, model selections, locale, translucency and onboarding preferences from the configured Spirit data directory. Sessions, workspace permissions, browser storage, automations and remote control stay separate. Appearance and font choices stored by Chromium start at their defaults.
+
+Use trusted code only. Previews can make real provider requests, including automatic catalog refreshes. Inline provider credentials are included in the private copy of `config.json`. The preview can read the original providers' Keychain slots. If macOS asks for Keychain access, startup waits for your decision. Writes and deletions affect only its private Keychain service. Providers cannot rotate inherited refresh tokens. If an inherited session expires, sign in separately in the preview. Environment and external credential references still point to their configured sources.
+
 ## Project layout
 
 ```

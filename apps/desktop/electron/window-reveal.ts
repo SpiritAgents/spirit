@@ -4,12 +4,14 @@ export interface RevealableWindow {
   isDestroyed(): boolean;
   isVisible(): boolean;
   show(): void;
+  showInactive(): void;
   focus(): void;
   once(event: string, listener: () => void): unknown;
 }
 
 export interface WindowRevealOptions {
   platform?: NodeJS.Platform;
+  inactive?: boolean;
   focusApp?: () => void;
   onFailsafeTimeout?: () => void;
 }
@@ -26,11 +28,15 @@ export function clearLaunchSplashRevealFailsafe(window: RevealableWindow): void 
 
 export function revealWindowSafely(
   window: RevealableWindow,
-  options?: Pick<WindowRevealOptions, "platform" | "focusApp">,
+  options?: Pick<WindowRevealOptions, "platform" | "focusApp" | "inactive">,
 ): boolean {
   clearLaunchSplashRevealFailsafe(window);
   if (window.isDestroyed() || window.isVisible()) {
     return false;
+  }
+  if (options?.inactive) {
+    window.showInactive();
+    return true;
   }
   window.show();
   if ((options?.platform ?? process.platform) === "darwin") {

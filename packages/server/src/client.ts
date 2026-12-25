@@ -124,7 +124,28 @@ export class ServerRpcClient {
     return this.connectionPromise;
   }
 
-  private async connectSocket(): Promise<void> {
+  // Lifecycle tools need the identity of an older daemon after rebuilding.
+  // Never expose a usable RPC client without the normal product handshake.
+  static async probeHealth(
+    options: ServerRpcClientOptions,
+    timeoutMs: number,
+  ): Promise<ServerHealthResult> {
+    const client = new ServerRpcClient(options);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        client.openSocket().then(() => client.call<ServerHealthResult>("server.health")),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("Daemon health check timed out")), timeoutMs);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+      client.close();
+    }
+  }
+
+  private async openSocket(): Promise<void> {
     // Node's WebSocket API cannot set Authorization headers; the daemon also
     // accepts ?token= on the upgrade URL (see daemon.ts extractPresentedToken).
     const url = new URL(this.options.url);
@@ -163,6 +184,10 @@ export class ServerRpcClient {
         listener(error);
       }
     });
+  }
+
+  private async connectSocket(): Promise<void> {
+    await this.openSocket();
     try {
       const health = await this.call<ServerHealthResult>("server.health");
       if (health?.productBuildId !== PRODUCT_BUILD_ID) {
