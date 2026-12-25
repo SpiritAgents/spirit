@@ -94,6 +94,10 @@
       "types": "./dist/icons/globe.d.ts",
       "default": "./dist/icons/globe.js"
     },
+    "./image": {
+      "types": "./dist/icons/image.d.ts",
+      "default": "./dist/icons/image.js"
+    },
     "./loader-circle": {
       "types": "./dist/icons/loader-circle.d.ts",
       "default": "./dist/icons/loader-circle.js"
