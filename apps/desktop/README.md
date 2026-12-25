@@ -91,15 +91,18 @@ pnpm run test:host    # Shared web renderer and host tests (@spiritagent/web)
 
 ## Worktree previews on macOS
 
-Run `pnpm run preview:desktop` at the repository root to build the full workspace and open a background window from the local dist files. All worktrees use the same signed `apps/desktop/.dev-electron/Spirit.app` from the main Git worktree to preserve Keychain identity. The launcher checks its Electron version before replacing a preview. No Vite server or watcher is needed. The window name includes the branch label and a short worktree ID. A detached checkout uses Preview as the label.
+Run `pnpm run preview:desktop` at the repository root. It builds the workspace, verifies the Electron version in the primary checkout's signed `apps/desktop/.dev-electron/Spirit.app`, then replaces this checkout's preview in the background. Each checkout loads its own dist files. A failed build or runtime check leaves the existing preview open.
 
-- `pnpm run preview:desktop:status` reports the window name, readiness and process IDs.
-- `pnpm run preview:desktop:stop` stops only this checkout's Desktop and daemon.
-- Run `pnpm run preview:desktop` again to replace both after a successful build. A failed build leaves the previous processes running.
+- `pnpm run preview:desktop:status` reports the window name, readiness and tracked process IDs.
+- `pnpm run preview:desktop:stop` closes this checkout's preview and stops its private daemon if present. Shared daemons stay running.
 
-Each real checkout path gets a persistent profile under `~/.spirit-previews/<id>/`. Switching branches in place keeps that profile. The first launch imports providers, model selections, locale, translucency and onboarding preferences from the configured Spirit data directory. Sessions, workspace permissions, browser storage, automations and remote control stay separate. Appearance and font choices stored by Chromium start at their defaults.
+The primary Git checkout (Local) opens **Spirit** with the daily Electron profile, configured data directory, sessions, credentials and shared daemon. This applies on every branch. A regular Desktop instance using the same profile can hold the single-instance lock. The launch record and logs stay under `~/.spirit-previews/<id>/`.
 
-Use trusted code only. Previews can make real provider requests, including automatic catalog refreshes. Inline provider credentials are included in the private copy of `config.json`. The preview can read the original providers' Keychain slots. If macOS asks for Keychain access, startup waits for your decision. Writes and deletions affect only its private Keychain service. Providers cannot rotate inherited refresh tokens. If an inherited session expires, sign in separately in the preview. Environment and external credential references still point to their configured sources.
+Linked worktrees have independent profiles under `~/.spirit-previews/<id>/`. The window title includes a branch label (Preview when detached) and a short checkout ID. Switching branches in place keeps the profile. On first launch the launcher snapshots providers, model selections, compatible model catalogs, locale, translucency and onboarding preferences. Existing previews keep their data. Later changes to the snapshot never write back to the original catalog. Sessions, workspace permissions, browser storage, automations and remote control stay separate.
+
+Use trusted code only. Inline provider credentials are included in the private config copy. Environment and external references retain their configured sources. Inherited API keys are read-only. Edits, sign-outs and independent logins in a linked preview use its private Keychain service. Respond normally to any macOS Keychain prompt.
+
+For inherited ChatGPT OAuth, the development daemon requests an access token from a one-shot helper in the primary checkout. The helper uses the same signed Electron, the daily credential lock and the primary provider's refresh logic. Successful renewals update the shared login. A failed renewal does not clear it. Keep the primary checkout built and on a revision containing the helper. The helper scripts are excluded from packaged Desktop. Both preview modes can make real provider requests.
 
 ## Project layout
 

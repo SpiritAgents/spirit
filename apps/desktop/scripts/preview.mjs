@@ -13,6 +13,10 @@ import { loadSpiritConfig, SPIRIT_CONFIG_SCHEMA_VERSION } from "@spiritagent/con
 import { withFileWriteLock } from "@spiritagent/config/write-lock";
 import { product } from "@spiritagent/product";
 
+import {
+  computeInstanceConfigHash,
+  ProviderModelArchive,
+} from "../../../packages/provider-host/dist/profile-archive.js";
 import { readCurrentToken } from "../../../packages/server/dist/src/auth-token.js";
 import { ServerRpcClient } from "../../../packages/server/dist/src/client.js";
 import {
@@ -27,6 +31,7 @@ const desktopRoot = path.resolve(import.meta.dirname, "..");
 const repoRoot = realpathSync(path.resolve(desktopRoot, "../.."));
 const entry = path.join(desktopRoot, "dist-electron/electron/main.js");
 const serverEntry = path.join(repoRoot, "packages/server/dist/src/entry.js");
+const previewServer = path.join(desktopRoot, "scripts/preview-server.mjs");
 
 // Git lists the main worktree first, even when it has a feature branch checked out.
 const mainWorktree = execFileSync("git", ["worktree", "list", "--porcelain", "-z"], {
@@ -67,8 +72,10 @@ function checkSharedRuntime() {
   return app;
 }
 
-export function previewIdentity(checkout, branch, home = homedir()) {
-  const id = createHash("sha256").update(realpathSync(checkout)).digest("hex").slice(0, 16);
+export function previewIdentity(checkout, branch, home = homedir(), primary = mainWorktree) {
+  const canonical = realpathSync(checkout);
+  const local = canonical === realpathSync(primary);
+  const id = createHash("sha256").update(canonical).digest("hex").slice(0, 16);
   const label = branch
     .split("/")
     .at(-1)
@@ -76,13 +83,14 @@ export function previewIdentity(checkout, branch, home = homedir()) {
     .trim()
     .replace(/(^| )\p{L}/gu, (word) => word.toUpperCase())
     .slice(0, 52);
-  const name = `${product.name} ${label || "Preview"} ${id.slice(0, 5)}`;
+  const name = local ? product.name : `${product.name} ${label || "Preview"} ${id.slice(0, 5)}`;
   const root = path.join(home, ".spirit-previews", id);
-  return { id, name, root, data: path.join(root, "data") };
+  // Keep tracking files separate from daily data, even for the primary checkout.
+  return { id, name, root, local, data: path.join(root, "data") };
 }
 
 export async function seedPreview(profile, source) {
-  if (existsSync(path.join(profile.data, "config.json"))) return;
+  if (profile.local || existsSync(path.join(profile.data, "config.json"))) return;
   const config = loadSpiritConfig(source);
   // Never import sessions, workspace history, permission grants, automations,
   // remote-control settings or the live Chromium profile.
@@ -102,6 +110,22 @@ export async function seedPreview(profile, source) {
     recentWorkspaces: [repoRoot],
   };
   const ids = seed.providers.map((provider) => provider.id);
+  const archives = new ProviderModelArchive(source);
+  const snapshot = new ProviderModelArchive(profile.data);
+  for (const provider of seed.providers) {
+    const catalog = await archives.read(
+      provider.id,
+      undefined,
+      computeInstanceConfigHash(provider),
+    );
+    if (
+      catalog &&
+      catalog.extensionId === provider.extensionId &&
+      catalog.provider === provider.provider
+    ) {
+      await snapshot.write(catalog);
+    }
+  }
   await writeJsonAtomic(path.join(profile.root, "providers.json"), ids, { mode: 0o600 });
   // Provider config may contain inline credentials. Keep it outside the repository.
   await writeJsonAtomic(path.join(profile.data, "config.json"), seed, { mode: 0o600 });
@@ -127,6 +151,8 @@ function commandFor(pid) {
 }
 
 export function matchesCommand(command, profile, kind) {
+  // Older previews ran the server entry directly. Both still require authenticated ownership.
+  if (kind === "daemon" && command === `${sharedExecutable} ${previewServer} serve`) return true;
   const args =
     kind === "desktop" ? `${entry} --spirit-preview=${profile.root}` : `${serverEntry} serve`;
   return command === `${sharedExecutable} ${args}`;
@@ -157,7 +183,7 @@ async function status(profile, polling = false) {
   const renderer = running && commandFor(desktop.rendererPid).includes("--type=renderer");
   if (polling && !renderer) return;
   let daemonPid;
-  for (const record of await listInstances(profile.data, { prune: false })) {
+  for (const record of profile.local ? [] : await listInstances(profile.data, { prune: false })) {
     if (await ownsDaemon(profile, record)) {
       daemonPid = record.pid;
       break;
@@ -166,7 +192,8 @@ async function status(profile, polling = false) {
   return {
     name: running ? desktop.name : profile.name,
     id: profile.id,
-    status: renderer && daemonPid ? "ready" : running ? "starting" : "stopped",
+    // The primary checkout publishes its renderer after bootstrap with the shared server.
+    status: renderer && (profile.local || daemonPid) ? "ready" : running ? "starting" : "stopped",
     pid: running ? desktop.pid : undefined,
     rendererPid: running ? desktop.rendererPid : undefined,
     daemonPid,
@@ -186,13 +213,19 @@ async function waitFor(check, failure, timeout = 15000) {
 export async function stop(profile) {
   const desktop = readJson(path.join(profile.root, "desktop.json"));
   if (desktop) {
+    const wasIsolated = !profile.local || !desktop.local;
     // Fail before closing the window if a matching daemon cannot be authenticated.
-    for (const record of await listInstances(profile.data)) await ownsDaemon(profile, record);
+    if (wasIsolated) {
+      for (const record of await listInstances(profile.data)) await ownsDaemon(profile, record);
+    }
     if (matchesCommand(commandFor(desktop.pid), profile, "desktop")) {
       process.kill(desktop.pid, "SIGTERM");
       await waitFor(() => !isProcessAlive(desktop.pid), "Preview Desktop did not quit");
     }
   }
+  // A legacy primary preview may still have a *private* daemon. Never inspect
+  // or signal the shared daemon used by the daily Desktop and CLI.
+  if (profile.local && (!desktop || desktop.local)) return;
   // Check again after Desktop exits, including any daemon registered during shutdown.
   for (const record of await listInstances(profile.data)) {
     if (!(await ownsDaemon(profile, record))) continue;
@@ -204,13 +237,19 @@ export async function stop(profile) {
 
 async function start(profile) {
   // The daemon binds a Unix socket under data/task-owners on the first session.
-  if (Buffer.byteLength(path.join(profile.data, "task-owners", "0000000000000000.sock")) > 103) {
+  if (
+    !profile.local &&
+    Buffer.byteLength(path.join(profile.data, "task-owners", "0000000000000000.sock")) > 103
+  ) {
     throw new Error("Preview data path is too long for macOS task sockets");
   }
   const destApp = checkSharedRuntime();
   await generateBrandAssets();
-  await seedPreview(profile, resolveSpiritDataDir());
-  const providers = readJson(path.join(profile.root, "providers.json")) ?? [];
+  const source = path.resolve(resolveSpiritDataDir());
+  await seedPreview(profile, source);
+  const providers = profile.local
+    ? []
+    : (readJson(path.join(profile.root, "providers.json")) ?? []);
   await stop(profile);
   execFileSync("/usr/bin/open", [
     "-ng",
@@ -227,6 +266,10 @@ async function start(profile) {
     `SPIRIT_PREVIEW_NAME=${profile.name}`,
     "--env",
     `SPIRIT_PREVIEW_PROVIDERS=${JSON.stringify(providers)}`,
+    "--env",
+    `SPIRIT_PREVIEW_SOURCE=${source}`,
+    "--env",
+    `SPIRIT_PREVIEW_PRIMARY=${realpathSync(mainWorktree)}`,
     "--args",
     entry,
     `--spirit-preview=${profile.root}`,

@@ -36,6 +36,10 @@ export {
 
 configureServerConnector(connectOrSpawnServer);
 
+export function setDesktopServerEntry(entryPath: string): void {
+  configureServerConnector((options) => connectOrSpawnServer({ ...options, entryPath }));
+}
+
 export class DesktopHostService {
   private readonly invokeDispatch = createHostInvokeDispatch(this);
   private readonly commandQueue = new AsyncSerialQueue();

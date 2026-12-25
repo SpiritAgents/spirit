@@ -21,6 +21,18 @@ function resolvePreview() {
   if (!workspaceRoot || !path.isAbsolute(workspaceRoot)) {
     throw new Error("Invalid Desktop preview workspace root");
   }
+  const primary = process.env.SPIRIT_PREVIEW_PRIMARY;
+  if (!primary || !path.isAbsolute(primary)) throw new Error("Missing primary checkout");
+  const source = process.env.SPIRIT_PREVIEW_SOURCE;
+  if (!source || !path.isAbsolute(source)) throw new Error("Missing daily data directory");
+  if (workspaceRoot === primary) {
+    process.env.SPIRIT_DATA_DIR = source;
+    // The launcher still tracks the window, but storage and Keychain stay on the daily profile.
+    for (const key of Object.keys(process.env)) {
+      if (key.startsWith("SPIRIT_PREVIEW_")) delete process.env[key];
+    }
+    return { name, root, local: true };
+  }
   const dataDir = path.join(root, "data");
   applyPreviewPaths(process.env, {
     SPIRIT_DATA_DIR: dataDir,
@@ -28,7 +40,7 @@ function resolvePreview() {
     SPIRIT_WORKSPACE_ROOT: workspaceRoot,
   });
   process.env.SPIRIT_PREVIEW_ID = id;
-  return { name, root };
+  return { name, root, local: false };
 }
 
 export const preview = resolvePreview();
@@ -40,6 +52,7 @@ export function publishPreviewStatus(window?: BrowserWindow): void {
     file + ".tmp",
     JSON.stringify({
       name: preview.name,
+      local: preview.local,
       pid: process.pid,
       rendererPid: window?.webContents.getOSProcessId(),
     }),

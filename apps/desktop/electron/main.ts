@@ -97,7 +97,7 @@ setWorkspaceSystemOperations({
 });
 
 registerSpiritGeneratedAssetPrivilegedScheme();
-configureElectronProductStorage(app, preview);
+configureElectronProductStorage(app, preview?.local ? undefined : preview);
 
 const gotSpiritSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSpiritSingleInstanceLock) {
@@ -116,7 +116,8 @@ if (!gotSpiritSingleInstanceLock) {
   });
 
   app.on("second-instance", (_event, argv) => {
-    if (preview) return;
+    if ((preview && !preview.local) || argv.some((arg) => arg.startsWith("--spirit-preview=")))
+      return;
     if (!handleWindowsLaunchArgv(argv)) {
       if (primaryBootstrapReady) {
         void focusOrCreateSpiritDesktopWindows();
@@ -189,6 +190,11 @@ function ensureDesktopHostServiceReady(): Promise<DesktopHostServiceModule> {
       if (isShuttingDown) {
         void desktopHostService.shutdownDesktopHostService().catch(() => undefined);
         return desktopHostService;
+      }
+      if (preview && !preview.local) {
+        desktopHostService.setDesktopServerEntry(
+          path.resolve(__dirname, "../../scripts/preview-server.mjs"),
+        );
       }
       desktopHostService.setDesktopExtensionHostAdapter(desktopExtensionHostAdapter);
       desktopHostService.setDesktopMcpAppSandboxUrlProvider(() => MCP_APP_DESKTOP_SANDBOX_URL);
@@ -482,7 +488,7 @@ function shouldStartDesktopWebHostFromEnv(): boolean {
 function resolveEffectiveDesktopWebHostConfig(
   config: DesktopWebHostConfigFile,
 ): DesktopWebHostConfigFile {
-  if (preview) return { ...config, enabled: false };
+  if (preview && !preview.local) return { ...config, enabled: false };
   if (shouldStartDesktopWebHostFromEnv()) {
     const { host, port } = resolveDesktopWebHostFromEnv();
     return { ...config, enabled: true, host, port };
@@ -913,7 +919,7 @@ async function bootstrapPrimaryInstance(): Promise<void> {
       path.join(rendererDistPath(), "extension-ui", "page-runtime.js"),
   });
   invalidateExtensionUiCache = generatedAssetProtocol.invalidateExtensionUiCache;
-  if (!preview) registerDefaultSpiritProtocolClient();
+  if (!preview || preview.local) registerDefaultSpiritProtocolClient();
   bindSpiritProtocolActionHandlers({
     focusWindows: focusOrCreateSpiritDesktopWindows,
     openSession: handleSpiritOpenSessionFromProtocol,
@@ -1037,7 +1043,7 @@ app.on("before-quit", (event) => {
 });
 
 app.on("window-all-closed", () => {
-  if (preview || process.platform !== "darwin") {
+  if ((preview && !preview.local) || process.platform !== "darwin") {
     app.quit();
   }
 });

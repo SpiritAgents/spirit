@@ -1,18 +1,28 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
 import { onTestFinished, test, vi } from "vitest";
 
 import { SPIRIT_CONFIG_SCHEMA_VERSION } from "@spiritagent/config/schema";
 import { PRODUCT_BUILD_ID } from "@spiritagent/product";
+import {
+  computeInstanceConfigHash,
+  ProviderModelArchive,
+} from "../../../packages/provider-host/dist/profile-archive.js";
 import { registerInstance } from "../../../packages/server/dist/src/instance-registry.js";
 import {
   acceptUpgrade,
   rejectUpgrade,
 } from "../../../packages/server/dist/src/ws/websocket-server.js";
-import { matchesCommand, previewIdentity, seedPreview, stop } from "../scripts/preview.mjs";
+import {
+  matchesCommand,
+  previewIdentity,
+  runPreview,
+  seedPreview,
+  stop,
+} from "../scripts/preview.mjs";
 import { createTempDir } from "./electron/fixtures/temp-dir.mjs";
 
 vi.mock("node:child_process", async (original) => ({
@@ -29,6 +39,19 @@ test("a preview follows the real checkout across branch changes and aliases", ()
   assert.equal(previewIdentity(alias, "fix/desktop/layout", home).root, profile.root);
   assert.notEqual(previewIdentity(other, "feat/desktop/sidebar", home).root, profile.root);
   assert.match(profile.name, /Sidebar/);
+});
+
+test("the primary checkout uses daily storage on any branch and never imports a snapshot", async () => {
+  const home = createTempDir();
+  const other = createTempDir();
+  const alias = path.join(other, "alias");
+  symlinkSync(home, alias, "junction");
+  const local = previewIdentity(alias, "feat/desktop/window", home, home);
+  assert.equal(local.local, true);
+  assert.equal(local.name, "Spirit");
+  assert.equal(previewIdentity(other, "main", home, home).local, false);
+  await seedPreview(local, home);
+  assert.equal(existsSync(local.data), false);
 });
 
 test("first launch seeds model and language preferences once without granting workspace permissions", async () => {
@@ -48,9 +71,33 @@ test("first launch seeds model and language preferences once without granting wo
   };
   const source = path.join(home, "config.json");
   writeFileSync(source, JSON.stringify(config));
+  const archive = new ProviderModelArchive(home);
+  const original = {
+    instanceId: provider.id,
+    extensionId: provider.extensionId,
+    provider: provider.provider,
+    configHash: computeInstanceConfigHash(provider),
+    credentialFingerprint: "fixture",
+    fetchedAtUnixMs: 100,
+    ttlMs: 200,
+    models: [{ name: "model", capabilities: ["languageModel"] }],
+  };
+  await archive.write(original);
+  await archive.write({ ...original, instanceId: "unrelated" });
   await seedPreview(profile, home);
+  const snapshot = new ProviderModelArchive(profile.data);
+  assert.deepEqual(
+    (await snapshot.read("local", "fixture", original.configHash)).models,
+    original.models,
+  );
+  assert.equal(await snapshot.read("unrelated"), undefined);
+  assert.equal(await snapshot.read("local", "different"), undefined);
+  await archive.write({ ...original, models: [] });
   writeFileSync(source, JSON.stringify({ ...config, uiLocale: "fr" }));
   await seedPreview(profile, home);
+  assert.deepEqual((await snapshot.read("local")).models, original.models);
+  await snapshot.delete("local");
+  assert.deepEqual((await archive.read("local")).models, []);
   const target = path.join(profile.data, "config.json");
   const copy = JSON.parse(readFileSync(target, "utf8"));
   assert.deepEqual(copy.providers, [provider]);
@@ -137,6 +184,23 @@ test("stop authenticates the preview daemon and skips unrelated live PIDs", asyn
   await registerInstance(profile.data, { ...record, instanceId: "stale", pid: 43 });
   await stop(profile);
   assert.deepEqual(stopped, [41, 42]);
+});
+
+test("local readiness follows renderer bootstrap and stop leaves the shared daemon untouched", async () => {
+  const { profile, stopped } = await previewFixture();
+  profile.local = true;
+  writeFileSync(
+    path.join(profile.root, "desktop.json"),
+    JSON.stringify({ pid: 41, local: true, rendererPid: 44 }),
+  );
+  const command = previewCommands(profile).desktop;
+  spawnSync.mockImplementation((_, args) => ({
+    status: 0,
+    stdout: args[2] === "41" ? command : "helper --type=renderer",
+  }));
+  assert.equal((await runPreview("status", profile)).status, "ready");
+  await stop(profile);
+  assert.deepEqual(stopped, [41]);
 });
 
 test("stop can replace an authenticated preview from a previous product build", async () => {

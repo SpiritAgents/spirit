@@ -11,15 +11,20 @@ Keep this workflow active in the current conversation until the user stops the p
 
 Run these commands from the current worktree root.
 
-1. Run `pnpm run preview:desktop`. It builds the full workspace before replacing this worktree's preview, starts the dist app in the background and waits for the renderer and private daemon. If the build fails, leave the previous preview running.
+1. Run `pnpm run preview:desktop`. It builds the full workspace before replacing this worktree's preview, opens the dist app without activating it and waits for bootstrap. If the build fails, leave the previous preview running.
 2. Report the returned window name and readiness. Keep the preview running and the user's foreground free. Never activate the window for verification.
-3. Use `pnpm run preview:desktop:status` to check it and `pnpm run preview:desktop:stop` when asked to stop it. Leave other worktrees, the normal app and shared daemons alone.
+3. Use `pnpm run preview:desktop:status` to check it and `pnpm run preview:desktop:stop` when asked to stop it. Leave other worktrees, untracked app instances and shared daemons alone.
 
 Use the main Git worktree's signed development bundle to keep the macOS Keychain identity stable. The launcher checks the bundle and Electron version before stopping anything. It loads this checkout's absolute entry point and dist files. Never rebuild an existing shared bundle or substitute a checkout-local executable.
 
 If the bundle is missing, prepare it once in the main worktree using its `apps/desktop/scripts/gen-brand-assets.mjs` and `apps/desktop/scripts/ensure-dev-electron-bundle.mjs`, then retry. Report a version mismatch and keep the existing preview running. If macOS asks for Keychain permission, let the user respond and check status again. Never dismiss the prompt or change credential access.
 
-The first launch imports provider and model settings from the configured Spirit data directory. Preview is intended for trusted local changes and can use real credentials and refresh configured model catalogs. Respect the user's network restrictions.
+The launcher distinguishes checkouts by real Git paths, regardless of the branch name.
+
+- The primary checkout (Local) opens Spirit with the daily Electron profile, sessions, provider settings and shared daemon. Changes here affect the user's real data. A running daily app can hold the same single-instance lock. Do not terminate an unrelated process to take it over.
+- Linked worktrees use a labeled window, isolated storage and a private daemon. The first launch snapshots compatible model catalogs and provider settings. Inherited ChatGPT logins use a short-lived development helper from the primary checkout. Keep that checkout's helper and built dependencies available. Report helper failures without signing out or resetting the daily login.
+
+Use trusted code only. Both modes can refresh configured model catalogs and renew OAuth credentials. Respect the user's network restrictions.
 
 ## Other platforms
 
