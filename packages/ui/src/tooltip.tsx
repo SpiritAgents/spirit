@@ -90,6 +90,7 @@ type TooltipStableActionsValue = Pick<
   ReturnType<typeof useGlobalTooltipSwitch>,
   | "getTriggerProps"
   | "dismissIfOpen"
+  | "dismissWithin"
   | "dismissActiveItem"
   | "onTriggerPointerDown"
   | "onTriggerFocus"
@@ -509,6 +510,7 @@ export function TooltipProvider({
     (): TooltipStableActionsValue => ({
       getTriggerProps: (...args) => globalSwitchRef.current.getTriggerProps(...args),
       dismissIfOpen: () => globalSwitchRef.current.dismissIfOpen(),
+      dismissWithin: (container) => globalSwitchRef.current.dismissWithin(container),
       dismissActiveItem: () => globalSwitchRef.current.dismissActiveItem(),
       onTriggerPointerDown: (...args) => globalSwitchRef.current.onTriggerPointerDown(...args),
       onTriggerFocus: (...args) => globalSwitchRef.current.onTriggerFocus(...args),

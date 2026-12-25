@@ -18,13 +18,7 @@ import { VirtualSelect, VirtualSelectItem, VirtualSelectTrigger } from "../virtu
 import { useDirection } from "../direction.js";
 
 import { Kbd, KbdGroup } from "../kbd.js";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipItem,
-  TooltipTrigger,
-  useOptionalTooltipStableActions,
-} from "../tooltip.js";
+import { Tooltip, TooltipContent, TooltipItem, TooltipTrigger } from "../tooltip.js";
 import {
   DESKTOP_GHOST_MENU_TRIGGER,
   DESKTOP_OVERLAY_LIST_ITEM_PRIMARY,
@@ -270,7 +264,6 @@ export const ModelPickerMenu = memo(function ModelPickerMenu({
 }: ModelPickerMenuProps) {
   const labels = useModelPickerLabels();
   const runtime = useModelPickerRuntime();
-  const tooltipActions = useOptionalTooltipStableActions();
   const [internalOpen, setInternalOpen] = useState(false);
   const [modelFilter, setModelFilter] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
@@ -308,20 +301,6 @@ export const ModelPickerMenu = memo(function ModelPickerMenu({
 
   const dir = useDirection();
   const detailTooltipSide = dir === "rtl" ? "left" : "right";
-  const modelFilterRef = useRef(modelFilter);
-  useLayoutEffect(() => {
-    modelFilterRef.current = modelFilter;
-  }, [modelFilter]);
-
-  const handleModelFilterChange = useCallback(
-    (next: string) => {
-      if (next !== modelFilterRef.current) {
-        tooltipActions?.dismissIfOpen();
-      }
-      setModelFilter(next);
-    },
-    [tooltipActions],
-  );
 
   const setModelMenuOpenRef = useRef(setModelMenuOpen);
   useLayoutEffect(() => {
@@ -417,15 +396,10 @@ export const ModelPickerMenu = memo(function ModelPickerMenu({
           if (model) onModelSelect(model.ref);
         }}
         open={modelMenuOpen}
-        onOpenChange={(next) => {
-          if (!next) {
-            tooltipActions?.dismissIfOpen();
-          }
-          setModelMenuOpen(next);
-        }}
+        onOpenChange={setModelMenuOpen}
         onOpenChangeComplete={setSettledOpen}
         query={modelFilter}
-        onQueryChange={handleModelFilterChange}
+        onQueryChange={setModelFilter}
         placeholder={labels.searchModels}
         trigger={
           <Tooltip

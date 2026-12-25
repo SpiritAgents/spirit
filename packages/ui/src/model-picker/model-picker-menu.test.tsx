@@ -47,6 +47,69 @@ function createCatalog(count: number): {
 }
 
 describe("ModelPickerMenu deferred indexing and filtering", () => {
+  it.each(["Escape", "Enter", "a pointer selection"])(
+    "restores the trigger hint after closing a filtered list with %s",
+    async (action) => {
+      vi.useFakeTimers();
+      const { models } = createCatalog(12);
+      const trigger = render(
+        <TooltipProvider>
+          <ModelPickerRuntimeProvider
+            value={{ resolveModelDisplayTitle: ({ modelId }) => modelId }}
+          >
+            <ModelPickerLabelsProvider value={TEST_LABELS}>
+              <ModelPickerMenu
+                models={models}
+                activeModelRef={models[0]!.ref}
+                onModelSelect={vi.fn()}
+              />
+            </ModelPickerLabelsProvider>
+          </ModelPickerRuntimeProvider>
+        </TooltipProvider>,
+      ).querySelector("button")!;
+      const press = (key: string) =>
+        act(async () => {
+          document.activeElement!.dispatchEvent(
+            new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+          );
+        });
+      act(() => trigger.focus());
+      await press("ArrowDown");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      const input = document.querySelector<HTMLInputElement>("input[role=combobox]")!;
+      expect(document.activeElement).toBe(input);
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          input,
+          "011",
+        );
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      const results = document.querySelectorAll<HTMLElement>("[role=option]");
+      expect(results).toHaveLength(1);
+      if (action === "a pointer selection") {
+        await act(async () => {
+          const option = results[0]!;
+          option.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 10 }));
+          option.click();
+        });
+      } else {
+        await press(action);
+      }
+      expect(document.activeElement).toBe(trigger);
+      expect(trigger.matches(":focus-visible")).toBe(true);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500);
+      });
+      const hint = document.querySelector('[role="tooltip"]');
+      expect(hint).not.toBeNull();
+      expect(hint?.textContent).toContain(TEST_LABELS.selectModel);
+      expect(trigger.getAttribute("aria-describedby")).toBe(hint?.id);
+    },
+  );
+
   it.each([
     { action: "scrolling beneath a stationary pointer", deltaY: 600 },
     { action: "wheeling at the top after keyboard navigation", deltaY: -60 },

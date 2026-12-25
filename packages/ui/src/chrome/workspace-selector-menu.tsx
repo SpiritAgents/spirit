@@ -11,13 +11,7 @@ import { cn } from "../cn.js";
 import { useDirection } from "../direction.js";
 import { VirtualSelect, VirtualSelectItem, VirtualSelectTrigger } from "../virtual-select.js";
 import { useTruncatedElement } from "../hooks/use-truncated-element.js";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipItem,
-  TooltipTrigger,
-  useOptionalTooltipStableActions,
-} from "../tooltip.js";
+import { Tooltip, TooltipContent, TooltipItem, TooltipTrigger } from "../tooltip.js";
 import { FONT_WEIGHT_NORMAL } from "../typography.js";
 import {
   resolveWorkspaceSelectorLabel,
@@ -114,7 +108,6 @@ export function WorkspaceSelectorMenu({
   triggerClassName,
 }: WorkspaceSelectorMenuProps) {
   const isRtl = useDirection() === "rtl";
-  const tooltipActions = useOptionalTooltipStableActions();
   const [menuOpen, setMenuOpen] = useState(false);
   const [workspaceFilter, setWorkspaceFilter] = useState("");
   const filteredWorkspaces = useMemo(() => {
@@ -203,10 +196,7 @@ export function WorkspaceSelectorMenu({
       query={workspaceFilter}
       onQueryChange={setWorkspaceFilter}
       placeholder={labels.searchWorkspace}
-      onOpenChange={(open) => {
-        setMenuOpen(open);
-        if (!open) tooltipActions?.dismissIfOpen();
-      }}
+      onOpenChange={setMenuOpen}
       trigger={
         <Tooltip
           open={suppressTooltip ? false : undefined}

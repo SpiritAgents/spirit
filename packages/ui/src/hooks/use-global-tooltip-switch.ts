@@ -162,6 +162,7 @@ export type UseGlobalTooltipSwitchResult = {
   onTriggerBlur: (element: HTMLElement, relatedTarget: EventTarget | null) => void;
   dismissActiveItem: () => void;
   dismissIfOpen: () => void;
+  dismissWithin: (container: HTMLElement | null) => void;
   onTriggerPointerDown: (registrationId: string, itemId: string) => void;
   isRegistrationHoverableContent: (registrationId: string | null) => boolean;
   isAnchorSlot: (registrationId: string, itemId: string) => boolean;
@@ -334,6 +335,14 @@ export function useGlobalTooltipSwitch({
     defaultAnchorLingerMs,
     interactionStore,
   ]);
+
+  const dismissWithin = useCallback(
+    (container: HTMLElement | null) => {
+      const target = pendingTargetRef.current?.target.element ?? anchorElementRef.current;
+      if (container?.contains(target)) commitClose();
+    },
+    [commitClose],
+  );
 
   useLayoutEffect(() => {
     if (lingerActiveItem === null) {
@@ -792,9 +801,6 @@ export function useGlobalTooltipSwitch({
 
   const onTriggerFocus = useCallback(
     (element: HTMLElement) => {
-      if (!keyboardInputRef.current) {
-        return;
-      }
       const registration = triggerElementsRef.current.get(element);
       const item = registration?.getItem();
       if (
@@ -804,6 +810,13 @@ export function useGlobalTooltipSwitch({
         timingRef.current.get(registration.registrationId)?.disabled
       ) {
         return;
+      }
+
+      if (!keyboardInputRef.current) {
+        // A popup can restore visible focus from a search field even after a pointer selection.
+        if (!element.matches('[aria-haspopup][aria-expanded="false"]:focus-visible')) return;
+        keyboardInputRef.current = true;
+        interactionStore.setKeyboardInput(true);
       }
 
       const target: PointerTarget & { itemId: string } = {
@@ -1194,6 +1207,7 @@ export function useGlobalTooltipSwitch({
     onTriggerBlur,
     dismissActiveItem: commitClose,
     dismissIfOpen: commitClose,
+    dismissWithin,
     onTriggerPointerDown,
     isRegistrationHoverableContent,
     isAnchorSlot: interactionStore.isAnchorSlot,

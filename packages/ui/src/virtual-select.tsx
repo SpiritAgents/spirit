@@ -33,6 +33,7 @@ import { useUiPortalContainer } from "./portal.js";
 import { isListWheelHover, observeListWheelHover } from "./rendering/list-wheel-hover.js";
 import { ScrollArea } from "./scroll-area.js";
 import { SelectItem as FieldOption, SelectTrigger as FieldTrigger, SelectValue } from "./select.js";
+import { useOptionalTooltipStableActions } from "./tooltip.js";
 
 export { SelectTrigger as VirtualSelectTrigger } from "@ui-sdk/react/select";
 
@@ -272,6 +273,8 @@ export function VirtualSelect<T extends Option>({
   ...rows
 }: VirtualSelectProps<T>) {
   const container = useUiPortalContainer();
+  const listRef = useRef<HTMLDivElement>(null);
+  const tooltipActions = useOptionalTooltipStableActions();
   const [highlight, setHighlight] = useState<Highlight | null>(null);
   const [settled, setSettled] = useState(false);
   // The fixed actions belong to the same listbox, but only the scrolling
@@ -295,14 +298,21 @@ export function VirtualSelect<T extends Option>({
         if (reason === "item-press") action.onSelect();
       }}
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(next) => {
+        if (!next) tooltipActions?.dismissWithin(listRef.current);
+        onOpenChange?.(next);
+      }}
       onOpenChangeComplete={(next) => {
         setSettled(next);
         if (!next) setHighlight(null);
         onOpenChangeComplete?.(next);
       }}
       query={query}
-      onQueryChange={onQueryChange}
+      onQueryChange={(next, { reason }) => {
+        // Select also resets the query after exit, when the trigger may already have focus.
+        if (reason === "input-change") tooltipActions?.dismissWithin(listRef.current);
+        onQueryChange?.(next);
+      }}
       onHighlight={(next, { index, event }) => {
         setHighlight(
           next === null || index >= rows.items.length
@@ -352,7 +362,7 @@ export function VirtualSelect<T extends Option>({
                 />
               </div>
             )}
-            <SelectList className="flex min-h-0 flex-col">
+            <SelectList ref={listRef} className="flex min-h-0 flex-col">
               <VirtualRows
                 {...rows}
                 open={open}

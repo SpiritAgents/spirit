@@ -7,13 +7,7 @@ import { useDirection } from "../direction.js";
 import { VirtualSelect, VirtualSelectItem, VirtualSelectTrigger } from "../virtual-select.js";
 import { useTruncatedElement } from "../hooks/use-truncated-element.js";
 
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipItem,
-  TooltipTrigger,
-  useOptionalTooltipStableActions,
-} from "../tooltip.js";
+import { Tooltip, TooltipContent, TooltipItem, TooltipTrigger } from "../tooltip.js";
 import { FONT_WEIGHT_NORMAL } from "../typography.js";
 
 const DESKTOP_MENU_TRIGGER_TEXT_CLASS = cn("text-xs", FONT_WEIGHT_NORMAL);
@@ -80,7 +74,6 @@ export function BranchSelectMenu({
   onBranchChange,
 }: BranchSelectMenuProps) {
   const isRtl = useDirection() === "rtl";
-  const tooltipActions = useOptionalTooltipStableActions();
   const [menuOpen, setMenuOpen] = useState(false);
   const activeBranch = selectedBranch ?? currentBranch;
   const label = activeBranch ?? (loadingLabel ? labels.selectBranch : labels.noBranch);
@@ -105,12 +98,7 @@ export function BranchSelectMenu({
       }
       value={activeBranch ?? null}
       onValueChange={onBranchChange}
-      onOpenChange={(open) => {
-        setMenuOpen(open);
-        if (!open) {
-          tooltipActions?.dismissIfOpen();
-        }
-      }}
+      onOpenChange={setMenuOpen}
       trigger={
         <Tooltip
           open={suppressTooltip ? false : undefined}
