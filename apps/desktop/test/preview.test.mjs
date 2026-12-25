@@ -11,13 +11,17 @@ import {
   computeInstanceConfigHash,
   ProviderModelArchive,
 } from "../../../packages/provider-host/dist/profile-archive.js";
-import { registerInstance } from "../../../packages/server/dist/src/instance-registry.js";
+import {
+  registerInstance,
+  unregisterInstance,
+} from "../../../packages/server/dist/src/instance-registry.js";
 import {
   acceptUpgrade,
   rejectUpgrade,
 } from "../../../packages/server/dist/src/ws/websocket-server.js";
 import {
   matchesCommand,
+  preparePreviewRestart,
   previewIdentity,
   previewStatus,
   seedPreview,
@@ -186,8 +190,9 @@ test("stop authenticates the preview daemon and skips unrelated live PIDs", asyn
   assert.deepEqual(stopped, [41, 42]);
 });
 
-test("local readiness follows renderer bootstrap and stop leaves the shared daemon untouched", async () => {
-  const { profile, stopped } = await previewFixture();
+async function localPreviewFixture() {
+  const fixture = await previewFixture();
+  const { profile } = fixture;
   profile.local = true;
   writeFileSync(
     path.join(profile.root, "desktop.json"),
@@ -198,8 +203,43 @@ test("local readiness follows renderer bootstrap and stop leaves the shared daem
     status: 0,
     stdout: args[2] === "41" ? command : "helper --type=renderer",
   }));
+  return fixture;
+}
+
+test("local readiness follows renderer bootstrap and stop leaves the shared daemon untouched", async () => {
+  const { profile, stopped } = await localPreviewFixture();
   assert.equal((await previewStatus(profile)).status, "ready");
   await stop(profile);
+  assert.deepEqual(stopped, [41]);
+});
+
+test("local restart waits for the original registration and ignores a new server", async () => {
+  const { profile, stopped, record } = await localPreviewFixture();
+  const daily = createTempDir();
+  await registerInstance(daily, record);
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  onTestFinished(() => warn.mockRestore());
+  let finished = false;
+  const restart = preparePreviewRestart(profile, daily).then(() => {
+    finished = true;
+  });
+  await vi.waitFor(() => assert.deepEqual(stopped, [41]));
+  await registerInstance(daily, { ...record, instanceId: "replacement", pid: 43 });
+  assert.equal(finished, false);
+  await unregisterInstance(daily, record.instanceId);
+  await restart;
+  assert.equal(warn.mock.calls.length, 0);
+  assert.deepEqual(stopped, [41]);
+});
+
+test("local restart warns and leaves a busy shared daemon running after the deadline", async () => {
+  const { profile, stopped, record } = await localPreviewFixture();
+  const daily = createTempDir();
+  await registerInstance(daily, record);
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  onTestFinished(() => warn.mockRestore());
+  await preparePreviewRestart(profile, daily, 0);
+  assert.equal(warn.mock.calls.length, 1);
   assert.deepEqual(stopped, [41]);
 });
 

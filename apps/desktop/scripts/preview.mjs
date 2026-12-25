@@ -235,6 +235,34 @@ export async function stop(profile) {
   }
 }
 
+export async function preparePreviewRestart(profile, serverDataDir, timeoutMs = 5_000) {
+  if (!profile.local) return stop(profile);
+
+  // A new connection (even server.health) cancels the shared daemon's idle exit.
+  // Observe the original registrations passively, ignoring any replacement.
+  const registrations = () => listInstances(serverDataDir, { prune: false });
+  const previous = new Set((await registrations()).map(({ instanceId }) => instanceId));
+  await stop(profile);
+  if (!previous.size) return;
+
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const remaining = (await registrations()).filter(
+      ({ instanceId, pid }) => previous.has(instanceId) && isProcessAlive(pid),
+    );
+    if (!remaining.length) return;
+    const timeLeft = deadline - Date.now();
+    if (timeLeft <= 0) {
+      // Other clients and background tasks are entitled to keep the server alive.
+      console.warn(
+        `Shared Spirit server still running (PID ${remaining.map(({ pid }) => pid).join(", ")}). Desktop may reuse the previous backend build.`,
+      );
+      return;
+    }
+    await delay(Math.min(timeLeft, 100));
+  }
+}
+
 async function start(profile) {
   // The daemon binds a Unix socket under data/task-owners on the first session.
   if (
@@ -250,7 +278,7 @@ async function start(profile) {
   const providers = profile.local
     ? []
     : (readJson(path.join(profile.root, "providers.json")) ?? []);
-  await stop(profile);
+  await preparePreviewRestart(profile, process.env.SPIRIT_SERVER_DATA_DIR?.trim() || source);
   execFileSync("/usr/bin/open", [
     "-ng",
     destApp,
