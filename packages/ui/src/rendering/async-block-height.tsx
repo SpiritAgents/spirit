@@ -47,10 +47,9 @@ export interface PendingAsyncRowResize {
 /**
  * Single-source scroll-position adjustment decision for virtualized conversation rows.
  *
- * Normal rows keep TanStack Virtual's default policy unchanged. Rows with an active async
- * embedded-block height transition (Mermaid SVG resolution, MCP App size-changed) compensate
- * whenever the block started above the viewport's top edge—even during backward scroll—so
- * text below the async block never jumps downward when scrolling up.
+ * Keep the reader anchored when an offscreen row changes size, including when a Markdown
+ * image finishes loading during upward scroll. A row crossing the top edge can also grow
+ * below the reader, so only compensate it on first measurement or with a block-level anchor.
  */
 export function decideVirtualRowScrollAdjustment(params: {
   pendingAsyncResize: PendingAsyncRowResize | undefined;
@@ -59,14 +58,13 @@ export function decideVirtualRowScrollAdjustment(params: {
   itemStart: number;
   itemEnd: number;
   scrollOffsetWithAdj: number;
-  scrollDirection: "forward" | "backward" | null;
 }): boolean {
   if (params.pendingAsyncResize && params.now <= params.pendingAsyncResize.expiresAt) {
     return params.pendingAsyncResize.compensate;
   }
   return params.isFirstMeasure
     ? params.itemStart < params.scrollOffsetWithAdj
-    : params.itemEnd <= params.scrollOffsetWithAdj && params.scrollDirection !== "backward";
+    : params.itemEnd <= params.scrollOffsetWithAdj;
 }
 
 export interface AsyncBlockScrollAnchorValue {

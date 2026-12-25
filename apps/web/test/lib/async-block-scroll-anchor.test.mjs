@@ -22,7 +22,7 @@ describe("AsyncBlockHeightCache", () => {
 });
 
 describe("decideVirtualRowScrollAdjustment", () => {
-  it("compensates async block growth above the viewport top even during backward scroll", () => {
+  it("compensates for an async block above the viewport in a partially visible row", () => {
     expect(
       decideVirtualRowScrollAdjustment({
         pendingAsyncResize: { compensate: true, expiresAt: 1000 },
@@ -31,7 +31,6 @@ describe("decideVirtualRowScrollAdjustment", () => {
         itemStart: 400,
         itemEnd: 650,
         scrollOffsetWithAdj: 600,
-        scrollDirection: "backward",
       }),
     ).toBe(true);
   });
@@ -45,12 +44,11 @@ describe("decideVirtualRowScrollAdjustment", () => {
         itemStart: 620,
         itemEnd: 820,
         scrollOffsetWithAdj: 600,
-        scrollDirection: "backward",
       }),
     ).toBe(false);
   });
 
-  it("preserves default TanStack Virtual policy when no async resize marker is active or when expired", () => {
+  it("anchors content below a remeasured offscreen row as its image loads", () => {
     expect(
       decideVirtualRowScrollAdjustment({
         pendingAsyncResize: undefined,
@@ -59,31 +57,32 @@ describe("decideVirtualRowScrollAdjustment", () => {
         itemStart: 100,
         itemEnd: 300,
         scrollOffsetWithAdj: 600,
-        scrollDirection: "backward",
       }),
-    ).toBe(false);
+    ).toBe(true);
+  });
 
+  it("ignores an expired anchor when a partially visible row grows below the reader", () => {
     expect(
       decideVirtualRowScrollAdjustment({
         pendingAsyncResize: { compensate: true, expiresAt: 400 },
         now: 500,
         isFirstMeasure: false,
         itemStart: 100,
-        itemEnd: 300,
+        itemEnd: 750,
         scrollOffsetWithAdj: 600,
-        scrollDirection: "backward",
       }),
     ).toBe(false);
+  });
 
+  it("corrects the initial estimate for a row crossing the top edge", () => {
     expect(
       decideVirtualRowScrollAdjustment({
         pendingAsyncResize: undefined,
         now: 500,
         isFirstMeasure: true,
         itemStart: 200,
-        itemEnd: 400,
+        itemEnd: 700,
         scrollOffsetWithAdj: 600,
-        scrollDirection: "backward",
       }),
     ).toBe(true);
   });
