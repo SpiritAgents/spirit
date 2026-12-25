@@ -135,6 +135,8 @@ export interface ProviderCatalogCapability {
 
 /** Credential accessor injected into provider instances; `update` holds a cross-process lock. */
 export interface ProviderCredentialsAccessor {
+  /** A delegated slot can supply short-lived access without exposing its refresh credential. */
+  getAccessToken?(slot: string, rejectedToken?: string): Promise<string | undefined>;
   get(slot: string): Promise<string | undefined>;
   update(
     slot: string,

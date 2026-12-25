@@ -1073,6 +1073,8 @@ export function createChatGptCredentialManager(options: {
 
   return {
     async getAccessToken(): Promise<string> {
+      const delegated = await options.credentials.getAccessToken?.("oauth");
+      if (delegated !== undefined) return delegated;
       const stored = parseStoredChatGptCredentials(await options.credentials.get("oauth"));
       if (!stored) {
         throw toAuthContractError(
@@ -1107,6 +1109,8 @@ export function createChatGptCredentialManager(options: {
       }
     },
     async refreshAfterUnauthorized(rejectedAccessToken: string): Promise<string> {
+      const delegated = await options.credentials.getAccessToken?.("oauth", rejectedAccessToken);
+      if (delegated !== undefined) return delegated;
       const refreshed = await refreshLocked({
         expectedAccessToken: rejectedAccessToken,
         force: true,

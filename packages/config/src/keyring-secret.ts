@@ -185,6 +185,14 @@ function readKeyringEntry(service: string, account: string): string | null | und
   }
 }
 
+/** Only a confirmed miss can delegate. A local sign-out marker or denial must stay local. */
+export function isInheritedKeyringSlot(service: string, account: string): boolean {
+  return (
+    inheritsProviderSlot(service, account) &&
+    readKeyringEntry(privateService(service), account) === null
+  );
+}
+
 function writeKeyringEntry(service: string, account: string, password: string): void {
   if (usesSharedAccessGroup(service)) {
     setSharedMacKeychainPassword(service, account, password);

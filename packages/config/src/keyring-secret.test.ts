@@ -56,6 +56,7 @@ import {
   getCachedKeyringPassword,
   getKeyringPassword,
   invalidateKeyringPasswordCache,
+  isInheritedKeyringSlot,
   parseShardedKeyringPrimary,
   setKeyringPassword,
   splitKeyringPassword,
@@ -224,15 +225,18 @@ test("a preview can shadow inherited provider credentials without mutating share
   try {
     vi.stubEnv("SPIRIT_PREVIEW_ID", "first");
     vi.stubEnv("SPIRIT_PREVIEW_PROVIDERS", JSON.stringify(["primary"]));
+    assert.equal(isInheritedKeyringSlot(service, slot), true);
     assert.equal(getCachedKeyringPassword(service, slot), original);
     assert.equal(getCachedKeyringPassword(service, "provider::other::token"), undefined);
     assert.equal(getCachedKeyringPassword(service, "extension::sample::token"), undefined);
     setKeyringPassword(service, "extension::sample::token", "private");
     setKeyringPassword(service, slot, "replacement");
+    assert.equal(isInheritedKeyringSlot(service, slot), false);
     assert.equal(getKeyringPassword(service, slot), "replacement");
     vi.stubEnv("SPIRIT_PREVIEW_ID", "second");
     assert.equal(getCachedKeyringPassword(service, slot), original);
     deleteKeyringPassword(service, slot);
+    assert.equal(isInheritedKeyringSlot(service, slot), false);
     invalidateKeyringPasswordCache();
     assert.equal(getKeyringPassword(service, slot), undefined);
     vi.stubEnv("SPIRIT_PREVIEW_ID", "first");
@@ -272,6 +276,7 @@ test("private keyring read failures never reveal a shadowed or deleted credentia
     vi.stubEnv("SPIRIT_PREVIEW_PROVIDERS", JSON.stringify(["demo"]));
     setKeyringPassword("Spirit", account, "private");
     backend.failGetKey = `Spirit Preview test\0${account}`;
+    assert.equal(isInheritedKeyringSlot("Spirit", account), false);
     assert.equal(getKeyringPassword("Spirit", account), undefined);
     backend.failGetKey = undefined;
     deleteKeyringPassword("Spirit", account);

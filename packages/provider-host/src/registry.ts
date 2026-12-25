@@ -340,6 +340,21 @@ function isolateHistoryProviderState(
   });
 }
 
+type CredentialOwner = Pick<ProviderInstanceConfigEntry, "id" | "credentials"> &
+  Partial<Pick<ProviderInstanceConfigEntry, "extensionId" | "provider">>;
+
+type TokenDelegate = (
+  entry: CredentialOwner,
+  slot: string,
+) => ((rejectedToken?: string) => Promise<string>) | undefined;
+
+let tokenDelegate: TokenDelegate | undefined;
+
+/** Installed only by a host that owns delegated slots, before starting its daemon. */
+export function configureProviderTokenDelegate(delegate: TokenDelegate): void {
+  tokenDelegate = delegate;
+}
+
 /**
  * Shared provider extension registry used by both Daemon (`packages/server`) and ACP
  * (`packages/acp-server`). Owns static listing, lazy activation, instance caching, capability
@@ -901,7 +916,7 @@ export class ProviderHostRegistry {
 
   /** Creates a credentials accessor restricted strictly to the contribution's declared slots. */
   createScopedCredentialsAccessor(
-    entry: Pick<ProviderInstanceConfigEntry, "id" | "credentials">,
+    entry: CredentialOwner,
     contribution: Pick<HostExtensionProviderContribution, "id" | "credentialSlots">,
   ): ProviderCredentialsAccessor {
     const allowedSlots = new Set(contribution.credentialSlots.map((slot) => slot.key));
@@ -913,8 +928,16 @@ export class ProviderHostRegistry {
       }
     };
     return {
+      ...(tokenDelegate && {
+        getAccessToken: async (slot: string, rejectedToken?: string) => {
+          assertSlot(slot);
+          const resolve = tokenDelegate?.(entry, slot);
+          return resolve?.(rejectedToken);
+        },
+      }),
       get: async (slot) => {
         assertSlot(slot);
+        if (tokenDelegate?.(entry, slot)) return undefined;
         return resolveProviderCredentialSlot(entry.id, slot, entry.credentials?.[slot], {
           ...(this.envOverride !== undefined ? { env: this.envOverride } : {}),
           ...(this.keyringStoreOverride !== undefined ? { store: this.keyringStoreOverride } : {}),
