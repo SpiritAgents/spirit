@@ -64,6 +64,7 @@ import {
   resolveManagedGeneratedAssetPath,
   videoPreviewMimeType,
 } from "./media-preview-assets.js";
+import { preview, publishPreviewStatus } from "./preview.js";
 import { configureElectronProductStorage } from "./product-storage.js";
 import {
   broadcastDesktopBootstrapFlagsUpdate,
@@ -96,12 +97,16 @@ setWorkspaceSystemOperations({
 });
 
 registerSpiritGeneratedAssetPrivilegedScheme();
-configureElectronProductStorage(app);
+configureElectronProductStorage(app, preview);
 
 const gotSpiritSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSpiritSingleInstanceLock) {
   app.quit();
 } else {
+  if (preview) {
+    publishPreviewStatus();
+    process.on("SIGTERM", () => app.quit());
+  }
   const configuredDataDir = resolveConfiguredSpiritDataDir();
   setSpiritDataDirOverride(configuredDataDir);
 
@@ -111,6 +116,7 @@ if (!gotSpiritSingleInstanceLock) {
   });
 
   app.on("second-instance", (_event, argv) => {
+    if (preview) return;
     if (!handleWindowsLaunchArgv(argv)) {
       if (primaryBootstrapReady) {
         void focusOrCreateSpiritDesktopWindows();
@@ -476,6 +482,7 @@ function shouldStartDesktopWebHostFromEnv(): boolean {
 function resolveEffectiveDesktopWebHostConfig(
   config: DesktopWebHostConfigFile,
 ): DesktopWebHostConfigFile {
+  if (preview) return { ...config, enabled: false };
   if (shouldStartDesktopWebHostFromEnv()) {
     const { host, port } = resolveDesktopWebHostFromEnv();
     return { ...config, enabled: true, host, port };
@@ -740,6 +747,9 @@ async function invokeMainDesktopHostCommand(
       });
     }
   }
+  if (preview && isBootstrapSnapshot) {
+    publishPreviewStatus(BrowserWindow.getAllWindows()[0]);
+  }
   if (command === "syncLocale" || isBootstrapSnapshot) {
     if (process.platform !== "win32") {
       setDesktopApplicationMenu();
@@ -903,7 +913,7 @@ async function bootstrapPrimaryInstance(): Promise<void> {
       path.join(rendererDistPath(), "extension-ui", "page-runtime.js"),
   });
   invalidateExtensionUiCache = generatedAssetProtocol.invalidateExtensionUiCache;
-  registerDefaultSpiritProtocolClient();
+  if (!preview) registerDefaultSpiritProtocolClient();
   bindSpiritProtocolActionHandlers({
     focusWindows: focusOrCreateSpiritDesktopWindows,
     openSession: handleSpiritOpenSessionFromProtocol,
@@ -1027,7 +1037,7 @@ app.on("before-quit", (event) => {
 });
 
 app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") {
+  if (preview || process.platform !== "darwin") {
     app.quit();
   }
 });

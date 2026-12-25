@@ -3,6 +3,8 @@ import path from "node:path";
 
 import { rgPath } from "@vscode/ripgrep";
 
+import { buildUserShellEnvironment } from "./shell-environment.js";
+
 export const SPIRIT_RG_PATH_ENV = "SPIRIT_RG_PATH";
 export const SPIRIT_RG_BIN_DIR_ENV = "SPIRIT_RG_BIN_DIR";
 export const SPIRIT_SHELL_USE_BUNDLED_RG_ENV = "SPIRIT_SHELL_USE_BUNDLED_RG";
@@ -60,7 +62,7 @@ export function resolveBundledRipgrepPath(
 export function buildAgentShellEnvironment(
   baseEnv: NodeJS.ProcessEnv = process.env,
 ): NodeJS.ProcessEnv {
-  const env = { ...baseEnv };
+  const env = buildUserShellEnvironment(baseEnv);
 
   if (isBundledRipgrepInjectionDisabled(env)) {
     return env;

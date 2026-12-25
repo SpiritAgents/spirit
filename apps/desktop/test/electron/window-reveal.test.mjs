@@ -68,3 +68,22 @@ describe("window launch-splash reveal failsafe", () => {
     assert.equal(win.isVisible(), false);
   });
 });
+
+test("background launch never activates the app on splash, crash or timeout", () => {
+  vi.useFakeTimers();
+  for (const timeout of [false, true]) {
+    const win = new BrowserWindow({ show: false });
+    const options = { inactive: true, platform: "darwin", focusApp: vi.fn() };
+    win.showInactive = vi.fn(() => {
+      win.visible = true;
+    });
+    const show = vi.spyOn(win, "show");
+    scheduleLaunchSplashRevealFailsafe(win, 50, options);
+    if (!timeout) revealWindowSafely(win, options);
+    vi.advanceTimersByTime(100);
+    assert.equal(win.showInactive.mock.calls.length, 1);
+    assert.equal(show.mock.calls.length, 0);
+    assert.equal(win.isFocused(), false);
+    assert.equal(options.focusApp.mock.calls.length, 0);
+  }
+});

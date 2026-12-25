@@ -39,6 +39,7 @@ import type { ExtensionWebViewManager } from "./extension-web-view.js";
 import { resolveMainWindowInputShortcut } from "./main-window-shortcuts.js";
 import type { MainRuntimeState } from "./main-runtime-state.js";
 import { attachMainWindowNavigationGuard } from "./main-window-navigation-guard.js";
+import { preview } from "./preview.js";
 import { flushPendingSpiritProtocolActions } from "./spirit-protocol-actions.js";
 import { applyWebviewAttachPolicy } from "./webview-attach-policy.js";
 import { syncWindowsImmersiveDarkMode } from "./win-dwm.js";
@@ -224,6 +225,7 @@ export function focusSpiritDesktopWindows(): void {
 /** First launch: reveal only after the renderer's LaunchSplash is ready, avoiding the pure-black empty frame before React mounts. */
 export function revealMainWindowWhenLaunchSplashReady(window: BrowserWindow): void {
   revealWindowSafely(window, {
+    inactive: Boolean(preview),
     focusApp: () => app.focus({ steal: true }),
   });
 }
@@ -608,6 +610,7 @@ export async function createMainWindow(deps: MainWindowDeps): Promise<BrowserWin
     minWidth: MIN_WINDOW_WIDTH,
     minHeight: MIN_WINDOW_HEIGHT,
     show: false,
+    ...(preview ? { title: preview.name } : {}),
     ...(windowIcon ? { icon: windowIcon } : {}),
     backgroundColor: initialBg,
     // macOS: always attach the vibrancy layer at construction so runtime setVibrancy and
@@ -642,6 +645,9 @@ export async function createMainWindow(deps: MainWindowDeps): Promise<BrowserWin
     },
   });
 
+  if (preview) {
+    window.on("page-title-updated", (event) => event.preventDefault());
+  }
   windowDarkContent.set(window, initialDark);
   registerWindowStatePersistence(window, {
     filePath: windowStatePath,
@@ -676,6 +682,7 @@ export async function createMainWindow(deps: MainWindowDeps): Promise<BrowserWin
   // initial navigation so early crashes or load failures cannot leave a hidden window deadlocked.
   const crashPageState = registerRendererCrashPage(window, deps);
   scheduleLaunchSplashRevealFailsafe(window, LAUNCH_SPLASH_REVEAL_FAILSAFE_MS, {
+    inactive: Boolean(preview),
     focusApp: () => app.focus({ steal: true }),
     onFailsafeTimeout: () => {
       console.warn("[spirit-desktop] launch splash ready timed out; revealing window via failsafe");

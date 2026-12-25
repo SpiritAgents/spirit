@@ -13,6 +13,7 @@ import {
   buildAgentShellEnvironment,
 } from "./bundled-ripgrep-env.js";
 import { runShell } from "./shell-execution.js";
+import { applyPreviewPaths, buildUserShellEnvironment } from "./shell-environment.js";
 
 function pathSeparator(): string {
   return process.platform === "win32" ? ";" : ":";
@@ -24,6 +25,43 @@ function resolvePathEnvKey(env: NodeJS.ProcessEnv): string {
   }
   return Object.keys(env).find((key) => key.toLowerCase() === "path") ?? "Path";
 }
+
+test("preview terminals and daemon commands inherit only the user's original paths", () => {
+  const original = {
+    PATH: "/usr/bin",
+    SPIRIT_SHELL_USE_BUNDLED_RG: "0",
+    SPIRIT_DATA_DIR: "/custom/data",
+    SPIRIT_WORKSPACE_ROOT: "/custom/checkout",
+  };
+  const host = {
+    ...original,
+    SPIRIT_PREVIEW_ID: "abcdef0123456789",
+    SPIRIT_PREVIEW_WORKSPACE_ROOT: "/preview/checkout",
+    SPIRIT_PREVIEW_NAME: "Preview",
+    SPIRIT_PREVIEW_PROVIDERS: "primary",
+  };
+  applyPreviewPaths(host, {
+    SPIRIT_DATA_DIR: "/preview/data",
+    SPIRIT_SERVER_DATA_DIR: "/preview/data",
+    SPIRIT_WORKSPACE_ROOT: host.SPIRIT_PREVIEW_WORKSPACE_ROOT,
+  });
+  const daemon = { ...host };
+  assert.deepEqual(buildUserShellEnvironment(host), original);
+  assert.deepEqual(buildAgentShellEnvironment(daemon), original);
+  assert.deepEqual(host, daemon);
+  assert.equal(host.SPIRIT_DATA_DIR, "/preview/data");
+  assert.equal(host.SPIRIT_WORKSPACE_ROOT, "/preview/checkout");
+  assert.equal(host.SPIRIT_PREVIEW_PROVIDERS, "primary");
+});
+
+test("ordinary shells keep explicit host path overrides", () => {
+  const env = {
+    SPIRIT_DATA_DIR: "/custom/data",
+    SPIRIT_SERVER_DATA_DIR: "/custom/server",
+    SPIRIT_WORKSPACE_ROOT: "/custom/checkout",
+  };
+  assert.deepEqual(buildUserShellEnvironment(env), env);
+});
 
 test("buildAgentShellEnvironment skips injection when SPIRIT_SHELL_USE_BUNDLED_RG=0", () => {
   const baseEnv = {
