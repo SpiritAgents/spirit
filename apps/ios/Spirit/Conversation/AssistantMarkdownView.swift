@@ -131,6 +131,8 @@ private struct StreamingInlineMarkdownText: View {
     let foregroundStyle: Color
     let isStreaming: Bool
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var revealing: Bool
     @State private var revealedCount: Double
 
     private static let fadeWindow: Double = 8.0
@@ -145,6 +147,7 @@ private struct StreamingInlineMarkdownText: View {
         self.foregroundStyle = foregroundStyle
         self.isStreaming = isStreaming
         let initialLength = spans.reduce(0) { $0 + $1.plainText.count }
+        _revealing = State(initialValue: isStreaming)
         _revealedCount = State(initialValue: isStreaming ? 0 : Double(initialLength) + Self.fadeWindow)
     }
 
@@ -153,7 +156,7 @@ private struct StreamingInlineMarkdownText: View {
         let targetCount = Double(max(rendered.characters.count, plainLength)) + Self.fadeWindow
 
         Group {
-            if isStreaming {
+            if revealing && !reduceMotion {
                 Text(rendered)
                     .font(font)
                     .foregroundStyle(foregroundStyle)
@@ -167,24 +170,26 @@ private struct StreamingInlineMarkdownText: View {
                     .textSelection(.enabled)
             }
         }
-        .onAppear {
-            guard isStreaming else { return }
-            withAnimation(.easeOut(duration: 0.28)) {
-                revealedCount = targetCount
-            }
-        }
-        .onChange(of: plainLength) { _, _ in
+        .task(id: isStreaming) {
             guard isStreaming else {
-                revealedCount = targetCount
+                // Let the last glyphs finish fading before enabling text selection.
+                guard revealing else { return }
+                if !reduceMotion {
+                    withAnimation(.easeOut(duration: 0.24)) { revealedCount = targetCount }
+                    try? await Task.sleep(for: .milliseconds(240))
+                    guard !Task.isCancelled else { return }
+                }
+                revealing = false
                 return
             }
-            withAnimation(.easeOut(duration: 0.24)) {
-                revealedCount = targetCount
-            }
+            revealing = true
+            withAnimation(.easeOut(duration: 0.28)) { revealedCount = targetCount }
         }
-        .onChange(of: isStreaming) { _, nowStreaming in
-            if !nowStreaming {
-                revealedCount = targetCount
+        .onChange(of: targetCount) { _, count in
+            if isStreaming {
+                withAnimation(.easeOut(duration: 0.24)) { revealedCount = count }
+            } else if !revealing {
+                revealedCount = count
             }
         }
     }
@@ -192,7 +197,7 @@ private struct StreamingInlineMarkdownText: View {
 
 // MARK: - Assistant Markdown View
 
-struct AssistantMarkdownView: View {
+struct AssistantMarkdownView: View, Equatable {
     enum Tone {
         case primary
         case muted
@@ -202,6 +207,11 @@ struct AssistantMarkdownView: View {
     let markdown: String
     var isStreaming: Bool = false
     var tone: Tone = .primary
+    @State private var parser = SpiritMarkdownParser.Stream()
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.markdown == rhs.markdown && lhs.isStreaming == rhs.isStreaming && lhs.tone == rhs.tone
+    }
 
     private var bodyFont: Font {
         tone == .muted ? .subheadline : .body
@@ -216,7 +226,7 @@ struct AssistantMarkdownView: View {
     }
 
     var body: some View {
-        let blocks = SpiritMarkdownParser.parse(markdown)
+        let blocks = parser.parse(markdown, streaming: isStreaming)
         MarkdownBlocksView(
             blocks: blocks,
             bodyFont: bodyFont,

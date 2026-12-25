@@ -1409,3 +1409,24 @@ func infoPlistUsageDescriptionsLocalizedForAllSupportedLocales() throws {
         }
     }
 }
+
+@Test("Streaming Markdown agrees with full parsing through list continuations, references and rewrites")
+func incrementalMarkdownMatchesFullDocument() {
+    let stream = SpiritMarkdownParser.Stream()
+    var source = ""
+    for delta in [
+        "See [guide][ref]\n\n", "# Update\n\n", "First 👋\n\n", "- Alpha\n\n", "- Beta\n",
+        "  - Nested\n\n", "    More\n\n", "    Detail\n\n", "End\n\n", "```swift\n", "let a = 1\n",
+        "\n", "```\n\n", "Table\n", "---\n\n", "[ref]", ": /guide\n",
+    ] {
+        source += delta
+        #expect(stream.parse(source, streaming: true) == SpiritMarkdownParser.parse(source))
+    }
+    #expect(stream.parse(source, streaming: true).first == .paragraph(inlines: [
+        .text("See "), .link(destination: "/guide", children: [.text("guide")]),
+    ]))
+    for text in ["One\n\nTwo\n\nThree\n\nFour", "Revised\n\nText", "A\r\n\r\nB"] {
+        #expect(stream.parse(text, streaming: true) == SpiritMarkdownParser.parse(text))
+    }
+    #expect(stream.parse(source, streaming: false) == SpiritMarkdownParser.parse(source))
+}

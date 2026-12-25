@@ -12,6 +12,8 @@ final class ConversationStore {
         let minServerMessageID: Int
     }
 
+    @ObservationIgnored private var timelineCache = RemoteSnapshotMapper.TimelineCache()
+    @ObservationIgnored private var cachedTimelineID: String?
     private(set) var itemsBySessionID: [String: [ConversationItem]]
     private(set) var isBusyBySessionID: [String: Bool] = [:]
     private(set) var pendingApprovalBySessionID: [String: PendingApprovalRequest] = [:]
@@ -117,7 +119,11 @@ final class ConversationStore {
 
     func applySnapshot(_ snapshot: RemoteDesktopSnapshot) {
         let sessionKey = key(for: snapshot.activeSession?.sessionId)
-        var mappedItems = RemoteSnapshotMapper.mapConversationItems(from: snapshot.conversation)
+        if cachedTimelineID != sessionKey {
+            timelineCache = .init()
+            cachedTimelineID = sessionKey
+        }
+        var mappedItems = RemoteSnapshotMapper.mapConversationItems(from: snapshot.conversation, cache: &timelineCache)
 
         // Match any optimistic user bubbles to their confirmed server message IDs so SwiftUI
         // keeps the exact same row UUID during the send-to-top spring animation.
@@ -178,7 +184,7 @@ final class ConversationStore {
             }
         }
 
-        itemsBySessionID[sessionKey] = mappedItems
+        if itemsBySessionID[sessionKey] != mappedItems { itemsBySessionID[sessionKey] = mappedItems }
         let approval = snapshot.conversation.pendingToolApproval.map(RemoteSnapshotMapper.mapPendingApproval)
         let questions = snapshot.conversation.pendingQuestions.map(RemoteSnapshotMapper.mapPendingQuestions)
         pendingApprovalBySessionID[sessionKey] = approval
@@ -190,6 +196,7 @@ final class ConversationStore {
 
     func resetSession(_ sessionID: String?) {
         let storageKey = key(for: sessionID)
+        if cachedTimelineID == storageKey { timelineCache = .init() }
         itemsBySessionID[storageKey] = []
         isBusyBySessionID[storageKey] = false
         pendingApprovalBySessionID[storageKey] = nil
@@ -201,6 +208,8 @@ final class ConversationStore {
     }
 
     func clearAll() {
+        timelineCache = .init()
+        cachedTimelineID = nil
         itemsBySessionID = [:]
         isBusyBySessionID = [:]
         pendingApprovalBySessionID = [:]

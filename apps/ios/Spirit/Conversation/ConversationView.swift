@@ -127,6 +127,7 @@ struct ConversationView: View {
                             renderRow(renderItem, at: index, in: rendered)
                         }
                     }
+                    .id(currentScopeKey)
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
                     .padding(.bottom, 16)
@@ -366,6 +367,7 @@ struct ConversationView: View {
                 isStreaming: assistant.isStreaming,
                 tone: assistant.isError ? .error : .primary
             )
+            .equatable()
         }
     }
 

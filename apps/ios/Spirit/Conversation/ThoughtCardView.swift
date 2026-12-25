@@ -145,6 +145,7 @@ struct ThoughtCardView: View {
                     isStreaming: item.isLive,
                     tone: .muted
                 )
+                .equatable()
                 .padding(.top, 6)
                 .padding(.bottom, 4)
                 .transition(.blurReplace)

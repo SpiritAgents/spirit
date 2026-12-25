@@ -73,6 +73,55 @@ public enum SpiritMarkdownParser {
         return convertBlockChildren(document.children)
     }
 
+    /// Per-message cache for append-only streaming. Reparse the final two
+    /// top-level nodes since a new list item can merge a trailing paragraph.
+    public final class Stream {
+        private var previous = ""
+        private var prefix: [MarkdownBlock] = []
+        private var offset = 0
+
+        public init() {}
+
+        public func parse(_ source: String, streaming: Bool) -> [MarkdownBlock] {
+            // A later definition may turn text anywhere in the document into a link.
+            // Use the complete parser for definitions and non-LF source locations.
+            guard streaming, !source.contains("]:"), !source.utf8.contains(13) else {
+                reset()
+                return SpiritMarkdownParser.parse(source)
+            }
+            if !source.utf8.starts(with: previous.utf8) { reset() }
+            previous = source
+            let start = source.utf8.index(source.utf8.startIndex, offsetBy: offset)
+            let tail = String(source[start...])
+            let document = Document(parsing: tail)
+            let children = Array(document.children)
+            let keep = max(0, children.count - 2)
+            var result = prefix
+            for (index, child) in children.enumerated() {
+                if index == keep, keep > 0, let line = child.range?.lowerBound.line, line > 1 {
+                    var boundary = tail.utf8.startIndex
+                    for _ in 1..<line {
+                        guard let newline = tail.utf8[boundary...].firstIndex(of: 10) else {
+                            reset()
+                            return SpiritMarkdownParser.parse(source)
+                        }
+                        boundary = tail.utf8.index(after: newline)
+                    }
+                    offset += tail.utf8.distance(from: tail.utf8.startIndex, to: boundary)
+                    prefix = result
+                }
+                result.append(contentsOf: convertBlock(child))
+            }
+            return result
+        }
+
+        private func reset() {
+            previous = ""
+            offset = 0
+            prefix = []
+        }
+    }
+
     private static func convertBlockChildren(_ children: MarkupChildren) -> [MarkdownBlock] {
         var blocks: [MarkdownBlock] = []
         for child in children {

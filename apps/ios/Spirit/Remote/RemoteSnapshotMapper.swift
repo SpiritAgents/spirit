@@ -88,12 +88,34 @@ enum RemoteSnapshotMapper {
 
     // MARK: - Conversation Timeline
 
+    struct TimelineCache {
+        fileprivate var messages: [RemoteConversationMessageSnapshot] = []
+        fileprivate var items: [ConversationItem] = []
+        fileprivate var rows: [Range<Int>] = []
+    }
+
     static func mapConversationItems(from snapshot: RemoteConversationSnapshot) -> [ConversationItem] {
+        var cache = TimelineCache()
+        return mapConversationItems(from: snapshot, cache: &cache)
+    }
+
+    static func mapConversationItems(
+        from snapshot: RemoteConversationSnapshot, cache: inout TimelineCache
+    ) -> [ConversationItem] {
+        // Reuse completed rows while the current timeline is streaming.
         var result: [ConversationItem] = []
+        var rows: [Range<Int>] = []
+        rows.reserveCapacity(snapshot.messages.count)
         var hasLiveThought = false
 
-        for message in snapshot.messages {
+        for (listIndex, message) in snapshot.messages.enumerated() {
+            let first = result.count
+            defer { rows.append(first..<result.count) }
             if message.queued == true { continue }
+            if !message.pending, cache.messages.indices.contains(listIndex), cache.messages[listIndex] == message {
+                result.append(contentsOf: cache.items[cache.rows[listIndex]])
+                continue
+            }
 
             if message.role == "user" {
                 let text = message.content.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -148,6 +170,9 @@ enum RemoteSnapshotMapper {
             }
         }
 
+        cache.messages = snapshot.messages
+        cache.rows = rows
+        cache.items = result
         if !hasLiveThought,
            let pendingAux = snapshot.pendingAuxState,
            pendingAux.kind == "thinking"
