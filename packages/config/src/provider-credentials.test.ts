@@ -28,7 +28,7 @@ vi.mock("@napi-rs/keyring", () => ({
     }
 
     getPassword() {
-      return entries.get(this.key);
+      return entries.get(this.key) ?? null;
     }
 
     setPassword(password: string) {
@@ -58,6 +58,30 @@ test("blank or missing credential sources fall through in priority order", () =>
   assert.equal(resolve({ env: "MISSING_ENV", keyring }), "from-external");
   assert.equal(resolve({ keyring: { ...keyring, account: "missing" } }), "from-internal");
   assert.equal(resolve(), "from-internal");
+});
+
+test("explicit keyring references keep their configured service even when a preview shadows it", () => {
+  const service = PROVIDER_KEYRING_SERVICE;
+  const account = "provider::demo::apiKey";
+  entries.set(service + "\0external", "shared");
+  entries.set(service + "\0" + account, "original");
+  entries.set(service + " Preview test\0" + account, "private");
+  try {
+    vi.stubEnv("SPIRIT_PREVIEW_ID", "test");
+    vi.stubEnv("SPIRIT_PREVIEW_PROVIDERS", JSON.stringify(["demo"]));
+    const resolve = (source?: string) =>
+      resolveProviderCredentialSlot(
+        "demo",
+        "apiKey",
+        source ? { keyring: { service, account: source } } : undefined,
+      );
+    assert.equal(resolve(), "private");
+    assert.equal(resolve("external"), "shared");
+    assert.equal(resolve(account), "original");
+    assert.equal(resolve(), "private");
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
 test("deleting provider credentials removes all shards and leaves other instances intact", async () => {
@@ -169,6 +193,34 @@ test("updateProviderCredentialSlotLocked bypasses stale cached reads under the l
     assert.equal(updated, "v2-from-peer+local");
     assert.equal(resolveProviderCredentialSlot("demo", "oauth"), "v2-from-peer+local");
   } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("preview rotation uses only private credentials while ordinary reads and clears see inherited slots", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "spirit-prov-cred-preview-"));
+  const shared = `${PROVIDER_KEYRING_SERVICE}\0provider::demo::oauth`;
+  entries.set(shared, "shared");
+  const resolve = () => resolveProviderCredentialSlot("demo", "oauth");
+  const rotate = (update: (current: string | undefined) => string | undefined) =>
+    updateProviderCredentialSlotLocked(dir, "demo", "oauth", update, { localOnly: true });
+  try {
+    vi.stubEnv("SPIRIT_PREVIEW_ID", "test");
+    vi.stubEnv("SPIRIT_PREVIEW_PROVIDERS", JSON.stringify(["demo"]));
+    assert.equal(resolve(), "shared");
+    assert.equal(await rotate((current) => current), undefined);
+    assert.equal(resolve(), "shared");
+    await updateProviderCredentialSlotLocked(dir, "demo", "oauth", (current) => {
+      assert.equal(current, "shared");
+      return undefined;
+    });
+    assert.equal(resolve(), undefined);
+    await rotate(() => "private");
+    await rotate((current) => `${current}-rotated`);
+    assert.equal(resolve(), "private-rotated");
+    assert.equal(entries.get(shared), "shared");
+  } finally {
+    vi.unstubAllEnvs();
     await rm(dir, { recursive: true, force: true });
   }
 });

@@ -6,7 +6,11 @@ import {
   keyringStore,
   type KeyringStore,
 } from "./credentials/keyring-store.js";
-import { getCachedKeyringPassword, invalidateKeyringPasswordCache } from "./keyring-secret.js";
+import {
+  getCachedKeyringPassword,
+  getKeyringPassword,
+  invalidateKeyringPasswordCache,
+} from "./keyring-secret.js";
 import type { ProviderCredentialChannel } from "./provider-config.js";
 import { withFileWriteLock } from "./write-lock.js";
 
@@ -45,9 +49,10 @@ function readCachedCredentialPassword(
   store: KeyringStore,
   service: string,
   account: string,
+  source: "managed" | "external",
 ): string | undefined {
   return store === defaultKeyringStore
-    ? getCachedKeyringPassword(service, account)
+    ? getCachedKeyringPassword(service, account, source)
     : store.getPassword(service, account);
 }
 
@@ -81,7 +86,12 @@ export function resolveProviderCredentialChannel(
 
   if (channel.keyring !== undefined) {
     const fromExternal = nonBlank(
-      readCachedCredentialPassword(store, channel.keyring.service, channel.keyring.account),
+      readCachedCredentialPassword(
+        store,
+        channel.keyring.service,
+        channel.keyring.account,
+        "external",
+      ),
     );
     if (fromExternal !== undefined) {
       return fromExternal;
@@ -113,6 +123,7 @@ export function resolveProviderCredentialSlot(
       store,
       PROVIDER_KEYRING_SERVICE,
       providerUnifiedSlotAccount(instanceId, slot),
+      "managed",
     ),
   );
 }
@@ -203,7 +214,7 @@ export async function updateProviderCredentialSlotLocked(
   instanceId: string,
   slot: string,
   updater: (current: string | undefined) => string | undefined | Promise<string | undefined>,
-  options: ProviderCredentialWriteOptions = {},
+  options: ProviderCredentialWriteOptions & { localOnly?: boolean } = {},
 ): Promise<string | undefined> {
   const store = options.store ?? keyringStore();
   const account = providerUnifiedSlotAccount(instanceId, slot);
@@ -216,7 +227,10 @@ export async function updateProviderCredentialSlotLocked(
         // Always read authoritative OS keyring state under the cross-process lock.
         invalidateKeyringPasswordCache(PROVIDER_KEYRING_SERVICE, account);
       }
-      const current = store.getPassword(PROVIDER_KEYRING_SERVICE, account);
+      const current =
+        store === defaultKeyringStore && options.localOnly
+          ? getKeyringPassword(PROVIDER_KEYRING_SERVICE, account, "local")
+          : store.getPassword(PROVIDER_KEYRING_SERVICE, account);
       const next = await updater(current);
       if (next === current) {
         return current;

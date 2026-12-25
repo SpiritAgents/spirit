@@ -932,21 +932,29 @@ export class ProviderHostRegistry {
         this.pendingCredentialUpdates.set(lockKey, chained);
         await previous;
         try {
-          let hadSlotBefore = false;
           let previousFingerprint: string | undefined;
           const updated = await updateProviderCredentialSlotLocked(
             this.spiritDataDir,
             entry.id,
             slot,
             async (current) => {
-              hadSlotBefore = current !== undefined && current.trim().length > 0;
-              previousFingerprint = this.computeInstanceCredentialFingerprint(entry, contribution);
+              if (current !== undefined && current.trim().length > 0) {
+                previousFingerprint = this.computeInstanceCredentialFingerprint(
+                  entry,
+                  contribution,
+                );
+              }
               return updater(current);
             },
-            this.keyringStoreOverride !== undefined ? { store: this.keyringStoreOverride } : {},
+            {
+              // Rotating an inherited refresh token could invalidate the original profile's session.
+              localOnly: true,
+              ...(this.keyringStoreOverride !== undefined
+                ? { store: this.keyringStoreOverride }
+                : {}),
+            },
           );
           if (
-            hadSlotBefore &&
             updated !== undefined &&
             updated.trim().length > 0 &&
             previousFingerprint !== undefined
