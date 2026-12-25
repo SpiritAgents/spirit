@@ -489,7 +489,7 @@ class CodeModeWorkerSession {
   private readonly allowedToolSet: Set<string>;
   private readonly logs: CodeModeLogEntry[] = [];
   private readonly toolCalls: CodeModeToolCallRecord[] = [];
-  private readonly images: CodeModeImageAttachment[] = [];
+  private readonly imagesByCallId: CodeModeImageAttachment[][] = [];
   private readonly inFlightControllers = new Map<number, AbortController>();
   private deadlineTimer: PauseableDeadlineTimer | undefined;
 
@@ -868,12 +868,9 @@ class CodeModeWorkerSession {
     result: Awaited<ReturnType<CodeModeExecuteOptions["invokeTool"]>>,
   ): void {
     const durationMs = Date.now() - callStartedAt;
-    if (result.images) {
-      for (const img of result.images) {
-        if (isSafeImageAttachment(img)) {
-          this.images.push(img);
-        }
-      }
+    if (result.images?.length) {
+      // The worker assigns consecutive IDs at invocation, before parallel calls can race.
+      this.imagesByCallId[msg.callId] = result.images.filter(isSafeImageAttachment);
     }
 
     if (callController.signal.aborted) {
@@ -1001,7 +998,7 @@ class CodeModeWorkerSession {
         warnings,
         truncated: formatted.truncated,
         toolCalls: this.toolCalls,
-        images: this.images,
+        images: this.imagesByCallId.flat(),
         durationMs: Date.now() - this.startedAt,
         formattedText: formatted.formattedText,
         fullFormattedText: formatted.fullFormattedText,

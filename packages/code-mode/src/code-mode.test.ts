@@ -362,6 +362,30 @@ describe("@spiritagent/code-mode", () => {
     assert.equal(danglingAborted, true);
   });
 
+  test("attaches images in invocation order when parallel reads finish in reverse", async () => {
+    let finishSecond!: () => void;
+    const secondFinished = new Promise<void>((resolve) => {
+      finishSecond = resolve;
+    });
+    const result = await executeCodeMode({
+      code: `return await Promise.all(["first.jpg", "second.png"].map(path => tools.read_file({ path })));`,
+      tools: sampleTools(),
+      invokeTool: async ({ args }) => {
+        const { path } = args as { path: string };
+        if (path === "first.jpg") await secondFinished;
+        return { ok: true, value: path, images: [{ kind: "local-path", path }] };
+      },
+      onToolCallEnd: finishSecond,
+    });
+
+    assert.equal(result.ok, true, result.formattedText);
+    assert.deepEqual(result.value, ["first.jpg", "second.png"]);
+    assert.deepEqual(result.images, [
+      { kind: "local-path", path: "first.jpg" },
+      { kind: "local-path", path: "second.png" },
+    ]);
+  });
+
   test("truncates oversized return payloads while preserving warnings and filters unsafe image URLs", async () => {
     const result = await executeCodeMode({
       code: `
