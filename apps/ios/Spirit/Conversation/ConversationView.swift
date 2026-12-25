@@ -195,10 +195,23 @@ struct ConversationView: View {
                         value: threadHeaderInfo
                     )
 
-                    Color.clear
-                        .frame(width: 44, height: 44)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
+                    if threadHeaderInfo != nil {
+                        Menu {
+                            Button("conversation.fork", systemImage: "arrow.triangle.branch") {
+                                Task { await remoteController.forkThread() }
+                            }
+                            .disabled(!remoteController.canFork)
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 17, weight: .medium))
+                                .foregroundStyle(.primary)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .glassEffect(.regular.interactive(), in: .circle)
+                        .accessibilityLabel("conversation.more_actions")
+                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 4)
@@ -310,6 +323,9 @@ struct ConversationView: View {
                     dismissKeyboard()
                 }
             }
+        }
+        .alert("conversation.fork_failed", isPresented: Bindable(remoteController).showForkError) {
+            Button("common.ok", role: .cancel) {}
         }
         .sheet(isPresented: $isShowingSettings, onDismiss: onSettingsDismissed) {
             SettingsView(remoteController: remoteController)

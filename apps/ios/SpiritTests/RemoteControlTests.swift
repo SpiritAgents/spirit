@@ -1778,6 +1778,7 @@ func remoteComposerPredictions() async throws {
         let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
         switch url.path {
         case "/api/bootstrap", "/api/poll": return (response, host.snapshot("thread"))
+        case "/api/fork-session": return (response, host.snapshot("fork"))
         case "/api/config":
             let body = try JSONDecoder().decode([String: Bool].self, from: requestBodyData(request))
             #expect(body == ["composerPredictions": false])
@@ -1799,6 +1800,7 @@ func remoteComposerPredictions() async throws {
     let code = try #require(SpiritPairingCodeParser.parse("http://127.0.0.1:7788/?token=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123456789_"))
     _ = await controller.startPairing(with: code)
     #expect(controller.predictionSessionID == "thread")
+    #expect(!controller.canFork)
     #expect(controller.composerPrediction == nil)
     host.settle()
     await controller.pollCurrentSession()
@@ -1815,6 +1817,56 @@ func remoteComposerPredictions() async throws {
     #expect(controller.viewingSessionID == "thread")
     #expect(controller.predictionSessionID == nil)
     #expect(controller.composerPrediction == nil)
+    controller.conversationStore.setDraft("Unsent", for: "thread")
+    #expect(controller.canFork)
+    await controller.forkThread()
+    #expect(controller.viewingSessionID == "fork")
+    #expect(controller.conversationStore.draft(for: "thread") == "Unsent")
+    #expect(controller.conversationStore.draft(for: "fork").isEmpty)
+}
+
+@Test("Media uses the paired origin and forks target the whole viewed thread")
+func remoteMediaAndForkRequests() async throws {
+    let suiteID = UUID().uuidString
+    defer { RemoteMockURLProtocol.unregister(id: suiteID) }
+    let origin = try #require(URL(string: "http://127.0.0.1:7788"))
+    RemoteMockURLProtocol.register(id: suiteID) { request in
+        let url = try #require(request.url)
+        #expect(url.host == origin.host)
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer paired")
+        let response = HTTPURLResponse(
+            url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "image/png"]
+        )!
+        switch url.path {
+        case "/api/generated-media":
+            #expect(request.httpMethod == "GET")
+            #expect(["kind=image&basename=a.png", "kind=video&basename=b.mp4"].contains(url.query))
+            return (response, Data([1, 2]))
+        case "/api/fork-session":
+            let body = try JSONDecoder().decode([String: String].self, from: requestBodyData(request))
+            #expect(body == ["sessionId": "viewed"])
+            return (response, minimalSnapshotJSON(sessionID: "full"))
+        default:
+            throw URLError(.unsupportedURL)
+        }
+    }
+    let client = SpiritRemoteClient(session: RemoteMockURLProtocol.makeSession(id: suiteID))
+    let image = try await client.generatedMedia(
+        origin: origin, token: "paired", kind: .image, reference: "spirit://generated/image/a.png"
+    )
+    #expect(image.data == Data([1, 2]))
+    for invalid in ["https://invalid/generated-images/a.png", "spirit://generated/image/../a.png", "/generated-images/a.png?q=1"] {
+        await #expect(throws: SpiritRemoteError.invalidResponse) {
+            _ = try await client.generatedMedia(origin: origin, token: "paired", kind: .image, reference: invalid)
+        }
+    }
+    await #expect(throws: SpiritRemoteError.invalidResponse) {
+        _ = try await client.generatedMedia(
+            origin: origin, token: "paired", kind: .video, reference: #"C:\data\generated-videos\b.mp4"#
+        )
+    }
+    let full = try await client.forkSession(origin: origin, token: "paired", sessionID: "viewed")
+    #expect(full.activeSession?.sessionId == "full")
 }
 
 @Test("Generated artifacts retain source order outside process groups and use the running verb while loading")

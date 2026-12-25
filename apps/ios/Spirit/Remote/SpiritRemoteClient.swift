@@ -140,6 +140,13 @@ final class SpiritRemoteClient: Sendable {
         )
     }
 
+    func forkSession(origin: URL, token: String, sessionID: String) async throws -> RemoteDesktopSnapshot {
+        struct Body: Encodable { let sessionId: String }
+        return try await post(
+            origin: origin, path: "/api/fork-session", token: token, body: Body(sessionId: sessionID)
+        )
+    }
+
     func generatedMedia(
         origin: URL, token: String, kind: GeneratedMediaKind, reference: String
     ) async throws -> RemoteMediaData {

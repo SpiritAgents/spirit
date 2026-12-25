@@ -20,6 +20,7 @@ final class RemoteHostController {
 
     private var commandGeneration: UInt64?
     private var commandInFlight: Bool { commandGeneration == navigationGeneration }
+    var showForkError = false
     private(set) var pairingState: PairingAttemptState = .idle
     private(set) var latestSnapshot: RemoteDesktopSnapshot?
     private(set) var viewingSessionID: String?
@@ -305,6 +306,7 @@ final class RemoteHostController {
         lastSessionListRevision = nil
         predictionInterest = nil
         mediaCache.removeAllObjects()
+        showForkError = false
         cachedProviderInstances = nil
         threadStore.clear()
         conversationStore.clearAll()
@@ -935,6 +937,37 @@ final class RemoteHostController {
               viewedSnapshot?.conversation.pendingToolApproval == nil
         else { return false }
         return snapshot.config.activeApiKeyConfigured == true && snapshot.runtimeReady != false
+    }
+
+    var canFork: Bool {
+        guard let snapshot = viewedSnapshot else { return false }
+        return !isReadOnly && !commandInFlight && !snapshot.conversation.messages.isEmpty
+            && !snapshot.conversation.isBusy && !conversationStore.isStreaming(for: viewingSessionID)
+            && snapshot.conversation.pendingToolApproval == nil && snapshot.conversation.pendingQuestions == nil
+    }
+
+    func forkThread() async {
+        guard canFork, let creds = activeCredentials, let sessionID = viewingSessionID else { return }
+        let generation = navigationGeneration
+        commandGeneration = generation
+        defer { if commandGeneration == generation { commandGeneration = nil } }
+        do {
+            let snapshot = try await client.forkSession(
+                origin: creds.origin, token: creds.token, sessionID: sessionID
+            )
+            guard activeConnectionDeviceID == creds.deviceID, generation == navigationGeneration,
+                  let forkID = snapshot.activeSession?.sessionId, forkID != sessionID
+            else { return }
+            navigationGeneration &+= 1
+            applySnapshot(snapshot, expectedSessionID: forkID)
+            await refreshSessions()
+        } catch {
+            guard !Task.isCancelled, activeConnectionDeviceID == creds.deviceID, generation == navigationGeneration else { return }
+            if let remoteError = error as? SpiritRemoteError {
+                handleRemoteCommandError(remoteError, deviceID: creds.deviceID)
+            }
+            showForkError = true
+        }
     }
 
     var directMedia: GeneratedMediaKind? {
