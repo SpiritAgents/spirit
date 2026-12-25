@@ -20,6 +20,11 @@ enum ConversationWorkspaceBarState {
 
 struct ConversationComposerView: View {
     @Binding var text: String
+    var prediction: RemoteComposerPrediction?
+    var canSubmit = true
+    var canSwitchModel = true
+    var isReadOnly = false
+    var directMedia: GeneratedMediaKind?
     var modelName: String = ""
     var isStreaming: Bool = false
     var isEmptyThread: Bool = false
@@ -32,8 +37,20 @@ struct ConversationComposerView: View {
 
     @State private var isInputFocused = false
 
+    private var placeholder: String {
+        if isReadOnly { return String(localized: "composer.read_only") }
+        switch directMedia {
+        case .image: return String(localized: "composer.generate_image")
+        case .video: return String(localized: "composer.generate_video")
+        case nil:
+            return isEmptyThread
+                ? String(localized: "composer.placeholder_empty_session")
+                : String(localized: "composer.follow_up")
+        }
+    }
+
     private var isExpanded: Bool {
-        isInputFocused || !text.isEmpty
+        isInputFocused || !text.isEmpty || prediction != nil
     }
 
     private var focusedWorkspaceLabel: String? {
@@ -74,6 +91,11 @@ struct ConversationComposerView: View {
             InteractiveGlassContainer(maximumCornerRadius: 24) {
                 ComposerContentView(
                     text: $text,
+                    prediction: prediction,
+                    placeholder: placeholder,
+                    canSubmit: canSubmit,
+                    canSwitchModel: canSwitchModel,
+                    isReadOnly: isReadOnly,
                     modelName: modelName,
                     isStreaming: isStreaming,
                     focusTrigger: focusTrigger,
@@ -100,6 +122,11 @@ struct ConversationComposerView: View {
 
 private struct ComposerContentView: View {
     @Binding var text: String
+    let prediction: RemoteComposerPrediction?
+    let placeholder: String
+    let canSubmit: Bool
+    let canSwitchModel: Bool
+    let isReadOnly: Bool
     let modelName: String
     let isStreaming: Bool
     let focusTrigger: Int
@@ -110,10 +137,8 @@ private struct ComposerContentView: View {
     let onSend: () -> Void
     let onAbort: () -> Void
 
-    @FocusState private var fieldFocused: Bool
-
     private var canSend: Bool {
-        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        canSubmit && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private var isActionEnabled: Bool {
@@ -134,18 +159,17 @@ private struct ComposerContentView: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
+            .disabled(isReadOnly)
             .accessibilityLabel("composer.add")
 
-            TextField(
-                "",
+            ComposerInput(
                 text: $text,
-                prompt: Text("composer.placeholder_empty_session")
-                    .foregroundStyle(.secondary),
-                axis: .vertical
+                prediction: prediction,
+                placeholder: placeholder,
+                isEditable: !isReadOnly,
+                focusTrigger: focusTrigger,
+                onFocusChange: onFocusChange
             )
-            .font(.body)
-            .lineLimit(1...6)
-            .focused($fieldFocused)
 
             Button(action: onSelectModel) {
                 Text(modelName)
@@ -167,6 +191,7 @@ private struct ComposerContentView: View {
                     : .easeOut(duration: 0.18),
                 value: isExpanded
             )
+            .disabled(!canSwitchModel)
             .allowsHitTesting(isExpanded)
             .accessibilityHidden(!isExpanded)
 
@@ -192,12 +217,6 @@ private struct ComposerContentView: View {
         .padding(.trailing, 7)
         .padding(.vertical, 7)
         .animation(Self.morphAnimation, value: isExpanded)
-        .onChange(of: fieldFocused) { _, newValue in
-            onFocusChange(newValue)
-        }
-        .onChange(of: focusTrigger) { _, _ in
-            fieldFocused = true
-        }
     }
 
     private func handlePrimaryAction() {

@@ -37,6 +37,7 @@ struct RemoteConfigSnapshot: Decodable, Equatable, Sendable {
     let activeModel: RemoteModelRef
     let activeApiKeyConfigured: Bool?
     let providerRevision: Int?
+    let composerPredictions: Bool?
 
     enum CodingKeys: String, CodingKey {
         case providers
@@ -44,6 +45,7 @@ struct RemoteConfigSnapshot: Decodable, Equatable, Sendable {
         case activeModel
         case activeApiKeyConfigured
         case providerRevision
+        case composerPredictions
     }
 
     init(from decoder: Decoder) throws {
@@ -53,6 +55,7 @@ struct RemoteConfigSnapshot: Decodable, Equatable, Sendable {
         self.activeModel = (try? container.decode(RemoteModelRef.self, forKey: .activeModel))
             ?? RemoteModelRef(providerId: "", name: "")
         self.activeApiKeyConfigured = try? container.decodeIfPresent(Bool.self, forKey: .activeApiKeyConfigured)
+        self.composerPredictions = try? container.decodeIfPresent(Bool.self, forKey: .composerPredictions)
         self.providerRevision = try? container.decodeIfPresent(Int.self, forKey: .providerRevision)
     }
 
@@ -61,13 +64,15 @@ struct RemoteConfigSnapshot: Decodable, Equatable, Sendable {
         models: [RemoteModelProfileSnapshot] = [],
         activeModel: RemoteModelRef = RemoteModelRef(providerId: "", name: ""),
         activeApiKeyConfigured: Bool? = nil,
-        providerRevision: Int? = nil
+        providerRevision: Int? = nil,
+        composerPredictions: Bool? = nil
     ) {
         self.providers = providers
         self.models = models
         self.activeModel = activeModel
         self.activeApiKeyConfigured = activeApiKeyConfigured
         self.providerRevision = providerRevision
+        self.composerPredictions = composerPredictions
     }
 }
 
@@ -483,6 +488,15 @@ struct RemotePendingQuestionsSnapshot: Decodable, Equatable, Sendable {
     let request: RemoteAskQuestionsRequestPayload
 }
 
+struct RemoteComposerPrediction: Decodable, Equatable, Sendable {
+    let sourceTurnId: String
+    let suggestion: String
+}
+
+// Only presence matters for the native composer. Resource contents can be large.
+struct RemotePendingMcpResource: Decodable, Equatable, Sendable {}
+struct RemoteSubagentViewer: Decodable, Equatable, Sendable {}
+
 struct RemoteConversationSnapshot: Decodable, Equatable, Sendable {
     let revision: Int
     let messages: [RemoteConversationMessageSnapshot]
@@ -490,6 +504,9 @@ struct RemoteConversationSnapshot: Decodable, Equatable, Sendable {
     let pendingToolApproval: RemotePendingToolApprovalSnapshot?
     let pendingQuestions: RemotePendingQuestionsSnapshot?
     let isBusy: Bool
+    var composerPrediction: RemoteComposerPrediction?
+    var pendingImagePaths: [String]?
+    var pendingMcpResources: [RemotePendingMcpResource]?
 }
 
 struct RemoteDesktopSnapshot: Decodable, Equatable, Sendable {
@@ -502,6 +519,22 @@ struct RemoteDesktopSnapshot: Decodable, Equatable, Sendable {
     let config: RemoteConfigSnapshot
     let conversation: RemoteConversationSnapshot
     let activeSession: RemoteActiveSessionSnapshot?
+    var subagentViewer: RemoteSubagentViewer?
+
+    func allowsComposerPredictions(for sessionID: String, providers: [RemoteProviderInspectedInstance]) -> Bool {
+        guard activeSession?.sessionId == sessionID, !sessionID.isEmpty, activeSession?.readOnly != true,
+              config.composerPredictions != false, subagentViewer == nil,
+              !conversation.messages.isEmpty, conversation.pendingQuestions == nil,
+              conversation.pendingToolApproval == nil, conversation.pendingImagePaths?.isEmpty != false,
+              conversation.pendingMcpResources?.isEmpty != false
+        else { return false }
+        return directMedia(providers: providers) == nil
+    }
+
+    func directMedia(providers: [RemoteProviderInspectedInstance]) -> GeneratedMediaKind? {
+        let model = config.activeModel
+        return providers.first { $0.id == model.providerId }?.directMedia(modelName: model.name)
+    }
 }
 
 // MARK: - Outbound Command Payloads

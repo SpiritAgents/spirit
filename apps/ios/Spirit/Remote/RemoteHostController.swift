@@ -18,6 +18,8 @@ final class RemoteHostController {
     let conversationStore: ConversationStore
     let modelPickerStore: ModelPickerStore
 
+    private var commandGeneration: UInt64?
+    private var commandInFlight: Bool { commandGeneration == navigationGeneration }
     private(set) var pairingState: PairingAttemptState = .idle
     private(set) var latestSnapshot: RemoteDesktopSnapshot?
     private(set) var viewingSessionID: String?
@@ -40,7 +42,8 @@ final class RemoteHostController {
     @ObservationIgnored private var isResettingThread = false
     @ObservationIgnored private var attemptedMissingSessionRecoveryIDs: Set<String> = []
     @ObservationIgnored private var lastSessionListRevision: Int?
-    @ObservationIgnored private var cachedProviderInstances: [RemoteProviderInspectedInstance]?
+    @ObservationIgnored private var predictionInterest: ComposerPredictionInterest?
+    private var cachedProviderInstances: [RemoteProviderInspectedInstance]?
     @ObservationIgnored private var needsFollowUpPoll = false
     @ObservationIgnored private let approvalPollInterval: Duration
     @ObservationIgnored private let reconnectDelay: Duration
@@ -300,6 +303,7 @@ final class RemoteHostController {
         isActiveSessionDraft = false
         currentWorkspaceName = nil
         lastSessionListRevision = nil
+        predictionInterest = nil
         mediaCache.removeAllObjects()
         cachedProviderInstances = nil
         threadStore.clear()
@@ -434,10 +438,13 @@ final class RemoteHostController {
                         case .connected:
                             let wasOffline = self.deviceStore.devices.first(where: { $0.id == deviceID })?.status == .offline
                             self.deviceStore.setStatus(.online, for: deviceID)
-                            if wasOffline {
+                            if wasOffline { self.predictionInterest?.register() }
+                            // A cached prediction can be published between bootstrap
+                            // and the stream's first subscription to host updates.
+                            if wasOffline || self.predictionInterest != nil {
                                 await self.requestCoalescedPoll()
-                                await self.refreshSessions()
                             }
+                            if wasOffline { await self.refreshSessions() }
                         case .snapshotInvalidated:
                             await self.requestCoalescedPoll()
                         case .nonSnapshotEvent:
@@ -566,6 +573,8 @@ final class RemoteHostController {
 
             if reopened.activeSession?.sessionId == missingSessionID {
                 applySnapshot(reopened, expectedSessionID: missingSessionID)
+                // Reopening an evicted bundle also recreates its consumer registry.
+                predictionInterest?.register()
             } else {
                 startNewThread()
             }
@@ -802,6 +811,7 @@ final class RemoteHostController {
                       self.navigationGeneration == generation
                 else { return }
                 let newSessionID = snapshot.activeSession?.sessionId
+                if let newSessionID { self.conversationStore.moveDraft(from: nil, to: newSessionID) }
                 self.viewingSessionID = newSessionID
                 self.threadStore.selectThread(newSessionID)
                 self.applySnapshot(snapshot, expectedSessionID: newSessionID)
@@ -907,6 +917,30 @@ final class RemoteHostController {
         }
     }
 
+    // MARK: - Conversation Actions
+
+    private var viewedSnapshot: RemoteDesktopSnapshot? {
+        guard let id = viewingSessionID, latestSnapshot?.activeSession?.sessionId == id else { return nil }
+        return latestSnapshot
+    }
+
+    var isReadOnly: Bool {
+        viewedSnapshot?.activeSession?.readOnly == true || viewedSnapshot?.subagentViewer != nil
+    }
+
+    var canSubmit: Bool {
+        guard !isReadOnly, !commandInFlight, let snapshot = latestSnapshot,
+              viewingSessionID == nil || viewedSnapshot != nil,
+              viewedSnapshot?.conversation.pendingQuestions == nil,
+              viewedSnapshot?.conversation.pendingToolApproval == nil
+        else { return false }
+        return snapshot.config.activeApiKeyConfigured == true && snapshot.runtimeReady != false
+    }
+
+    var directMedia: GeneratedMediaKind? {
+        viewedSnapshot?.directMedia(providers: cachedProviderInstances ?? [])
+    }
+
     private final class CachedMedia {
         let media: RemoteMediaData
         init(_ media: RemoteMediaData) { self.media = media }
@@ -931,12 +965,50 @@ final class RemoteHostController {
         return media
     }
 
+    // MARK: - Composer Predictions
+
+    // Register during a turn so the daemon can sample as soon as it settles.
+    // A cached result is only visible once both local and remote work are idle.
+    var predictionSessionID: String? {
+        guard !commandInFlight, let sessionID = viewingSessionID, conversationStore.draft(for: sessionID).isEmpty,
+              latestSnapshot?.allowsComposerPredictions(for: sessionID, providers: cachedProviderInstances ?? []) == true
+        else { return nil }
+        return sessionID
+    }
+
+    var composerPrediction: RemoteComposerPrediction? {
+        guard let sessionID = predictionSessionID, !conversationStore.isStreaming(for: sessionID),
+              let conversation = latestSnapshot?.conversation, !conversation.isBusy
+        else { return nil }
+        return conversation.composerPrediction
+    }
+
+    func updatePredictionInterest(sessionID: String?) {
+        guard sessionID != predictionInterest?.sessionID else { return }
+        predictionInterest = nil
+        guard let sessionID, sessionID == viewingSessionID, let creds = activeCredentials else { return }
+        predictionInterest = ComposerPredictionInterest(
+            sessionID: sessionID, client: client, origin: creds.origin, token: creds.token
+        )
+    }
+
+    func setComposerPredictions(_ enabled: Bool) async throws {
+        guard let creds = activeCredentials else { throw SpiritRemoteError.invalidResponse }
+        let response = try await client.setComposerPredictions(
+            origin: creds.origin, token: creds.token, enabled: enabled
+        )
+        guard activeConnectionDeviceID == creds.deviceID else { return }
+        guard response.config.composerPredictions == enabled else { throw SpiritRemoteError.invalidResponse }
+        // The config response can describe the host's foreground session.
+        await requestCoalescedPoll()
+    }
+
     // MARK: - Conversation Commands
 
     @discardableResult
     func sendMessage(_ rawText: String) -> UUID? {
         let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let creds = activeCredentials else { return nil }
+        guard canSubmit, !trimmed.isEmpty, let creds = activeCredentials else { return nil }
 
         let targetSessionID = viewingSessionID
         if targetSessionID == nil {
@@ -1133,32 +1205,44 @@ final class RemoteHostController {
         }
     }
 
+    var canSwitchModel: Bool {
+        !commandInFlight && !isReadOnly && viewedSnapshot?.conversation.isBusy == false
+            && viewedSnapshot?.conversation.pendingQuestions == nil && viewedSnapshot?.conversation.pendingToolApproval == nil
+            && !conversationStore.isStreaming(for: viewingSessionID)
+    }
+
     func selectModel(_ option: ModelOption) {
-        guard let creds = activeCredentials,
-              let targetSessionID = viewingSessionID,
-              !targetSessionID.isEmpty
+        guard canSwitchModel, let creds = activeCredentials, let targetSessionID = viewingSessionID,
+              let provider = cachedProviderInstances?.first(where: { $0.id == option.providerID }),
+              provider.canSelectModels, let model = provider.models?.first(where: { $0.name == option.modelName }),
+              provider.supportsConversation(model)
         else { return }
-        modelPickerStore.selectModel(option.id)
+        let generation = navigationGeneration
+        commandGeneration = generation
 
         Task { [weak self] in
             guard let self else { return }
+            defer { if self.commandGeneration == generation { self.commandGeneration = nil } }
             do {
-                _ = try await self.client.switchSessionModel(
+                let snapshot = try await self.client.switchSessionModel(
                     origin: creds.origin,
                     token: creds.token,
                     sessionID: targetSessionID,
                     modelRef: RemoteModelRef(providerId: option.providerID, name: option.modelName)
                 )
-                guard self.activeConnectionDeviceID == creds.deviceID else { return }
+                guard self.activeConnectionDeviceID == creds.deviceID, self.navigationGeneration == generation else { return }
+                if snapshot.activeSession?.sessionId == targetSessionID {
+                    self.applySnapshot(snapshot, expectedSessionID: targetSessionID)
+                }
                 await self.requestCoalescedPoll()
             } catch is CancellationError {
                 return
             } catch let error as SpiritRemoteError {
-                guard self.activeConnectionDeviceID == creds.deviceID else { return }
+                guard self.activeConnectionDeviceID == creds.deviceID, self.navigationGeneration == generation else { return }
                 self.handleRemoteCommandError(error, deviceID: creds.deviceID)
                 await self.requestCoalescedPoll()
             } catch {
-                guard self.activeConnectionDeviceID == creds.deviceID else { return }
+                guard self.activeConnectionDeviceID == creds.deviceID, self.navigationGeneration == generation else { return }
                 await self.requestCoalescedPoll()
             }
         }

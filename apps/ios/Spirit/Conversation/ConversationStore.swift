@@ -14,6 +14,7 @@ final class ConversationStore {
 
     @ObservationIgnored private var timelineCache = RemoteSnapshotMapper.TimelineCache()
     @ObservationIgnored private var cachedTimelineID: String?
+    private var drafts: [String: String] = [:]
     private(set) var itemsBySessionID: [String: [ConversationItem]]
     private(set) var isBusyBySessionID: [String: Bool] = [:]
     private(set) var pendingApprovalBySessionID: [String: PendingApprovalRequest] = [:]
@@ -28,6 +29,23 @@ final class ConversationStore {
 
     init(itemsBySessionID: [String: [ConversationItem]] = [:]) {
         self.itemsBySessionID = itemsBySessionID
+    }
+
+    func draft(for sessionID: String?) -> String {
+        drafts[key(for: sessionID)] ?? ""
+    }
+
+    func setDraft(_ text: String, for sessionID: String?) {
+        drafts[key(for: sessionID)] = text.isEmpty ? nil : text
+    }
+
+    // Text entered while reset or the first submit is in flight belongs to
+    // the new session as soon as the host assigns its ID.
+    func moveDraft(from source: String?, to destination: String) {
+        let sourceKey = key(for: source)
+        let destinationKey = key(for: destination)
+        guard sourceKey != destinationKey, drafts[destinationKey] == nil else { return }
+        drafts[destinationKey] = drafts.removeValue(forKey: sourceKey)
     }
 
     func items(for sessionID: String?) -> [ConversationItem] {
@@ -106,6 +124,7 @@ final class ConversationStore {
             }
             pendingOptimisticUserBubbles[destinationKey, default: []].append(contentsOf: migrated)
         }
+        if let destinationSessionID { moveDraft(from: sourceSessionID, to: destinationSessionID) }
         resetSession(sourceSessionID)
     }
 
@@ -198,6 +217,7 @@ final class ConversationStore {
     func resetSession(_ sessionID: String?) {
         let storageKey = key(for: sessionID)
         if cachedTimelineID == storageKey { timelineCache = .init() }
+        drafts[storageKey] = nil
         itemsBySessionID[storageKey] = []
         isBusyBySessionID[storageKey] = false
         pendingApprovalBySessionID[storageKey] = nil
@@ -211,6 +231,7 @@ final class ConversationStore {
     func clearAll() {
         timelineCache = .init()
         cachedTimelineID = nil
+        drafts = [:]
         itemsBySessionID = [:]
         isBusyBySessionID = [:]
         pendingApprovalBySessionID = [:]

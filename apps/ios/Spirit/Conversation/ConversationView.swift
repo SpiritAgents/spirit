@@ -7,6 +7,7 @@ struct ConversationView: View {
     var onSettingsDismissed: () -> Void = {}
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var scrollController = ConversationScrollController()
     @State private var scrollPosition = ScrollPosition(edge: .top)
@@ -16,9 +17,16 @@ struct ConversationView: View {
     @State private var isShowingAttachSheet = false
     @State private var shouldFocusComposerAfterAttachDismiss = false
     @State private var composerFocusTrigger = 0
-    @State private var composerText = ""
 
-    private static let scrollContentCoordinateSpace = "conversation-scroll-content"
+    private var composerText: Binding<String> {
+        let sessionID = activeSessionID
+        return Binding(
+            get: { conversationStore.draft(for: sessionID) },
+            set: { conversationStore.setDraft($0, for: sessionID) }
+        )
+    }
+
+    nonisolated private static let scrollContentCoordinateSpace = "conversation-scroll-content"
 
     private var threadStore: ThreadListStore {
         remoteController.threadStore
@@ -232,7 +240,12 @@ struct ConversationView: View {
                         )
                     } else {
                         ConversationComposerView(
-                            text: $composerText,
+                            text: composerText,
+                            prediction: remoteController.composerPrediction,
+                            canSubmit: remoteController.canSubmit,
+                            canSwitchModel: remoteController.canSwitchModel,
+                            isReadOnly: remoteController.isReadOnly,
+                            directMedia: remoteController.directMedia,
                             modelName: modelPickerStore.selectedModelName,
                             isStreaming: isCurrentThreadStreaming,
                             isEmptyThread: currentItems.isEmpty,
@@ -245,14 +258,11 @@ struct ConversationView: View {
                             onSelectModel: {
                                 dismissKeyboard()
                                 isShowingModelPicker = true
-                                Task {
-                                    await remoteController.refreshModelCatalog()
-                                }
                             },
                             onSend: {
-                                let outgoing = composerText
+                                let outgoing = composerText.wrappedValue
                                 if let sentID = remoteController.sendMessage(outgoing) {
-                                    composerText = ""
+                                    composerText.wrappedValue = ""
                                     scrollController.beginSend(userMessageID: sentID)
                                 }
                             },
@@ -260,6 +270,8 @@ struct ConversationView: View {
                                 remoteController.abortCurrentTurn()
                             }
                         )
+                        // Keep marked text and native undo history scoped to their thread.
+                        .id(activeSessionID)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
@@ -274,6 +286,15 @@ struct ConversationView: View {
                     executeScrollCommand(command)
                 }
                 scrollController.updateStreaming(isCurrentThreadStreaming)
+            }
+            .onChange(
+                of: scenePhase == .background ? nil : remoteController.predictionSessionID,
+                initial: true
+            ) { _, sessionID in
+                remoteController.updatePredictionInterest(sessionID: sessionID)
+            }
+            .onDisappear {
+                remoteController.updatePredictionInterest(sessionID: nil)
             }
             .onChange(of: activeSessionID) { oldID, _ in
                 if !(oldID == nil && scrollController.pendingSendUserMessageID != nil) {
@@ -300,6 +321,7 @@ struct ConversationView: View {
                     remoteController.selectModel(option)
                 }
             )
+            .task { await remoteController.refreshModelCatalog() }
         }
         .sheet(isPresented: $isShowingAttachSheet, onDismiss: focusComposerIfRequestedAfterAttach) {
             AttachContextSheetView(

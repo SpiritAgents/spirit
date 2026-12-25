@@ -229,6 +229,34 @@ final class SpiritRemoteClient: Sendable {
         )
     }
 
+    func setComposerPredictionInterest(
+        origin: URL,
+        token: String,
+        sessionID: String,
+        consumerID: UUID,
+        active: Bool
+    ) async throws {
+        struct Body: Encodable {
+            let sessionId: String
+            let consumerId: UUID
+            let active: Bool
+        }
+        struct Response: Decodable { let ok: Bool }
+        let _: Response = try await post(
+            origin: origin,
+            path: "/api/composer-prediction-interest",
+            token: token,
+            body: Body(sessionId: sessionID, consumerId: consumerID, active: active)
+        )
+    }
+
+    func setComposerPredictions(origin: URL, token: String, enabled: Bool) async throws -> RemoteDesktopSnapshot {
+        struct Body: Encodable { let composerPredictions: Bool }
+        return try await post(
+            origin: origin, path: "/api/config", token: token, body: Body(composerPredictions: enabled)
+        )
+    }
+
     func submitUserTurn(
         origin: URL,
         token: String,

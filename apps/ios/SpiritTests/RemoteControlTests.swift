@@ -1602,12 +1602,14 @@ func remoteHostControllerOptimisticRollbackAndDraftReset() async throws {
     controller.startNewThread()
     box.setFail(false)
     let draftSentID = try #require(controller.sendMessage("Hello from draft"))
+    controller.conversationStore.setDraft("Follow up", for: nil)
     for _ in 0..<80 where controller.viewingSessionID != "sess-from-draft" {
         try await Task.sleep(for: .milliseconds(20))
     }
 
     #expect(controller.conversationStore.items(for: nil).isEmpty)
     #expect(controller.conversationStore.isStreaming(for: nil) == false)
+    #expect(controller.conversationStore.draft(for: "sess-from-draft") == "Follow up")
     let resolvedItems = controller.conversationStore.items(for: "sess-from-draft")
     #expect(resolvedItems.count == 1)
     #expect(resolvedItems.first?.id == draftSentID)
@@ -1684,6 +1686,136 @@ func conversationStoreReconcilesRepeatedPromptByMinServerID() throws {
 }
 
 
+
+@Test("Composer subscriptions release after registration without cancelling a replacement consumer")
+@MainActor
+func composerInterestOrdering() async throws {
+    let suiteID = UUID().uuidString
+    defer { RemoteMockURLProtocol.unregister(id: suiteID) }
+    struct Request: Decodable, Sendable {
+        let sessionId: String
+        let consumerId: UUID
+        let active: Bool
+    }
+    final class Requests: @unchecked Sendable {
+        private let lock = NSLock()
+        private var received: [Request] = []
+        let gate = DispatchSemaphore(value: 0)
+        var snapshot: [Request] { lock.withLock { received } }
+        func record(_ request: Request) {
+            let first = lock.withLock {
+                received.append(request)
+                return received.count == 1
+            }
+            if first { _ = gate.wait(timeout: .now() + 5) }
+        }
+    }
+    let requests = Requests()
+    RemoteMockURLProtocol.register(id: suiteID) { request in
+        let url = try #require(request.url)
+        #expect(url.path == "/api/composer-prediction-interest")
+        #expect(request.httpMethod == "POST")
+        let payload = try JSONDecoder().decode(Request.self, from: requestBodyData(request))
+        #expect(payload.sessionId == "thread")
+        requests.record(payload)
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        return (response, Data(#"{"ok":true}"#.utf8))
+    }
+    let origin = try #require(URL(string: "http://127.0.0.1:7788/"))
+    let session = RemoteMockURLProtocol.makeSession(id: suiteID)
+    let client = SpiritRemoteClient(session: session, streamSession: session)
+    func subscribe() -> ComposerPredictionInterest {
+        ComposerPredictionInterest(sessionID: "thread", client: client, origin: origin, token: "tok")
+    }
+    var interest: ComposerPredictionInterest? = subscribe()
+    for _ in 0..<80 where requests.snapshot.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    let first = try #require(requests.snapshot.first)
+    interest = subscribe()
+    interest?.register()
+    for _ in 0..<80 where requests.snapshot.count < 3 { try await Task.sleep(for: .milliseconds(10)) }
+    let beforeRelease = requests.snapshot
+    requests.gate.signal()
+    #expect(beforeRelease.map(\.active) == [true, true, true])
+    let second = try #require(beforeRelease.last)
+    #expect(first.consumerId != second.consumerId)
+    #expect(beforeRelease.dropFirst().allSatisfy { $0.consumerId == second.consumerId })
+    interest = nil
+    for _ in 0..<80 where requests.snapshot.count < 5 { try await Task.sleep(for: .milliseconds(10)) }
+    let releases = requests.snapshot.filter { !$0.active }
+    #expect(Set(releases.map(\.consumerId)) == [first.consumerId, second.consumerId])
+}
+
+@Test("Composer predictions follow the isolated session, empty draft, host setting and busy state")
+@MainActor
+func remoteComposerPredictions() async throws {
+    let suiteID = UUID().uuidString
+    defer { RemoteMockURLProtocol.unregister(id: suiteID) }
+    final class Host: @unchecked Sendable {
+        private let lock = NSLock()
+        private var enabled = true
+        private var busy = true
+        func settle() { lock.withLock { busy = false } }
+        func disable() { lock.withLock { enabled = false } }
+        func snapshot(_ id: String) -> Data {
+            let (enabled, busy) = lock.withLock { (enabled, busy) }
+            return Data("""
+            {
+              "sessionListRevision": 1, "workspaceRoot": "/project",
+              "activeSession": {"sessionId": "\(id)", "displayName": "Example"},
+              "config": {"composerPredictions": \(enabled)},
+              "conversation": {
+                "revision": 1, "isBusy": \(busy),
+                "messages": [{"id": 1, "role": "assistant", "content": "Ready", "pending": false}],
+                "composerPrediction": {"sourceTurnId": "first", "suggestion": "Run the tests"}
+              }
+            }
+            """.utf8)
+        }
+    }
+    let host = Host()
+    RemoteMockURLProtocol.register(id: suiteID) { request in
+        let url = try #require(request.url)
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        switch url.path {
+        case "/api/bootstrap", "/api/poll": return (response, host.snapshot("thread"))
+        case "/api/config":
+            let body = try JSONDecoder().decode([String: Bool].self, from: requestBodyData(request))
+            #expect(body == ["composerPredictions": false])
+            host.disable()
+            return (response, host.snapshot("desktop"))
+        case "/api/providers/instances": return (response, Data(#"{"instances":[]}"#.utf8))
+        case "/api/sessions": return (response, Data("[]".utf8))
+        case "/api/events": return (response, Data("\n".utf8))
+        default: throw URLError(.unsupportedURL)
+        }
+    }
+    let session = RemoteMockURLProtocol.makeSession(id: suiteID)
+    let controller = RemoteHostController(
+        client: SpiritRemoteClient(session: session, streamSession: session),
+        deviceStore: DeviceStore(credentialStore: InMemoryDeviceCredentialStore()),
+        reconnectDelay: .seconds(60), busyPollInterval: .seconds(60)
+    )
+    defer { controller.disconnectActiveDevice() }
+    let code = try #require(SpiritPairingCodeParser.parse("http://127.0.0.1:7788/?token=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123456789_"))
+    _ = await controller.startPairing(with: code)
+    #expect(controller.predictionSessionID == "thread")
+    #expect(controller.composerPrediction == nil)
+    host.settle()
+    await controller.pollCurrentSession()
+    let cached = try #require(controller.composerPrediction)
+    #expect(cached.suggestion == "Run the tests")
+    controller.conversationStore.setDraft(" ", for: "thread")
+    #expect(controller.predictionSessionID == nil)
+    #expect(controller.composerPrediction == nil)
+    controller.conversationStore.setDraft("Other", for: "other")
+    controller.conversationStore.setDraft("", for: "thread")
+    #expect(controller.composerPrediction == cached)
+    #expect(controller.conversationStore.draft(for: "other") == "Other")
+    try await controller.setComposerPredictions(false)
+    #expect(controller.viewingSessionID == "thread")
+    #expect(controller.predictionSessionID == nil)
+    #expect(controller.composerPrediction == nil)
+}
 
 @Test("Generated artifacts retain source order outside process groups and use the running verb while loading")
 func generatedMediaTimeline() throws {

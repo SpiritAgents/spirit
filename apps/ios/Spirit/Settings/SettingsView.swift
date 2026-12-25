@@ -132,7 +132,7 @@ struct SettingsView: View {
     private func destinationView(for item: DemoItem) -> some View {
         switch item.id {
         case "general":
-            GeneralSettingsView()
+            GeneralSettingsView(controller: remoteController)
         case "appearance":
             AppearanceSettingsView()
         default:
@@ -204,6 +204,9 @@ struct AppearanceSettingsView: View {
 }
 
 private struct GeneralSettingsView: View {
+    let controller: RemoteHostController
+    @State private var pendingPredictionSetting: Bool?
+    @State private var saveFailed = false
     @Environment(\.openURL) private var openURL
 
     private var currentLanguageName: String {
@@ -236,7 +239,32 @@ private struct GeneralSettingsView: View {
                     .contentShape(Rectangle())
                 }
             }
+
+            if let enabled = controller.latestSnapshot?.config.composerPredictions {
+                Section {
+                    Toggle("settings.general.composer_predictions", isOn: Binding(
+                        get: { pendingPredictionSetting ?? enabled },
+                        set: { value in
+                            pendingPredictionSetting = value
+                            Task {
+                                defer { pendingPredictionSetting = nil }
+                                do {
+                                    try await controller.setComposerPredictions(value)
+                                } catch {
+                                    saveFailed = true
+                                }
+                            }
+                        }
+                    ))
+                    .disabled(pendingPredictionSetting != nil)
+                } header: {
+                    Text("settings.general.composer")
+                } footer: {
+                    Text("settings.general.composer_predictions_description")
+                }
+            }
         }
+        .alert("settings.general.save_failed", isPresented: $saveFailed) {}
         .listStyle(.insetGrouped)
         .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
         .navigationTitle("settings.general")
