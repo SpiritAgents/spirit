@@ -17,6 +17,20 @@ enum SpiritRemoteStreamEvent: Equatable, Sendable {
     case nonSnapshotEvent
 }
 
+private final class MediaRequestDelegate: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
+    }
+}
+
+struct RemoteMediaData: Sendable {
+    let data: Data
+    let mimeType: String
+}
+
 final class SpiritRemoteClient: Sendable {
     private let session: URLSession
     private let streamSession: URLSession
@@ -124,6 +138,21 @@ final class SpiritRemoteClient: Sendable {
             token: token,
             body: Body(sessionId: sessionID)
         )
+    }
+
+    func generatedMedia(
+        origin: URL, token: String, kind: GeneratedMediaKind, reference: String
+    ) async throws -> RemoteMediaData {
+        guard let name = kind.basename(for: reference) else { throw SpiritRemoteError.invalidResponse }
+        let path = "/api/generated-media?kind=\(kind.rawValue)&basename=\(name)"
+        var request = try makeRequest(origin: origin, path: path, method: "GET", token: token)
+        request.setValue("\(kind.rawValue)/*", forHTTPHeaderField: "Accept")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        let (data, response) = try await session.data(for: request, delegate: MediaRequestDelegate())
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+              let mimeType = http.mimeType, mimeType.hasPrefix("\(kind.rawValue)/"), !data.isEmpty
+        else { throw SpiritRemoteError.invalidResponse }
+        return RemoteMediaData(data: data, mimeType: mimeType)
     }
 
     func resetSession(origin: URL, token: String) async throws -> RemoteDesktopSnapshot {

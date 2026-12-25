@@ -8,7 +8,6 @@ enum ProcessToolCategory: String, CaseIterable, Hashable, Sendable {
     case delete
     case ask
     case diagnose
-    case generate
     case run
     case delegate
     case other
@@ -21,7 +20,6 @@ enum ProcessToolCategory: String, CaseIterable, Hashable, Sendable {
         .delete,
         .ask,
         .diagnose,
-        .generate,
         .run,
         .delegate,
         .other,
@@ -62,7 +60,8 @@ enum ProcessToolCategory: String, CaseIterable, Hashable, Sendable {
     static let excludedFromProcessGroupToolNames: Set<String> = hiddenToolNames.union(["subagent"])
 
     static func isCountable(_ tool: ToolCallItem) -> Bool {
-        !hiddenToolNames.contains(tool.toolName) && tool.toolName != ConversationProcessGrouper.executeToolName
+        tool.media == nil && !hiddenToolNames.contains(tool.toolName)
+            && tool.toolName != ConversationProcessGrouper.executeToolName
     }
 
     static func classify(_ tool: ToolCallItem) -> ProcessToolCategory {
@@ -77,7 +76,6 @@ enum ProcessToolCategory: String, CaseIterable, Hashable, Sendable {
             return .other
         }
         if name == "subagent" { return .delegate }
-        if name == "generate_image" || name == "generate_video" { return .generate }
         if name == "ask_questions" { return .ask }
         if name == "get_diagnostics" { return .diagnose }
         if name == "shell" { return .run }
@@ -104,7 +102,6 @@ enum ProcessToolCategory: String, CaseIterable, Hashable, Sendable {
         case .delete: "process.deleted_one"
         case .ask: "process.asked_one"
         case .diagnose: "process.diagnosed_one"
-        case .generate: "process.generated_one"
         case .run: "process.ran_one"
         case .delegate: "process.delegated_one"
         case .other: "process.other_one"
@@ -120,7 +117,6 @@ enum ProcessToolCategory: String, CaseIterable, Hashable, Sendable {
         case .delete: "process.deleted_other"
         case .ask: "process.asked_other"
         case .diagnose: "process.diagnosed_other"
-        case .generate: "process.generated_other"
         case .run: "process.ran_other"
         case .delegate: "process.delegated_other"
         case .other: "process.other_other"
@@ -372,7 +368,7 @@ enum ConversationProcessGrouper {
         for item in items {
             guard case .toolCall(let tool) = item,
                   let parentID = tool.parentToolCallID,
-                  childrenByParentID[parentID] != nil
+                  tool.media == nil, childrenByParentID[parentID] != nil
             else {
                 continue
             }
@@ -428,7 +424,7 @@ enum ConversationProcessGrouper {
             if ProcessToolCategory.hiddenToolNames.contains(tool.toolName) {
                 return true
             }
-            if let parentID = tool.parentToolCallID, standaloneChildrenByID[parentID] != nil {
+            if tool.media == nil, let parentID = tool.parentToolCallID, standaloneChildrenByID[parentID] != nil {
                 return true
             }
             return false
@@ -458,7 +454,7 @@ enum ConversationProcessGrouper {
                 // Before the first reasoning chunk the host reports a live thought without text.
                 return thought.isLive || !thought.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             case .toolCall(let tool):
-                if tool.isTaskNotification || tool.isMcpApp {
+                if tool.media != nil || tool.isTaskNotification || tool.isMcpApp {
                     return false
                 }
                 if tool.toolName == executeToolName {

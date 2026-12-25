@@ -607,7 +607,7 @@ func remoteSnapshotMapperCoverage() throws {
     #expect(questions.questions.count == 1)
     #expect(questions.questions.first?.options.first?.label == "Fast")
 
-    // 5. Model catalog grouping filters unavailable providers and appends uncovered snapshot models
+    // 5. Model catalog grouping filters unsupported models and supersedes the bootstrap listing
     let groups = RemoteSnapshotMapper.mapModelGroups(
         instances: [
             RemoteProviderInspectedInstance(
@@ -617,12 +617,16 @@ func remoteSnapshotMapperCoverage() throws {
                 label: "Alpha Studio",
                 enabled: true,
                 status: "ready",
-                contribution: nil,
+                contribution: RemoteProviderContributionSummary(
+                    extensionId: nil, providerId: nil, displayName: nil, defaultDisplayName: nil, capabilities: ["chat"]
+                ),
                 models: [
-                    RemoteProviderInspectedModel(name: "manual-1", profile: nil),
-                    RemoteProviderInspectedModel(name: "core-2", profile: RemoteResolvedModelProfile(displayName: "core one")),
-                    RemoteProviderInspectedModel(name: "core-1", profile: RemoteResolvedModelProfile(displayName: "Core One")),
-                ]
+                    RemoteProviderInspectedModel(name: "manual-1", profile: nil, isManual: true),
+                    RemoteProviderInspectedModel(name: "unknown", profile: nil),
+                    RemoteProviderInspectedModel(name: "core-2", profile: RemoteResolvedModelProfile(displayName: "core one", capabilities: ["languageModel"])),
+                    RemoteProviderInspectedModel(name: "core-1", profile: RemoteResolvedModelProfile(displayName: "Core One", capabilities: ["languageModel"])),
+                ],
+                credentialsConfigured: true
             ),
             RemoteProviderInspectedInstance(
                 id: "inst-down",
@@ -646,12 +650,10 @@ func remoteSnapshotMapperCoverage() throws {
             RemoteProviderConfigEntry(id: "inst-fallback", label: "Fallback Hub", provider: "gamma"),
         ]
     )
-    #expect(groups.count == 2)
+    #expect(groups.count == 1)
     #expect(groups[0].providerName == "Alpha Studio")
     #expect(groups[0].models.map(\.id) == ["inst-1::core-1", "inst-1::core-2", "inst-1::manual-1"])
     #expect(groups[0].models.map(\.name) == ["Core One", "core one", "manual-1"])
-    #expect(groups[1].providerName == "Fallback Hub")
-    #expect(groups[1].models.map(\.id) == ["inst-fallback::fb-1"])
 }
 
 @Test("RemoteSnapshotMapper resolves host-supplied tool card copy in the app locale")
@@ -773,10 +775,10 @@ func remoteProviderCatalogRevision() async throws {
             lock.withLock {
                 requests += 1
                 let models = requests == 1
-                    ? #"[{"name":"core-1","inCatalog":true,"isManual":false}]"#
-                    : #"[{"name":"core-1","inCatalog":true,"isManual":false},{"name":"custom","inCatalog":false,"isManual":true}]"#
+                    ? #"[{"name":"core-1","profile":{"capabilities":["languageModel"]},"inCatalog":true,"isManual":false}]"#
+                    : #"[{"name":"core-1","profile":{"capabilities":["languageModel"]},"inCatalog":true,"isManual":false},{"name":"custom","inCatalog":false,"isManual":true}]"#
                 return Data("""
-                {"instances":[{"id":"prov-a","provider":"alpha","status":"ready","enabled":true,"models":\(models)}]}
+                {"instances":[{"id":"prov-a","provider":"alpha","status":"ready","enabled":true,"credentialsConfigured":true,"contribution":{"capabilities":["chat"]},"models":\(models)}]}
                 """.utf8)
             }
         }
@@ -849,7 +851,7 @@ func remoteHostControllerSessionIsolationAndCommands() async throws {
         case "/api/providers/instances":
             return (
                 resp,
-                Data(#"{"instances":[{"id":"prov-a","provider":"alpha","label":"Provider Alpha","enabled":true,"status":"ready","models":[{"name":"core-1"},{"name":"core-2"}]}]}"#.utf8)
+                Data(#"{"instances":[{"id":"prov-a","provider":"alpha","label":"Provider Alpha","enabled":true,"status":"ready","credentialsConfigured":true,"contribution":{"capabilities":["chat"]},"models":[{"name":"core-1","isManual":true},{"name":"core-2","isManual":true}]}]}"#.utf8)
             )
         case "/api/approval":
             if let decision = body?["decision"] as? [String: Any], let kind = decision["kind"] as? String {
@@ -1683,6 +1685,46 @@ func conversationStoreReconcilesRepeatedPromptByMinServerID() throws {
 
 
 
+@Test("Generated artifacts retain source order outside process groups and use the running verb while loading")
+func generatedMediaTimeline() throws {
+    let data = Data(#"""
+    {
+      "revision":7,"isBusy":false,
+      "messages":[
+        {"id":1,"role":"user","content":"Queued","pending":false,"queued":true},
+        {"id":2,"role":"assistant","content":"","pending":false,"tool":{
+          "toolName":"tool_call","artifact":"image","parentToolCallId":"parent","phase":"succeeded",
+          "toolCardHeadlines":{"en-US":{"default":"Render","running":"Rendering","succeeded":"Rendered"}},
+          "argsExcerpt":"{\"arguments\":{\"size\":\"1500x1000\"}}",
+          "imagePaths":[" b.png ","a.png","b.png",""]}},
+        {"id":3,"role":"assistant","content":"","pending":false,"tool":{
+          "toolName":"tool_call","artifact":"video","phase":"failed","outputExcerpt":"Interrupted"}},
+        {"id":4,"role":"assistant","content":"Finished","pending":false}
+      ]
+    }
+    """#.utf8)
+    let conversation = try JSONDecoder().decode(RemoteConversationSnapshot.self, from: data)
+    let items = RemoteSnapshotMapper.mapConversationItems(from: conversation)
+    guard case .toolCall(let first) = items.first, case .toolCall(let second) = items[1],
+          case .assistantMessage(let last) = items.last else {
+        Issue.record("Expected two tool cards and a completed message")
+        return
+    }
+    #expect(first.media?.references == ["b.png", "a.png"])
+    #expect(first.media?.aspectRatio == 1.5)
+    #expect(first.media?.progress == "Rendering")
+    #expect(second.media?.failure == "Interrupted")
+    #expect(second.media?.references.isEmpty == true)
+    let parent = ToolCallItem(
+        toolName: "execute", toolCallID: "parent", headlineKey: "tool.execute", body: .execute(output: ""), isBackgroundTask: true
+    )
+    let rows = ConversationProcessGrouper.buildRenderItems(from: [.toolCall(parent)] + items, scopeKey: "scope")
+    #expect(rows == [
+        .standaloneExecute(index: 0, id: parent.id, children: []),
+        .item(index: 1, id: first.id), .item(index: 2, id: second.id), .item(index: 3, id: last.id),
+    ])
+}
+
 @Test("A cross-thread message approval displays the message even when the prompt is empty")
 func crossThreadMessageApproval() throws {
     let data = Data(#"""
@@ -1692,4 +1734,35 @@ func crossThreadMessageApproval() throws {
     let approval = RemoteSnapshotMapper.mapPendingApproval(snapshot)
     #expect(approval.primaryText == "Please check the preview.")
     #expect(approval.body == .none)
+}
+
+@Test("Model availability and direct generation follow host capabilities")
+func modelCapabilities() throws {
+    let data = Data(#"""
+    {
+      "id":"alpha","provider":"alpha","enabled":true,"status":"ready","credentialsConfigured":true,
+      "configErrors":[],"contribution":{"capabilities":["chat"]},
+      "modelCapabilities":[{"id":"render","output":"video"}],
+      "models":[
+        {"name":"visual","profile":{"capabilities":["render"]}},
+        {"name":"mixed","profile":{"capabilities":["languageModel","render"]}},
+        {"name":"manual","isManual":true},
+        {"name":"empty","isManual":true,"profile":{"capabilities":[]}},
+        {"name":"unavailable","profile":{"capabilities":["unknown"]}}
+      ]
+    }
+    """#.utf8)
+    var provider = try JSONDecoder().decode(RemoteProviderInspectedInstance.self, from: data)
+    func catalog() -> [ModelProviderGroup] {
+        RemoteSnapshotMapper.mapModelGroups(instances: [provider], snapshotModels: [], snapshotProviders: [])
+    }
+    let group = try #require(catalog().first)
+    #expect(group.models.map(\.modelName) == ["manual", "mixed", "visual"])
+    #expect(provider.directMedia(modelName: "visual") == .video)
+    #expect(provider.directMedia(modelName: "mixed") == nil)
+    provider.credentialsConfigured = false
+    #expect(catalog().isEmpty)
+    provider.credentialsConfigured = true
+    provider.configErrors = ["Invalid configuration"]
+    #expect(catalog().isEmpty)
 }

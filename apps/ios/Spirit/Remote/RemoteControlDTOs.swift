@@ -76,15 +76,23 @@ struct RemoteProviderContributionSummary: Decodable, Equatable, Sendable {
     let providerId: String?
     let displayName: String?
     let defaultDisplayName: String?
+    var capabilities: [String]?
 }
 
 struct RemoteResolvedModelProfile: Decodable, Equatable, Sendable {
     let displayName: String?
+    var capabilities: [String]?
+}
+
+struct RemoteModelCapability: Decodable, Equatable, Sendable {
+    let id: String
+    let output: String
 }
 
 struct RemoteProviderInspectedModel: Decodable, Equatable, Sendable {
     let name: String
     let profile: RemoteResolvedModelProfile?
+    var isManual: Bool?
 }
 
 struct RemoteProviderInspectedInstance: Decodable, Equatable, Sendable {
@@ -96,6 +104,33 @@ struct RemoteProviderInspectedInstance: Decodable, Equatable, Sendable {
     let status: String
     let contribution: RemoteProviderContributionSummary?
     let models: [RemoteProviderInspectedModel]?
+    var modelCapabilities: [RemoteModelCapability]?
+    var credentialsConfigured: Bool?
+    var configErrors: [String]?
+
+    var canSelectModels: Bool {
+        enabled == true && status == "ready" && credentialsConfigured == true && configErrors?.isEmpty != false
+    }
+
+    func supportsConversation(_ model: RemoteProviderInspectedModel) -> Bool {
+        let chat = contribution?.capabilities?.contains("chat") == true
+        guard let ids = model.profile?.capabilities else { return chat && model.isManual == true }
+        return (chat && ids.contains("languageModel")) || ids.contains { id in
+            modelCapabilities?.contains { $0.id == id } == true
+        }
+    }
+
+    func directMedia(modelName: String) -> GeneratedMediaKind? {
+        guard let ids = models?.first(where: { $0.name == modelName })?.profile?.capabilities,
+              !ids.contains("languageModel")
+        else { return nil }
+        for id in ids {
+            if let definition = modelCapabilities?.first(where: { $0.id == id }) {
+                return GeneratedMediaKind(rawValue: definition.output)
+            }
+        }
+        return nil
+    }
 
     var displayTitle: String {
         if let label = label?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty {
@@ -203,6 +238,9 @@ struct RemoteToolBlockSnapshot: Decodable, Equatable, Sendable {
     let mcpToolAction: String?
     let mcpToolDetails: [String: String]?
     let hasMcpApp: Bool
+    var artifact: GeneratedMediaKind?
+    var imagePaths: [String]?
+    var videoPaths: [String]?
 
     enum CodingKeys: String, CodingKey {
         case toolCallId
@@ -227,6 +265,9 @@ struct RemoteToolBlockSnapshot: Decodable, Equatable, Sendable {
         case mcpToolAction
         case mcpToolDetails
         case mcpApp
+        case artifact
+        case imagePaths
+        case videoPaths
     }
 
     init(from decoder: Decoder) throws {
@@ -255,7 +296,10 @@ struct RemoteToolBlockSnapshot: Decodable, Equatable, Sendable {
         )
         self.mcpToolAction = try? container.decodeIfPresent(String.self, forKey: .mcpToolAction)
         self.mcpToolDetails = try? container.decodeIfPresent([String: String].self, forKey: .mcpToolDetails)
-        self.hasMcpApp = (try? container.contains(.mcpApp)) == true
+        self.artifact = try? container.decode(GeneratedMediaKind.self, forKey: .artifact)
+        self.imagePaths = try? container.decode([String].self, forKey: .imagePaths)
+        self.videoPaths = try? container.decode([String].self, forKey: .videoPaths)
+        self.hasMcpApp = container.contains(.mcpApp)
             && (try? container.decodeNil(forKey: .mcpApp)) == false
     }
 

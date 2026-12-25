@@ -214,8 +214,9 @@ enum RemoteSnapshotMapper {
         let callID = tool.toolCallId ?? "msg-\(messageID)-\(tool.toolName)"
         let stableID = stableUUID(namespace: "tool", key: "\(messageID)::\(callID)")
         let lineDelta = tool.editLineDelta.map { ToolLineDelta(added: $0.added, removed: $0.removed) }
+        let copy = localizedValue(in: tool.toolCardHeadlines, locale: locale)
         let headlineOverride: String?
-        if mcpAction == nil, let copy = localizedValue(in: tool.toolCardHeadlines, locale: locale) {
+        if mcpAction == nil, let copy {
             headlineOverride = copy.text(for: phase)
         } else {
             headlineOverride = verb.isKnown ? nil : trimmedNonEmpty(tool.headline)
@@ -223,6 +224,8 @@ enum RemoteSnapshotMapper {
         let resultDetail = trimmedNonEmpty(tool.mcpToolDetails.flatMap { exactLocalizedValue(in: $0, locale: locale) })
             ?? trimmedNonEmpty(tool.resultDetail)
 
+        // The host supplies the extension's running verb even for completed assets still loading.
+        let progress = copy?.text(for: .running) ?? tool.headline
         return ToolCallItem(
             id: stableID,
             toolName: tool.toolName,
@@ -236,6 +239,7 @@ enum RemoteSnapshotMapper {
             resultDetail: resultDetail,
             resultDetailFailed: tool.resultDetailTone == "failed",
             lineDelta: lineDelta,
+            media: GeneratedMedia(tool: tool, progress: progress),
             body: mapToolBody(tool),
             isBackgroundTask: tool.backgroundTask != nil,
             isTaskNotification: tool.taskNotification != nil,
@@ -551,14 +555,12 @@ enum RemoteSnapshotMapper {
         snapshotProviders: [RemoteProviderConfigEntry]
     ) -> [ModelProviderGroup] {
         var groups: [ModelProviderGroup] = []
-        var coveredProviderIDs = Set<String>()
 
-        if let instances, !instances.isEmpty {
+        if let instances {
             for instance in instances {
-                coveredProviderIDs.insert(instance.id)
-                guard instance.status != "unavailable", instance.enabled != false else { continue }
+                guard instance.canSelectModels else { continue }
                 let providerTitle = instance.displayTitle
-                let options: [ModelOption] = (instance.models ?? []).map { model in
+                let options = (instance.models ?? []).filter(instance.supportsConversation).map { model in
                     let displayName = model.profile?.displayName?.trimmingCharacters(in: .whitespacesAndNewlines)
                     let name = (displayName?.isEmpty == false ? displayName! : model.name)
                     let ref = RemoteModelRef(providerId: instance.id, name: model.name)
@@ -580,9 +582,10 @@ enum RemoteSnapshotMapper {
                     )
                 }
             }
+            return groups
         }
 
-        // Fallback for any snapshot models whose provider wasn't covered by instances.
+        // Only use bootstrap labels until the inspected catalog is available.
         let providerLabelByID: [String: String] = Dictionary(
             uniqueKeysWithValues: snapshotProviders.map { entry in
                 let label = entry.label?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -593,7 +596,7 @@ enum RemoteSnapshotMapper {
 
         var fallbackByProvider: [String: [ModelOption]] = [:]
         var fallbackOrder: [String] = []
-        for model in snapshotModels where !coveredProviderIDs.contains(model.providerId) {
+        for model in snapshotModels {
             let providerTitle = providerLabelByID[model.providerId] ?? model.providerId
             if fallbackByProvider[model.providerId] == nil {
                 fallbackOrder.append(model.providerId)

@@ -300,6 +300,7 @@ final class RemoteHostController {
         isActiveSessionDraft = false
         currentWorkspaceName = nil
         lastSessionListRevision = nil
+        mediaCache.removeAllObjects()
         cachedProviderInstances = nil
         threadStore.clear()
         conversationStore.clearAll()
@@ -904,6 +905,30 @@ final class RemoteHostController {
                 await self.refreshSessions()
             }
         }
+    }
+
+    private final class CachedMedia {
+        let media: RemoteMediaData
+        init(_ media: RemoteMediaData) { self.media = media }
+    }
+
+    @ObservationIgnored private let mediaCache: NSCache<NSString, CachedMedia> = {
+        let cache = NSCache<NSString, CachedMedia>()
+        cache.totalCostLimit = 64 * 1024 * 1024
+        return cache
+    }()
+
+    func generatedMedia(kind: GeneratedMediaKind, reference: String) async throws -> RemoteMediaData {
+        guard let creds = activeCredentials else { throw SpiritRemoteError.invalidResponse }
+        let key = "\(creds.deviceID):\(kind.rawValue):\(reference)" as NSString
+        if let cached = mediaCache.object(forKey: key) { return cached.media }
+        let media = try await client.generatedMedia(
+            origin: creds.origin, token: creds.token, kind: kind, reference: reference
+        )
+        try Task.checkCancellation()
+        guard activeConnectionDeviceID == creds.deviceID else { throw CancellationError() }
+        mediaCache.setObject(CachedMedia(media), forKey: key, cost: media.data.count)
+        return media
     }
 
     // MARK: - Conversation Commands

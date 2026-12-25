@@ -359,7 +359,12 @@ struct ConversationView: View {
             ThoughtCardView(item: thought)
 
         case .toolCall(let tool):
-            ToolCallCardView(tool: tool)
+            if let media = tool.media {
+                GeneratedMediaView(media: media, generating: tool.phase.showsShimmer, controller: remoteController)
+                    .id(remoteController.deviceStore.selectedDeviceID)
+            } else {
+                ToolCallCardView(tool: tool)
+            }
 
         case .assistantMessage(let assistant):
             AssistantMarkdownView(

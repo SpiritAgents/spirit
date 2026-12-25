@@ -150,6 +150,7 @@ struct ToolCallItem: Identifiable, Equatable, Sendable {
     var resultDetail: String?
     var resultDetailFailed: Bool
     var lineDelta: ToolLineDelta?
+    var media: GeneratedMedia?
     var body: ToolCallBody
     var isBackgroundTask: Bool
     var isTaskNotification: Bool
@@ -170,6 +171,7 @@ struct ToolCallItem: Identifiable, Equatable, Sendable {
         resultDetail: String? = nil,
         resultDetailFailed: Bool = false,
         lineDelta: ToolLineDelta? = nil,
+        media: GeneratedMedia? = nil,
         body: ToolCallBody,
         isBackgroundTask: Bool = false,
         isTaskNotification: Bool = false,
@@ -189,6 +191,7 @@ struct ToolCallItem: Identifiable, Equatable, Sendable {
         self.resultDetail = resultDetail
         self.resultDetailFailed = resultDetailFailed
         self.lineDelta = lineDelta
+        self.media = media
         self.body = body
         self.isBackgroundTask = isBackgroundTask
         self.isTaskNotification = isTaskNotification
