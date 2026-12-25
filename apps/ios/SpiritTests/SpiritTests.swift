@@ -22,6 +22,7 @@ func appStringsLocalizedForAllSupportedLocales() throws {
     ]
     let keys = [
         "common.cancel",
+        "common.close",
         "common.copy",
         "common.delete",
         "common.ok",
@@ -1423,6 +1424,19 @@ func infoPlistUsageDescriptionsLocalizedForAllSupportedLocales() throws {
             }
         }
     }
+}
+
+@Test("Thread search matches terms across workspaces, pinned threads and normalized titles")
+@MainActor
+func searchThreadsByWords() {
+    let store = ThreadListStore(threads: [
+        ThreadItem(id: "first", title: "Fix ＡＰＩ", workspaceName: "Core", pinnedAt: .now),
+        ThreadItem(id: "second", title: "Fix API", workspaceName: "Web"),
+        ThreadItem(id: "third", title: "Review", workspaceRoot: "/repo/core"),
+    ])
+    #expect(store.matchingThreads(SearchQuery("api  CORE")).map(\.id) == ["first"])
+    #expect(store.matchingThreads(SearchQuery("core review")).map(\.id) == ["third"])
+    #expect(store.matchingThreads(SearchQuery("fix")).count == 2)
 }
 
 @Test("Streaming Markdown agrees with full parsing through list continuations, references and rewrites")

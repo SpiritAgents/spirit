@@ -95,6 +95,7 @@ struct ConversationView: View {
         SidebarDrawerContainer(isOpen: $isSidebarOpen) {
             SidebarView(
                 store: threadStore,
+                isOpen: isSidebarOpen,
                 onSelectThread: { sessionID in
                     remoteController.openThread(sessionID)
                     if horizontalSizeClass == .compact {

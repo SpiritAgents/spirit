@@ -53,6 +53,12 @@ final class ThreadListStore {
         self.selectedThreadID = selectedThreadID
     }
 
+    func matchingThreads(_ query: SearchQuery) -> [ThreadItem] {
+        threads.filter {
+            query.matches([$0.title, $0.workspaceName ?? "", $0.workspaceRoot ?? ""])
+        }.sorted { $0.modifiedAt > $1.modifiedAt }
+    }
+
     var pinnedThreads: [ThreadItem] {
         threads
             .filter(\.isPinned)

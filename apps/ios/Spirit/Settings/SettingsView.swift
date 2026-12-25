@@ -57,13 +57,22 @@ struct SettingsView: View {
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    private static let englishBundle = Bundle.main.path(forResource: "en", ofType: "lproj")
+        .flatMap(Bundle.init(path:)) ?? .main
+
     private var filteredSections: [DemoSection] {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let query = SearchQuery(searchText)
         guard !query.isEmpty else { return sections }
 
         return sections.compactMap { section in
             let matches = section.items.filter { item in
-                item.localizedTitle.localizedStandardContains(query)
+                var keys = [item.titleKey]
+                if item.id == "general" {
+                    keys += ["settings.general.language", "settings.general.composer_predictions"]
+                }
+                return query.matches(keys.flatMap {
+                    [String(localized: $0), String(localized: $0, bundle: Self.englishBundle)]
+                })
             }
             guard !matches.isEmpty else { return nil }
             return DemoSection(id: section.id, items: matches)
