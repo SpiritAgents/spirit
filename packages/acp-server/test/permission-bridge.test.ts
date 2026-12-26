@@ -139,6 +139,7 @@ test("handleApprovalRequest: allow-always option requires a remember target", as
     shellApproval({ kind: "shell", command: "npm test" }),
   );
   assert.deepEqual(decision, { kind: "allow" });
+  assert.deepEqual(withTarget.request?.toolCall.rawInput, { command: "npm test", terminal: "zsh" });
   assert.deepEqual(
     withTarget.request?.options.map((option) => option.optionId),
     ["allow", "allow-always", "reject"],
@@ -194,4 +195,34 @@ test("handleWorkspaceTrustRequest: maps allow, allow-always, reject, and cancell
     payload,
   );
   assert.equal(cancelled, "deny");
+});
+
+test("forwards the authorized diff without the provider's opaque request", async () => {
+  const captured: { request?: schema.RequestPermissionRequest } = {};
+  const path = "src/change.ts";
+  await handleApprovalRequest(
+    stubConnection({ outcome: { outcome: "cancelled" } }, captured),
+    "thread",
+    {
+      toolName: "edit_file",
+      request: { metadata: "private" },
+      prompt: {
+        kind: "tool",
+        request: {
+          kind: "edit_file",
+          path,
+          oldChars: 1,
+          newChars: 1,
+          fileDiffPreview: { path, operation: "update", original: "a", modified: "b" },
+        },
+      },
+    },
+  );
+  assert.deepEqual(captured.request?.toolCall.content?.at(-1), {
+    type: "diff",
+    path,
+    oldText: "a",
+    newText: "b",
+  });
+  assert.equal(captured.request?.toolCall.rawInput, undefined);
 });
