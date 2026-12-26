@@ -78,7 +78,6 @@ import {
   emptyMcpStatusSnapshot,
 } from "@spiritagent/sessions/host/service-mcp";
 import {
-  cloneArchiveSubagentSessions,
   mapPendingQuestions,
   normalizeWorkspaceRootKey,
 } from "@spiritagent/sessions/host/service-utils";
@@ -605,11 +604,12 @@ export class RuntimeController {
       ...(bundle.initialTimelineRevision === undefined
         ? {}
         : { initialRevision: bundle.initialTimelineRevision }),
-      onDisconnect: (runtime: RemoteDesktopRuntime) => {
+      onReattachRequired: (runtime: RemoteDesktopRuntime, revision?: number) => {
         void this.ctx
           .runSerialized(async () => {
             if (bundle.runtime !== runtime || this.ctx.sessionRegistry.get(bundle.id) !== bundle)
               return;
+            if (revision !== undefined && runtime.appliedRewindRevision === revision) return;
             try {
               await runtime.dispose();
             } catch (error) {
@@ -618,6 +618,10 @@ export class RuntimeController {
               await runtime.timelinePushesSettled();
             }
             bundle.runtime = undefined;
+            if (revision !== undefined) {
+              bundle.archiveSubagentSessions = [];
+              bundle.subagentDesktopMessagesBySessionId.clear();
+            }
             await this.refreshRuntimeForBundle(bundle, { skipMetadataRefresh: true });
             this.emitLiveSnapshotUpdate();
           }, "reattach disconnected session")
@@ -684,6 +688,8 @@ export class RuntimeController {
     bundle: SessionBundle,
     restoredPresentation: NonNullable<ReturnType<RemoteDesktopRuntime["takeRestoredPresentation"]>>,
   ): void {
+    if (restoredPresentation.rewindableMessageIds)
+      bundle.rewindableMessageIds = new Set(restoredPresentation.rewindableMessageIds);
     if (restoredPresentation.timeline) {
       validateTimelineSnapshot(restoredPresentation.timeline);
       const hydratedTimeline = hydrateTimelineSnapshotFromPersistence(
@@ -1456,9 +1462,12 @@ export class RuntimeController {
       bundle.messages,
       hydratedTimeline,
     );
-    bundle.archiveSubagentSessions = cloneArchiveSubagentSessions(
-      result.archive.subagentSessions ?? [],
+    bundle.runtime?.acceptRewind(
+      result.desktopMessageTimelineRevision,
+      result.presentationSequence,
     );
+    bundle.archiveSubagentSessions = [];
+    bundle.subagentDesktopMessagesBySessionId.clear();
     bundle.rewindableMessageIds = new Set(result.rewindableMessageIds);
     bundle.rewindWarnings = result.warnings.map((warning) => ({ ...warning }));
     bundle.messageIdCounter = nextMessageIdFromMessages(bundle.messages);
