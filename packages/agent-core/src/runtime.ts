@@ -1229,6 +1229,8 @@ export class AgentRuntime<Config, State, ToolRequest> {
   }
 
   async startManualForegroundCompaction(): Promise<void> {
+    if (this.options.harnessTurn)
+      throw new Error("This agent manages its own context and does not support manual compaction.");
     if (this.isBusy()) {
       throw new Error("Wait for the current operation to finish before compacting.");
     }
@@ -2271,7 +2273,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
       },
       {
         options: this.options,
-        recordContextMessage: (role, content) => this.recordContextMessage(role, content),
       },
     );
     this.harness = turn;
@@ -2279,7 +2280,10 @@ export class AgentRuntime<Config, State, ToolRequest> {
       kind: "begin-assistant-response",
       ...(continuation ? { origin: "continuation" } : {}),
     });
-    const finish = (result?: { checkpoint?: import("./ports.js").JsonObject }, error?: string) => {
+    const finish = (
+      result?: { checkpoint?: import("./ports.js").JsonObject; suggestion?: string | null },
+      error?: string,
+    ) => {
       try {
         if (this.harness !== turn) return;
         const cancelled = turn.controller.signal.aborted;
@@ -2303,7 +2307,12 @@ export class AgentRuntime<Config, State, ToolRequest> {
         this.storeCompletedTurnResult(
           error !== undefined
             ? { kind: "failed", error, ...base }
-            : { kind: "completed", assistantText: turn.text, ...base },
+            : {
+                kind: "completed",
+                assistantText: turn.text,
+                suggestion: result?.suggestion ?? null,
+                ...base,
+              },
         );
       } finally {
         turn.settled.resolve();
