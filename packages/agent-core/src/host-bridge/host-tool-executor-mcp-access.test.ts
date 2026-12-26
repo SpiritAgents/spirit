@@ -856,8 +856,10 @@ test("first-turn extension tools remain scoped and callable while user discovery
     const executor = createExecutor();
     const request = await call(executor, "move_workspace", { workspace: "/ws-a" });
     executor.setActiveProvider({ extensionId: "other", providerId: "notes" });
+    assert.ok(!executor.modelMcpTools().some((tool) => tool.toolName === "move_workspace"));
     assert.equal((await executor.authorize(request)).kind, "denied");
     executor.setActiveProvider({ extensionId: "ext", providerId: "notes" });
+    assert.ok(executor.modelMcpTools().some((tool) => tool.toolName === "move_workspace"));
     assert.equal((await executor.authorize(request)).kind, "need-approval");
     await executor.execute(request);
     assert.equal(log.calls.length, 1);
