@@ -14,7 +14,6 @@ export function models(session: AcpSession): ModelProfile[] {
   const available = choices(configOptions, "model");
   if (!model || !available.length)
     throw new Error("Antigravity CLI returned no models. Check your account and CLI version.");
-  const modes = choices(configOptions, "mode").map((o) => o.value);
   // agy also returns the individual wire model IDs. Match only variants belonging to the
   // exact advertised base ID, without mutating the account's default model during discovery.
   const variants =
@@ -49,7 +48,6 @@ export function models(session: AcpSession): ModelProfile[] {
             },
           }
         : {}),
-      ...(modes.length ? { modes } : {}),
     };
   });
 }
