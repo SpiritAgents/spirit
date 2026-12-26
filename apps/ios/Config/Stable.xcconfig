@@ -1,0 +1,4 @@
+// Identity of the App Store build (Release).
+PRODUCT_BUNDLE_IDENTIFIER = dev.spirit.ios
+INFOPLIST_KEY_CFBundleDisplayName = Spirit
+EXCLUDED_SOURCE_FILE_NAMES = */brand/assets/dev/Spirit.icon
