@@ -12,8 +12,8 @@ pub(crate) use bridge::{
 };
 pub use bridge::{
     PendingWorkspaceCapabilityTrustRequest, SessionAbortOutcome, SessionAbortRequest,
-    SessionAbortResponse, SessionTurnFinishedNotification, SessionTurnStopReason,
-    WorkspaceCapabilityTrustDecision, WorkspaceCapabilityTrustHookEntry,
+    SessionAbortResponse, SessionTurnFinishedNotification, SessionTurnResult,
+    SessionTurnStopReason, WorkspaceCapabilityTrustDecision, WorkspaceCapabilityTrustHookEntry,
     WorkspaceCapabilityTrustMcpEntry, WorkspaceCapabilityTrustMcpSection,
     WorkspaceCapabilityTrustRequest,
 };
