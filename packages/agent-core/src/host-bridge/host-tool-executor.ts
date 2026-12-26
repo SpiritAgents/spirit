@@ -395,9 +395,10 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     return request;
   }
 
-  async discoverModelMcpTools(): Promise<readonly McpToolIndexEntry[]> {
+  async discoverModelMcpTools(signal: AbortSignal): Promise<readonly McpToolIndexEntry[]> {
     if (this.dreamOnlyToolSurface) return [];
-    await this.mcp.waitForInitialToolingCache();
+    await this.mcp.waitForInitialToolingCache(undefined, signal);
+    signal.throwIfAborted();
     return this.modelMcpTools();
   }
 

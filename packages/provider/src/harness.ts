@@ -9,13 +9,22 @@ export interface HarnessMcpServer {
 }
 
 export type HarnessOperation =
-  | { kind: "shell"; command: string; cwd: string; terminal?: string; unsandboxed?: boolean }
-  | { kind: "read_file" | "ls"; path: string }
+  | {
+      kind: "shell";
+      command: string;
+      cwd: string;
+      reason?: string;
+      terminal?: string;
+      unsandboxed?: boolean;
+    }
+  | { kind: "read_file"; path: string; offset?: number; limit?: number }
+  | { kind: "ls"; path: string }
   | {
       kind: "edit_file" | "create_file" | "delete_file";
       path: string;
       original?: string;
       modified?: string;
+      edits?: ReadonlyArray<{ original: string; modified: string }>;
     }
   | { kind: "web_fetch"; url: string }
   | {
@@ -35,7 +44,13 @@ export interface HarnessTool {
 export type HarnessEvent =
   | { type: "text-delta" | "reasoning-delta"; delta: string }
   | { type: "tool"; tool: HarnessTool; phase: "start" | "done" | "error"; output?: JsonValue }
-  | { type: "usage"; usage: ProviderUsage };
+  | {
+      type: "usage";
+      usage: ProviderUsage & {
+        totalTokens?: number;
+        contextWindow?: { used: number; size: number };
+      };
+    };
 
 export interface HarnessTurnRequest {
   threadId: string;
@@ -44,11 +59,13 @@ export interface HarnessTurnRequest {
   knobs: EffectiveModelKnobs;
   /** Previously committed native session. If it cannot resume, use history instead of delta. */
   resume?: { sessionId: string; delta: string };
-  history: string;
+  getHistory(): string;
   /** Current user request, always separate from quoted historical activity. */
   prompt: string;
   images: readonly string[];
-  instructions: readonly string[];
+  systemPrompt: string;
+  /** Ends when the host releases this runtime, including on model changes. */
+  lifetime: AbortSignal;
   mcpServers: readonly HarnessMcpServer[];
   signal: AbortSignal;
   emit(event: HarnessEvent): void;
@@ -56,6 +73,7 @@ export interface HarnessTurnRequest {
 }
 
 export interface HarnessTurnResult {
+  suggestion?: string | null;
   sessionId?: string;
   stopReason: "end_turn" | "cancelled" | "refusal" | "max_tokens" | "max_turn_requests";
 }

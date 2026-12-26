@@ -179,7 +179,12 @@ the resulting events and tool evidence without scheduling those calls again.
 The Daemon handles permission requests it receives and grants access to the
 thread's visible MCP tools through turn-scoped loopback endpoints. Unknown
 operations require a one-time decision. Existing permissions in the external
-agent can let it act without sending a request.
+agent can let it act without sending a request. Permission modes stay out of
+model profiles, including when reading an archived catalog. The host sends
+identity, rules, skills, and workspace information separately from user input
+and history. The native agent owns its tool definitions. Context occupancy
+comes from the live context window when available, independently of token
+billing and cache hits.
 
 The Spirit thread remains authoritative across provider switches. A private
 cursor associates a native session with its workspace, provider instance,
@@ -240,9 +245,16 @@ LSP, MCP, Skills, approvals, session persistence, and `--setup` Terminal Auth
 to Daemon RPCs without embedding a second runtime, provider host, or session
 store writer. ACP clients can select a model and its supported options on
 the attached thread. Cancellation propagates through the same scheduler.
+Editor-supplied stdio and HTTP MCP servers require explicit trust for the
+editor session and workspace. The Daemon binds those transports only for
+the submitting client’s turn and releases them on completion or disconnect.
+Their configuration stays out of saved settings and conversation history.
 
 `packages/acp-client` provides the outbound stdio transport for extensions.
 It owns ACP negotiation, session lifecycle, permission outcomes and streaming.
+A provider can retain idle transports after a clean session close. Reuse
+requires the same thread, native session, workspace, and launch settings.
+Every turn binds fresh instructions and MCP grants, including on resume.
 The extension maps its own CLI authentication and tool schemas to the shared
 provider contract. Other transports can implement the same contract directly.
 

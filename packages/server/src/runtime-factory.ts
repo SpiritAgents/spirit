@@ -10,7 +10,6 @@ import {
   appendUserLlmMessage,
   appendUserMessage,
   assistantToolCallMessageFromState,
-  buildRulesSystemMessage,
   extractLastAssistantText,
   finalAssistantHistoryMessageFromState,
   isBackgroundTaskTerminal,
@@ -83,6 +82,7 @@ import { bindRequestForks } from "./runtime-factory/request-forks.js";
 import {
   createRuntimeStateFactories,
   exportRuntimeStateSnapshot,
+  buildHarnessSystemPrompt,
   type RuntimePromptContextDeps,
 } from "./runtime-factory/state-export.js";
 import { setupRuntimeToolExecutor } from "./runtime-factory/tool-executor-setup.js";
@@ -625,7 +625,9 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
         enableMcpApps: hostKind !== "cli",
       }));
 
+  const lifetime = new AbortController();
   const disposeOwnedResources = async (): Promise<void> => {
+    lifetime.abort();
     transcriptWriter.evictSession(sessionId);
     const cleanups: Promise<void>[] = [];
     if (ownsMcpService) {
@@ -754,6 +756,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
     let attribution = resolveRuntimeAttribution(extConfig, { isDreamCollector, hostKind });
 
     const promptContextDeps: RuntimePromptContextDeps = {
+      harness: Boolean(extensionBinding?.harness),
       workspaceRoot,
       transportConfig,
       toolExecutor,
@@ -788,13 +791,8 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
               toolExecutor,
               providerRuntime,
               binding: extensionBinding,
-              resolveInstructions: () => {
-                const rules = buildRulesSystemMessage(instructions.enabledRules);
-                const extensions = instructions
-                  .resolveExtensionSystemPrompts()
-                  .flatMap((p) => (p.content ? [p.content] : []));
-                return rules ? [rules, ...extensions] : extensions;
-              },
+              lifetime: lifetime.signal,
+              resolveSystemPrompt: () => buildHarnessSystemPrompt(promptContextDeps),
               getLatestInputTokens: () => latestInputTokens,
             }),
           }
@@ -832,7 +830,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       llmTransport: new ProviderContractLlmTransport(),
       onEvent: (event) => {
         if (event.kind === "context-usage-updated") {
-          latestInputTokens = event.usage.inputTokens;
+          latestInputTokens = event.usage.contextWindow?.used ?? event.usage.inputTokens;
         }
         onEvent(event);
       },

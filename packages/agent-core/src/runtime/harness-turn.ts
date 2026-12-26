@@ -31,10 +31,16 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+type ToolStart<T> = Extract<RuntimeEvent<T>, { kind: "tool-call-started" }>;
+
 export interface HarnessContext<T> {
   continuation?: boolean;
   history: readonly LlmMessage[];
   signal: AbortSignal;
+  /** Commit the complete native response before recording a resume checkpoint. */
+  flushOutput(): void;
+  /** Reserve a position until late metadata distinguishes a native call from a bridge echo. */
+  deferToolStart(start: ToolStart<T>): (confirmed?: ToolStart<T>) => void;
   emit(
     event: Extract<
       RuntimeEvent<T>,
@@ -56,17 +62,25 @@ export interface HarnessContext<T> {
   approve(input: RuntimePendingApproval<T>, signal?: AbortSignal): Promise<RuntimeApprovalDecision>;
 }
 
-export type HarnessDriver<T> = (context: HarnessContext<T>) => Promise<{ checkpoint?: JsonObject }>;
+export type HarnessDriver<T> = (context: HarnessContext<T>) => Promise<{
+  checkpoint?: JsonObject;
+  suggestion?: string | null;
+}>;
+
+type ToolSlot<T> = {
+  start: ToolStart<T>;
+  deferred?: boolean;
+  execution?: RuntimeToolExecution<T>;
+};
 
 /** Native agent work is observational. No tool in this turn is ever scheduled by the Spirit tool loop. */
 export class HarnessTurn<T> {
   readonly controller = new AbortController();
   readonly executions: RuntimeToolExecution<T>[] = [];
   readonly settled = deferred<void>();
-  private readonly open = new Map<
-    string,
-    Extract<RuntimeEvent<T>, { kind: "tool-call-started" }>
-  >();
+  private readonly open = new Map<string, ToolSlot<T>>();
+  private readonly segments: (string | ToolSlot<T>)[] = [];
+  private readonly hookContexts: LlmMessage[] = [];
   private readonly queue: {
     input: RuntimePendingApproval<T>;
     resolve: (decision: RuntimeApprovalDecision) => void;
@@ -111,19 +125,43 @@ export class HarnessTurn<T> {
     this.thought = "";
   }
 
-  private flushText(checkpoint?: JsonObject) {
-    if (!this.segment && !checkpoint) return;
-    this.history.push({
-      role: "assistant",
-      content: this.segment ? [{ type: "text", text: this.segment }] : [],
-      ...(checkpoint ? { providerState: checkpoint } : {}),
-    });
+  private flushText() {
+    if (this.segment) this.segments.push(this.segment);
     this.segment = "";
   }
 
-  private finishTool(execution: RuntimeToolExecution<T>) {
-    this.open.delete(execution.toolCallId);
+  private reserveTool(start: ToolStart<T>): ToolSlot<T> {
+    this.flushThought("before-next-tool");
     this.flushText();
+    const slot = { start };
+    this.segments.push(slot);
+    this.open.set(start.toolCallId, slot);
+    return slot;
+  }
+
+  private finishTool(execution: RuntimeToolExecution<T>) {
+    const slot = this.open.get(execution.toolCallId);
+    if (slot) slot.execution = execution;
+    else {
+      this.flushText();
+      this.segments.push({ start: { kind: "tool-call-started", ...execution }, execution });
+    }
+    this.open.delete(execution.toolCallId);
+    if (!this.open.size) this.commitSegments();
+    this.send({ kind: "tool-execution-finished", execution });
+  }
+
+  // Reserve each card's position at start, but publish its call/result together.
+  // Concurrent calls can finish in reverse order with text between their starts.
+  private commitSegments() {
+    for (const segment of this.segments.splice(0)) {
+      if (typeof segment === "string")
+        this.history.push({ role: "assistant", content: [{ type: "text", text: segment }] });
+      else this.commitTool(segment.execution!);
+    }
+  }
+
+  private commitTool(execution: RuntimeToolExecution<T>) {
     const { toolCallId, toolName, request, output, failed } = execution;
     // Keep the archive shape used by native tool cards. Only the model projection
     // turns these pairs into inert history when another harness takes over.
@@ -142,23 +180,24 @@ export class HarnessTurn<T> {
       },
     );
     this.executions.push(execution);
-    this.send({ kind: "tool-execution-finished", execution });
   }
 
   async run(driver: HarnessDriver<T>, continuation: boolean) {
     for (;;) {
       this.controller.signal.throwIfAborted();
-      const result = await driver({ ...this.context(), continuation });
+      let result: Awaited<ReturnType<HarnessDriver<T>>>;
+      try {
+        result = await driver({ ...this.context(), continuation });
+      } catch (error) {
+        // Rejecting a permission may end the provider turn with an error. Start
+        // fresh from the transcript in that case, without reusing an uncertain cursor.
+        if (!this.guidance.length || this.controller.signal.aborted) throw error;
+        result = {};
+      }
       if (!this.guidance.length || this.controller.signal.aborted) return result;
       // A native permission response only accepts a choice. Resume after the
       // downstream turn settles so the user's correction is delivered exactly once.
       this.finish(result.checkpoint);
-      for (const message of this.guidance.splice(0)) {
-        this.history.push({
-          role: "user",
-          content: [{ type: "text", text: formatUserMessageContentForLlm(message) }],
-        });
-      }
       continuation = false;
     }
   }
@@ -168,8 +207,37 @@ export class HarnessTurn<T> {
     return {
       history: this.history,
       signal,
+      flushOutput: () => this.flushOutput(),
+      deferToolStart: (start) => {
+        const slot = this.reserveTool(start);
+        slot.deferred = true;
+        return (confirmed) => {
+          if (this.open.get(start.toolCallId) !== slot || !slot.deferred) return;
+          slot.deferred = false;
+          if (confirmed) {
+            slot.start = confirmed;
+            this.send(confirmed);
+          } else {
+            this.open.delete(start.toolCallId);
+            this.segments.splice(this.segments.indexOf(slot), 1);
+            if (!this.open.size) this.commitSegments();
+          }
+        };
+      },
       preToolUse: (call, request, parseUpdatedRequest = denyNativeRewrite) =>
-        runPreToolUseGate(this.hookRuntime, call, request, parseUpdatedRequest),
+        runPreToolUseGate(
+          {
+            options: this.hookRuntime.options,
+            // The provider has not seen these messages. Append them after its checkpoint.
+            recordContextMessage: (role, text) => {
+              if (!signal.aborted)
+                this.hookContexts.push({ role, content: [{ type: "text", text }] });
+            },
+          },
+          call,
+          request,
+          parseUpdatedRequest,
+        ),
       approve: (input, requestSignal) => {
         if (signal.aborted || requestSignal?.aborted) return Promise.resolve({ kind: "deny" });
         const approval = { ...input, requestId: randomUUID() };
@@ -195,10 +263,11 @@ export class HarnessTurn<T> {
       emit: (event) => {
         if (signal.aborted) return;
         switch (event.kind) {
-          case "tool-call-started":
-            this.flushThought("before-next-tool");
-            this.open.set(event.toolCallId, event);
+          case "tool-call-started": {
+            if (this.open.has(event.toolCallId)) return;
+            this.reserveTool(event);
             break;
+          }
           case "tool-execution-finished":
             this.finishTool(event.execution);
             return;
@@ -216,10 +285,12 @@ export class HarnessTurn<T> {
     };
   }
 
-  finish(checkpoint?: JsonObject) {
+  private flushOutput() {
     for (const item of this.queue.splice(0)) item.resolve({ kind: "deny" });
     this.flushThought("after-stream");
-    for (const { toolCallId, toolName, request } of this.open.values()) {
+    for (const { start, deferred } of this.open.values()) {
+      if (deferred) this.send(start);
+      const { toolCallId, toolName, request } = start;
       this.finishTool({
         toolCallId,
         toolName,
@@ -228,6 +299,20 @@ export class HarnessTurn<T> {
         output: "The agent stopped without reporting a result.",
       });
     }
-    this.flushText(checkpoint);
+    this.flushText();
+    this.commitSegments();
+  }
+
+  finish(checkpoint?: JsonObject) {
+    this.flushOutput();
+    if (checkpoint)
+      this.history.push({ role: "assistant", content: [], providerState: checkpoint });
+    this.history.push(...this.hookContexts.splice(0));
+    for (const message of this.guidance.splice(0)) {
+      this.history.push({
+        role: "user",
+        content: [{ type: "text", text: formatUserMessageContentForLlm(message) }],
+      });
+    }
   }
 }

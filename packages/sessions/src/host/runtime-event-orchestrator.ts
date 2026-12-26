@@ -401,12 +401,12 @@ export class DesktopRuntimeEventOrchestrator {
         continue;
       }
       if (event.kind === "context-usage-updated") {
-        this.options.setLastInputTokens?.(event.usage.inputTokens);
+        const inputTokens = event.usage.contextWindow?.used ?? event.usage.inputTokens;
+        this.options.setLastInputTokens?.(inputTokens);
         const activeModel = this.options.resolveActiveModel?.();
-        const contextLength = resolveModelContextLength(
-          activeModel,
-          this.options.resolveCatalogHints?.(),
-        );
+        const contextLength =
+          event.usage.contextWindow?.size ??
+          resolveModelContextLength(activeModel, this.options.resolveCatalogHints?.());
         // A missing context length triggers one catalog re-fetch when the provider entry has a
         // catalog descriptor; the fetch itself no-ops without resolvable credentials.
         const shouldRefreshCatalog =
@@ -425,9 +425,9 @@ export class DesktopRuntimeEventOrchestrator {
           this.options.setContextUsage?.(undefined);
         } else {
           this.options.setContextUsage?.({
-            inputTokens: event.usage.inputTokens,
+            inputTokens,
             contextLength,
-            percent: buildContextUsagePercent(event.usage.inputTokens, contextLength),
+            percent: buildContextUsagePercent(inputTokens, contextLength),
           });
         }
         continue;

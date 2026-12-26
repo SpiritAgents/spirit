@@ -1217,7 +1217,11 @@ export class ProviderHostRegistry {
     try {
       const signal = combineSignals(handle.signal, request.signal);
       signal.throwIfAborted();
-      return await handle.instance.harness.runTurn({ ...request, signal });
+      return await handle.instance.harness.runTurn({
+        ...request,
+        signal,
+        lifetime: combineSignals(handle.signal, request.lifetime),
+      });
     } finally {
       release();
     }

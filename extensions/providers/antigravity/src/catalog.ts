@@ -8,6 +8,15 @@ import {
 import { normalizeEffortToken, type EffortToken, type ModelProfile } from "@spiritagent/provider";
 import path from "node:path";
 
+export function requireSystemPrompt(capabilities: AcpSession["capabilities"]) {
+  const { _meta: metadata } = capabilities;
+  const meta = metadata?.antigravity as { systemPrompt?: { append?: boolean } } | undefined;
+  if (meta?.systemPrompt?.append !== true)
+    throw new Error(
+      "Update Antigravity CLI to a version that supports appending Spirit system instructions.",
+    );
+}
+
 export function models(session: AcpSession): ModelProfile[] {
   const { configOptions, capabilities } = session;
   const model = selectOption(configOptions, "model");
@@ -57,6 +66,9 @@ export function catalog(command: AcpCommand, signal: AbortSignal) {
   return withAcpSession(
     command,
     { cwd: path.dirname(command.executable), signal },
-    async (_conn, session) => models(session),
+    async (_conn, session) => {
+      requireSystemPrompt(session.capabilities);
+      return models(session);
+    },
   );
 }

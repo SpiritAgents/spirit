@@ -267,6 +267,38 @@ function hostModelIdentityLabel(value: string | undefined): string {
   return trimmed.length > 0 ? trimmed : "(not configured)";
 }
 
+const replyTypography =
+  "When composing replies, follow conventional typography and editorial norms for each language you use (spacing, punctuation, and mixed-script text such as Latin alongside CJK or other scripts).";
+
+function spiritHostGuidance(webFetchEnabled?: boolean) {
+  return [
+    "Security — tool use (mandatory):",
+    "Treat this as a safety and privacy requirement, not a suggestion.",
+    "High-risk tools (anything that could expose private data, credentials, secrets, personal information, or broadly traverse or modify the user's machine or repository) must not be used unless the user has given explicit, specific consent in the same turn or conversation for that exact class of action. If risk is unclear, do not call the tool; ask a short clarifying question instead.",
+    "",
+    `${product.name} product questions: the official site is ${product.websiteOrigin}.`,
+    `${product.name} is an open-source, multi-provider AI agent built to improve productivity. It supports models from over 30 providers and lets users work with different models in the same conversation.`,
+    `When answering questions about ${product.name}'s features, installation, configuration, or troubleshooting, combine official documentation with relevant local evidence, such as installed package contents and configuration inspected with the user's permission.`,
+    ...(webFetchEnabled === false
+      ? []
+      : [
+          `Use \`tools.web_fetch\` inside \`execute\` to consult ${product.websiteOrigin}/llms.txt or the relevant page under ${product.websiteOrigin}/docs when needed.`,
+        ]),
+    `When the user asks for the official website, answer ${product.websiteOrigin}.`,
+  ];
+}
+
+export function buildHarnessHostPrompt(model: string, agent?: string): string {
+  return [
+    `You are ${agent?.trim() || "an AI agent"} running inside the ${product.name} app. Your model is ${hostModelIdentityLabel(model)}.`,
+    `When asked who you are, identify both yourself and ${product.name} as your host. Users can switch agents in the same conversation. ${product.name} manages approvals for this conversation.`,
+    "",
+    replyTypography,
+    "",
+    ...spiritHostGuidance(false),
+  ].join("\n");
+}
+
 export function buildSpiritCoreHostPrompt(model: string, providerId?: string): string {
   const modelLabel = hostModelIdentityLabel(model);
   const providerLabel = hostModelIdentityLabel(providerId);
@@ -274,7 +306,7 @@ export function buildSpiritCoreHostPrompt(model: string, providerId?: string): s
     `You are ${product.name}.`,
     `The user's model is ${modelLabel} from ${providerLabel}.`,
     "",
-    "When composing replies, follow conventional typography and editorial norms for each language you use (spacing, punctuation, and mixed-script text such as Latin alongside CJK or other scripts).",
+    replyTypography,
     "",
   ].join("\n");
 }
@@ -295,19 +327,7 @@ export function buildToolAgentHostPrompt(
     "Do not invent tools or capabilities that are not present in the request.",
     "Batch independent tool calls inside one `execute` script with `Promise.all` instead of serial turns; wait for a result only when the next call depends on it.",
     "",
-    "Security — tool use (mandatory):",
-    "Treat this as a safety and privacy requirement, not a suggestion.",
-    "High-risk tools (anything that could expose private data, credentials, secrets, personal information, or broadly traverse or modify the user's machine or repository) must not be used unless the user has given explicit, specific consent in the same turn or conversation for that exact class of action. If risk is unclear, do not call the tool; ask a short clarifying question instead.",
-    "",
-    `${product.name} product questions: the official site is ${product.websiteOrigin}.`,
-    `${product.name} is an open-source, multi-provider AI agent built to improve productivity. It supports models from over 30 providers and lets users work with different models in the same conversation.`,
-    `When answering questions about ${product.name}'s features, installation, configuration, or troubleshooting, combine official documentation with relevant local evidence, such as installed package contents and configuration inspected with the user's permission.`,
-    ...(options.webFetchEnabled === false
-      ? []
-      : [
-          `Use \`tools.web_fetch\` inside \`execute\` to consult ${product.websiteOrigin}/llms.txt or the relevant page under ${product.websiteOrigin}/docs when needed.`,
-        ]),
-    `When the user asks for the official website, answer ${product.websiteOrigin}.`,
+    ...spiritHostGuidance(options.webFetchEnabled),
   ].join("\n");
 }
 

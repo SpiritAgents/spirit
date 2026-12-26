@@ -6,6 +6,7 @@ import {
   buildRulesSystemMessage,
   buildSkillsCatalogSystemMessage,
   buildToolAgentHostPrompt,
+  buildHarnessHostPrompt,
   continueToolAgentStateFromHistory,
   exportNeutralHistory,
   rebuildToolAgentStateAfterCompaction,
@@ -29,6 +30,7 @@ export interface RuntimePromptContextDeps {
   enabledRules: ToolAgentEnabledRule[];
   enabledSkillCatalog: ToolAgentEnabledSkillCatalogEntry[];
   basicInfo: ToolAgentBasicInfo;
+  harness?: boolean;
   hostUiPromptSection?: string;
   hostPromptProviderId?: string;
   resolveExtensionSystemPrompts: () => ToolAgentExtensionSystemPrompt[];
@@ -96,11 +98,36 @@ export function createRuntimeStateFactories(deps: RuntimePromptContextDeps): Run
   };
 }
 
+// The provider owns its tool surface, working transcript and context management.
+function harnessSections(deps: RuntimePromptContextDeps) {
+  const basicInfo = { ...deps.basicInfo };
+  delete basicInfo.sessionTranscript;
+  return {
+    tool_agent: buildHarnessHostPrompt(deps.transportConfig.model, deps.hostPromptProviderId),
+    hostUi: deps.hostUiPromptSection,
+    rules: buildRulesSystemMessage(deps.enabledRules),
+    skillsCatalog: buildSkillsCatalogSystemMessage(deps.enabledSkillCatalog),
+    attribution: buildAttributionSystemMessage(deps.getAttribution()),
+    extensions: buildExtensionsSystemMessage(deps.resolveExtensionSystemPrompts()),
+    basicInfo: buildBasicInfoSystemMessage(basicInfo),
+  };
+}
+
+export function buildHarnessSystemPrompt(deps: RuntimePromptContextDeps) {
+  return Object.values(harnessSections(deps)).filter(Boolean).join("\n\n");
+}
+
 export function exportRuntimeStateSnapshot(
   runtime: AgentRuntime<ProviderRuntimeConfig, ToolAgentState, JsonValue>,
   deps: RuntimePromptContextDeps,
 ) {
   const apiMessages = exportNeutralHistory([...runtime.history()]);
+  if (deps.harness)
+    return {
+      apiMessages,
+      requestTrace: [...runtime.requestTrace()],
+      systemPrompts: harnessSections(deps),
+    };
   const rulesSystemPrompt = buildRulesSystemMessage(deps.enabledRules);
   const skillsCatalogSystemPrompt = buildSkillsCatalogSystemMessage(deps.enabledSkillCatalog);
   const mcpCatalogSystemPrompt = buildMcpCatalogSystemMessage(
