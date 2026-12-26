@@ -59,7 +59,6 @@ export interface NodeHostToolServiceOptions {
   dreamScope?: HostDreamScope;
   dreamSourceSession?: HostDreamSourceSessionRef;
   todoScope?: HostTodoScope;
-  setThreadTitle?: (title: string) => Promise<void>;
   stores?: HostToolStorePorts;
   getModelCompatibilityProfile?: () => HostToolModelCompatibilityProfile | undefined;
   getApprovalLevel?: () => ApprovalLevel;
@@ -124,7 +123,6 @@ export class NodeHostToolService<
   private readonly mcp: HostMcpAdapter;
   private readonly dreamStore: HostDreamStore | undefined;
   private readonly dreamSourceSession: HostDreamSourceSessionRef | undefined;
-  private readonly setThreadTitle: NodeHostToolServiceOptions["setThreadTitle"];
   private todoStore: HostTodoToolStore | undefined;
   private readonly createTodoStore: HostToolStorePorts["createTodoStore"] | undefined;
   private readonly requestMetadata = new WeakMap<object, HostToolRequestMetadata>();
@@ -158,7 +156,6 @@ export class NodeHostToolService<
       ? createHostDreamStore({ spiritDataDir, scope: options.dreamScope })
       : undefined;
     this.dreamSourceSession = options.dreamSourceSession;
-    this.setThreadTitle = options.setThreadTitle;
     this.createTodoStore = options.stores?.createTodoStore;
     this.todoStore = options.todoScope ? this.createTodoStore?.(options.todoScope) : undefined;
     this.availableToolDefinitions = options.availableToolDefinitions;
@@ -269,12 +266,6 @@ export class NodeHostToolService<
         );
       case "create_file":
         return executeCreateFile(this.serviceContext, request);
-      case "set_thread_title":
-        if (!this.setThreadTitle) {
-          throw new Error("Thread renaming is unavailable in this session.");
-        }
-        await this.setThreadTitle(request.title);
-        return JSON.stringify({ title: request.title });
       case "edit_file":
         return executeEditFile(this.serviceContext, request);
       case "delete_file":

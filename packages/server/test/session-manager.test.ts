@@ -661,7 +661,7 @@ describe("SessionManager", () => {
   });
 
   it("exposes spirit.set_thread_title across all hosts and broadcasts manual titleSource", async () => {
-    const { dataDir, workspaceRoot } = await sessionFixture();
+    const { dataDir, workspaceRoot } = await sessionFixture(undefined, { withSpirit: true });
     const titleUpdates: Array<{
       sessionId: string;
       title: string;

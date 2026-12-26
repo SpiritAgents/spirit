@@ -176,12 +176,6 @@ export function parseFunctionCallRequest<QuestionSpec = HostAskQuestionsQuestion
         path: requiredString(parsed, "path"),
         content: requiredString(parsed, "content"),
       };
-    case "set_thread_title": {
-      if (Object.keys(parsed).some((key) => key !== "title")) {
-        throw new Error("set_thread_title accepts only title.");
-      }
-      return { name, title: requiredString(parsed, "title") };
-    }
     case "edit_file":
       return {
         name,

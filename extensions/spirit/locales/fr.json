@@ -28,5 +28,10 @@
       "sendTitle": "Passer « {{thread}} » à {{model}} de {{provider}} et envoyer ce message ?",
       "notice": "L’historique de ce fil sera partagé avec le nouveau fournisseur."
     }
+  },
+  "renameThread": {
+    "default": "Renommer le fil",
+    "running": "Renommage du fil",
+    "succeeded": "Fil renommé"
   }
 }

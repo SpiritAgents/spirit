@@ -16,7 +16,7 @@ export interface CodeModeToolAnnotations {
 }
 
 export interface CodeModeToolDescriptor {
-  /** Stable host-side tool name (e.g. "read_file", "mcp:github/list_issues", "built-in:spirit/set_thread_title"). */
+  /** Stable host-side tool name (e.g. "read_file", "mcp:github/list_issues", "mcp:spirit/set_thread_title"). */
   canonicalName: string;
   /** Optional namespace under `tools` (e.g. "github", "spirit"). Undefined for un-namespaced built-ins. */
   namespace?: string;

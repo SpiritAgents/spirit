@@ -217,6 +217,7 @@ export class ExtensionHostBridge {
       },
       sessions: {
         get: async (id) => this.requireDomain("sessions").get(id),
+        setThreadTitle: (...args) => this.requireDomain("sessions").setThreadTitle(...args),
         createThread: (...args) => this.requireDomain("sessions").createThread(...args),
         messageTarget: (...args) => this.requireDomain("sessions").messageTarget(...args),
         sendMessage: (...args) => this.requireDomain("sessions").sendMessage(...args),

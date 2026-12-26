@@ -153,7 +153,6 @@ export interface ServerRuntimeOptions {
   /** Invoked synchronously after durable session state is saved to SQLite. */
   onPersisted?: () => void;
   /** Bound to the owning session for the lifetime of the runtime. */
-  setThreadTitle?: (title: string) => Promise<void>;
   log?: (message: string) => void;
   /**
    * Host UI Markdown / rendering hints from the client (Desktop Mermaid).
@@ -477,7 +476,6 @@ export async function createServerRuntime(
             ...(origin ? { origin } : {}),
             onEvent,
             sessionKind,
-            ...(options.setThreadTitle ? { setThreadTitle: options.setThreadTitle } : {}),
           });
           try {
             reconfigureOptions?.beforeReplace?.();
@@ -582,7 +580,6 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
   const { workspaceRoot, spiritDataDir, sessionId, hostKind, onEvent } = options;
   const log = options.log ?? (() => {});
   const isDreamCollector = options.sessionKind === "dream-collector";
-  const isUserThread = options.sessionKind === "default" || options.sessionKind === "side-chat";
   if (isDreamCollector && !options.dreamScope) {
     throw new Error("dream-collector session requires dreamScope");
   }
@@ -703,7 +700,6 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       ...(extensionBinding?.profile ? { modelProfile: extensionBinding.profile } : {}),
       ...(activeMcpProvider ? { activeMcpProvider } : {}),
       webFetchEnabled: transportConfig.webFetchEnabled !== false,
-      ...(isUserThread && options.setThreadTitle ? { setThreadTitle: options.setThreadTitle } : {}),
       ...(options.onFileChange ? { onFileChange: options.onFileChange } : {}),
     });
 

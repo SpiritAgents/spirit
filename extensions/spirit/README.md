@@ -5,6 +5,7 @@ Built-in extension that exposes Spirit app control tools to the agent across Des
 ## Features
 
 - `spirit` MCP server (`tools.spirit.*` in Code Mode) hosted in-process by the Daemon.
+- `set_thread_title({ title })` renames the calling thread.
 - `move_workspace`: move the current session to any known existing workspace or to `"none"` (No Workspace), with its allowed target `enum` kept live via MCP `notifications/tools/list_changed` and per-call localized `spirit/access` approval (automatically skipped when the session is already in the target workspace).
 - `models({ query?, capability?, limit?, offset? })` lets the agent discover model IDs, effective capabilities, operations, options, context limits, and pricing on demand. Filter by a capability such as `languageModel`, `image`, `video`, `imageGeneration`, or `videoGeneration`. Use `next_offset` for another page.
 - `create_thread({ kind, message, title?, model?, worktree? })` starts a visible `user` thread or an inline `subagent` thread. The receipt includes `thread_id` and any worktree location. Both kinds can create more threads.
@@ -14,4 +15,4 @@ Both thread tools accept the exact `model` ID from `tools.spirit.models` and the
 
 Use `host.models.list()` with the `models` capability to read the local catalog. With `sessions`, pass the caller’s ID to `host.models.list(sessionId)` to resolve the current Code Mode paths. A tool path is available only when the active MCP server belongs to the extension that declared the operation.
 
-The `sessions` capability exposes `createThread`, `messageTarget` and `sendMessage` on the host. The daemon supplies a stable caller identity through `spirit/session` and a single-use token through `spirit/sessionCall`. The token binds the operation to its original arguments and approval decision. The extension resolves access and advertises discovery and both thread tools eagerly via `spirit/codeMode`.
+The `sessions` capability exposes `setThreadTitle`, `createThread`, `messageTarget` and `sendMessage` on the host. The daemon supplies a stable caller identity through `spirit/session` and a single-use token through `spirit/sessionCall`. The token binds the operation to its original arguments and approval decision. The extension resolves access and advertises discovery and thread tools eagerly via `spirit/codeMode`.

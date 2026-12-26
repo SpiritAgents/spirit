@@ -28,5 +28,10 @@
       "sendTitle": "Switch “{{thread}}” to {{model}} from {{provider}} and send this message?",
       "notice": "This thread’s history will be shared with the new provider."
     }
+  },
+  "renameThread": {
+    "default": "Rename thread",
+    "running": "Renaming thread",
+    "succeeded": "Renamed thread"
   }
 }

@@ -553,6 +553,8 @@ export interface SpiritMessageTarget {
 }
 
 export interface SpiritHostSessions {
+  /** Rename the calling thread with a single-use authorization. Requires "sessions". */
+  setThreadTitle(senderId: string, callToken: string, title: string): Promise<void>;
   /** Start a new thread without waiting for a reply. Requires "sessions". */
   createThread(
     senderId: string,

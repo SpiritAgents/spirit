@@ -206,7 +206,6 @@ export {
   buildDreamCollectorSystemMessage,
   buildDreamHostToolDefinitions,
   buildTodoHostToolDefinitions,
-  SET_THREAD_TITLE_TOOL,
   type BuiltinHostToolDefinitionEnvironment,
   type DreamHostToolName,
 } from "./host-tools.js";

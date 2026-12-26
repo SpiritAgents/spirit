@@ -278,6 +278,7 @@ test("the daemon names a session, and a name the user chose is kept", async () =
 
 test("set_thread_title renames only the calling pane and survives a restart", async () => {
   host = await startDaemonHost({
+    withSpirit: true,
     model: (request) => {
       if (answeredTool(request) || !lastUserText(request).includes("Rename this thread")) {
         return { text: "ok" };
