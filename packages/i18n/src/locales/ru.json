@@ -325,6 +325,8 @@
     "providerUnavailableActivationFailed": "Не удалось активировать расширение провайдера.",
     "providerUnavailableCapabilityMismatch": "Расширение провайдера не предоставило заявленные возможности.",
     "providerUnavailableInstanceDisabled": "Это подключение провайдера отключено.",
+    "providerAuthCode": "Код авторизации",
+    "providerAuthCodeInstructions": "Войдите в аккаунт в браузере и вставьте сюда код авторизации.",
     "providerAuthWaiting": "Ожидание авторизации…",
     "providerAuthOpenPage": "Открыть страницу авторизации",
     "providerAuthDeviceCodeInstructions": "Откройте URL подтверждения и введите этот код:",

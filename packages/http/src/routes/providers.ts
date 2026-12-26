@@ -192,10 +192,12 @@ export const providerRoutes: readonly StaticApiRoute[] = [
       const obj = requireObject(body);
       const sessionId = requireString(obj, "sessionId", { nonEmpty: true });
       const advance = optionalBoolean(obj, "advance");
+      const authorizationCode = optionalString(obj, "authorizationCode");
       return runHostCommand("providerAuthPoll", {
         request: {
           sessionId,
           ...(advance !== undefined ? { advance } : {}),
+          ...(authorizationCode !== undefined ? { authorizationCode } : {}),
         },
       });
     },

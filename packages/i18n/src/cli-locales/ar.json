@@ -608,6 +608,7 @@
   "form.model.auth.notice": "يبدأ الإرسال تخويل المزوّد في المتصفح أو عبر رمز الجهاز.",
   "form.model.auth.open_url": "افتح هذا الرابط للتخويل:\n%{url}",
   "form.model.auth.device_code": "زُر %{url} وأدخل الرمز: %{code}",
+  "form.model.auth.code": "رمز التفويض",
   "form.model.auth.waiting": "بانتظار اكتمال التخويل…",
   "form.model.auth.footer": "Esc إلغاء التخويل",
   "form.model.validation.number_invalid": "يجب أن يكون %{label} رقمًا صالحًا",

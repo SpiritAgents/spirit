@@ -608,6 +608,7 @@
   "form.model.auth.notice": "Отправка формы запустит авторизацию провайдера в браузере или с помощью кода устройства.",
   "form.model.auth.open_url": "Откройте эту ссылку для авторизации:\n%{url}",
   "form.model.auth.device_code": "Перейдите на %{url} и введите код: %{code}",
+  "form.model.auth.code": "Код авторизации",
   "form.model.auth.waiting": "Ожидание завершения авторизации…",
   "form.model.auth.footer": "Esc Отменить авторизацию",
   "form.model.validation.number_invalid": "%{label} должно быть корректным числом",

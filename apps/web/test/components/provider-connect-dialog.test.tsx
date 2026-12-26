@@ -215,6 +215,61 @@ test("submits the visible form fields for the selected auth mode", async () => {
   expect(screen.queryByText("Model Alpha")).toBeNull();
 });
 
+test("waits for a masked single-use code without forwarding it to provider configuration", async () => {
+  const session = { sessionId: "auth-code", instanceId: "test-provider", status: "running" };
+  const onProviderAuthBegin = vi.fn().mockResolvedValue({ ...session, step: { type: "waiting" } });
+  const onProviderAuthPoll = vi
+    .fn()
+    .mockResolvedValueOnce({
+      ...session,
+      step: { type: "authorization-code", url: "https://auth.example/code" },
+    })
+    .mockResolvedValueOnce({
+      ...session,
+      status: "completed",
+      step: { type: "completed", credentialSlots: [] },
+    });
+  const props = renderDialog(
+    makeContribution({ connectForm: { fields: [] }, authorization: "oauth" }),
+    {
+      onProviderAuthBegin,
+      onProviderAuthPoll,
+    },
+  );
+  const field = await screen.findByLabelText<HTMLInputElement>("Authorization Code");
+  expect(field.type).toBe("password");
+  expect(onProviderAuthPoll).toHaveBeenCalledTimes(1);
+  expect(props.onOpenExternalUrl).toHaveBeenCalledExactlyOnceWith("https://auth.example/code");
+  fireEvent.change(field, { target: { value: " test-code " } });
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+  await waitFor(() => expect(props.onProviderConnect).toHaveBeenCalledTimes(1));
+  expect(onProviderAuthPoll).toHaveBeenLastCalledWith({
+    sessionId: "auth-code",
+    advance: true,
+    authorizationCode: "test-code",
+  });
+  expect(onProviderAuthPoll).toHaveBeenCalledTimes(2);
+  expect(JSON.stringify(vi.mocked(props.onProviderConnect).mock.calls)).not.toContain("test-code");
+});
+
+test("closing an authorization-code prompt cancels the session without advancing", async () => {
+  const props = renderDialog(
+    makeContribution({ connectForm: { fields: [] }, authorization: "oauth" }),
+    {
+      onProviderAuthBegin: vi.fn().mockResolvedValue({
+        sessionId: "auth-code",
+        instanceId: "test-provider",
+        status: "running",
+        step: { type: "authorization-code", url: "https://auth.example/code" },
+      }),
+    },
+  );
+  await screen.findByLabelText("Authorization Code");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(props.onProviderAuthCancel).toHaveBeenCalledExactlyOnceWith({ sessionId: "auth-code" });
+  expect(props.onProviderAuthPoll).not.toHaveBeenCalled();
+});
+
 test("auto-launches headless provider-instance auth and handles open-url, device-code, and completed", async () => {
   let resolvePoll1: (val: unknown) => void = () => {};
   let resolvePoll2: (val: unknown) => void = () => {};

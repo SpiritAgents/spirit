@@ -319,6 +319,8 @@
     "providerUnavailableActivationFailed": "Failed to activate the provider extension.",
     "providerUnavailableCapabilityMismatch": "The provider extension did not expose its declared capabilities.",
     "providerUnavailableInstanceDisabled": "This provider connection is disabled.",
+    "providerAuthCode": "Authorization Code",
+    "providerAuthCodeInstructions": "Sign in using your browser, then paste the authorization code here.",
     "providerAuthWaiting": "Waiting for authorization…",
     "providerAuthOpenPage": "Open Authorization Page",
     "providerAuthDeviceCodeInstructions": "Open the verification URL and enter this code:",

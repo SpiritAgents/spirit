@@ -86,7 +86,7 @@ export function supportsConversationModel(
     modelCapabilities?: readonly { id: string }[] | undefined;
   },
 ): boolean {
-  const chat = provider.capabilities.includes("chat");
+  const chat = provider.capabilities.includes("chat") || provider.capabilities.includes("harness");
   const ids = model.profile?.capabilities;
   if (!ids) return chat && model.isManual === true;
   return (

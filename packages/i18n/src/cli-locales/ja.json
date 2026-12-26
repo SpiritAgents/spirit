@@ -608,6 +608,7 @@
   "form.model.auth.notice": "送信するとブラウザまたはデバイスコードでプロバイダー認証を開始します。",
   "form.model.auth.open_url": "認証するには次の URL を開いてください:\n%{url}",
   "form.model.auth.device_code": "%{url} を開き、次のコードを入力してください: %{code}",
+  "form.model.auth.code": "認証コード",
   "form.model.auth.waiting": "認証の完了を待っています…",
   "form.model.auth.footer": "Esc 認証をキャンセル",
   "form.model.validation.number_invalid": "%{label} には有効な数値を入力してください",

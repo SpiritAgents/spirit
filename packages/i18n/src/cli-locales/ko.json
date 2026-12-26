@@ -608,6 +608,7 @@
   "form.model.auth.notice": "제출하면 브라우저 또는 디바이스 코드로 공급자 인증을 시작합니다.",
   "form.model.auth.open_url": "인증하려면 다음 URL을 여세요:\n%{url}",
   "form.model.auth.device_code": "%{url}에 방문하여 코드를 입력하세요: %{code}",
+  "form.model.auth.code": "인증 코드",
   "form.model.auth.waiting": "인증 완료를 기다리는 중…",
   "form.model.auth.footer": "Esc 인증 취소",
   "form.model.validation.number_invalid": "%{label}은(는) 유효한 숫자여야 합니다",

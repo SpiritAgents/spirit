@@ -608,6 +608,7 @@
   "form.model.auth.notice": "Beim Absenden wird die Anbieter-Autorisierung im Browser oder per Gerätecode gestartet.",
   "form.model.auth.open_url": "Öffnen Sie diese URL zum Autorisieren:\n%{url}",
   "form.model.auth.device_code": "Besuchen Sie %{url} und geben Sie den Code ein: %{code}",
+  "form.model.auth.code": "Autorisierungscode",
   "form.model.auth.waiting": "Warten auf Abschluss der Autorisierung…",
   "form.model.auth.footer": "Esc Autorisierung abbrechen",
   "form.model.validation.number_invalid": "%{label} muss eine gültige Zahl sein",

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import { setKeyringStoreForTests, type KeyringStore } from "@spiritagent/config/credentials";
 import {
@@ -540,7 +540,7 @@ export function activate() {
   }
 });
 
-test("ProviderAuthorizationOrchestrator blocks traversal, cleans up on write failure, and evicts terminal sessions", async () => {
+async function prepareAuthorizationWorkspace() {
   const { srcDir, manager, createRegistry } = await providerWorkspace();
   const extDir = path.join(srcDir, "auth-edge");
   await writePreparedProviderExtension(extDir, {
@@ -579,6 +579,12 @@ export function activate() {
           return { chat: { async *streamTurn() {} } };
         },
         async *authorize(ctx) {
+          if (!ctx.loopbackAvailable) {
+            yield { type: "authorization-code", url: "https://example.invalid" };
+            await ctx.requestAuthorizationCode();
+            yield { type: "waiting" };
+            return;
+          }
           if (ctx.config.undeclared) {
             yield { type: "completed", credentials: { undeclaredSlot: "secret" } };
             return;
@@ -594,7 +600,38 @@ export function activate() {
   });
 
   await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
+  return createRegistry;
+}
 
+test("abandoned code requests expire and release their ID while answered requests keep running", async () => {
+  const createRegistry = await prepareAuthorizationWorkspace();
+  const registry = createRegistry({ keyringStore: createMemoryKeyringStore().store });
+  const orchestrator = new ProviderAuthorizationOrchestrator(registry);
+  const request = {
+    extensionId: "built-in/auth-edge",
+    providerId: "auth-edge",
+    loopbackAvailable: false,
+  };
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const pending = await orchestrator.begin(request);
+    await vi.advanceTimersByTimeAsync(9 * 60_000);
+    assert.equal((await orchestrator.nextStep(pending.sessionId))?.type, "authorization-code");
+    await vi.advanceTimersByTimeAsync(60_000);
+    assert.equal(orchestrator.poll(pending.sessionId), undefined);
+    const retry = await orchestrator.begin(request);
+    assert.equal(retry.instanceId, pending.instanceId);
+    await orchestrator.nextStep(retry.sessionId, "answer");
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    assert.equal(orchestrator.poll(retry.sessionId)?.lastStep?.type, "waiting");
+    await orchestrator.cancel(retry.sessionId);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("ProviderAuthorizationOrchestrator blocks traversal, cleans up on write failure, and evicts terminal sessions", async () => {
+  const createRegistry = await prepareAuthorizationWorkspace();
   let fakeNow = 10_000;
   const { store } = createMemoryKeyringStore();
   const registry = createRegistry({ keyringStore: store, now: () => fakeNow });

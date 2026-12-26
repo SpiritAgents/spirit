@@ -810,8 +810,25 @@ pub(crate) fn provider_auth_form_apply_step(
     if !matches!(form.kind, BottomFormKind::ProviderAuth { .. }) {
         return;
     }
+    form.footer_hint = t!("form.model.auth.footer").into_owned();
+    form.selected_field = 0;
+    form.scroll_offset = 0;
+    form.error_message = None;
     let mut sections = Vec::new();
     match step {
+        ProviderAuthorizationStep::Waiting { message } => {
+            sections.push(
+                message
+                    .clone()
+                    .unwrap_or_else(|| t!("form.model.auth.waiting").into_owned()),
+            );
+        }
+        ProviderAuthorizationStep::AuthorizationCode { url, message } => {
+            if let Some(message) = message {
+                sections.push(message.clone());
+            }
+            sections.push(t!("form.model.auth.open_url", url = url).into_owned());
+        }
         ProviderAuthorizationStep::OpenUrl { url, message, .. } => {
             if let Some(msg) = message.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
                 sections.push(msg.to_string());
@@ -848,6 +865,17 @@ pub(crate) fn provider_auth_form_apply_step(
                 text: sections.join("\n\n"),
             },
         }];
+        if matches!(step, ProviderAuthorizationStep::AuthorizationCode { .. }) {
+            form.fields.push(build_text_field(
+                t!("form.model.auth.code").into_owned(),
+                String::new(),
+                String::new(),
+                String::new(),
+                true,
+            ));
+            form.selected_field = 1;
+            form.footer_hint = t!("form.model.footer_hint").into_owned();
+        }
     }
 }
 
@@ -860,6 +888,32 @@ mod tests {
     };
     use crate::shell::bottom_form::{activate, insert_text, move_right};
     use serde_json::json;
+
+    #[test]
+    fn code_challenge_selects_a_masked_field_and_drops_it_while_waiting() {
+        let mut form = new_provider_auth_form(
+            "session".into(),
+            "Studio".into(),
+            Some(&ProviderAuthorizationStep::AuthorizationCode {
+                url: "https://studio.invalid/sign-in".into(),
+                message: None,
+            }),
+        );
+        insert_text(&mut form, "masked-code");
+        assert!(matches!(&form.fields[form.selected_field].editor,
+            BottomFormFieldEditorView::Text { value, secret: true, .. } if value == "masked-code"
+        ));
+        provider_auth_form_apply_step(
+            &mut form,
+            &ProviderAuthorizationStep::Waiting { message: None },
+        );
+        assert!(
+            form.fields
+                .iter()
+                .all(|field| !matches!(field.editor, BottomFormFieldEditorView::Text { .. }))
+        );
+        assert!(form.fields.get(form.selected_field).is_some());
+    }
 
     fn sample_catalog() -> Vec<ProviderContributionSummary> {
         vec![

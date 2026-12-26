@@ -608,6 +608,7 @@
   "form.model.auth.notice": "提交后将在浏览器或通过设备码启动提供商授权流程。",
   "form.model.auth.open_url": "请打开以下链接完成授权：\n%{url}",
   "form.model.auth.device_code": "请访问 %{url} 并输入设备码：%{code}",
+  "form.model.auth.code": "授权码",
   "form.model.auth.waiting": "正在等待授权完成…",
   "form.model.auth.footer": "Esc 取消授权",
   "form.model.validation.number_invalid": "%{label} 必须是有效数字",

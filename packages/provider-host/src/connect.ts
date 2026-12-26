@@ -1304,6 +1304,8 @@ interface ActiveAuthorizationSession {
   reservationToken?: string;
   writtenSlots: WrittenCredentialSlot[];
   activeStepPromise?: Promise<AuthorizationStep | undefined>;
+  codeInput: { value?: string };
+  codeTimeout?: NodeJS.Timeout;
   loopbackAvailable: boolean;
   contribution: HostExtensionProviderContribution;
   controller: AbortController;
@@ -1323,6 +1325,7 @@ class AuthorizationSessionCancelledError extends Error {
 }
 
 const DEFAULT_TERMINAL_AUTH_SESSION_TTL_MS = 60_000;
+const AUTHORIZATION_CODE_TIMEOUT_MS = 10 * 60_000;
 
 /** Strips plaintext secret values from a completed step while preserving written slot names. */
 function redactAuthorizationStep(step: AuthorizationStep): AuthorizationStep {
@@ -1419,7 +1422,17 @@ export class ProviderAuthorizationOrchestrator {
         request.config,
         acquisition.kind === "existing" ? acquisition.existingEntry.config : undefined,
       );
+      // The reply exists only during the next generator step, outside config and snapshots.
+      const codeInput: ActiveAuthorizationSession["codeInput"] = {};
       const ctx: ProviderAuthorizationContext = {
+        async requestAuthorizationCode(signal) {
+          controller.signal.throwIfAborted();
+          signal?.throwIfAborted();
+          const value = codeInput.value;
+          delete codeInput.value;
+          if (!value) throw new Error("No pending authorization code.");
+          return value;
+        },
         instanceId: safeInstanceId,
         config: resolvedAuthConfig,
         credentials,
@@ -1440,6 +1453,7 @@ export class ProviderAuthorizationOrchestrator {
         isExistingInstance: acquisition.kind === "existing",
         ...(reservationToken !== undefined ? { reservationToken } : {}),
         writtenSlots: [],
+        codeInput,
         loopbackAvailable: request.loopbackAvailable,
         contribution,
         controller,
@@ -1467,16 +1481,34 @@ export class ProviderAuthorizationOrchestrator {
   }
 
   /** Advances the authorization generator by one step, enforcing loopback rules and saving secrets on completion. */
-  async nextStep(sessionId: string): Promise<AuthorizationStep | undefined> {
+  async nextStep(
+    sessionId: string,
+    authorizationCode?: string,
+  ): Promise<AuthorizationStep | undefined> {
     this.evictExpiredSessions();
     const session = this.sessions.get(sessionId);
     if (!session) {
       throw new Error(`Unknown provider authorization session: ${sessionId}`);
     }
-    if (session.status !== "running") {
-      return undefined;
+    if (authorizationCode !== undefined) {
+      if (
+        session.status !== "running" ||
+        session.activeStepPromise ||
+        session.lastStep?.type !== "authorization-code"
+      ) {
+        throw new Error("This session is not waiting for an authorization code.");
+      }
+      if (!authorizationCode.trim() || /[\r\n\0]/.test(authorizationCode)) {
+        throw new Error("Expected a single-line authorization code.");
+      }
+      clearTimeout(session.codeTimeout);
+      delete session.codeTimeout;
+      session.codeInput.value = authorizationCode.trim();
+    } else {
+      if (session.status !== "running") return undefined;
+      if (session.activeStepPromise) return session.activeStepPromise;
+      if (session.lastStep?.type === "authorization-code") return session.lastStep;
     }
-
     const stepPromise = this.advanceSessionStep(session);
     session.activeStepPromise = stepPromise;
     try {
@@ -1484,6 +1516,7 @@ export class ProviderAuthorizationOrchestrator {
     } finally {
       if (session.activeStepPromise === stepPromise) {
         delete session.activeStepPromise;
+        delete session.codeInput.value;
       }
     }
   }
@@ -1652,6 +1685,16 @@ export class ProviderAuthorizationOrchestrator {
 
     session.lastStep = step;
 
+    // The generator is suspended at yield, so its own abort signal cannot release the reservation.
+    if (step.type === "authorization-code") {
+      session.codeTimeout = setTimeout(() => {
+        void this.cancel(session.sessionId).catch(() => {
+          this.registry.log.warn("Failed to cancel an expired authorization session.");
+        });
+      }, AUTHORIZATION_CODE_TIMEOUT_MS);
+      session.codeTimeout.unref();
+    }
+
     if (step.type === "failed") {
       session.status = "failed";
       session.finishedAtUnixMs = this.registry.now();
@@ -1774,6 +1817,8 @@ export class ProviderAuthorizationOrchestrator {
   }
 
   private async cleanupSession(session: ActiveAuthorizationSession): Promise<void> {
+    clearTimeout(session.codeTimeout);
+    delete session.codeTimeout;
     session.unlinkCallerSignal?.();
     if (!session.controller.signal.aborted) {
       session.controller.abort();

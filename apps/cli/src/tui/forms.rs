@@ -76,7 +76,8 @@ fn workspace_hooks_scope_available(
 pub(crate) struct PendingProviderAuthState {
     pub(crate) session_id: String,
     pub(crate) parsed: bottom_form::ParsedModelAddForm,
-    pub(crate) rx: mpsc::Receiver<Result<crate::host_protocol::ProviderAuthPollResponse, String>>,
+    pub(crate) rx:
+        Option<mpsc::Receiver<Result<crate::host_protocol::ProviderAuthPollResponse, String>>>,
 }
 
 #[derive(Default)]
@@ -421,7 +422,7 @@ impl TuiShell {
                     self.save_bottom_form();
                 }
             }
-            BottomFormKind::ProviderAuth { .. } => {}
+            BottomFormKind::ProviderAuth { .. } => self.submit_provider_code(),
             BottomFormKind::HookAdd => {
                 let should_toggle = self
                     .forms
@@ -762,16 +763,58 @@ impl TuiShell {
         }
     }
 
+    fn submit_provider_code(&mut self) {
+        let (Some(pending), Some(form)) = (
+            self.forms.pending_provider_auth.as_mut(),
+            self.forms.active.as_mut(),
+        ) else {
+            return;
+        };
+        if pending.rx.is_some() {
+            return;
+        }
+        let Some(crate::view::BottomFormFieldEditorView::Text { value, .. }) =
+            form.fields.last().map(|field| &field.editor)
+        else {
+            return;
+        };
+        let code = value.trim();
+        if code.is_empty() {
+            form.error_message = Some(
+                t!(
+                    "form.model.validation.field_required",
+                    label = t!("form.model.auth.code")
+                )
+                .into_owned(),
+            );
+            return;
+        }
+        pending.rx = Some(Self::spawn_provider_auth_poll(
+            self.app_paths.workspace_root(),
+            pending.session_id.clone(),
+            Some(code.to_owned()),
+        ));
+        bottom_form::provider_auth_form_apply_step(
+            form,
+            &ProviderAuthorizationStep::Waiting { message: None },
+        );
+    }
+
     fn spawn_provider_auth_poll(
         workspace_root: std::path::PathBuf,
         session_id: String,
+        authorization_code: Option<String>,
     ) -> mpsc::Receiver<Result<crate::host_protocol::ProviderAuthPollResponse, String>> {
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let result = crate::daemon::config::call_config_rpc(
                 &workspace_root,
                 "provider.auth.poll",
-                serde_json::json!({ "sessionId": session_id, "advance": true }),
+                serde_json::json!(crate::host_protocol::ProviderAuthPollRequest {
+                    session_id,
+                    advance: Some(true),
+                    authorization_code
+                }),
             )
             .and_then(|value| Ok(serde_json::from_value(value)?))
             .map_err(|err| err.to_string());
@@ -781,7 +824,9 @@ impl TuiShell {
     }
 
     fn handle_provider_auth_step_side_effects(&self, step: &ProviderAuthorizationStep) {
-        if let ProviderAuthorizationStep::OpenUrl { url, .. } = step {
+        if let ProviderAuthorizationStep::OpenUrl { url, .. }
+        | ProviderAuthorizationStep::AuthorizationCode { url, .. } = step
+        {
             let _ = crate::os_open::open_url_in_os(url);
         }
     }
@@ -826,10 +871,17 @@ impl TuiShell {
                     parsed.display_name.clone(),
                     begun.step.as_ref(),
                 ));
-                let rx = Self::spawn_provider_auth_poll(
-                    self.app_paths.workspace_root(),
-                    begun.session_id.clone(),
-                );
+                let rx = (!matches!(
+                    begun.step,
+                    Some(ProviderAuthorizationStep::AuthorizationCode { .. })
+                ))
+                .then(|| {
+                    Self::spawn_provider_auth_poll(
+                        self.app_paths.workspace_root(),
+                        begun.session_id.clone(),
+                        None,
+                    )
+                });
                 self.forms.pending_provider_auth = Some(PendingProviderAuthState {
                     session_id: begun.session_id,
                     parsed,
@@ -840,12 +892,20 @@ impl TuiShell {
     }
 
     pub(crate) fn has_pending_provider_auth(&self) -> bool {
-        self.forms.pending_provider_auth.is_some()
+        self.forms
+            .pending_provider_auth
+            .as_ref()
+            .is_some_and(|pending| pending.rx.is_some())
     }
 
     pub(crate) fn poll_pending_provider_auth(&mut self) -> bool {
-        let result = match self.forms.pending_provider_auth.as_ref() {
-            Some(pending) => match pending.rx.try_recv() {
+        let result = match self
+            .forms
+            .pending_provider_auth
+            .as_ref()
+            .and_then(|pending| pending.rx.as_ref())
+        {
+            Some(rx) => match rx.try_recv() {
                 Ok(res) => res,
                 Err(mpsc::TryRecvError::Empty) => return false,
                 Err(mpsc::TryRecvError::Disconnected) => {
@@ -893,10 +953,17 @@ impl TuiShell {
                         {
                             bottom_form::provider_auth_form_apply_step(form, step);
                         }
-                        pending.rx = Self::spawn_provider_auth_poll(
-                            self.app_paths.workspace_root(),
-                            pending.session_id.clone(),
-                        );
+                        pending.rx = (!matches!(
+                            polled.step,
+                            Some(ProviderAuthorizationStep::AuthorizationCode { .. })
+                        ))
+                        .then(|| {
+                            Self::spawn_provider_auth_poll(
+                                self.app_paths.workspace_root(),
+                                pending.session_id.clone(),
+                                None,
+                            )
+                        });
                         self.forms.pending_provider_auth = Some(pending);
                     }
                 }

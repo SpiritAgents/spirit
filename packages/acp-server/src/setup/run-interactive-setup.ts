@@ -86,6 +86,7 @@ export interface SetupPromptAdapter {
   }): Promise<string>;
   password(options: {
     message: string;
+    signal?: AbortSignal;
     mask?: string;
     validate?: (value: string) => boolean | string;
   }): Promise<string>;
@@ -111,11 +112,14 @@ export function createInquirerPromptAdapter(): SetupPromptAdapter {
         ...(options.validate !== undefined ? { validate: options.validate } : {}),
       }),
     password: (options) =>
-      password({
-        message: options.message,
-        ...(options.mask !== undefined ? { mask: options.mask } : {}),
-        ...(options.validate !== undefined ? { validate: options.validate } : {}),
-      }),
+      password(
+        {
+          message: options.message,
+          ...(options.mask !== undefined ? { mask: options.mask } : {}),
+          ...(options.validate !== undefined ? { validate: options.validate } : {}),
+        },
+        options.signal ? { signal: options.signal } : undefined,
+      ),
     select: <T extends string>(options: {
       message: string;
       choices: ReadonlyArray<SetupSelectChoice<T>>;
@@ -427,6 +431,7 @@ export interface TerminalAuthorizationResult {
 }
 
 export interface RunTerminalAuthorizationOptions {
+  prompts?: Pick<SetupPromptAdapter, "password">;
   rpc: ProviderSetupRpcCaller;
   extensionId: string;
   providerId: string;
@@ -467,48 +472,34 @@ export async function runTerminalAuthorizationFlow(
     let configPatch = begun.configPatch;
 
     while (step !== undefined) {
-      if (step.type === "open-url") {
-        if (step.message) {
-          options.writeLine(step.message);
-        }
+      let authorizationCode: string | undefined;
+      if (step.type === "open-url" || step.type === "authorization-code") {
+        if (step.message) options.writeLine(step.message);
         options.writeLine(`Open this URL in your browser to authorize:\n  ${step.url}`);
         try {
           await options.openBrowser(step.url);
         } catch {
           // Best-effort browser launch; the URL has already been printed.
         }
-        options.writeLine("Waiting for authorization to complete…");
-        const next = await options.rpc.call<ProviderAuthPollResponse>(PROVIDER_AUTH_POLL, {
-          sessionId,
-          advance: true,
-        } satisfies ProviderAuthPollRequest);
-        step = next.step;
-        status = next.status;
-        configPatch = next.configPatch ?? configPatch;
-        continue;
-      }
-
-      if (step.type === "device-code") {
-        if (step.message) {
-          options.writeLine(step.message);
+        if (step.type === "authorization-code") {
+          const prompts = options.prompts ?? createInquirerPromptAdapter();
+          authorizationCode = await prompts.password({
+            message: "Authorization Code",
+            mask: "*",
+            validate: (code) => Boolean(code.trim()),
+            ...(options.signal ? { signal: options.signal } : {}),
+          });
         }
+      } else if (step.type === "waiting") {
+        if (step.message) options.writeLine(step.message);
+      } else if (step.type === "device-code") {
+        if (step.message) options.writeLine(step.message);
         options.writeLine(`Visit: ${step.verificationUrl}`);
         options.writeLine(`Enter code: ${step.userCode}`);
         if (step.expiresInSeconds !== undefined) {
           options.writeLine(`Code expires in ${step.expiresInSeconds}s.`);
         }
-        options.writeLine("Waiting for authorization to complete…");
-        const next = await options.rpc.call<ProviderAuthPollResponse>(PROVIDER_AUTH_POLL, {
-          sessionId,
-          advance: true,
-        } satisfies ProviderAuthPollRequest);
-        step = next.step;
-        status = next.status;
-        configPatch = next.configPatch ?? configPatch;
-        continue;
-      }
-
-      if (step.type === "completed") {
+      } else if (step.type === "completed") {
         completed = true;
         if (step.accountLabel) {
           options.writeLine(`Authorized as ${step.accountLabel}.`);
@@ -528,6 +519,16 @@ export async function runTerminalAuthorizationFlow(
       if (step.type === "failed") {
         throw new Error(step.message || "Provider authorization failed.");
       }
+      options.signal?.throwIfAborted();
+      options.writeLine("Waiting for authorization to complete…");
+      const next = await options.rpc.call<ProviderAuthPollResponse>(PROVIDER_AUTH_POLL, {
+        sessionId,
+        advance: true,
+        ...(authorizationCode !== undefined ? { authorizationCode } : {}),
+      } satisfies ProviderAuthPollRequest);
+      step = next.step;
+      status = next.status;
+      configPatch = next.configPatch ?? configPatch;
     }
 
     if (status === "failed") {
@@ -572,7 +573,8 @@ async function promptManualModels(params: {
     const described = describeModel ? await describeModel(name).catch(() => undefined) : undefined;
     const defaults =
       described?.capabilities ??
-      (params.contribution.capabilities.includes("chat")
+      (params.contribution.capabilities.includes("chat") ||
+      params.contribution.capabilities.includes("harness")
         ? ["languageModel"]
         : [params.contribution.modelCapabilities?.[0]?.id]);
 
@@ -712,6 +714,7 @@ export async function runInteractiveProviderSetup(
     if (contribution.authorization !== undefined) {
       const authResult = await runTerminalAuthorizationFlow({
         rpc,
+        prompts,
         extensionId: contribution.extensionId,
         providerId: contribution.providerId,
         config: mergedConfig,

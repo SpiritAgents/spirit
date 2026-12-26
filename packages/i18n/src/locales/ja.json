@@ -319,6 +319,8 @@
     "providerUnavailableActivationFailed": "プロバイダー拡張機能の有効化に失敗しました。",
     "providerUnavailableCapabilityMismatch": "プロバイダー拡張機能が宣言された機能を公開しませんでした。",
     "providerUnavailableInstanceDisabled": "このプロバイダー接続は無効です。",
+    "providerAuthCode": "認証コード",
+    "providerAuthCodeInstructions": "ブラウザでログインしてから、認証コードをここに貼り付けてください。",
     "providerAuthWaiting": "認証を待機しています…",
     "providerAuthOpenPage": "認証ページを開く",
     "providerAuthDeviceCodeInstructions": "確認 URL を開き、次のコードを入力してください:",

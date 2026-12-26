@@ -608,6 +608,7 @@
   "form.model.auth.notice": "提交後將在瀏覽器或透過裝置碼啟動供應商授權流程。",
   "form.model.auth.open_url": "請開啟以下連結完成授權：\n%{url}",
   "form.model.auth.device_code": "請造訪 %{url} 並輸入裝置碼：%{code}",
+  "form.model.auth.code": "授權碼",
   "form.model.auth.waiting": "正在等待授權完成…",
   "form.model.auth.footer": "Esc 取消授權",
   "form.model.validation.number_invalid": "%{label} 必須是有效數字",

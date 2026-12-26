@@ -1,6 +1,6 @@
 import type { JsonObject, JsonPrimitive, JsonValue } from "./types.js";
 
-export const PROVIDER_MANIFEST_CAPABILITIES = ["chat", "jsonSchema", "catalog"] as const;
+export const PROVIDER_MANIFEST_CAPABILITIES = ["chat", "harness", "jsonSchema", "catalog"] as const;
 
 export type ProviderManifestCapability = (typeof PROVIDER_MANIFEST_CAPABILITIES)[number];
 
@@ -86,6 +86,8 @@ export interface ProviderConfigSchema {
 }
 
 export type AuthorizationStep =
+  | { type: "waiting"; message?: string }
+  | { type: "authorization-code"; url: string; message?: string }
   | {
       type: "open-url";
       url: string;

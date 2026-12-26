@@ -319,6 +319,8 @@
     "providerUnavailableActivationFailed": "激活该提供商扩展失败。",
     "providerUnavailableCapabilityMismatch": "该提供商扩展未提供所声明的能力。",
     "providerUnavailableInstanceDisabled": "此提供商连接已禁用。",
+    "providerAuthCode": "授权码",
+    "providerAuthCodeInstructions": "在浏览器中登录，然后将授权码粘贴到这里。",
     "providerAuthWaiting": "正在等待授权…",
     "providerAuthOpenPage": "打开授权页面",
     "providerAuthDeviceCodeInstructions": "打开验证链接并输入以下验证码：",

@@ -319,6 +319,8 @@
     "providerUnavailableActivationFailed": "啟用提供商擴充功能失敗。",
     "providerUnavailableCapabilityMismatch": "提供商擴充功能未提供所宣告的能力。",
     "providerUnavailableInstanceDisabled": "此提供商連線已停用。",
+    "providerAuthCode": "授權碼",
+    "providerAuthCodeInstructions": "在瀏覽器中登入，然後將授權碼貼到這裡。",
     "providerAuthWaiting": "正在等待授權…",
     "providerAuthOpenPage": "開啟授權頁面",
     "providerAuthDeviceCodeInstructions": "開啟驗證連結並輸入以下驗證碼：",

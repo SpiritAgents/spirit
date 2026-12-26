@@ -272,6 +272,9 @@ function findMissingDeclaredCapabilities(
   }
   for (const capability of contribution.capabilities) {
     switch (capability) {
+      case "harness":
+        if (typeof instance.harness?.runTurn !== "function") missing.push(capability);
+        break;
       case "chat":
         if (typeof instance.chat?.streamTurn !== "function") missing.push(capability);
         break;
@@ -522,7 +525,9 @@ export class ProviderHostRegistry {
           ...model.profile,
           capabilities: model.profile.capabilities.filter((id) =>
             isCoreModelCapability(id)
-              ? id !== "languageModel" || contribution?.capabilities.includes("chat")
+              ? id !== "languageModel" ||
+                contribution?.capabilities.includes("chat") ||
+                contribution?.capabilities.includes("harness")
               : available.has(id),
           ),
         };
@@ -1195,6 +1200,24 @@ export class ProviderHostRegistry {
     });
 
     return { profile: effective.profile, knobs };
+  }
+
+  async runHarnessTurn(
+    config: ExtensionSpiritConfigCore,
+    instanceId: string,
+    request: import("@spiritagent/provider").HarnessTurnRequest,
+  ): Promise<import("@spiritagent/provider").HarnessTurnResult> {
+    const handle = await this.getInstance(config, instanceId);
+    if (!handle.instance.harness)
+      throw new ProviderCapabilityUnsupportedError(instanceId, "harness");
+    const release = this.acquireOperation(handle.instance);
+    try {
+      const signal = combineSignals(handle.signal, request.signal);
+      signal.throwIfAborted();
+      return await handle.instance.harness.runTurn({ ...request, signal });
+    } finally {
+      release();
+    }
   }
 
   async *streamChatTurn(

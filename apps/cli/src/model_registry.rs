@@ -391,12 +391,12 @@ pub fn supports_conversation_model(
     model: &ProviderInspectedModel,
 ) -> bool {
     let provider = instance.contribution.as_ref();
-    let chat = provider.is_none_or(|provider| provider.capabilities.iter().any(|id| id == "chat"));
+    let language_models = provider.is_none_or(|provider| provider.supports_language_models());
     let Some(profile) = &model.profile else {
-        return model.is_manual && chat;
+        return model.is_manual && language_models;
     };
     profile.capabilities.iter().any(|id| {
-        (chat && id == "languageModel")
+        (language_models && id == "languageModel")
             || provider.is_some_and(|provider| {
                 provider
                     .model_capabilities

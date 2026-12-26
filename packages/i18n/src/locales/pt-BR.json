@@ -319,6 +319,8 @@
     "providerUnavailableActivationFailed": "Falha ao ativar a extensão do provedor.",
     "providerUnavailableCapabilityMismatch": "A extensão do provedor não expôs as capacidades declaradas.",
     "providerUnavailableInstanceDisabled": "Esta conexão de provedor está desativada.",
+    "providerAuthCode": "Código de autorização",
+    "providerAuthCodeInstructions": "Faça login no navegador e cole o código de autorização aqui.",
     "providerAuthWaiting": "Aguardando autorização…",
     "providerAuthOpenPage": "Abrir página de autorização",
     "providerAuthDeviceCodeInstructions": "Abra a URL de verificação e insira este código:",

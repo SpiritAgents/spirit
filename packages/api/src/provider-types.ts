@@ -210,6 +210,8 @@ export interface ProviderModelsDescribeResponse {
 
 /** Sanitized authorization step sent across RPC/HTTP (plaintext credentials are never exposed). */
 export type ProviderAuthorizationStepDto =
+  | { type: "waiting"; message?: string }
+  | { type: "authorization-code"; url: string; message?: string }
   | {
       type: "open-url";
       url: string;
@@ -260,6 +262,8 @@ export interface ProviderAuthBeginResponse {
 
 export interface ProviderAuthPollRequest {
   sessionId: string;
+  /** One-use reply to the current authorization-code step. Never included in snapshots. */
+  authorizationCode?: string;
   /** When false, returns the latest snapshot without advancing the authorization generator. */
   advance?: boolean;
 }

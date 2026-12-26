@@ -614,7 +614,7 @@ export function pickDefaultActiveModelName(
   models: readonly Pick<EffectiveProviderModel, "name" | "profile" | "isManual">[],
   provider: { capabilities: readonly string[]; modelCapabilities?: readonly { id: string }[] },
 ): string | undefined {
-  if (provider.capabilities.includes("chat")) {
+  if (provider.capabilities.includes("chat") || provider.capabilities.includes("harness")) {
     const language = models.find((model) => model.profile?.capabilities.includes("languageModel"));
     if (language) return language.name;
     const manual = models.find((model) => model.isManual && !model.profile);

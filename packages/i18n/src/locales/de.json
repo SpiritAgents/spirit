@@ -319,6 +319,8 @@
     "providerUnavailableActivationFailed": "Die Anbieter-Erweiterung konnte nicht aktiviert werden.",
     "providerUnavailableCapabilityMismatch": "Die Anbieter-Erweiterung stellt die deklarierten Fähigkeiten nicht bereit.",
     "providerUnavailableInstanceDisabled": "Diese Anbieterverbindung ist deaktiviert.",
+    "providerAuthCode": "Autorisierungscode",
+    "providerAuthCodeInstructions": "Melde dich im Browser an und füge den Autorisierungscode hier ein.",
     "providerAuthWaiting": "Warte auf Autorisierung…",
     "providerAuthOpenPage": "Autorisierungsseite öffnen",
     "providerAuthDeviceCodeInstructions": "Öffne die Bestätigungs-URL und gib diesen Code ein:",

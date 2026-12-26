@@ -608,6 +608,7 @@
   "form.model.auth.notice": "La validation lance l'autorisation du fournisseur dans votre navigateur ou via un code d'appareil.",
   "form.model.auth.open_url": "Ouvrez cette URL pour autoriser :\n%{url}",
   "form.model.auth.device_code": "Visitez %{url} et saisissez le code : %{code}",
+  "form.model.auth.code": "Code d’autorisation",
   "form.model.auth.waiting": "En attente de la fin de l'autorisation…",
   "form.model.auth.footer": "Esc Annuler l'autorisation",
   "form.model.validation.number_invalid": "%{label} doit être un nombre valide",

@@ -319,6 +319,8 @@
     "providerUnavailableActivationFailed": "공급자 확장을 활성화하지 못했습니다.",
     "providerUnavailableCapabilityMismatch": "공급자 확장이 선언된 기능을 제공하지 않았습니다.",
     "providerUnavailableInstanceDisabled": "이 공급자 연결은 비활성화되어 있습니다.",
+    "providerAuthCode": "인증 코드",
+    "providerAuthCodeInstructions": "브라우저에서 로그인한 다음 여기에 인증 코드를 붙여넣으세요.",
     "providerAuthWaiting": "인증 대기 중…",
     "providerAuthOpenPage": "인증 페이지 열기",
     "providerAuthDeviceCodeInstructions": "확인 URL을 열고 다음 코드를 입력하세요:",

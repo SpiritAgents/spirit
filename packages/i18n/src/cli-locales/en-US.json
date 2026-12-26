@@ -608,6 +608,7 @@
   "form.model.auth.notice": "Submitting starts provider authorization in your browser or with a device code.",
   "form.model.auth.open_url": "Open this URL to authorize:\n%{url}",
   "form.model.auth.device_code": "Visit %{url} and enter code: %{code}",
+  "form.model.auth.code": "Authorization Code",
   "form.model.auth.waiting": "Waiting for authorization to complete…",
   "form.model.auth.footer": "Esc Cancel authorization",
   "form.model.validation.number_invalid": "%{label} must be a valid number",

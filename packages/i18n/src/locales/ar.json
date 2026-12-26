@@ -331,6 +331,8 @@
     "providerUnavailableActivationFailed": "تعذّر تنشيط إضافة المزوّد.",
     "providerUnavailableCapabilityMismatch": "لم تكشف إضافة المزوّد عن قدراتها المعلنة.",
     "providerUnavailableInstanceDisabled": "اتصال هذا المزوّد معطّل.",
+    "providerAuthCode": "رمز التفويض",
+    "providerAuthCodeInstructions": "سجّل الدخول في المتصفح، ثم الصق رمز التفويض هنا.",
     "providerAuthWaiting": "بانتظار التفويض…",
     "providerAuthOpenPage": "فتح صفحة التفويض",
     "providerAuthDeviceCodeInstructions": "افتح URL التحقق وأدخل هذا الرمز:",

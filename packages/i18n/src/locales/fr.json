@@ -319,6 +319,8 @@
     "providerUnavailableActivationFailed": "Impossible d’activer l’extension du fournisseur.",
     "providerUnavailableCapabilityMismatch": "L’extension du fournisseur n’a pas exposé les capacités déclarées.",
     "providerUnavailableInstanceDisabled": "Cette connexion de fournisseur est désactivée.",
+    "providerAuthCode": "Code d’autorisation",
+    "providerAuthCodeInstructions": "Connectez-vous dans votre navigateur, puis collez le code d’autorisation ici.",
     "providerAuthWaiting": "En attente d’autorisation…",
     "providerAuthOpenPage": "Ouvrir la page d’autorisation",
     "providerAuthDeviceCodeInstructions": "Ouvrez l’URL de vérification et saisissez ce code :",

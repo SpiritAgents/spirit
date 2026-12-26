@@ -80,6 +80,9 @@ describe("chatgpt provider extension", () => {
   it("rejects headless authorization cleanly when loopback is unavailable", async () => {
     const ctx: ProviderAuthorizationContext = {
       ...createTestContext({}),
+      requestAuthorizationCode: async () => {
+        throw new Error("Unexpected authorization code prompt");
+      },
       loopbackAvailable: false,
       dataDir: await authDataDir(),
     };
@@ -239,6 +242,9 @@ describe("chatgpt provider extension", () => {
     const impl = activate().providers[CHATGPT_PROVIDER_ID];
     const authCtx: ProviderAuthorizationContext = {
       ...createTestContext({ webSearchEnabled: true }, secrets),
+      requestAuthorizationCode: async () => {
+        throw new Error("Unexpected authorization code prompt");
+      },
       loopbackAvailable: true,
       dataDir: await authDataDir(),
     };
@@ -365,6 +371,9 @@ describe("chatgpt provider extension", () => {
     const dataDir = await authDataDir();
     const makeCtx = (signal: AbortSignal): ProviderAuthorizationContext => ({
       ...createTestContext({}),
+      requestAuthorizationCode: async () => {
+        throw new Error("Unexpected authorization code prompt");
+      },
       loopbackAvailable: true,
       dataDir,
       signal,

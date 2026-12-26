@@ -56,6 +56,7 @@ export type UseProviderHeadlessAuthResult = {
   authStep: ConnectAuthStepState | null;
   authRunning: boolean;
   startHeadlessAuth: (baseConfig: Record<string, unknown>) => Promise<void>;
+  submitAuthorizationCode: (code: string) => void;
   cancelRunningAuth: () => void;
 };
 
@@ -88,7 +89,18 @@ export function useProviderHeadlessAuth({
   const authAttemptRef = useRef(0);
   const openedAuthUrlsRef = useRef(new Set<string>());
 
+  const codeReply = useRef<((code?: string) => void) | null>(null);
+  const submitAuthorizationCode = useCallback((code: string) => {
+    if (!code.trim() || !codeReply.current) return;
+    const reply = codeReply.current;
+    codeReply.current = null;
+    setAuthStep({ type: "waiting" });
+    reply(code.trim());
+  }, []);
+
   const abortAuthAttempt = useCallback(() => {
+    codeReply.current?.();
+    codeReply.current = null;
     authAttemptRef.current += 1;
     onInvalidateDialogRun();
     const sessionId = authSessionIdRef.current;
@@ -138,8 +150,12 @@ export function useProviderHeadlessAuth({
         while (authAttemptRef.current === attempt) {
           if (current.step) {
             setAuthStep(current.step);
-            if (current.step.type === "open-url") {
-              if (current.step.requiresLoopback && !loopbackAvailable) {
+            if (current.step.type === "open-url" || current.step.type === "authorization-code") {
+              if (
+                current.step.type === "open-url" &&
+                current.step.requiresLoopback &&
+                !loopbackAvailable
+              ) {
                 setAuthRunning(false);
                 setErrorState({ kind: "i18n", key: "settings.providerAuthLoopbackUnavailable" });
                 return;
@@ -195,9 +211,17 @@ export function useProviderHeadlessAuth({
             return;
           }
 
+          let authorizationCode: string | undefined;
+          if (current.step?.type === "authorization-code") {
+            authorizationCode = await new Promise<string | undefined>((resolve) => {
+              codeReply.current = resolve;
+            });
+            if (!authorizationCode || authAttemptRef.current !== attempt) return;
+          }
           current = await onProviderAuthPoll({
             sessionId: current.sessionId,
             advance: true,
+            ...(authorizationCode !== undefined ? { authorizationCode } : {}),
           });
           if (current.configPatch) {
             mergedConfig = { ...mergedConfig, ...current.configPatch };
@@ -207,7 +231,9 @@ export function useProviderHeadlessAuth({
         if (authAttemptRef.current !== attempt) {
           return;
         }
+        const sessionId = authSessionIdRef.current;
         authSessionIdRef.current = null;
+        if (sessionId) void onProviderAuthCancel({ sessionId }).catch(() => undefined);
         setAuthRunning(false);
         setCheckingModels(false);
         const message = error instanceof Error ? error.message : String(error);
@@ -291,6 +317,7 @@ export function useProviderHeadlessAuth({
     authStep,
     authRunning,
     startHeadlessAuth,
+    submitAuthorizationCode,
     cancelRunningAuth,
   };
 }
