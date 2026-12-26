@@ -816,7 +816,7 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
     await manager.shutdown();
   });
 
-  it("serializes cancel abort after an in-flight submitUserTurn so the submitted turn is aborted", async () => {
+  it("cancels an in-flight submit before the daemon finishes tool discovery", async () => {
     const order: string[] = [];
     let releaseSubmitStarted!: () => void;
     const submitStarted = new Promise<void>((resolve) => {
@@ -861,14 +861,10 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
     const prompt = manager.runPrompt(sessionId, "Slow submit", [], []);
     await submitStarted;
 
-    const cancelPromise = manager.cancel(sessionId);
-    await Promise.resolve();
-    assert.deepEqual(order, ["submit:start"]);
-
+    await manager.cancel(sessionId);
+    assert.deepEqual(order, ["submit:start", "abort"]);
     resolveSubmit();
-    await cancelPromise;
     assert.equal(await prompt, "cancelled");
-    assert.deepEqual(order, ["submit:start", "submit:done", "abort"]);
     await manager.shutdown();
   });
 
