@@ -18,9 +18,10 @@ export function buildTimelineFromUserMessage(content: string) {
 /** A stored session as `session.loadStored` returns it. */
 export function buildStoredSessionDocument(
   overrides: Partial<StoredSessionDocument> & { userContent?: string } = {},
-): StoredSessionDocument {
+): StoredSessionDocument & { initialized: boolean } {
   const { userContent, ...fields } = overrides;
   return {
+    initialized: true,
     sessionId: FIXTURE_SESSION_ID,
     kind: "default",
     displayName: userContent ?? "hello",

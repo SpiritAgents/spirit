@@ -1,11 +1,7 @@
-import type { ChatArchive, PendingAssistantAux } from "@spiritagent/agent-core";
+import type { PendingAssistantAux } from "@spiritagent/agent-core";
 
 import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 import type { SessionBundle } from "./session-bundle.js";
-import {
-  buildArchiveAssistantAuxFromConversation,
-  buildArchiveMessagesFromConversation,
-} from "./sessions.js";
 import {
   messageIndexIsInCurrentTurn,
   messageOrderDebugLevel,
@@ -273,58 +269,11 @@ export function syncSubagentToolStreamingOutput(
   }
 }
 
-/**
- * Replaces the daemon session's history with the bundle's. The daemon drops its stored
- * timelines with the old history, so the next push sends every turn again.
- */
-export function syncRuntimeHistoryFromBundleArchive(bundle: SessionBundle): void {
-  if (!bundle.runtime) {
-    return;
-  }
-  bundle.persisted.timeline = undefined;
-  bundle.persisted.subagentTimelines = new Map();
-  bundle.persisted.presentationSequence = undefined;
-
-  const desktopMessages = bundle.messageTimeline.toMessages();
-  bundle.runtime.replaceFromArchive({
-    messages: buildArchiveMessagesFromConversation(desktopMessages),
-    assistantAux: buildArchiveAssistantAuxFromConversation(desktopMessages),
-    llmHistory: bundle.archiveHistory,
-    subagentSessions: bundle.archiveSubagentSessions ?? [],
-  });
-}
-
-export function refreshArchiveFromRuntime(
+export function syncChildArchives(
   ctx: ConversationContinuationContext,
   bundle: SessionBundle = ctx.activeBundle(),
 ): void {
-  if (!bundle.runtime) {
-    return;
-  }
-
-  // Called at high frequency while busy: reuse the message/aux projections while the timeline is unchanged, and only pull the latest llmHistory/subagentSessions from the runtime
-  const revision = bundle.messageTimeline.revision();
-  let projection = bundle.archiveProjectionCache;
-  if (
-    !projection ||
-    projection.timeline !== bundle.messageTimeline ||
-    projection.revision !== revision
-  ) {
-    const desktopMessages = bundle.messageTimeline.toMessages();
-    projection = {
-      timeline: bundle.messageTimeline,
-      revision,
-      archiveMessages: buildArchiveMessagesFromConversation(desktopMessages),
-      archiveAssistantAux: buildArchiveAssistantAuxFromConversation(desktopMessages),
-    };
-    bundle.archiveProjectionCache = projection;
-  }
-  const archive = bundle.runtime.toArchive(
-    projection.archiveMessages,
-    projection.archiveAssistantAux,
-  ) satisfies ChatArchive;
-  bundle.archiveHistory = archive.llmHistory;
-  bundle.archiveSubagentSessions = archive.subagentSessions ?? [];
+  if (bundle.runtime) bundle.archiveSubagentSessions = [...bundle.runtime.childSessionArchives()];
 }
 
 function logContinuationMarker(

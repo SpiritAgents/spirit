@@ -146,7 +146,7 @@ function streamingTurn() {
     messageTimeline: () => timeline,
     clearCurrentTurnSkills: () => {},
     setLastRuntimeError: () => {},
-    refreshArchiveFromRuntime: () => {},
+    syncChildArchives: () => {},
     dispatchExtensionEvent: () => {},
   });
   const ctx = {
@@ -166,7 +166,7 @@ function streamingTurn() {
     persistCurrentSessionIfNeeded: async () => {},
     flushDeferredRuntimeRefreshIfIdle: async () => {},
     refreshTodoSnapshotForBundle: async () => {},
-    refreshArchiveFromRuntime: () => {},
+    syncChildArchives: () => {},
     resetStreamingPlacementState: () => {},
     dispatchUserMessageExtensionEvent: async () => {},
     buildSnapshot: () => ({}),
