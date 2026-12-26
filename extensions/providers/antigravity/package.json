@@ -1,0 +1,26 @@
+{
+  "name": "@spiritagent/provider-antigravity",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Antigravity provider extension for Spirit",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "node ../../../scripts/clean-package-dist.mjs && vite build --config ../../../scripts/extensions/provider-backend.vite.config.mjs && node ../../../scripts/extensions/emit-provider-extension.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@spiritagent/acp-client": "workspace:*",
+    "@spiritagent/provider": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "typescript": "7.0.2",
+    "vite": "8.3.8",
+    "vitest": "^5.1.0"
+  },
+  "engines": {
+    "node": "26.13.0"
+  }
+}
