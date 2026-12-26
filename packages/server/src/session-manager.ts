@@ -575,6 +575,19 @@ export class SessionManager {
       },
       sessions: {
         get: async (sessionId) => this.getSessionInfo(sessionId),
+        setThreadTitle: async (sender, token, title) => {
+          const source = this.requireSession(sender).runtimeResult;
+          const call = source.mcpService.takeSessionCall(token, sender);
+          call.signal?.throwIfAborted();
+          if (
+            call.toolName !== "set_thread_title" ||
+            !isDeepStrictEqual(call.args, { title }) ||
+            typeof title !== "string" ||
+            !title.trim()
+          )
+            throw new Error("Invalid thread title request.");
+          await this.rename(sender, title);
+        },
         createThread: async (sender, token, request) => {
           const source = this.requireSession(sender).runtimeResult;
           const call = source.mcpService.takeSessionCall(token, sender);
@@ -883,7 +896,6 @@ export class SessionManager {
       sessionId,
       threadId: this.owningThread(sessionId, params.origin?.subagentOrigin),
       ...(params.title?.trim() ? { title: params.title.trim() } : {}),
-      setThreadTitle: (title) => this.rename(sessionId, title),
       ...(requireExisting ? { requireExisting: true } : {}),
       ...(params.requireConfiguredModel ? { requireConfiguredModel: true } : {}),
       ...(params.deferCatalogRefresh ? { deferCatalogRefresh: true } : {}),
