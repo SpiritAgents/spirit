@@ -32,7 +32,7 @@ function createTestContext(
   const ctx = {
     requireRuntime: () => assert.fail("The foreground runtime belongs to another session"),
     ensureToolExecutor: async () => undefined,
-    refreshArchiveFromRuntime: (target: SessionBundle) => assert.equal(target, bundle),
+    syncChildArchives: (target: SessionBundle) => assert.equal(target, bundle),
     rebuildMessageTimelineFromMessages: () => {},
     orchestrationFor: () => ({
       runtimeEvents: {
@@ -66,12 +66,11 @@ test("sessions host modules load cleanly from leaf to orchestrator with shared e
   vi.resetModules();
   const sessionBundle = await import("./session-bundle.js");
   const sessions = await import("./sessions.js");
-  const continuation = await import("./conversation-continuation.js");
+  await import("./conversation-continuation.js");
   const worktreeOrchestrator = await import("./worktree-bootstrap-orchestrator.js");
   const turnOrchestrator = await import("./session-turn-orchestrator.js");
 
   assert.equal(sessions.nextMessageIdFromMessages, sessionBundle.nextMessageIdFromMessages);
-  assert.equal(typeof continuation.syncRuntimeHistoryFromBundleArchive, "function");
   assert.equal(typeof worktreeOrchestrator.advancePendingWorktreeBootstrapCommand, "function");
   assert.equal(typeof turnOrchestrator.tickSessionCommand, "function");
 });

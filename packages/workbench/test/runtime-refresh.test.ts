@@ -10,12 +10,14 @@ import {
 } from "@spiritagent/sessions/host/chat-schema";
 import { closeSharedDesktopServerClient } from "@spiritagent/sessions/host/remote-runtime";
 import { createEmptySessionBundle } from "@spiritagent/sessions/host/session-bundle";
+import { markTimelinesPersisted } from "@spiritagent/sessions/host/session-persistence";
 import { loadConfig, spiritDataDir } from "@spiritagent/sessions/host/storage";
 
 import { DesktopHostService } from "../src/host/service.js";
 
 const daemon = vi.hoisted(() => ({
   calls: [] as Array<{ method: string; params: any }>,
+  disconnects: new Set<() => void>(),
   listeners: new Set<(...args: unknown[]) => void>(),
   failure: undefined as Error | undefined,
   archive: undefined as any,
@@ -67,7 +69,7 @@ vi.mock("@spiritagent/server/client", () => ({
             return daemon.session;
           case "session.poll":
             return { snapshot: idleSnapshot() };
-          case "session.exportArchive":
+          case "session.readPresentation":
             return structuredClone(daemon.archive);
           case "provider.listInstances":
             return {
@@ -113,7 +115,10 @@ vi.mock("@spiritagent/server/client", () => ({
         daemon.listeners.add(listener);
         return () => daemon.listeners.delete(listener);
       },
-      onDisconnect: () => () => {},
+      onDisconnect(listener: () => void) {
+        daemon.disconnects.add(listener);
+        return () => daemon.disconnects.delete(listener);
+      },
       close() {},
     },
   }),
@@ -124,6 +129,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   daemon.calls = [];
   daemon.listeners.clear();
+  daemon.disconnects.clear();
   daemon.failure = undefined;
 });
 
@@ -180,6 +186,7 @@ async function withHostService(
   } finally {
     await bundle.runtime?.close();
     await service.shutdown();
+    (service as any).controllers.extensionsMcp.extensionStateStore.dispose();
   }
 }
 
@@ -317,6 +324,89 @@ test("an inactive pane refreshes its cached conversation when a prediction arriv
     assert.equal(pane().conversation.composerPrediction, undefined);
   });
 });
+
+test("disconnect reattaches a busy pane, restores the authoritative view and accepts another turn", async () => {
+  await withHostService(async ({ service, bundle }) => {
+    const host = service as any;
+    vi.spyOn(host.sessionRegistry, "get").mockReturnValue(bundle);
+    host.controllers.runtime.emitLiveSnapshotUpdate = () => {};
+    await host.controllers.runtime.refreshRuntimeForBundle(bundle);
+    const previous = bundle.runtime!;
+    await previous.startUserTurnStreaming("First");
+    daemon.archive.desktopMessageTimeline = timelineWithUser("Offline question");
+    for (const disconnect of daemon.disconnects) disconnect();
+    await vi.waitFor(() => {
+      assert.ok(bundle.runtime && bundle.runtime !== previous);
+      assert.equal(bundle.messageTimeline.toMessages()[0]?.content, "Offline question");
+    });
+    await bundle.runtime!.startUserTurnStreaming("Second");
+    assert.deepEqual(
+      daemon.calls.filter((c) => c.method === "session.submitUserTurn").map((c) => c.params.text),
+      ["First", "Second"],
+    );
+  });
+});
+
+test("disconnect during abort still reattaches the session after the mutation fails", async () => {
+  await withHostService(async ({ service, bundle }) => {
+    const host = service as any;
+    vi.spyOn(host.sessionRegistry, "get").mockReturnValue(bundle);
+    host.controllers.runtime.emitLiveSnapshotUpdate = () => {};
+    await host.controllers.runtime.refreshRuntimeForBundle(bundle);
+    const previous = bundle.runtime!;
+    await previous.startUserTurnStreaming("First");
+    const error = new Error("Disconnected during abort");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(previous, "clientCall").mockRejectedValueOnce(error);
+
+    previous.abort();
+    for (const disconnect of daemon.disconnects) disconnect();
+
+    await vi.waitFor(() => assert.ok(bundle.runtime && bundle.runtime !== previous));
+    assert.ok(warn.mock.calls.some((args) => args.includes(error)));
+    await bundle.runtime!.startUserTurnStreaming("After reconnect");
+    assert.equal(daemon.calls.at(-1)?.params.text, "After reconnect");
+  });
+});
+
+test.each([
+  { sequence: 4, entries: [], pushes: [] },
+  {
+    sequence: 5,
+    entries: [{ sequence: 5, kind: "runtime", event: { kind: "remove-pending-assistant" } }],
+    pushes: [5],
+  },
+])(
+  "a matching timeline revision only acknowledges new journal entries at sequence $sequence",
+  async ({ sequence, entries, pushes }) => {
+    await withHostService(async ({ service, bundle }) => {
+      setLocalTimeline(service, bundle, timelineWithUser("Stored request."));
+      bundle.initialTimelineRevision = 2;
+      markTimelinesPersisted(bundle);
+      daemon.archive = {
+        desktopMessageTimelineRevision: 2,
+        desktopPresentationSequence: 4,
+        presentation: { sequence, entries },
+      };
+
+      await (service as any).controllers.runtime.refreshRuntimeForBundle(bundle);
+      assert.ok(bundle.runtime);
+      await bundle.runtime.timelinePushesSettled();
+
+      assert.equal(
+        daemon.calls.find((c) => c.method === "session.readPresentation")?.params.revision,
+        2,
+      );
+      assert.equal(bundle.messages[0]?.content, "Stored request.");
+      assert.deepEqual(
+        daemon.calls
+          .filter((c) => c.method === "session.pushDesktopTimeline")
+          .map((c) => c.params.presentationSequence),
+        pushes,
+      );
+    });
+  },
+);
 
 test("an empty authoritative baseline clears stale local rows before replaying offline entries", async () => {
   await withHostService(async ({ service, bundle }) => {

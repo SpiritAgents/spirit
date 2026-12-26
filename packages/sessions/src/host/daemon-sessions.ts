@@ -23,6 +23,14 @@ export function listDaemonSessions(
   return call("session.listStored", kinds ? { kinds } : {});
 }
 
+export type StoredSessionView = Omit<StoredSessionDocument, "llmHistory" | "subagentSessions"> & {
+  initialized: boolean;
+};
+
+export function loadSessionView(sessionId: string): Promise<StoredSessionView> {
+  return call("session.loadStored", { sessionId, view: "workbench" });
+}
+
 export function loadDaemonSession(sessionId: string): Promise<StoredSessionDocument> {
   return call("session.loadStored", { sessionId });
 }

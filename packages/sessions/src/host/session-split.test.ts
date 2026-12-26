@@ -5,7 +5,7 @@ import type { StoredSessionDocument } from "@spiritagent/api/stored-sessions";
 import type { ConversationMessageSnapshot, DesktopSnapshot } from "@spiritagent/api/types";
 
 const daemonMocks = vi.hoisted(() => ({
-  loadDaemonSession: vi.fn<(sessionId: string) => Promise<StoredSessionDocument>>(),
+  loadSessionView: vi.fn<(sessionId: string) => Promise<StoredSessionDocument>>(),
   resolveStoredSessionWorkspaceRoot:
     vi.fn<(input: { workspaceRoot: string; gitBranch?: string }) => Promise<string>>(),
 }));
@@ -14,7 +14,7 @@ vi.mock("./daemon-sessions.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./daemon-sessions.js")>();
   return {
     ...actual,
-    loadDaemonSession: daemonMocks.loadDaemonSession,
+    loadSessionView: daemonMocks.loadSessionView,
   };
 });
 
@@ -65,7 +65,7 @@ describe("session-split parallel pane restore (SESS-25)", () => {
     const resolvers: Array<() => void> = [];
     const ids = ["pane-a", "pane-missing", "pane-transient", "pane-b"];
 
-    daemonMocks.loadDaemonSession.mockImplementation(async (sessionId) => {
+    daemonMocks.loadSessionView.mockImplementation(async (sessionId) => {
       inFlight += 1;
       maxInFlight = Math.max(maxInFlight, inFlight);
       await new Promise<void>((resolve) => {
