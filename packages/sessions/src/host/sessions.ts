@@ -1,9 +1,5 @@
 import type { ChatArchive } from "@spiritagent/agent-core";
-import type {
-  StoredSessionDocument,
-  StoredSessionKind,
-  StoredSessionListItem,
-} from "@spiritagent/api/stored-sessions";
+import type { StoredSessionKind, StoredSessionListItem } from "@spiritagent/api/stored-sessions";
 import {
   hydratedTimelineSnapshotToMessages,
   hydrateTimelineSnapshotFromPersistence,
@@ -37,7 +33,7 @@ import {
   shouldDropEmptyAssistantMessage,
   shouldHideEmptyPendingAssistantSnapshot,
 } from "./message-ordering.js";
-import { cloneArchiveHistory, cloneArchiveSubagentSessions } from "./service-utils.js";
+import type { StoredSessionView } from "./daemon-sessions.js";
 import { normalizeContextUsageSnapshot } from "../lib/context-usage.js";
 
 export const EPHEMERAL_COMMIT_SESSION_PREFIX = "ephemeral://commit-message/";
@@ -54,10 +50,11 @@ export interface EphemeralSessionRecord {
 }
 
 export interface RestoredSessionState {
+  initialTimelineRevision?: number;
   messages: ConversationMessageSnapshot[];
   desktopMessageTimeline?: DesktopTimelineTurnSnapshot[];
   activeSession: ActiveSessionSnapshot;
-  archiveHistory: ChatArchive["llmHistory"];
+  initialized: boolean;
   archiveSubagentSessions: NonNullable<ChatArchive["subagentSessions"]>;
   /** User messages the session can be rewound to. */
   rewindableMessageIds: number[];
@@ -117,7 +114,7 @@ export function restoreEphemeralSessionState(record: EphemeralSessionRecord): Re
       kind: "ephemeral",
       readOnly: true,
     },
-    archiveHistory: cloneArchiveHistory(record.llmHistory),
+    initialized: true,
     archiveSubagentSessions: [],
     rewindableMessageIds: [],
     sessionKind: "default",
@@ -156,7 +153,7 @@ export function storedSessionListItem(item: StoredSessionListItem): SessionListI
 }
 
 /** Bundle state of a session loaded from the daemon. */
-export function restoreStoredSessionState(document: StoredSessionDocument): RestoredSessionState {
+export function restoreStoredSessionState(document: StoredSessionView): RestoredSessionState {
   const timeline = document.desktopMessageTimeline as PersistedDesktopTimelineTurnSnapshot[];
   validateTimelineSnapshot(timeline);
   // Background views do not attach a runtime. Show the daemon's projection until
@@ -181,8 +178,11 @@ export function restoreStoredSessionState(document: StoredSessionDocument): Rest
       displayName: document.displayName,
       kind: "stored",
     },
-    archiveHistory: cloneArchiveHistory(document.llmHistory),
-    archiveSubagentSessions: cloneSubagentSessions(document.subagentSessions),
+    ...(timeline.length
+      ? { initialTimelineRevision: document.desktopMessageTimelineRevision }
+      : {}),
+    initialized: document.initialized,
+    archiveSubagentSessions: [],
     rewindableMessageIds: [...document.rewindableMessageIds],
     sessionKind: document.kind,
     ...(typeof clientState.paneId === "string" && clientState.paneId
@@ -248,32 +248,6 @@ export function sanitizeConversationMessagesForPersistence(
   });
 }
 
-export function buildArchiveMessagesFromConversation(
-  messages: ConversationMessageSnapshot[],
-): ChatArchive["messages"] {
-  return archiveProjectableConversationMessages(messages).map((message) => ({
-    role: message.role,
-    content: message.content,
-  }));
-}
-
-export function buildArchiveAssistantAuxFromConversation(
-  messages: ConversationMessageSnapshot[],
-): ChatArchive["assistantAux"] {
-  return archiveProjectableConversationMessages(messages).flatMap((message, index) => {
-    if (!message.aux) {
-      return [];
-    }
-    return [
-      {
-        messageIndex: index,
-        ...(message.aux.thinking ? { thinking: message.aux.thinking } : {}),
-        ...(message.aux.compaction ? { compaction: message.aux.compaction } : {}),
-      },
-    ];
-  });
-}
-
 export { nextMessageIdFromMessages };
 
 function cloneConversationMessages(
@@ -318,20 +292,6 @@ export function serializeSubagentTimelinesFromMessages(
     }
   }
   return Object.keys(serialized).length > 0 ? serialized : undefined;
-}
-
-function archiveProjectableConversationMessages(
-  messages: ConversationMessageSnapshot[],
-): ConversationMessageSnapshot[] {
-  return sanitizeConversationMessagesForPersistence(messages).filter(
-    (message) => !message.tool || message.content.trim().length > 0,
-  );
-}
-
-function cloneSubagentSessions(
-  sessions: NonNullable<ChatArchive["subagentSessions"]>,
-): NonNullable<ChatArchive["subagentSessions"]> {
-  return cloneArchiveSubagentSessions(sessions);
 }
 
 type SessionListActivity = Pick<SessionListItem, "isBusy" | "isBlocked">;

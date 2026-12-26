@@ -8,11 +8,7 @@ import {
   type DesktopTimelineTurnSnapshot,
 } from "../src/host/message-timeline.js";
 import { sessionBundleFromRestored } from "../src/host/session-bundle.js";
-import {
-  buildArchiveMessagesFromConversation,
-  buildSessionClientState,
-  restoreStoredSessionState,
-} from "../src/host/sessions.js";
+import { buildSessionClientState, restoreStoredSessionState } from "../src/host/sessions.js";
 import { FIXTURE_SESSION_ID, buildStoredSessionDocument } from "./stored-session-fixture.js";
 
 function timelineFactory() {
@@ -99,17 +95,4 @@ test("worktree location survives storage and bundle restoration", () => {
   assert.equal(bundle.workLocation, "worktree");
   assert.equal(bundle.worktreePath, "D:/Spirit/.worktrees/continuation");
   assert.equal(bundle.worktreeBranch, "spirit/subagent-continuation");
-});
-
-test("archive projection omits chipNavigateMeta", () => {
-  const archive = buildArchiveMessagesFromConversation([
-    {
-      id: 1,
-      role: "user",
-      content: "hello",
-      pending: false,
-      chipNavigateMeta: [{ kind: "workspaceFile", sourceTabId: "tab-a" }],
-    },
-  ]);
-  assert.deepEqual(archive, [{ role: "user", content: "hello" }]);
 });

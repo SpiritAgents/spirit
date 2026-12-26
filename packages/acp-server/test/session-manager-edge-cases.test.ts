@@ -143,7 +143,7 @@ it("replays only the visible body of dispatched user messages on load", async ()
         return session;
       case SESSION_ATTACH:
         return { session, snapshot: {} };
-      case "session.exportArchive":
+      case "session.readReplay":
         return {
           llmHistory: ["user", "assistant"].map((role) => ({
             role,
@@ -944,7 +944,7 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
           return { skillEntries: [], extensionSkillEntries: [] };
         case "session.runSessionStart":
           return { ok: true };
-        case "session.exportArchive":
+        case "session.readReplay":
           return { llmHistory: [] };
         case SESSION_DETACH:
           if (createCount === 1) {
@@ -1261,7 +1261,7 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
             }),
             snapshot: { isBusy: true },
           };
-        case "session.exportArchive":
+        case "session.readReplay":
           return { llmHistory: [] };
         case "host.loadCliMetadata":
           return { skillEntries: [], extensionSkillEntries: [] };
@@ -1521,7 +1521,7 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
             session: sessionInfo(String(params?.["sessionId"] ?? "sess-no-preflight")),
             snapshot: {},
           };
-        case "session.exportArchive":
+        case "session.readReplay":
           return { llmHistory: [] };
         case "host.loadCliMetadata":
           return { skillEntries: [], extensionSkillEntries: [] };
@@ -1581,7 +1581,7 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
       if (
         method === SESSION_ATTACH ||
         method === "host.loadCliMetadata" ||
-        method === "session.exportArchive"
+        method === "session.readReplay"
       ) {
         inFlight.add(method);
         maxConcurrent = Math.max(maxConcurrent, inFlight.size);
@@ -1598,7 +1598,7 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
           return { session: sessionInfo(String(params?.["sessionId"])), snapshot: {} };
         case "host.loadCliMetadata":
           return workspaceSkillMetadata(params);
-        case "session.exportArchive":
+        case "session.readReplay":
           if (failAttach) {
             throw new Error("export failed alongside attach");
           }
@@ -1745,7 +1745,7 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
           };
         case "session.poll":
           return { snapshot: {} };
-        case "session.exportArchive":
+        case "session.readReplay":
           return {
             llmHistory: [
               {

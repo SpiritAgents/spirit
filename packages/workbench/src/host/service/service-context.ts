@@ -181,7 +181,7 @@ export interface WorkbenchServiceContext {
     markInterruptedToolsInCurrentTurn(): void;
     insertUserApprovalReplyMessage(content: string, pendingToolCallId?: string): void;
     syncSubagentToolStreamingOutput(bundle: SessionBundle): void;
-    refreshArchiveFromRuntime(bundle?: SessionBundle): void;
+    syncChildArchives(bundle?: SessionBundle): void;
     applyRewindResult(bundle: SessionBundle, result: SessionRewindResult): void;
     persistCurrentSessionIfNeeded(bundle?: SessionBundle): Promise<void>;
     persistSessionBundle(bundle: SessionBundle): Promise<void>;

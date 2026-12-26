@@ -97,7 +97,7 @@ export interface SessionTurnOrchestratorContext {
     messageId: number,
   ): Promise<void>;
   ensureToolExecutor(bundle?: SessionBundle): Promise<unknown>;
-  refreshArchiveFromRuntime(bundle?: SessionBundle): void;
+  syncChildArchives(bundle?: SessionBundle): void;
   orchestrationFor(bundle: SessionBundle): TurnOrchestration;
   rebuildMessageTimelineFromMessages(bundle?: SessionBundle): void;
   flushDeferredRuntimeRefreshIfIdle(bundle?: SessionBundle): Promise<void>;
@@ -193,7 +193,7 @@ export async function submitUserTurnAfterInitializedCommand(
     };
     await runtime.startUserTurnStreaming(trimmed, [], explicitWorkspaceFiles, turnSkills, rewind);
     bundle.rewindableMessageIds.add(userMessage.id);
-    ctx.refreshArchiveFromRuntime(bundle);
+    ctx.syncChildArchives(bundle);
     await runtime.poll();
     applyDrainedRuntimeHostEvents(ctx, bundle, runtime.drainEvents());
   } catch (error) {
@@ -495,7 +495,7 @@ export async function continueAssistantCompletionCommand(
       }
       throw error;
     }
-    ctx.refreshArchiveFromRuntime();
+    ctx.syncChildArchives();
     await runtime.poll();
     const orchestration = ctx.orchestrationFor(ctx.activeBundle());
     orchestration.runtimeEvents.applyRuntimeHostEvents(runtime.drainEvents());

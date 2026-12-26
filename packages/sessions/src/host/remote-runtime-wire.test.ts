@@ -34,7 +34,7 @@ it.each(["managed", "ordinary"])(
             },
             snapshot,
           };
-        case "session.exportArchive":
+        case "session.readPresentation":
           return archive;
         case "session.replaceConfig":
           replacements.push(params);
@@ -66,7 +66,6 @@ it.each(["managed", "ordinary"])(
         dataDir: "/data",
         sessionId,
         workspaceRoot,
-        archive,
         modelRef,
         approvalLevel: "bypass-approval",
         refreshDaemonConfig: true,
@@ -113,7 +112,7 @@ it("adopts a thread selection on passive attach, preserves its options on refres
           },
           snapshot,
         };
-      case "session.exportArchive":
+      case "session.readPresentation":
         return archive;
       case "session.replaceConfig":
         replacements.push(params);
@@ -141,7 +140,6 @@ it("adopts a thread selection on passive attach, preserves its options on refres
     dataDir: "/data",
     sessionId,
     workspaceRoot,
-    archive,
     modelRef,
     approvalLevel: "default" as const,
   };
@@ -296,7 +294,7 @@ describe("RemoteDesktopRuntime event draining and subagent archive refresh (SESS
     runtime = new RemoteDesktopRuntime(
       fakeClient as never,
       "sess-drain",
-      { llmHistory: [], messages: [], assistantAux: [] },
+      {},
       undefined,
       undefined,
       undefined,
@@ -370,7 +368,7 @@ describe("RemoteDesktopRuntime event draining and subagent archive refresh (SESS
 
     const fakeClient = {
       call: async (method: string, params?: Record<string, unknown>) => {
-        if (method === "session.exportArchive") {
+        if (method === "session.readPresentation") {
           return { llmHistory: [], messages: [], assistantAux: [], subagentSessions: [] };
         }
         if (method === "session.subagentSessionArchive") {
@@ -403,11 +401,7 @@ describe("RemoteDesktopRuntime event draining and subagent archive refresh (SESS
       close: () => {},
     };
 
-    const runtime = new RemoteDesktopRuntime(fakeClient as never, "sess-parent", {
-      llmHistory: [],
-      messages: [],
-      assistantAux: [],
-    });
+    const runtime = new RemoteDesktopRuntime(fakeClient as never, "sess-parent", {});
     (runtime as unknown as { snapshot: Record<string, unknown> }).snapshot = {
       ...(runtime as unknown as { snapshot: Record<string, unknown> }).snapshot,
       childSessions: childIds.map((sessionId, idx) => ({

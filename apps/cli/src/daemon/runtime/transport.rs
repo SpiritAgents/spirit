@@ -230,7 +230,14 @@ impl DaemonRuntime {
             && let Some(sequence) = params.get("presentationSequence").and_then(Value::as_u64)
         {
             self.presentation_sequence = self.presentation_sequence.max(sequence);
-            if sequence <= self.recovered_presentation_sequence {
+            // The recovered conversation contains messages, but cannot open
+            // question forms or present pending approval decisions.
+            if sequence <= self.recovered_presentation_sequence
+                && !matches!(
+                    params["event"]["kind"].as_str(),
+                    Some("questions-requested" | "approval-requested" | "approval-resolved")
+                )
+            {
                 return;
             }
         }
@@ -315,11 +322,12 @@ impl DaemonRuntime {
                 }
             }
             "session.desktopTimelineUpdated" if for_this_session => {
-                // This client's own pushes and rewinds are already reflected in
-                // its view; only another client's update needs a resync, which
-                // the TUI applies once idle (full snapshot pull).
                 let revision = params.get("revision").and_then(Value::as_u64);
-                if revision.is_none_or(|revision| revision > self.timeline_revision) {
+                if params["reset"] == true {
+                    // A reset invalidates the whole view regardless of its revision.
+                    self.timeline_revision = 0;
+                    self.sync.desktop_timeline_resync_pending = true;
+                } else if revision.is_none_or(|revision| revision > self.timeline_revision) {
                     self.sync.desktop_timeline_resync_pending = true;
                 }
             }

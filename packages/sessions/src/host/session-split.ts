@@ -1,4 +1,4 @@
-import type { StoredSessionDocument } from "@spiritagent/api/stored-sessions";
+import type { StoredSessionView } from "./daemon-sessions.js";
 import type {
   BeginSplitPaneSessionRequest,
   CloseSplitPaneSessionRequest,
@@ -14,7 +14,7 @@ import {
 } from "./session-activation.js";
 import type { SessionBundle } from "./session-bundle.js";
 import { releaseSessionBundle } from "./session-release.js";
-import { isSessionNotFound, loadDaemonSession } from "./daemon-sessions.js";
+import { isSessionNotFound, loadSessionView } from "./daemon-sessions.js";
 import { resolveStoredSessionWorkspaceRoot } from "./resolve-session-workspace-root.js";
 import { sameWorkspaceRoot } from "./service-utils.js";
 import { markClientStatePersisted, markTimelinesPersisted } from "./session-persistence.js";
@@ -104,7 +104,7 @@ export async function beginSplitPaneSessionCommand(
 
 type PrefetchedPaneSession =
   | { kind: "cached" }
-  | { kind: "loaded"; document: StoredSessionDocument; workspaceRoot: string }
+  | { kind: "loaded"; document: StoredSessionView; workspaceRoot: string }
   | { kind: "not-found" }
   | { kind: "error" };
 
@@ -125,7 +125,7 @@ async function registerVisiblePaneSessions(
         return { kind: "cached" };
       }
       try {
-        const document = await loadDaemonSession(sessionId);
+        const document = await loadSessionView(sessionId);
         const workspaceRoot = await resolveStoredSessionWorkspaceRoot({
           workspaceRoot: document.workspaceRoot,
           gitBranch: document.gitBranch,

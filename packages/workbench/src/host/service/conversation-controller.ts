@@ -10,7 +10,6 @@ import {
   buildRulesSystemMessage,
   buildSkillsCatalogSystemMessage,
   buildToolAgentHostPrompt,
-  exportNeutralHistory,
   type ToolAgentActiveSkill,
   type PendingWorkspaceFile,
 } from "@spiritagent/agent-core";
@@ -142,7 +141,7 @@ export class ConversationController {
           },
         }),
       ensureToolExecutor: (bundle) => this.ctx.runtime.ensureToolExecutor(bundle),
-      refreshArchiveFromRuntime: (bundle) => this.ctx.runtime.refreshArchiveFromRuntime(bundle),
+      syncChildArchives: (bundle) => this.ctx.runtime.syncChildArchives(bundle),
       orchestrationFor: (bundle) => this.ctx.runtime.orchestrationFor(bundle),
       rebuildMessageTimelineFromMessages: (bundle) =>
         this.ctx.runtime.rebuildMessageTimelineFromMessages(bundle),
@@ -317,8 +316,8 @@ export class ConversationController {
               hostUi: buildDesktopUiMarkdownPromptSection(),
             },
             note: i18n.t("error.exportSessionNote"),
-            message_count: remoteState?.apiMessages.length ?? runtime.history().length,
-            messages: remoteState?.apiMessages ?? exportNeutralHistory([...runtime.history()]),
+            message_count: remoteState.apiMessages.length,
+            messages: remoteState.apiMessages,
             api_request_trace_count:
               remoteState?.requestTrace.length ?? runtime.requestTrace().length,
             api_request_trace: remoteState?.requestTrace ?? [...runtime.requestTrace()],

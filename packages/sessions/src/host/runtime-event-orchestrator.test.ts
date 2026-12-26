@@ -39,7 +39,7 @@ function createTestHarness(
     messageTimeline: () => timeline,
     clearCurrentTurnSkills: () => {},
     setLastRuntimeError: () => {},
-    refreshArchiveFromRuntime: () => {},
+    syncChildArchives: () => {},
     dispatchExtensionEvent: () => {},
   });
 

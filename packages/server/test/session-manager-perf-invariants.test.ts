@@ -7,7 +7,7 @@ import { createSessionId } from "@spiritagent/sessions";
 import { openSessionStore } from "@spiritagent/sessions/store/session-store";
 
 import { executeStoredSessionCommand } from "../src/stored-session-service.js";
-import { sessionFixture, sessionManager } from "./session-fixture.js";
+import { sessionFixture, sessionManager, turnManager } from "./session-fixture.js";
 import { isTitleRequest, titleResponse, response } from "./model-responses.js";
 
 const waitFor = (condition: () => boolean) =>
@@ -122,16 +122,10 @@ it("omits full subagent archive on incremental streaming drains and sends it on 
   broadcast(childInternal, [{ kind: "assistant-chunk", text: "e" }]);
   expect(observedDrains.slice(3).map((d) => d.hasArchive)).toEqual([true, false]);
 
-  // exportArchive also resets archive announcement so refreshArchive() cannot wipe an in-flight first archive.
-  manager.exportArchive(parent.sessionId);
-  broadcast(childInternal, [{ kind: "assistant-chunk", text: "f" }]);
-  broadcast(childInternal, [{ kind: "assistant-chunk", text: "g" }]);
-  expect(observedDrains.slice(5).map((d) => d.hasArchive)).toEqual([true, false]);
-
   // Follow-up user turn boundary and explicit archive boundary include archive.
   broadcast(childInternal, [], "Follow up");
   broadcast(childInternal, [], undefined, { includeArchive: true });
-  expect(observedDrains.slice(7).map((d) => d.hasArchive)).toEqual([true, true]);
+  expect(observedDrains.slice(5).map((d) => d.hasArchive)).toEqual([true, true]);
   expect(getSessionCalls).toBe(0);
 });
 
@@ -288,4 +282,144 @@ it("serves snapshot subagent summaries from an indexed cache without rescanning 
   expect(
     manager.snapshot(parentId).childSessions?.some((c) => c.sessionId === created.sessionId),
   ).toBe(false);
+});
+
+it("replays only the open response over imported history while a reply is streaming", async () => {
+  const { dataDir, workspaceRoot } = await sessionFixture();
+  const snapshots: { sequence: number | undefined; desktop: unknown; cli: unknown }[] = [];
+  const { manager, turn } = turnManager(dataDir, {
+    broadcastRuntimeEvent(id, event, sequence) {
+      if (event.kind !== "assistant-chunk") return;
+      snapshots.push({
+        sequence,
+        desktop: manager.readPresentation(id),
+        cli: manager.readConversation(id),
+      });
+    },
+  });
+  scriptedModel(() => response("Reply"));
+  const { sessionId } = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
+  await manager.replaceFromArchive(sessionId, {
+    messages: [],
+    assistantAux: [],
+    subagentSessions: [],
+    llmHistory: [
+      { role: "user", content: createLlmMessageContentFromText("Imported") },
+      { role: "assistant", content: createLlmMessageContentFromText("Original") },
+    ],
+  });
+  await turn(sessionId, { text: "First" });
+  await turn(sessionId, { text: "Second" });
+
+  const committed = ["Imported", "Original", "First", "Reply", "Second"].map((content) => ({
+    content,
+  }));
+  const complete = [...committed, { content: "Reply" }];
+  expect(snapshots.at(-1)).toMatchObject({
+    desktop: {
+      projectedMessages: committed,
+      presentation: {
+        sequence: snapshots.at(-1)?.sequence,
+        entries: [
+          { event: { kind: "begin-assistant-response" } },
+          { event: { kind: "assistant-chunk", text: "Reply" } },
+        ],
+      },
+    },
+    cli: {
+      presentationSequence: snapshots.at(-1)?.sequence,
+      storedMessageCount: 0,
+      projectedMessages: complete,
+    },
+  });
+  expect(manager.readPresentation(sessionId)).toMatchObject({
+    projectedMessages: complete,
+    presentation: { entries: [] },
+  });
+  expect(manager.readConversation(sessionId).projectedMessages).toMatchObject(complete);
+});
+
+it("restores each client from its own view and invalidates stale presentation cursors", async () => {
+  const { dataDir, workspaceRoot } = await sessionFixture();
+  const manager = sessionManager(dataDir);
+  const { sessionId } = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
+  const live = internalSession(manager, sessionId).runtimeResult;
+  live.runtime.replaceHistory([
+    {
+      role: "user",
+      content: createLlmMessageContentFromText("Question"),
+      providerState: { opaque: "private" },
+    },
+  ]);
+  expect(manager.readReplay(sessionId)).toEqual({
+    llmHistory: [
+      {
+        role: "user",
+        content: createLlmMessageContentFromText("Question"),
+      },
+    ],
+  });
+  const timeline = [
+    {
+      turnId: 1,
+      createdOrder: 1,
+      segments: [],
+      userRow: {
+        rowId: "user-1",
+        messageId: 1,
+        turnId: 1,
+        kind: "user",
+        createdOrder: 1,
+        content: "Displayed",
+        pending: false,
+      },
+    },
+  ];
+  const { revision } = await manager.pushDesktopTimeline(sessionId, {
+    turnCount: 1,
+    turns: [{ position: 0, turn: timeline[0] }],
+    presentationSequence: 0,
+  });
+  const sequence = live.presentation.append({
+    kind: "runtime",
+    event: { kind: "assistant-chunk", text: "Answer" },
+  });
+  const current = manager.readPresentation(sessionId, revision);
+  expect(current.presentation.sequence).toBe(sequence);
+  expect(current.presentation.entries).toHaveLength(1);
+  expect(current).not.toHaveProperty("desktopMessageTimeline");
+  expect(manager.readPresentation(sessionId, revision - 1)).toMatchObject({
+    desktopMessageTimeline: timeline,
+  });
+  const conversation = manager.readConversation(sessionId);
+  expect(conversation.projectedMessages.map((m) => m.content)).toEqual(["Displayed", "Answer"]);
+  expect(conversation).toMatchObject({ storedMessageCount: 1 });
+  expect(conversation.turnCount).toBe(1);
+  expect(conversation.presentationSequence).toBe(sequence);
+  const next = {
+    ...timeline[0],
+    turnId: 2,
+    createdOrder: 2,
+    userRow: {
+      ...timeline[0]!.userRow,
+      messageId: 2,
+      turnId: 2,
+      rowId: "user-2",
+      content: "Follow up",
+    },
+  };
+  await manager.pushDesktopTimeline(sessionId, {
+    turnCount: 2,
+    turns: [{ position: 1, turn: next }],
+    presentationSequence: sequence,
+  });
+  expect(manager.readConversation(sessionId, revision)).toMatchObject({
+    retainThrough: 1,
+    revision: revision + 1,
+    turnCount: 2,
+    projectedMessages: [{ id: 2, content: "Follow up" }],
+  });
+  expect(
+    manager.readConversation(sessionId, revision - 1).projectedMessages.map((m) => m.content),
+  ).toEqual(["Displayed", "Follow up"]);
 });

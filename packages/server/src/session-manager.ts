@@ -6,6 +6,8 @@ import path from "node:path";
 
 import {
   isBackgroundTaskTerminal,
+  llmMessageTextContent,
+  createLlmMessageContentFromText,
   type AssistantAuxArchiveEntry,
   type ChatArchive,
   type JsonValue,
@@ -29,7 +31,11 @@ import type {
   DesktopExtensionHostSessions,
   DesktopExtensionWorkspaceTarget,
 } from "@spiritagent/sessions/host/extension-host-adapter";
-import { projectConversationMessagesFromSession } from "@spiritagent/sessions/host/timeline-projection";
+import {
+  projectConversationMessagesFromSession,
+  projectSessionConversation,
+  uncommittedResponseEntries,
+} from "@spiritagent/sessions/host/timeline-projection";
 import type { EffortToken } from "@spiritagent/provider";
 import { computeInstanceConfigHash } from "@spiritagent/provider-host";
 import { isProviderModelReady } from "@spiritagent/api/provider-readiness";
@@ -212,6 +218,8 @@ interface PendingTrustRequest {
 }
 
 interface ServerSession {
+  /** Only the latest contiguous write can be served as a suffix. Never retain its payload. */
+  timelineChange?: { revision: number; start: number };
   predictions: ComposerPredictionService;
   isolatedMcp?: boolean;
   activeAcpMcp?: ReturnType<import("./acp-mcp.js").AcpMcpBinding>;
@@ -310,7 +318,7 @@ export interface SessionManagerCallbacks {
     },
   ) => void;
   broadcastFileChange: (sessionId: string, change: unknown) => void;
-  broadcastDesktopTimelineUpdated?: (sessionId: string, revision: number) => void;
+  broadcastDesktopTimelineUpdated?: (sessionId: string, revision: number, reset?: boolean) => void;
   /** Session title changes, including automatic and explicit renames. */
   broadcastTitleUpdated?: (
     sessionId: string,
@@ -2466,7 +2474,7 @@ export class SessionManager {
    * Rewinds a session to the state before one of its user messages: files changed since are
    * restored, then history, subagents, timeline, and todos return to the checkpoint.
    */
-  async rewind(sessionId: string, messageId: number): Promise<SessionRewindResult> {
+  async rewind(sessionId: string, messageId: number, conversation = false) {
     const session = this.requireSession(sessionId);
     return this.serializeSession(session, async () => {
       const { runtime } = session.runtimeResult;
@@ -2497,23 +2505,33 @@ export class SessionManager {
       await session.runtimeResult.restoreTaskNotifications();
       await session.runtimeResult.persist({ initialized: true });
       this.syncPump(session);
-      this.callbacks.broadcastDesktopTimelineUpdated?.(sessionId, restored.timeline.revision);
+      delete session.timelineChange;
+      this.callbacks.broadcastDesktopTimelineUpdated?.(sessionId, restored.timeline.revision, true);
       this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
-      return {
-        archive: restored.archive,
-        desktopMessageTimeline: restored.timeline.turns,
+      const common = {
         desktopMessageTimelineRevision: restored.timeline.revision,
-        projectedMessages: projectConversationMessagesFromSession({
-          timeline: restored.timeline.turns,
-          llmHistory: restored.archive.llmHistory,
-          taskNotifications: restored.archive.backgroundTaskNotifications,
-        }),
+        presentationSequence: session.runtimeResult.presentation.sequence,
         todos: restored.todos,
         rewindableMessageIds: restored.checkpoints.map((entry) => entry.messageId),
         restored: files.restored,
         skipped: files.skipped,
         warnings: files.warnings,
       };
+      if (conversation) {
+        return {
+          ...common,
+          turnCount: restored.timeline.turns.length,
+          projectedMessages: projectConversationMessagesFromSession({
+            timeline: restored.timeline.turns,
+            llmHistory: restored.archive.llmHistory,
+            taskNotifications: restored.archive.backgroundTaskNotifications,
+          }),
+        };
+      }
+      return {
+        ...common,
+        desktopMessageTimeline: restored.timeline.turns,
+      } satisfies SessionRewindResult;
     });
   }
 
@@ -2696,8 +2714,127 @@ export class SessionManager {
       }
       await session.runtimeResult.restoreTaskNotifications();
       await session.runtimeResult.persist({ initialized: true });
+      delete session.timelineChange;
+      this.callbacks.broadcastDesktopTimelineUpdated?.(
+        sessionId,
+        this.store.readTimelineRevision(sessionId),
+        true,
+      );
+      this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
       this.syncPump(session);
     });
+  }
+
+  /** ACP replays text and tool identities. Never expose provider state or inline media. */
+  readReplay(sessionId: string) {
+    const { runtime } = this.requireSession(sessionId).runtimeResult;
+    return {
+      llmHistory: runtime.history().map(({ role, content, toolCallId, toolCalls }) => ({
+        role,
+        content: createLlmMessageContentFromText(llmMessageTextContent(content)),
+        ...(toolCallId !== undefined ? { toolCallId } : {}),
+        ...(toolCalls
+          ? {
+              toolCalls: toolCalls.map(({ id, name, argumentsJson }) => ({
+                id,
+                name,
+                argumentsJson,
+              })),
+            }
+          : {}),
+      })),
+    };
+  }
+
+  /** A Workbench already holding the stored revision needs just the unacknowledged journal. */
+  readPresentation(sessionId: string, revision?: unknown) {
+    const { runtime, presentation } = this.requireSession(sessionId).runtimeResult;
+    const state = presentation.truncated ? undefined : this.store.readTimelineState(sessionId);
+    const journal = presentation.snapshotForPersistence();
+    const backgroundTaskNotifications = runtime.backgroundTaskNotifications();
+    const baseline = state && state.revision === revision;
+    const turns = baseline ? undefined : state ? this.store.readTimelineSuffix(sessionId, 0) : [];
+    const desktopMessageTimelineRevision =
+      state?.revision ?? this.store.readTimelineRevision(sessionId);
+    const rewindableMessageIds = this.store
+      .listRewindCheckpoints(sessionId)
+      .map((entry) => entry.messageId);
+    const history = runtime.history();
+    const rebuild =
+      presentation.truncated ||
+      (!baseline &&
+        !turns?.length &&
+        history.length &&
+        !journal.entries.some((entry) => entry.kind === "user" && entry.startsConversation));
+    if (rebuild) {
+      return {
+        presentation: {
+          sequence: journal.sequence,
+          entries: structuredClone(uncommittedResponseEntries(journal.entries)),
+        },
+        desktopMessageTimelineRevision,
+        rewindableMessageIds,
+        projectedMessages: projectConversationMessagesFromSession({
+          llmHistory: [...history],
+          taskNotifications: backgroundTaskNotifications,
+        }),
+        backgroundTaskNotifications,
+      };
+    }
+    return {
+      presentation: presentation.snapshot(),
+      rewindableMessageIds,
+      ...(turns ? { desktopMessageTimeline: turns } : {}),
+      desktopPresentationSequence: state?.presentationSequence ?? 0,
+      desktopMessageTimelineRevision,
+      backgroundTaskNotifications,
+    };
+  }
+
+  /** The TUI renders a single projection, including events newer than the stored timeline. */
+  readConversation(sessionId: string, sinceRevision?: unknown) {
+    const session = this.requireSession(sessionId);
+    const { runtime, presentation } = session.runtimeResult;
+    const change = session.timelineChange;
+    const { entries } = presentation.snapshotForPersistence();
+    if (
+      change &&
+      change.start > 0 &&
+      sinceRevision === change.revision - 1 &&
+      !presentation.truncated &&
+      entries.length === 0 &&
+      this.store.readTimelineState(sessionId)?.revision === change.revision
+    ) {
+      const [anchor, ...suffix] = this.store.readTimelineSuffix(sessionId, change.start - 1);
+      const retainThrough = projectConversationMessagesFromSession({ timeline: [anchor] }).at(
+        -1,
+      )?.id;
+      if (retainThrough !== undefined) {
+        return {
+          revision: change.revision,
+          retainThrough,
+          turnCount: change.start + suffix.length,
+          presentationSequence: presentation.sequence,
+          hasHistory: runtime.history().length > 0,
+          projectedMessages: projectConversationMessagesFromSession({ timeline: suffix }),
+        };
+      }
+    }
+    const stored = presentation.truncated ? undefined : this.store.readTimeline(sessionId);
+    const { projectedMessages, storedMessageCount } = projectSessionConversation({
+      timeline: stored?.turns,
+      presentationEntries: entries,
+      llmHistory: [...runtime.history()],
+      taskNotifications: runtime.backgroundTaskNotifications(),
+    });
+    return {
+      revision: stored?.revision ?? this.store.readTimelineRevision(sessionId),
+      turnCount: stored?.turns.length ?? 0,
+      presentationSequence: presentation.sequence,
+      hasHistory: runtime.history().length > 0,
+      projectedMessages,
+      ...(entries.length ? { storedMessageCount } : {}),
+    };
   }
 
   exportArchive(
@@ -2706,9 +2843,6 @@ export class SessionManager {
     assistantAux: AssistantAuxArchiveEntry[] = [],
   ): unknown {
     const session = this.requireSession(sessionId);
-    // RemoteDesktopRuntime.refreshArchive() overwrites subagentSessions when exportArchive returns,
-    // so re-announce active child archives on the next drain after exportArchive completes.
-    this.announcedSubagentArchives.delete(sessionId);
     const presentationTruncated = session.runtimeResult.presentation.truncated;
     const presentation = presentationTruncated
       ? { sequence: session.runtimeResult.presentation.sequence, entries: [] }
@@ -2790,6 +2924,13 @@ export class SessionManager {
       });
       // A session that shows a conversation is no longer a draft, even without a model turn.
       await session.runtimeResult.persist(timeline.turnCount > 0 ? { initialized: true } : {});
+      session.timelineChange = {
+        revision,
+        start: timeline.turns.reduce(
+          (start, { position }) => Math.min(start, position),
+          timeline.turnCount,
+        ),
+      };
       this.callbacks.broadcastDesktopTimelineUpdated?.(sessionId, revision);
       return { ok: true, revision };
     });

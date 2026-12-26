@@ -79,7 +79,7 @@ export interface DesktopRuntimeEventOrchestratorOptions {
   takeNextAssistantSegmentKind?: () => DesktopTimelineSegmentKind;
   clearCurrentTurnSkills: () => void;
   setLastRuntimeError: (error: string) => void;
-  refreshArchiveFromRuntime: () => void;
+  syncChildArchives: () => void;
   dispatchExtensionEvent: (event: HostExtensionEvent) => void;
   onTodoStoreMutated?: () => void;
   /** Incremental copy for the todo_write tool card: returns the session TODOs from before execution. */
@@ -314,7 +314,7 @@ export class DesktopRuntimeEventOrchestrator {
         break;
     }
 
-    this.options.refreshArchiveFromRuntime();
+    this.options.syncChildArchives();
   }
 
   syncTurnTailState(): void {

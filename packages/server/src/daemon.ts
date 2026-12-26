@@ -180,9 +180,10 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     broadcastFileChange: (sessionId, change) => {
       registry.broadcastToSession(sessionId, SESSION_FILE_CHANGED, { sessionId, change });
     },
-    broadcastDesktopTimelineUpdated: (sessionId, revision) => {
+    broadcastDesktopTimelineUpdated: (sessionId, revision, reset) => {
       registry.broadcastToSession(sessionId, SESSION_DESKTOP_TIMELINE_UPDATED, {
         sessionId,
+        ...(reset ? { reset } : {}),
         revision,
       });
     },

@@ -39,7 +39,7 @@ function createHarness(
     messageTimeline: () => timeline,
     clearCurrentTurnSkills: () => {},
     setLastRuntimeError: () => {},
-    refreshArchiveFromRuntime: () => {},
+    syncChildArchives: () => {},
     dispatchExtensionEvent: () => {},
     ...options.orchestrator,
   });

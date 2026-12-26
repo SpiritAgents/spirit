@@ -49,7 +49,9 @@ import type { PersistedDesktopTimelineTurnSnapshot } from "./chat-schema.js";
 import { buildDesktopUiMarkdownPromptSection } from "./desktop-ui-markdown-prompt.js";
 import { sameWorkspaceRoot } from "./service-utils.js";
 
-type PresentationArchive = ChatArchive & {
+type PresentationSnapshot = Pick<ChatArchive, "backgroundTaskNotifications"> & {
+  rewindableMessageIds?: number[];
+  projectedMessages?: import("@spiritagent/api/types").ConversationMessageSnapshot[];
   presentation?: RuntimePresentationState;
   desktopMessageTimeline?: PersistedDesktopTimelineTurnSnapshot[];
   desktopPresentationSequence?: number;
@@ -72,7 +74,8 @@ interface RemoteDesktopRuntimeInput {
   modelRef: ModelRef;
   /** Per-session effort override (e.g., from an automation definition). */
   effort?: EffortToken;
-  archive: ChatArchive;
+  initialRevision?: number;
+  onReattachRequired?: (runtime: RemoteDesktopRuntime, revision?: number) => void;
   approvalLevel: "default" | "bypass-approval";
   /** Current web tool toggles; pushed on attach so reused daemon sessions re-sync with config.json. */
   webToolExposure?: { webFetchEnabled: boolean };
@@ -365,7 +368,8 @@ function buildRemoteDesktopRuntime(
   restoredFromDisk: boolean,
   input: Pick<
     RemoteDesktopRuntimeInput,
-    | "archive"
+    | "initialRevision"
+    | "onReattachRequired"
     | "onActivity"
     | "onWorkspaceCapabilityTrustRequested"
     | "onExtensionUiRequested"
@@ -377,7 +381,7 @@ function buildRemoteDesktopRuntime(
   return new RemoteDesktopRuntime(
     client,
     sessionId,
-    input.archive,
+    { revision: input.initialRevision, onReattachRequired: input.onReattachRequired },
     input.onActivity,
     input.onWorkspaceCapabilityTrustRequested,
     input.onExtensionUiRequested,
@@ -551,7 +555,7 @@ export async function openRemoteDesktopRuntime(
       (synced.snapshot.pendingMcpResources?.length ?? 0) === 0;
     runtime = buildRemoteDesktopRuntime(client, created.sessionId, restoredFromDisk, input);
     await runtime.initializeFromSnapshot(synced.snapshot, input.restorePresentation, {
-      skipArchiveExport: isFreshEmptyDraft,
+      skipPresentationRead: isFreshEmptyDraft,
     });
     // The daemon session may be older than this host's settings, so they are applied again.
     await applyRemoteSessionPreferences(runtime, input, synced);
@@ -597,13 +601,15 @@ export class RemoteDesktopRuntime {
   }
 
   private snapshot: BridgeRuntimeSnapshot<DesktopToolRequest> = { ...EMPTY_SNAPSHOT };
-  private archive: ChatArchive;
+  private childArchives: RuntimeSubagentSessionArchiveEntry[] = [];
+  private readonly initialRevision: number | undefined;
+  private currentTurnText: LlmMessage[] = [];
   private events: PendingPresentationEvent[] = [];
   private eventsHead = 0;
   private projectedPresentationSequence = 0;
   private restoringPresentation = false;
   private receivedDuringRestore: RuntimePresentationEntry[] = [];
-  private restoredPresentation: PresentationArchive | undefined;
+  private restoredPresentation: PresentationSnapshot | undefined;
   private completedTurnResult: RuntimeTurnResult<unknown, DesktopToolRequest> | undefined;
   private pendingAssistantTextStore = "";
   private thinkingTextStore = "";
@@ -611,11 +617,8 @@ export class RemoteDesktopRuntime {
   /** True after begin-assistant-response until remove-pending / turn completed. */
   private liveReasoningAwaitingDetail = false;
   private thinkingSpinnerIndexStore = 0;
-  private archiveMessages: ChatArchive["messages"];
-  private archiveAssistantAux: ChatArchive["assistantAux"];
   private childEventDrains: ChildEventDrain[] = [];
   private readonly childPendingAux = new Map<string, PendingAssistantAux>();
-  private archiveRefreshPromise: Promise<void> | undefined;
   private readonly unsubscribe: () => void;
   private notificationListenerDropped = false;
   private readonly pendingLocalClientTurnIds = new Set<string>();
@@ -627,7 +630,10 @@ export class RemoteDesktopRuntime {
   constructor(
     private readonly client: ServerRpcClient,
     readonly sessionId: string,
-    archive: ChatArchive,
+    options: {
+      revision?: number | undefined;
+      onReattachRequired?: ((runtime: RemoteDesktopRuntime, revision?: number) => void) | undefined;
+    },
     private readonly onActivity?: () => void,
     private readonly onWorkspaceCapabilityTrustRequested?: (
       requestId: string,
@@ -647,34 +653,59 @@ export class RemoteDesktopRuntime {
     private readonly onSessionTitleUpdated?: (sessionId: string, title: string) => void,
     readonly restoredFromDisk = false,
   ) {
-    this.archive = structuredClone(archive);
-    this.archiveMessages = structuredClone(archive.messages);
-    this.archiveAssistantAux = structuredClone(archive.assistantAux);
+    this.initialRevision = options.revision;
     const listener: ServerNotificationListener = (notification) => {
+      if (
+        notification.method === "session.desktopTimelineUpdated" &&
+        isPlainRecord(notification.params) &&
+        notification.params["sessionId"] === sessionId &&
+        notification.params["reset"] === true &&
+        typeof notification.params["revision"] === "number"
+      ) {
+        options.onReattachRequired?.(this, notification.params["revision"]);
+        return;
+      }
       this.handleNotification(notification.method, notification.params);
     };
-    this.unsubscribe = client.onNotification(listener);
+    const off = client.onNotification(listener);
+    const disconnect = options.onReattachRequired;
+    const offDisconnect = disconnect
+      ? client.onDisconnect(() => {
+          this.dropNotificationListener();
+          disconnect(this);
+        })
+      : undefined;
+    this.unsubscribe = () => {
+      off();
+      offDisconnect?.();
+    };
   }
 
   async initializeFromSnapshot(
     snapshot: BridgeRuntimeSnapshot<DesktopToolRequest>,
     restorePresentation = false,
-    options?: { skipArchiveExport?: boolean },
+    options?: { skipPresentationRead?: boolean },
   ): Promise<void> {
     this.restoringPresentation = restorePresentation;
     this.snapshot = snapshot;
-    if (options?.skipArchiveExport === true) {
+    if (options?.skipPresentationRead === true) {
       this.restoredPresentation = undefined;
       if (this.receivedDuringRestore.length === 0) {
         this.restoringPresentation = false;
       }
       return;
     }
-    await this.refreshArchive();
-    this.restoredPresentation = this.archive as PresentationArchive;
+    this.restoredPresentation = await this.client.call<PresentationSnapshot>(
+      "session.readPresentation",
+      {
+        sessionId: this.sessionId,
+        revision: this.initialRevision,
+      },
+    );
     if (
       !this.restoredPresentation.presentation?.entries.length &&
       !this.restoredPresentation.desktopMessageTimeline &&
+      !this.restoredPresentation.projectedMessages &&
       this.receivedDuringRestore.length === 0
     ) {
       this.restoringPresentation = false;
@@ -704,7 +735,9 @@ export class RemoteDesktopRuntime {
       sequence,
     );
     return {
+      rewindableMessageIds: archive.rewindableMessageIds,
       timeline: archive.desktopMessageTimeline,
+      projectedMessages: archive.projectedMessages,
       /** Presentation sequence the daemon stored `timeline` at. */
       timelineSequence: archive.desktopPresentationSequence ?? 0,
       entries,
@@ -774,6 +807,23 @@ export class RemoteDesktopRuntime {
 
   async clientCall(method: string, params: Record<string, unknown>): Promise<unknown> {
     return this.client.call(method, { sessionId: this.sessionId, ...params });
+  }
+
+  appliedRewindRevision?: number;
+  acceptRewind(revision: number, sequence: number): void {
+    this.appliedRewindRevision = revision;
+    this.projectedPresentationSequence = sequence;
+    this.events = [];
+    this.eventsHead = 0;
+    this.currentTurnText = [];
+    this.childArchives = [];
+    this.childPendingAux.clear();
+    this.childEventDrains = [];
+    this.completedTurnResult = undefined;
+    this.pendingAssistantTextStore = "";
+    this.thinkingTextStore = "";
+    this.compactionTextStore = "";
+    this.composerPrediction = undefined;
   }
 
   needsProjection(): boolean {
@@ -848,7 +898,6 @@ export class RemoteDesktopRuntime {
 
   async poll(): Promise<void> {
     await this.awaitMutations();
-    await this.archiveRefreshPromise;
   }
 
   abort(): void {
@@ -856,34 +905,9 @@ export class RemoteDesktopRuntime {
     this.enqueueMutation("session.abort", {});
   }
 
-  replaceFromArchive(archive: ChatArchive): void {
-    this.archive = structuredClone(archive);
-    this.archiveMessages = structuredClone(archive.messages);
-    this.archiveAssistantAux = structuredClone(archive.assistantAux);
-    this.enqueueMutation("session.replaceFromArchive", {
-      archive,
-    });
-  }
-
-  replaceHistory(history: ChatArchive["llmHistory"]): void {
-    this.replaceFromArchive({ ...this.archive, llmHistory: structuredClone(history) });
-  }
-
-  toArchive(
-    messages: ChatArchive["messages"],
-    assistantAux: ChatArchive["assistantAux"],
-  ): ChatArchive {
-    this.archiveMessages = structuredClone(messages);
-    this.archiveAssistantAux = structuredClone(assistantAux);
-    return {
-      ...structuredClone(this.archive),
-      messages: structuredClone(messages),
-      assistantAux: structuredClone(assistantAux),
-    };
-  }
-
+  /** Only the current response prefix is needed to place a pending tool card. */
   history(): readonly LlmMessage[] {
-    return this.archive.llmHistory as readonly LlmMessage[];
+    return this.currentTurnText;
   }
 
   requestTrace(): readonly JsonValue[] {
@@ -1110,7 +1134,7 @@ export class RemoteDesktopRuntime {
   }
 
   childSessionArchives(): readonly RuntimeSubagentSessionArchiveEntry[] {
-    return (this.archive.subagentSessions ?? []) as RuntimeSubagentSessionArchiveEntry[];
+    return this.childArchives;
   }
 
   childSessionArchive(sessionId: string): RuntimeSubagentSessionArchiveEntry | undefined {
@@ -1182,10 +1206,7 @@ export class RemoteDesktopRuntime {
         });
         return;
       }
-      this.archive.llmHistory.push({
-        role: "user",
-        content: createLlmMessageContentFromText(params["text"]),
-      });
+      this.currentTurnText = [];
       this.events.push({
         userTurn: {
           text: params["text"],
@@ -1322,6 +1343,14 @@ export class RemoteDesktopRuntime {
         this.liveReasoningAwaitingDetail = false;
         break;
       case "assistant-response-completed":
+        this.currentTurnText = this.pendingAssistantTextStore
+          ? [
+              {
+                role: "assistant",
+                content: createLlmMessageContentFromText(this.pendingAssistantTextStore),
+              },
+            ]
+          : [];
         this.liveReasoningAwaitingDetail = false;
         break;
       case "update-pending-assistant-compaction":
@@ -1382,57 +1411,16 @@ export class RemoteDesktopRuntime {
         compactions: [],
       };
     }
-    this.archiveRefreshPromise = this.refreshArchive().finally(() => {
-      this.archiveRefreshPromise = undefined;
-    });
+    this.currentTurnText = [];
   }
 
-  private async refreshArchive(): Promise<void> {
-    const previousNativeArchives = (
-      (this.archive.subagentSessions ?? []) as RuntimeSubagentSessionArchiveEntry[]
-    ).filter((entry) => isNativeDesktopSessionId(entry.summary.sessionId));
-    const currentNativeSummaries = (this.snapshot.childSessions ?? []).filter((summary) =>
-      isNativeDesktopSessionId(summary.sessionId),
-    );
-    const refreshed = await this.client.call<ChatArchive>("session.exportArchive", {
-      sessionId: this.sessionId,
-      messages: this.archiveMessages,
-      assistantAux: this.archiveAssistantAux,
-    });
-    const refreshedSessions = (refreshed.subagentSessions ??
-      []) as RuntimeSubagentSessionArchiveEntry[];
-    const refreshedIds = new Set(refreshedSessions.map(childArchiveIdentity));
-    this.archive = {
-      ...refreshed,
-      subagentSessions: [
-        ...refreshedSessions,
-        ...previousNativeArchives.filter((entry) => !refreshedIds.has(childArchiveIdentity(entry))),
-      ] as ChatArchive["subagentSessions"],
-    };
-    this.syncChildSessionSummariesFromArchives();
-    this.applyNativeChildSessionSummaries(currentNativeSummaries);
-  }
-
-  /**
-   * Busy turns do not push full archives via session.snapshot; Desktop opens the
-   * SubAgent viewer from childSessionArchives(). Call before setSubagentViewerTarget
-   * so mid-turn clicks can resolve the child session.
-   */
-  async ensureChildSessionArchivesFresh(): Promise<void> {
+  async ensureChildSessionArchivesFresh(parentToolCallId?: string): Promise<void> {
     await this.awaitMutations();
-    if (this.archiveRefreshPromise) {
-      await this.archiveRefreshPromise;
-    } else {
-      this.archiveRefreshPromise = this.refreshArchive().finally(() => {
-        this.archiveRefreshPromise = undefined;
-      });
-      await this.archiveRefreshPromise;
-    }
-    const nativeSummaries = (this.snapshot.childSessions ?? []).filter((summary) =>
-      isNativeDesktopSessionId(summary.sessionId),
+    const targets = (this.snapshot.childSessions ?? []).filter(
+      (summary) => !parentToolCallId || summary.parentToolCallId === parentToolCallId,
     );
     const fetchedArchives = await Promise.all(
-      nativeSummaries.map((summary) =>
+      targets.map((summary) =>
         this.client.call<RuntimeSubagentSessionArchiveEntry | null>(
           "session.subagentSessionArchive",
           {
@@ -1459,14 +1447,11 @@ export class RemoteDesktopRuntime {
         .map((summary) => [childSummaryIdentity(summary), summary]),
     );
     if (nativeSummaries.size === 0) return;
-    const sessions = (this.archive.subagentSessions ?? []) as RuntimeSubagentSessionArchiveEntry[];
-    this.archive = {
-      ...this.archive,
-      subagentSessions: sessions.map((entry) => {
-        const summary = nativeSummaries.get(childArchiveIdentity(entry));
-        return summary ? { ...entry, summary: { ...summary } } : entry;
-      }) as ChatArchive["subagentSessions"],
-    };
+    const sessions = this.childArchives;
+    this.childArchives = sessions.map((entry) => {
+      const summary = nativeSummaries.get(childArchiveIdentity(entry));
+      return summary ? { ...entry, summary: { ...summary } } : entry;
+    });
     this.snapshot = {
       ...this.snapshot,
       childSessions: [
@@ -1488,9 +1473,7 @@ export class RemoteDesktopRuntime {
     if (!sessionId) {
       return false;
     }
-    const sessions = [
-      ...(this.archive.subagentSessions ?? []),
-    ] as RuntimeSubagentSessionArchiveEntry[];
+    const sessions = [...this.childArchives];
     const index = sessions.findIndex(
       (session) => childArchiveIdentity(session) === childArchiveIdentity(entry),
     );
@@ -1499,18 +1482,22 @@ export class RemoteDesktopRuntime {
     } else {
       sessions.push(entry);
     }
-    this.archive = {
-      ...this.archive,
-      subagentSessions: sessions as ChatArchive["subagentSessions"],
-    };
+    this.childArchives = sessions;
     return true;
   }
 
   private syncChildSessionSummariesFromArchives(): void {
-    const sessions = (this.archive.subagentSessions ?? []) as RuntimeSubagentSessionArchiveEntry[];
+    const sessions = this.childArchives;
     this.snapshot = {
       ...this.snapshot,
-      childSessions: sessions.map((entry) => ({ ...entry.summary })),
+      childSessions: [
+        ...new Map([
+          ...(this.snapshot.childSessions ?? []).map(
+            (summary) => [childSummaryIdentity(summary), summary] as const,
+          ),
+          ...sessions.map((entry) => [childArchiveIdentity(entry), { ...entry.summary }] as const),
+        ]).values(),
+      ],
     };
   }
 

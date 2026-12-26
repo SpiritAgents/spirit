@@ -67,14 +67,26 @@ function loadDocument(
   spiritDataDir: string,
   store: SessionStore,
   sessionId: string,
-  options?: { includeProjectedMessages?: boolean },
-): StoredSessionDocument {
+  options?: { includeProjectedMessages?: boolean; view?: "workbench" | "header" },
+) {
   const session = requireStoredSession(store, sessionId);
-  const archive = store.readArchive(sessionId);
+  const header = {
+    ...listItem(spiritDataDir, session),
+    ...(session.titleSource ? { sessionTitleSource: session.titleSource } : {}),
+    rewindableMessageIds: store.listRewindCheckpoints(sessionId).map((entry) => entry.messageId),
+  };
+  if (options?.view === "header") {
+    const { sessionTitleSource, rewindableMessageIds, ...session } = header;
+    return { session, sessionTitleSource, rewindableMessageIds };
+  }
   const timeline = store.readTimeline(sessionId);
-  const includeProjectedMessages = options?.includeProjectedMessages !== false;
+  const workbench = options?.view === "workbench";
+  const archive = workbench && timeline?.turns.length ? undefined : store.readArchive(sessionId);
+  const includeProjectedMessages = workbench
+    ? !timeline?.turns.length
+    : options?.includeProjectedMessages !== false;
   let projectedMessages: StoredSessionDocument["projectedMessages"];
-  if (includeProjectedMessages) {
+  if (includeProjectedMessages && archive) {
     const presentation = store.readPresentation(sessionId);
     const acknowledgedSeq = timeline?.presentationSequence ?? 0;
     // A crash can leave the journal acknowledgement behind the saved timeline.
@@ -90,8 +102,7 @@ function loadDocument(
     });
   }
   return {
-    ...listItem(spiritDataDir, session),
-    ...(session.titleSource ? { sessionTitleSource: session.titleSource } : {}),
+    ...header,
     ...(session.workLocation ? { workLocation: session.workLocation } : {}),
     ...(session.worktreePath ? { worktreePath: session.worktreePath } : {}),
     ...(session.worktreeBranch ? { worktreeBranch: session.worktreeBranch } : {}),
@@ -101,13 +112,16 @@ function loadDocument(
           activeModel: { providerId: session.modelRef.providerId, name: session.modelRef.name },
         }
       : {}),
-    llmHistory: archive.llmHistory,
-    subagentSessions: archive.subagentSessions ?? [],
+    ...(workbench
+      ? { initialized: session.initialized }
+      : {
+          llmHistory: archive!.llmHistory,
+          subagentSessions: archive!.subagentSessions ?? [],
+        }),
     desktopMessageTimeline: timeline?.turns ?? [],
     desktopMessageTimelineRevision: timeline?.revision ?? 0,
     ...(projectedMessages !== undefined ? { projectedMessages } : {}),
     subagentDesktopTimelines: store.readSubagentTimelines(sessionId),
-    rewindableMessageIds: store.listRewindCheckpoints(sessionId).map((entry) => entry.messageId),
     ...(session.clientState ? { clientState: session.clientState } : {}),
   };
 }
@@ -160,6 +174,9 @@ export async function executeStoredSessionCommand(
           : true;
       return loadDocument(spiritDataDir, store, requiredString(params, "sessionId"), {
         includeProjectedMessages,
+        ...(params["view"] === "workbench" || params["view"] === "header"
+          ? { view: params["view"] }
+          : {}),
       });
     }
     case "session.exportStored": {
@@ -281,7 +298,11 @@ export async function executeStoredSessionCommand(
       if (!Number.isSafeInteger(messageId)) {
         throw new Error("invalid messageId");
       }
-      return sessions.rewind(requiredString(params, "sessionId"), messageId);
+      return sessions.rewind(
+        requiredString(params, "sessionId"),
+        messageId,
+        params["view"] === "conversation",
+      );
     }
     default:
       throw new Error(`unknown stored session command: ${method}`);

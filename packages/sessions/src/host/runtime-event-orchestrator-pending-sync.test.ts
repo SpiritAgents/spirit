@@ -41,7 +41,7 @@ describe("DesktopRuntimeEventOrchestrator.syncPendingToolStates memoization", ()
       messageTimeline: () => timeline,
       clearCurrentTurnSkills: () => {},
       setLastRuntimeError: () => {},
-      refreshArchiveFromRuntime: () => {},
+      syncChildArchives: () => {},
       dispatchExtensionEvent: () => {},
     });
 
@@ -132,7 +132,7 @@ describe("DesktopRuntimeEventOrchestrator.syncPendingToolStates memoization", ()
       messageTimeline: () => timeline,
       clearCurrentTurnSkills: () => {},
       setLastRuntimeError: () => {},
-      refreshArchiveFromRuntime: () => {},
+      syncChildArchives: () => {},
       dispatchExtensionEvent: () => {},
     });
 

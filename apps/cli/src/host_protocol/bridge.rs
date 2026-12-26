@@ -162,41 +162,14 @@ pub(crate) struct BridgeExportState {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct BridgeChatArchive {
-    #[serde(default)]
-    pub(crate) presentation: Option<Value>,
-    #[serde(default)]
-    pub(crate) background_task_notifications: Vec<Value>,
-    pub(crate) messages: Vec<BridgeChatMessage>,
-    pub(crate) assistant_aux: Vec<BridgeAssistantAuxEntry>,
-    pub(crate) llm_history: Vec<ArchivedLlmMessage>,
-    #[serde(default, deserialize_with = "deserialize_approval_level_or_default")]
-    pub(crate) approval_level: ApprovalLevel,
-    #[serde(default)]
-    pub(crate) subagent_sessions: Vec<BridgeSubagentSessionArchiveEntry>,
-    /// Daemon-stored timeline of the session; absent when no client has pushed
-    /// one for it.
-    #[serde(default)]
-    pub(crate) desktop_message_timeline: Option<Vec<crate::thread_timeline::PersistedTimelineTurn>>,
-    #[serde(default)]
-    pub(crate) desktop_message_timeline_revision: Option<u64>,
-    /// Presentation sequence the stored timeline reflects.
-    #[serde(default)]
-    pub(crate) desktop_presentation_sequence: Option<u64>,
-    /// Canonical conversation messages projected by the daemon.
-    #[serde(default)]
-    pub(crate) projected_messages: Option<Vec<crate::rewind::ConversationMessageSnapshot>>,
-}
-
-/// `session.getDesktopTimeline` result (null when the session has none).
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct BridgeDesktopTimelineResult {
+pub(crate) struct BridgeConversation {
     pub(crate) revision: u64,
-    pub(crate) timeline: Vec<crate::thread_timeline::PersistedTimelineTurn>,
-    /// Canonical conversation messages projected by the daemon from `timeline`.
-    #[serde(default)]
-    pub(crate) projected_messages: Option<Vec<crate::rewind::ConversationMessageSnapshot>>,
+    pub(crate) turn_count: usize,
+    pub(crate) stored_message_count: Option<usize>,
+    pub(crate) presentation_sequence: u64,
+    pub(crate) has_history: bool,
+    pub(crate) retain_through: Option<usize>,
+    pub(crate) projected_messages: Vec<crate::rewind::ConversationMessageSnapshot>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -220,21 +193,6 @@ pub(crate) struct BridgeSubagentSessionArchiveEntry {
     pub(crate) summary: BridgeSubagentSessionSummary,
     #[serde(default)]
     pub(crate) llm_history: Vec<ArchivedLlmMessage>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct BridgeChatMessage {
-    pub(crate) role: String,
-    pub(crate) content: String,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct BridgeAssistantAuxEntry {
-    pub(crate) message_index: usize,
-    pub(crate) thinking: Option<String>,
-    pub(crate) compaction: Option<String>,
 }
 
 /// Target the user can remember when approving a tool call (wire field

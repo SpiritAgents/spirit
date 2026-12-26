@@ -904,6 +904,11 @@ export class SessionStore {
       : undefined;
   }
 
+  /** Clearing a timeline removes its snapshot but still advances the session's revision. */
+  readTimelineRevision(sessionId: string): number {
+    return Number(this.sessionRow(sessionId, "timeline_revision").timeline_revision);
+  }
+
   /** Revision and presentation cursor of the session timeline, without its turns. */
   readTimelineState(sessionId: string): Omit<StoredTimeline, "turns"> | undefined {
     const row = this.sessionRow(
@@ -921,12 +926,18 @@ export class SessionStore {
     };
   }
 
-  private readTimelineTurns(sessionId: string, scope: string): unknown[] {
+  /** Only the stable turn preceding a changed suffix and the suffix itself are needed. */
+  readTimelineSuffix(sessionId: string, start: number): unknown[] {
+    return this.readTimelineTurns(sessionId, MAIN_TIMELINE_SCOPE, start);
+  }
+
+  private readTimelineTurns(sessionId: string, scope: string, start = 0): unknown[] {
     return this.database
       .all(
-        "SELECT payload FROM timeline_turns WHERE session_id = ? AND scope = ? ORDER BY position",
+        "SELECT payload FROM timeline_turns WHERE session_id = ? AND scope = ? AND position >= ? ORDER BY position",
         sessionId,
         scope,
+        start,
       )
       .map((turn) => JSON.parse(String(turn.payload)) as unknown);
   }
