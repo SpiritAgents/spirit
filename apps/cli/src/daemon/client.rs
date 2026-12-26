@@ -18,6 +18,9 @@ use std::{
 const HANDSHAKE_RPC_TIMEOUT: Duration = Duration::from_secs(5);
 const DEFAULT_RPC_TIMEOUT: Duration = Duration::from_secs(30);
 const LONG_RPC_TIMEOUT: Duration = Duration::from_secs(120);
+// Advancing an authorization step can wait ten minutes for a browser callback.
+// Allow the provider time to return its own timeout and release its resources.
+pub(super) const AUTH_POLL_TIMEOUT: Duration = Duration::from_secs(10 * 60 + 30);
 
 fn rpc_timeout_for_method(method: &str) -> Duration {
     match method {
@@ -27,6 +30,7 @@ fn rpc_timeout_for_method(method: &str) -> Duration {
         | "session.continueManualToolCommand"
         | "host.installMarketplaceExtension"
         | "host.updateExtension" => LONG_RPC_TIMEOUT,
+        "provider.auth.poll" => AUTH_POLL_TIMEOUT,
         other if other.starts_with("provider.") => LONG_RPC_TIMEOUT,
         _ => DEFAULT_RPC_TIMEOUT,
     }
