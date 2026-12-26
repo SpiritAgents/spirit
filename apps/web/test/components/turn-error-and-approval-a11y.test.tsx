@@ -36,6 +36,27 @@ describe("TurnErrorMessageCard live region semantics", () => {
 });
 
 describe("PendingApprovalCard", () => {
+  test("offers only one-time approval and denial for an unclassified agent request", () => {
+    const submit = vi.fn();
+    render(
+      <UiTestProviders>
+        <TooltipProvider>
+          <PendingApprovalCard
+            pendingApproval={{ toolName: "Inspect workspace", prompt: "", oneTimeOnly: true }}
+            approvalGuidance=""
+            onApprovalGuidanceChange={vi.fn()}
+            onSubmitApproval={submit}
+            approveBusy={false}
+          />
+        </TooltipProvider>
+      </UiTestProviders>,
+    );
+    const actions = screen.getAllByRole("button");
+    expect(actions).toHaveLength(2);
+    actions.forEach((action) => action.click());
+    expect(submit.mock.calls).toEqual([[{ kind: "allow" }], [{ kind: "deny" }]]);
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
   test.each([undefined, "default", "bypass-approval"] as const)(
     "shows a hook reason and the original request once with approval level %s",
     (requestedApprovalLevel) => {

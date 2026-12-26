@@ -256,7 +256,16 @@ function providerStateToAux(providerState: unknown): MessageAuxSnapshot | undefi
   };
 }
 
-function formatToolHeadline(toolName: string, argsJson: string, request?: unknown): string {
+function parseToolArguments(argsJson: string): unknown {
+  try {
+    return JSON.parse(argsJson);
+  } catch {
+    // Streaming arguments can be incomplete.
+    return undefined;
+  }
+}
+
+function formatToolHeadline(toolName: string, request: unknown): string {
   const fromRecord = (record: Record<string, unknown>): string | undefined => {
     const command = readNonEmptyString(record["command"]);
     if (command) {
@@ -272,18 +281,7 @@ function formatToolHeadline(toolName: string, argsJson: string, request?: unknow
     }
     return undefined;
   };
-  if (request !== undefined) {
-    return (isRecord(request) ? fromRecord(request) : undefined) ?? toolName;
-  }
-  try {
-    const parsed = JSON.parse(argsJson) as unknown;
-    if (isRecord(parsed)) {
-      return fromRecord(parsed) ?? toolName;
-    }
-  } catch {
-    // Non-JSON or truncated streaming arguments fall back to tool name.
-  }
-  return toolName;
+  return (isRecord(request) ? fromRecord(request) : undefined) ?? toolName;
 }
 
 function buildToolSnapshotFromCall(input: {
@@ -300,6 +298,7 @@ function buildToolSnapshotFromCall(input: {
   suppressExpand?: boolean;
 }): ToolBlockSnapshot {
   const argsExcerpt = input.argumentsJson.trim() || undefined;
+  const request = input.request ?? parseToolArguments(input.argumentsJson);
   const preview = input.outputText === undefined;
   let outputExcerpt = input.outputText?.trim() || undefined;
   let failed = Boolean(input.failed);
@@ -316,7 +315,7 @@ function buildToolSnapshotFromCall(input: {
     toolName: input.toolName,
     ...(input.toolCardHeadlines ? { toolCardHeadlines: input.toolCardHeadlines } : {}),
     phase: preview ? "preview" : failed ? "failed" : "succeeded",
-    headline: formatToolHeadline(input.toolName, input.argumentsJson, input.request),
+    headline: formatToolHeadline(input.toolName, request),
     detailLines: [],
     ...(argsExcerpt ? { argsExcerpt } : {}),
     ...(outputExcerpt ? { outputExcerpt } : {}),
@@ -324,14 +323,16 @@ function buildToolSnapshotFromCall(input: {
       ? { suppressExpand: input.suppressExpand }
       : {}),
   };
-  if (input.toolName === "tool_call" && input.request !== undefined) {
+  // Harness history serializes the complete, normalized request. Reuse the same
+  // localized labels and details as the live turn, including tool-specific UI.
+  if (!input.toolCardHeadlines && isRecord(request) && request.name === input.toolName) {
     const summary = toolCallSummaryForPhase(
       preview ? "running" : snapshot.phase,
       input.toolName,
-      input.request,
+      request,
+      { executionOutput: input.outputText },
     );
-    if (summary.mcpToolAction || summary.toolCardHeadlines)
-      return applyToolCallSummaryCopy(snapshot, summary, input.mcpToolResultDetail);
+    return applyToolCallSummaryCopy(snapshot, summary, input.mcpToolResultDetail);
   }
   return snapshot;
 }
@@ -563,6 +564,9 @@ function projectFromLlmHistory(
               toolName: call.name,
               argumentsJson: call.argumentsJson ?? "",
               outputText,
+              failed:
+                toolOut?.providerState?.harnessActivity === true &&
+                toolOut.providerState.failed === true,
             }),
             pending: false,
           });
@@ -691,12 +695,24 @@ function replayPresentationEntries(
       }
       case "assistant-chunk": {
         const text = readString(event["text"]) ?? "";
+        if (
+          activeAssistantIndex !== undefined &&
+          messages.slice(activeAssistantIndex + 1).some((entry) => Boolean(entry.tool))
+        ) {
+          activeAssistantIndex = undefined;
+        }
         const idx = ensureActiveAssistant();
         messages[idx]!.content += text;
         break;
       }
       case "replace-pending-assistant": {
         const text = readString(event["text"]) ?? "";
+        if (
+          activeAssistantIndex !== undefined &&
+          messages.slice(activeAssistantIndex + 1).some((entry) => Boolean(entry.tool))
+        ) {
+          activeAssistantIndex = undefined;
+        }
         const idx = ensureActiveAssistant();
         messages[idx]!.content = text;
         break;
@@ -704,12 +720,36 @@ function replayPresentationEntries(
       case "update-pending-assistant-thinking":
       case "assistant-thinking-segment-finalized": {
         const text = readNonEmptyString(event["text"]);
-        if (text && activeAssistantIndex !== undefined && messages[activeAssistantIndex]) {
-          const current = messages[activeAssistantIndex]!;
-          messages[activeAssistantIndex] = {
+        if (!text) {
+          break;
+        }
+        if (
+          activeAssistantIndex !== undefined &&
+          messages.slice(activeAssistantIndex + 1).some((entry) => Boolean(entry.tool))
+        ) {
+          activeAssistantIndex = undefined;
+        }
+        const current =
+          activeAssistantIndex !== undefined ? messages[activeAssistantIndex] : undefined;
+        if (current && !current.content.trim()) {
+          messages[activeAssistantIndex!] = {
             ...current,
             aux: { ...current.aux, thinking: text },
           };
+          if (eventKind === "assistant-thinking-segment-finalized") {
+            activeAssistantIndex = undefined;
+          }
+        } else {
+          const idx = messages.length;
+          messages.push({
+            id: nextId++,
+            role: "assistant",
+            content: "",
+            aux: { thinking: text },
+            pending: false,
+          });
+          activeAssistantIndex =
+            eventKind === "assistant-thinking-segment-finalized" ? undefined : idx;
         }
         break;
       }
@@ -727,6 +767,12 @@ function replayPresentationEntries(
       }
       case "update-pending-assistant-compaction": {
         const text = readNonEmptyString(event["text"]);
+        if (
+          activeAssistantIndex !== undefined &&
+          messages.slice(activeAssistantIndex + 1).some((entry) => Boolean(entry.tool))
+        ) {
+          activeAssistantIndex = undefined;
+        }
         if (text && activeAssistantIndex !== undefined && messages[activeAssistantIndex]) {
           const current = messages[activeAssistantIndex]!;
           messages[activeAssistantIndex] = {

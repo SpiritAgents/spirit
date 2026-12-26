@@ -135,7 +135,8 @@ function orderRowSpan(rows: DesktopTimelineRow[]): DesktopTimelineRow[] {
     if (row.kind === "assistant-text" && row.section === "after-tools" && row.content.trim()) {
       hasPostToolAnswer = true;
     }
-    if (hasPostToolAnswer && row.kind === "tool") return rows;
+    if (hasPostToolAnswer && (row.kind === "tool" || row.kind === "assistant-thinking"))
+      return rows;
   }
   return rows.sort((left, right) => {
     const leftSection = left.section ? ROW_SECTION_ORDER[left.section] : 0;
