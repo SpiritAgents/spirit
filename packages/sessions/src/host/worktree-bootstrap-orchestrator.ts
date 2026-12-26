@@ -159,7 +159,7 @@ async function startStreamingAfterWorktreeBootstrap(
       },
     );
     bundle.rewindableMessageIds.add(pending.userMessageId);
-    ctx.refreshArchiveFromRuntime(bundle);
+    ctx.syncChildArchives(bundle);
     await runtime.poll();
     callbacks.applyDrainedRuntimeHostEvents(bundle, runtime.drainEvents());
   } catch (error) {
