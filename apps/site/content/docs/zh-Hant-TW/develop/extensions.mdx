@@ -498,11 +498,15 @@ export const mcpServers = {
 
 `contributes.authorizations[]` 支援 `scope: "extension"`（預設，顯示於擴充功能詳細頁）與 `scope: "provider-instance"`（不顯示於詳細頁，由 `contributes.providers[].authorization` 參照並於連線供應商流程中直接啟動，透過 `ProviderImplementation.authorize(ctx)` 產出 `open-url` / `device-code` 等無頭步驟，於 Desktop、Web Host、Rust CLI 與 ACP `--setup` 皆可完成並依執行個體寫入憑證）。
 
+若 CLI 自行管理登入，驗證現有工作階段後即可產生含 `credentials: {}` 的 `completed`。CLI 自行開啟瀏覽器時，先產生 `waiting`。若需要使用者貼上授權碼，產生附登入連結的 `authorization-code`，再透過 `await ctx.requestAuthorizationCode()` 讀取一次。請勿將授權碼寫入記錄或設定。
+
 ### `contributes.providers`
 
 需要 `provider` 能力。{{product.name|mdx}} 中的每個模型供應商（內建 `built-in/<id>` 或第三方）皆為不具任何主機特權的標準擴充功能：
 
-- **靜態中繼資料與跨端表單：** 宣告 `capabilities`（`chat`、`jsonSchema`、`catalog`）、`models`（`{ catalog, manual }`）、`credentialSlots`、靜態 `configSchema` 與宣告式 `connectForm`（`string`、`secret`、`select`、`boolean`、`number`、`url`、`text`，支援 `visibleWhen`）。開啟連線選擇器不執行任何擴充功能 JS。選填的 `setupView` 參照 `contributes.ui.views[].id` 並於 Desktop 與 Web Host 皆可用，但仍必須同時提供 `connectForm` 以支援 Rust CLI 與 ACP `--setup`。
+- **靜態中繼資料與跨端表單：** 宣告 `capabilities`（`chat`、`harness`、`jsonSchema`、`catalog`）、`models`（`{ catalog, manual }`）、`credentialSlots`、靜態 `configSchema` 與宣告式 `connectForm`（`string`、`secret`、`select`、`boolean`、`number`、`url`、`text`，支援 `visibleWhen`）。開啟連線選擇器不執行任何擴充功能 JS。選填的 `setupView` 參照 `contributes.ui.views[].id` 並於 Desktop 與 Web Host 皆可用，但仍必須同時提供 `connectForm` 以支援 Rust CLI 與 ACP `--setup`。
+- 透過 ACP 用戶端、CLI 或 Agent SDK 整合時，宣告 `harness`，並讓 `createInstance` 回傳實作 `harness.runTurn(request)` 的執行個體。供應商負責執行原生工具，透過 `request.emit` 串流傳送事件，並用 `request.requestPermission` 轉交核准要求。無法可靠辨識操作時使用 `external`，使用者只能允許這一次或拒絕，Spirit 不套用規則，也不記住選擇。
+- 將 `request.mcpServers` 傳給代理程式，即可使用 `create_thread`、`send_message` 等應用程式工具。每個本機回環 MCP 服務都有僅供本回合使用的獨立授權標頭。恢復工作階段時重新連線，避免將 URL 和標頭寫入提示詞或記錄，並回應 `request.signal` 的取消通知。
 - **執行階段契約（`@spiritagent/provider`）：** 從 `activate()` 回傳 `providers: { [providerId]: ProviderImplementation }`。零執行階段相依的根套件 `@spiritagent/provider` 提供契約型別，並可按需選用 `@spiritagent/provider/presets/*`（`chat-completions`、`responses`、`messages`）或 `@spiritagent/provider/model-knowledge`。務必將 `ctx.fetch` 傳入 HTTP 客戶端或 SDK，並透過 `ctx.assets` 讀寫附件，不得直接讀取工作區路徑。
 - **禁止 `onStartup`：** 供應商擴充功能不得宣告 `onStartup`（建置與安裝驗證會拒絕），一律按需延遲啟用。
 - **禁止原生 `.node` 套件並自包含封裝：** 守護程式的 Node/V8 ABI 取決於啟動方，建置檢查禁止供應商擴充功能攜帶原生 `.node` 模組；請封裝為壓縮後的自包含 ESM bundle（僅將 `node:*` 設為 external）。
