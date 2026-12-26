@@ -13,6 +13,7 @@ import {
   worktreeResponse,
   response,
 } from "../../server/test/model-responses.js";
+import { customFixtureProvider, v1ConfigFixture } from "./fixtures/v1-config.js";
 import { SpiritAcpAgent } from "../src/acp-agent.js";
 import { AuthState } from "../src/auth/auth-state.js";
 import { SessionManager } from "../src/session-manager.js";
@@ -155,6 +156,133 @@ function waitForAbort(signal?: AbortSignal | null): Promise<Response> {
     signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
   });
 }
+
+it("binds ACP model options per thread across providers and restores them on load", async () => {
+  const requests = scriptedModel(() => response("Initial answer."));
+
+  const f = await createDaemonTestFixture({
+    configJson: v1ConfigFixture({
+      providers: [
+        customFixtureProvider([{ name: "shared", profile: { capabilities: ["languageModel"] } }]),
+        customFixtureProvider(
+          [
+            {
+              name: "shared",
+              profile: {
+                capabilities: ["languageModel"],
+                effort: { values: ["low", "high"] },
+                modes: ["plan", "execute"],
+              },
+            },
+          ],
+          { id: "second" },
+        ),
+      ].map((provider) => ({
+        ...provider,
+        config: { protocol: "chat-completions", baseUrl: "http://127.0.0.1:1/v1" },
+      })),
+      activeModel: { providerId: "fixture", name: "shared" },
+    }),
+  });
+  cleanups.push(() => f.dispose());
+  const { client, daemon } = connect(f, "config");
+  const { sessionId, configOptions } = await createClientSession(client, f);
+  expect(configOptions).toMatchObject([
+    {
+      id: "model",
+      currentValue: "fixture::shared",
+      options: [{ value: "fixture::shared" }, { value: "second::shared" }],
+    },
+  ]);
+  expect(await client.prompt(prompt(sessionId, "Preserve this history."))).toEqual({
+    stopReason: "end_turn",
+  });
+  const set = (configId: string, value: string) =>
+    client.setSessionConfigOption({ sessionId, configId, value });
+  await expect(set("model", "shared")).rejects.toMatchObject({ code: -32602 });
+  await expect(set("mode", "execute")).rejects.toMatchObject({ code: -32602 });
+  const switched = await set("model", "second::shared");
+  expect(switched.configOptions).toMatchObject([
+    { id: "model", currentValue: "second::shared" },
+    { id: "effort", category: "thought_level", currentValue: "default" },
+    { id: "mode", category: "mode" },
+  ]);
+  await expect(set("effort", "medium")).rejects.toMatchObject({ code: -32602 });
+  await set("effort", "high");
+  await set("mode", "plan");
+  expect(await daemon.call("session.poll", { sessionId })).toMatchObject({
+    snapshot: {
+      threadModel: {
+        providerId: "second",
+        name: "shared",
+        options: { effort: "high", mode: "plan" },
+      },
+    },
+  });
+  const fresh = await client.newSession({ cwd: f.config.workspaceRoot, mcpServers: [] });
+  expect(fresh.configOptions).toEqual(configOptions);
+  await client.closeSession({ sessionId });
+  const restored = await client.loadSession({
+    sessionId,
+    cwd: f.config.workspaceRoot,
+    mcpServers: [],
+  });
+  expect(restored.configOptions).toMatchObject([
+    { currentValue: "second::shared" },
+    { currentValue: "high" },
+    { currentValue: "plan" },
+  ]);
+  expect(requests).toHaveLength(1);
+  const mode = switched.configOptions.find((option) => option.id === "mode");
+  if (mode?.type !== "select") throw new Error("Expected mode options");
+  const cleared = await set("mode", mode.currentValue);
+  expect(cleared.configOptions.find((option) => option.id === "mode")?.currentValue).toEqual(
+    mode.currentValue,
+  );
+  expect((await set("model", "fixture::shared")).configOptions).toEqual(configOptions);
+  await client.prompt(prompt(sessionId, "Continue."));
+  expect(JSON.stringify(requests[1])).toContain("Preserve this history.");
+});
+
+it("requires explicit model reselection after the provider endpoint changes", async () => {
+  const provider = customFixtureProvider([
+    {
+      name: "shared",
+      profile: {
+        capabilities: ["languageModel"],
+        effort: { values: ["low", "high"] },
+        modes: ["plan", "execute"],
+      },
+    },
+  ]);
+  const f = await createDaemonTestFixture({
+    configJson: v1ConfigFixture({
+      providers: [
+        { ...provider, config: { protocol: "chat-completions", baseUrl: "http://127.0.0.1:1/v1" } },
+      ],
+      activeModel: { providerId: provider.id, name: "shared" },
+    }),
+  });
+  cleanups.push(() => f.dispose());
+  const { client, daemon } = connect(f);
+  const { sessionId } = await createClientSession(client, f);
+  const set = (configId: string, value: string) =>
+    client.setSessionConfigOption({ sessionId, configId, value });
+  await set("mode", "plan");
+  await daemon.call("provider.updateInstance", {
+    instanceId: provider.id,
+    config: { protocol: "chat-completions", baseUrl: "http://127.0.0.1:2/v1" },
+  });
+  const reselect = { data: { details: expect.stringMatching(/select the model again/i) } };
+  await expect(set("effort", "high")).rejects.toMatchObject(reselect);
+  await expect(set("mode", "execute")).rejects.toMatchObject(reselect);
+  await set("model", "fixture::shared");
+  expect((await set("effort", "high")).configOptions).toMatchObject([
+    { currentValue: "fixture::shared" },
+    { currentValue: "high" },
+    { currentValue: "plan" },
+  ]);
+});
 
 it("asks once per automation request and honors rejection before scheduling a bypass run", async () => {
   const f = await fixture();

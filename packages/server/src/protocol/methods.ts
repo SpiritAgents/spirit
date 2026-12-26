@@ -92,6 +92,25 @@ export const SESSION_TAKE_MANUAL_RESULT = "session.takeCompletedManualToolComman
 /** RPC: subagent archive / aux state accessors. */
 export const SESSION_SUBAGENT_ARCHIVE = "session.subagentSessionArchive";
 export const SESSION_SUBAGENT_AUX = "session.subagentPendingAuxState";
+/** Read the conversation models and per-thread options without exposing provider config. */
+export const SESSION_MODEL_OPTIONS = "session.modelOptions";
+/** Validate and bind a model or its options to one idle, attached thread. */
+export const SESSION_SELECT_MODEL = "session.selectModel";
+
+export interface SessionModelOptions {
+  models: Array<{ id: string; name: string; provider: string }>;
+  currentModel?: string;
+  effort?: { values: readonly import("@spiritagent/provider").EffortToken[]; current?: string };
+  mode?: { values: readonly string[]; current?: string };
+}
+
+export interface SessionModelSelection {
+  model: string;
+  effort?: import("@spiritagent/provider").EffortToken;
+  /** null clears the per-thread override. */
+  mode?: string | null;
+}
+
 /** RPC: re-resolve transport from config.json, preserving history. */
 export const SESSION_REPLACE_CONFIG = "session.replaceConfig";
 /** RPC: re-run rules/skills discovery. */

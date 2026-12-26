@@ -5,7 +5,8 @@ ACP ([Agent Client Protocol](https://agentclientprotocol.com)) server adapter fo
 ## What it provides
 
 - **Terminal Auth** — `initialize` advertises a `type: "terminal"` auth method; clients run `--setup` for interactive provider configuration, then call `authenticate` before `session/new`.
-- **Protocol surface** — `initialize`, `authenticate`, `logout`, `session/new`, `session/load`, `session/prompt`, `session/cancel`, `session/close`, `session/delete`.
+- **Protocol surface** — `initialize`, `authenticate`, `logout`, `session/new`, `session/load`, `session/set_config_option`, `session/prompt`, `session/cancel`, `session/close`, `session/delete`.
+- **Thread settings** — New and loaded sessions expose `configOptions` for connected models and their supported effort levels and modes. Select a provider-qualified model while the thread is idle. The daemon preserves thread history and leaves the default model for other threads unchanged.
 - **Streaming** — real-time `agent_message_chunk` and `agent_thought_chunk` for model output and reasoning.
 - **Permission bridge** — tool approval via ACP `request_permission`.
 - **Slash commands** — workspace and user Skills advertised as `available_commands_update`.
@@ -19,7 +20,7 @@ ACP ([Agent Client Protocol](https://agentclientprotocol.com)) server adapter fo
 npx @spiritagent/acp-server --setup
 ```
 
-Setup writes to the shared Spirit data directory (`config.json` + OS keyring — same store as Desktop/CLI). After setup, your ACP client calls `authenticate`, then `session/new`.
+Setup writes to the shared Spirit data directory (`config.json` + OS keyring — same store as Desktop/CLI). When a provider manages its own sign-in, Spirit can reuse it without saving credentials. After setup, your ACP client calls `authenticate`, then `session/new`.
 
 | Environment variable   | Required | Description                                                                 |
 | ---------------------- | -------- | --------------------------------------------------------------------------- |

@@ -33,7 +33,7 @@ import { projectConversationMessagesFromSession } from "@spiritagent/sessions/ho
 import type { EffortToken } from "@spiritagent/provider";
 import { computeInstanceConfigHash } from "@spiritagent/provider-host";
 import { isProviderModelReady } from "@spiritagent/api/provider-readiness";
-import { listSessionModels } from "./session-model-catalog.js";
+import { listSessionModels, sessionModelOptions } from "./session-model-catalog.js";
 import type {
   SessionRewindResult,
   StoredSessionTitleSource,
@@ -53,7 +53,7 @@ import type {
   WorkspaceCapabilityTrustRequest,
 } from "@spiritagent/api/workspace-trust";
 import type { HostDreamScope, HostDreamSourceSessionRef } from "@spiritagent/automations/dreams";
-import { modelRefsEqual, type ModelRef } from "@spiritagent/config";
+import { modelRefsEqual, modelRefKey, type ModelRef } from "@spiritagent/config";
 import { forkSession } from "./session-fork.js";
 import type { SpiritThreadModelSelection } from "@spiritagent/extension-sdk";
 import { assertRecipientModel, resolveThreadModel, threadApprovalToken } from "./thread-model.js";
@@ -103,7 +103,11 @@ import { invokeModelTool } from "./runtime-factory/model-capabilities.js";
 import { DaemonProviderRuntime } from "./provider-runtime.js";
 import { buildServerSnapshot } from "./snapshot-projector.js";
 import { SessionTitleService } from "./session-title-service.js";
-import type { SessionWorkspaceChangedParams } from "./protocol/methods.js";
+import type {
+  SessionWorkspaceChangedParams,
+  SessionModelOptions,
+  SessionModelSelection,
+} from "./protocol/methods.js";
 import {
   normalizeWorkspaceCatalogKey,
   WorkspaceCatalogService,
@@ -149,6 +153,10 @@ export type SessionLifecycleEvent =
     };
 
 export type SessionLifecycleListener = (event: SessionLifecycleEvent) => void;
+
+type SessionConfigChange =
+  | { modelRef: ModelRef | undefined; preserveThreadModel: boolean; selection?: never }
+  | { modelRef?: never; preserveThreadModel?: never; selection: SessionModelSelection };
 
 export interface ServerSessionInfo {
   sessionId: string;
@@ -3366,17 +3374,36 @@ export class SessionManager {
 
   // Config / hooks / mode
 
+  async modelOptions(sessionId: string): Promise<SessionModelOptions> {
+    const session = this.requireSession(sessionId);
+    const catalog = await listSessionModels(this.providerRuntime);
+    return sessionModelOptions(catalog, session.runtimeResult.modelRef);
+  }
+
+  async selectModel(sessionId: string, selection: SessionModelSelection): Promise<void> {
+    await this.refreshSessionConfig(this.requireSession(sessionId), { selection });
+  }
+
   /** Refresh foreground bindings while live tasks retain their original execution environment. */
   async replaceConfig(
     sessionId: string,
     modelRef?: ModelRef,
     preserveThreadModel = false,
   ): Promise<void> {
-    const session = this.requireSession(sessionId);
+    await this.refreshSessionConfig(this.requireSession(sessionId), {
+      modelRef,
+      preserveThreadModel,
+    });
+  }
+
+  private async refreshSessionConfig(
+    session: ServerSession,
+    options: SessionConfigChange,
+  ): Promise<void> {
     // Interest may arrive while a provider is rebinding, including during cold resume.
     session.pendingConfigChanges++;
     try {
-      await this.replaceSessionConfig(session, modelRef, preserveThreadModel);
+      await this.replaceSessionConfig(session, options);
     } finally {
       session.pendingConfigChanges--;
     }
@@ -3385,10 +3412,10 @@ export class SessionManager {
 
   private async replaceSessionConfig(
     session: ServerSession,
-    modelRef: ModelRef | undefined,
-    preserveThreadModel: boolean,
+    options: SessionConfigChange,
   ): Promise<void> {
     const { sessionId } = session.info;
+    const { modelRef, preserveThreadModel, selection } = options;
     const assertAvailable = () => {
       if (this.backgroundSessions.has(sessionId) || session.backgroundParentId) {
         throw new DomainError(
@@ -3407,12 +3434,36 @@ export class SessionManager {
     await this.serializeSession(session, async () => {
       // Another client can submit between the viewer's attach and this serialized change.
       assertAvailable();
-      session.predictions.stop();
       // A catalog refresh or passive viewer cannot opt the recipient out of its
       // selection. Read it under the session lock, after any in-flight switch.
       const selected = session.runtimeResult.modelRef;
       let nextModel: StoredSessionModel | undefined;
-      if (
+      if (selection) {
+        const { model, effort, mode } = selection;
+        const optionsOnly = effort !== undefined || mode !== undefined;
+        if (optionsOnly && (!selected || modelRefKey(selected) !== model)) {
+          throw new Error("The thread model changed. Refresh the model options.");
+        }
+        const previous = mode === null && selected ? structuredClone(selected) : selected;
+        if (mode === null && previous?.options) delete previous.options.mode;
+        const change = await resolveThreadModel(
+          this.providerRuntime,
+          {
+            model,
+            ...(effort !== undefined ? { effort } : {}),
+            ...(mode != null ? { mode } : {}),
+          },
+          previous,
+          session.runtimeResult.lastInputTokens(),
+        );
+        if (!change) throw new Error("No model selected.");
+        // A model key can survive an endpoint change. Only explicit model selection can rebind it.
+        if (optionsOnly && selected?.instanceHash !== change.model.instanceHash) {
+          throw new Error("The selected provider changed. Select the model again.");
+        }
+        nextModel = change.model;
+        assertAvailable();
+      } else if (
         preserveThreadModel &&
         selected &&
         (selected.selectedByThread || !modelRef || modelRefsEqual(selected, modelRef))
@@ -3432,6 +3483,7 @@ export class SessionManager {
             : {}),
         };
       }
+      session.predictions.stop();
       const old = session.runtimeResult;
       await old.runSessionEnd("switch");
       old.runtime.abort();
@@ -3442,6 +3494,7 @@ export class SessionManager {
         spiritDataDir: this.spiritDataDir,
         sessionId: old.sessionId,
         ...(nextModel ? { modelRef: nextModel } : {}),
+        ...(selection ? { requireConfiguredModel: true } : {}),
         mcpService: this.sessionMcpService(
           sessionId,
           session.createParams.workspaceRoot,
@@ -3484,6 +3537,7 @@ export class SessionManager {
       await fresh.persist();
       await session.turns.resetAfterReconfigure();
       this.syncPump(session);
+      if (selection) this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
     });
   }
 

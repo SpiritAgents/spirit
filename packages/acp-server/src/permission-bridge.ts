@@ -36,6 +36,11 @@ export async function handleApprovalRequest(
 
     const { title, body } = buildApprovalPromptText(approval.prompt, approval.toolName);
     const options = buildPermissionOptions(approval);
+    // Reconstruct structured previews from the authorized operation. Opaque
+    // tool inputs can contain private host metadata or provider-specific fields.
+    const operation = approval.prompt.request;
+    const preview =
+      operation && "fileDiffPreview" in operation ? operation.fileDiffPreview : undefined;
 
     const response = await connection.requestPermission({
       sessionId,
@@ -44,6 +49,9 @@ export async function handleApprovalRequest(
         title,
         kind: kind as schema.ToolKind,
         status: "pending",
+        ...(operation?.kind === "shell"
+          ? { rawInput: { command: operation.command, terminal: operation.terminal } }
+          : {}),
         content: [
           {
             type: "content",
@@ -52,6 +60,16 @@ export async function handleApprovalRequest(
               text: body || `Tool ${approval.toolName} requires permission.`,
             },
           },
+          ...(preview
+            ? [
+                {
+                  type: "diff" as const,
+                  path: preview.path,
+                  oldText: preview.original,
+                  newText: preview.modified,
+                },
+              ]
+            : []),
         ],
       },
       options,

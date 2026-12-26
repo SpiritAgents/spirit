@@ -23,6 +23,12 @@ import {
 } from "./permission-bridge.js";
 import { buildAvailableCommands, parseSlashCommand } from "./skill-bridge.js";
 import { extractPromptImages } from "./prompt-images.js";
+import {
+  SESSION_MODEL_OPTIONS,
+  SESSION_SELECT_MODEL,
+  type SessionModelOptions,
+} from "@spiritagent/server";
+import { configOptions, modelSelection } from "./session-config.js";
 import { SessionManager } from "./session-manager.js";
 import { mapSessionSetupError } from "./transport/map-setup-error.js";
 import type { AcpServerConfig } from "./types.js";
@@ -119,6 +125,7 @@ export class SpiritAcpAgent implements acp.Agent {
       throw mapSessionSetupError(err);
     }
 
+    const options = await this.readConfigOptions(result.sessionId);
     this.mapperStates.set(result.sessionId, createEventMapperState());
 
     // Wait for session/new to return its ID before sending notifications or trust prompts.
@@ -127,7 +134,38 @@ export class SpiritAcpAgent implements acp.Agent {
 
     return {
       sessionId: result.sessionId,
+      configOptions: options,
     };
+  }
+
+  private async readConfigOptions(sessionId: string): Promise<schema.SessionConfigOption[]> {
+    try {
+      return configOptions(
+        await this.daemon.call<SessionModelOptions>(SESSION_MODEL_OPTIONS, { sessionId }),
+      );
+    } catch (error) {
+      // A catalog lookup failure must not orphan an already-attached thread.
+      console.error("[acp-server] Failed to load session model options:", error);
+      return [];
+    }
+  }
+
+  async setSessionConfigOption(
+    params: schema.SetSessionConfigOptionRequest,
+  ): Promise<schema.SetSessionConfigOptionResponse> {
+    if (!this.authState.isAuthenticated()) throw RequestError.authRequired();
+    const { sessionId } = params;
+    if (!this.sessionManager.getSession(sessionId))
+      throw RequestError.invalidParams({ sessionId }, "Session not found.");
+    const current = await this.daemon.call<SessionModelOptions>(SESSION_MODEL_OPTIONS, {
+      sessionId,
+    });
+    const selection = modelSelection(current, params);
+    const updated = await this.daemon.call<SessionModelOptions>(SESSION_SELECT_MODEL, {
+      sessionId,
+      ...selection,
+    });
+    return { configOptions: configOptions(updated) };
   }
 
   async authenticate(
@@ -233,10 +271,11 @@ export class SpiritAcpAgent implements acp.Agent {
         if (update) await this.connection.sessionUpdate(update);
       }
 
+      const options = await this.readConfigOptions(params.sessionId);
       this.advertiseCommandsDeferred(params.sessionId, loaded.enabledSkillCatalog);
       this.runSessionStartHookDeferred(params.sessionId, "resume");
 
-      return {};
+      return { configOptions: options };
     } catch (error) {
       throw mapSessionSetupError(error);
     } finally {

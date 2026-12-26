@@ -65,6 +65,8 @@ function buildToolCallTitleFromArgs(
   }
 
   switch (toolName) {
+    case "external":
+      return typeof args["title"] === "string" ? args["title"] : toolName;
     case "read_file":
       return `Reading ${formatPath(args["path"])}`;
     case "ls":

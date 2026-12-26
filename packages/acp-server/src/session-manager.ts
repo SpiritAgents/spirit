@@ -571,15 +571,12 @@ export class SessionManager {
     session.generation += 1;
     const generation = session.generation;
     const priorTurnId = session.waiter?.clientTurnId ?? session.ownedTurnId;
-    if (session.waiter) {
-      session.waiter.resolve("cancelled");
-      session.waiter = undefined;
-    }
-
-    if (priorTurnId) {
-      // Daemon broadcasts `session.turnFinished("cancelled")` before replying to `session.abort`,
-      // so awaiting abort ensures the cancelled notification settles before the next waiter registers.
-      await this.abortRemote(session, priorTurnId, client);
+    const previous = session.waiter;
+    session.waiter = undefined;
+    try {
+      if (priorTurnId) await this.abortRemote(session, priorTurnId, client);
+    } finally {
+      previous?.resolve("cancelled");
     }
     if (session.closing || session.generation !== generation) {
       return "cancelled";
@@ -645,17 +642,15 @@ export class SessionManager {
     }
     session.generation += 1;
     const targetTurnId = session.waiter?.clientTurnId ?? session.ownedTurnId;
-    if (session.waiter) {
-      session.waiter.resolve("cancelled");
-      session.waiter = undefined;
-    }
-    if (!targetTurnId) {
-      return;
-    }
+    if (!targetTurnId) return;
+    const waiter = session.waiter;
+    session.waiter = undefined;
     try {
       await this.abortRemote(session, targetTurnId);
     } catch (error) {
       console.error("[acp-server] session.abort failed:", error);
+    } finally {
+      waiter?.resolve("cancelled");
     }
   }
 
