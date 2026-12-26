@@ -36,6 +36,7 @@ export interface TurnRewindTarget {
 export interface QueuedUserTurn {
   threadMessage?: ThreadMessage;
   text: string;
+  acpMcp?: import("./acp-mcp.js").AcpMcpBinding;
   /** Daemon-local presentation override for a turn with an expanded model prompt. */
   displayText?: string;
   clientTurnId?: string;
@@ -47,6 +48,7 @@ export interface QueuedUserTurn {
 
 export interface SubmitUserTurnParams {
   text: string;
+  acpMcp?: import("./acp-mcp.js").AcpMcpBinding;
   /** Daemon-local presentation override for a turn with an expanded model prompt. */
   displayText?: string;
   clientTurnId?: string;
@@ -69,10 +71,11 @@ export interface SessionTurnSchedulerHost {
   getRuntimeResult(): ServerRuntimeResult;
   serialize<T>(action: () => Promise<T>, allowClosing?: boolean): Promise<T>;
   rebindModel?(isStillCurrent: () => boolean, change?: ThreadModelChange): Promise<void>;
-  onClientTurnStarting?(): void | Promise<void>;
+  onTurnStarting?(turn: QueuedUserTurn): void | Promise<void>;
   prepareUserTurnStart(
     turn: QueuedUserTurn,
     isStillCurrent: () => boolean,
+    signal: AbortSignal,
   ): Promise<{
     activeSkills: ToolAgentActiveSkill[];
   } | null>;
@@ -103,6 +106,7 @@ export class SessionTurnScheduler {
   /** Incremented per turn; stale completions drop their broadcast. */
   private generation = 0;
   /** A turn/compaction is in flight (set by the initiator, cleared on finish). */
+  private activeController = new AbortController();
   private turnActive = false;
   /** Caller-supplied turn id for the active foreground turn, echoed on `session.turnFinished`. */
   private activeClientTurnIdValue: string | undefined;
@@ -299,6 +303,7 @@ export class SessionTurnScheduler {
 
     const turn: QueuedUserTurn = {
       text: params.text,
+      ...(params.acpMcp ? { acpMcp: params.acpMcp } : {}),
       ...(params.displayText ? { displayText: params.displayText } : {}),
       ...(clientTurnId ? { clientTurnId } : {}),
       ...(params.rewind ? { rewind: params.rewind } : {}),
@@ -356,8 +361,8 @@ export class SessionTurnScheduler {
         }
         if (!isStillCurrent()) return;
       }
-      if (!turn.threadMessage) {
-        const takeover = this.host.onClientTurnStarting?.();
+      {
+        const takeover = this.host.onTurnStarting?.(turn);
         if (takeover) {
           await takeover;
           if (!isStillCurrent()) return;
@@ -377,6 +382,9 @@ export class SessionTurnScheduler {
       const prepared = await this.host.prepareUserTurnStart(
         turn,
         () => !signal?.aborted && isStillCurrent(),
+        signal
+          ? AbortSignal.any([signal, this.activeController.signal])
+          : this.activeController.signal,
       );
       signal?.throwIfAborted();
       if (!prepared || !isStillCurrent()) {
@@ -718,6 +726,7 @@ export class SessionTurnScheduler {
   }
 
   private beginActiveTurn(clientTurnId: string | undefined): number {
+    this.activeController = new AbortController();
     this.turnActive = true;
     this.activeClientTurnIdValue = clientTurnId;
     this.idleTicksWhileActive = 0;
@@ -727,6 +736,7 @@ export class SessionTurnScheduler {
   }
 
   private clearActiveTurn(): void {
+    this.activeController.abort();
     this.activeClientTurnIdValue = undefined;
     this.turnActive = false;
     this.idleTicksWhileActive = 0;

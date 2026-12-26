@@ -220,8 +220,9 @@ export class SdkMcpConnection {
     };
   }
 
-  async connect(server: ResolvedMcpServerConfig): Promise<void> {
+  async connect(server: ResolvedMcpServerConfig, signal?: AbortSignal): Promise<void> {
     await this.close();
+    signal?.throwIfAborted();
     this.broken = false;
     const generation = ++this.connectionGeneration;
     const transport = createTransport(server.transport, this.extensionTransports);
@@ -248,7 +249,7 @@ export class SdkMcpConnection {
       await this.clientStore.connect(
         // @modelcontextprotocol/client's Transport signature includes optional hooks that diverge from our union.
         transport as unknown as McpConnectTransport,
-        this.requestOptions(),
+        signal ? { ...this.requestOptions(), signal } : this.requestOptions(),
       );
     } catch (error) {
       this.connectionGeneration += 1;

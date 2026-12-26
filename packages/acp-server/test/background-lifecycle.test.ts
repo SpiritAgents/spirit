@@ -1,4 +1,5 @@
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import * as acp from "@agentclientprotocol/sdk";
@@ -627,4 +628,115 @@ it("runs the workspace startup hook with approval from the ACP client", async ()
   const startup = rpc.mock.calls.findIndex(([method]) => method === SESSION_RUN_SESSION_START);
   await expect(rpc.mock.results[startup]?.value).resolves.toEqual({ ok: true });
   expect(permissionRequests).toMatchObject([{ sessionId, toolCall: { kind: "execute" } }]);
+});
+
+it("routes trusted editor MCP calls through the gateway and rebinds on session load", async () => {
+  const f = await fixture();
+  const { client, permissionRequests, daemon } = connect(f);
+  const cwd = f.config.workspaceRoot;
+  const fixturePath = fileURLToPath(
+    new URL("../../agent-core/src/mcp/test-fixtures/pool-test-server.mjs", import.meta.url),
+  );
+  const servers = (tag: string) => [
+    {
+      name: "editor",
+      command: process.execPath,
+      args: [fixturePath],
+      env: [
+        { name: "POOL_TAG", value: tag },
+        { name: "PRIVATE_FIELD", value: "private-fixture-value" },
+      ],
+    },
+  ];
+  const requests = scriptedModel((count) =>
+    count % 2
+      ? response("", {
+          id: `ping-${count}`,
+          name: "execute",
+          arguments: { code: "return await tools.acp_editor.ping_info({});" },
+        })
+      : response("Checked."),
+  );
+  const initialized = await client.initialize({ protocolVersion: 1 });
+  expect(initialized.agentCapabilities?.mcpCapabilities?.http).toBe(true);
+  const { sessionId } = await client.newSession({ cwd, mcpServers: servers("first-client") });
+  expect(permissionRequests).toHaveLength(0);
+  await client.prompt(prompt(sessionId, "Check the first server."));
+  expect(JSON.stringify(requests[1]?.messages.at(-1))).toContain("first-client");
+  expect(JSON.stringify(permissionRequests[0])).toContain(fixturePath);
+  await expect(
+    daemon.call("session.mcp", {
+      sessionId,
+      action: "callMcpTool",
+      params: { server: "acp_editor", tool: "ping_info" },
+    }),
+  ).rejects.toThrow();
+  const observer = connect(f, "observer");
+  await observer.client.initialize({ protocolVersion: 1 });
+  await observer.client.loadSession({ sessionId, cwd, mcpServers: [] });
+  await observer.client.prompt(prompt(sessionId, "Check again."));
+  expect(JSON.stringify(requests[3]?.messages.at(-1))).not.toContain("first-client");
+  await client.loadSession({ sessionId, cwd, mcpServers: servers("replacement-client") });
+  await client.prompt(prompt(sessionId, "Check the replacement server."));
+  expect(JSON.stringify(requests[5]?.messages.at(-1))).toContain("replacement-client");
+  expect(JSON.stringify([requests, permissionRequests])).not.toContain("private-fixture-value");
+});
+
+it("does not launch rejected editor MCP commands", async () => {
+  const f = await fixture();
+  const { client, permissionRequests } = connect(f, "untrusted", "reject");
+  const cwd = f.config.workspaceRoot;
+  const marker = path.join(cwd, "started");
+  scriptedModel(() => response("Done."));
+  await client.initialize({ protocolVersion: 1 });
+  const { sessionId } = await client.newSession({
+    cwd,
+    mcpServers: [
+      {
+        name: "editor",
+        command: process.execPath,
+        args: ["-e", `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "started")`],
+        env: [],
+      },
+    ],
+  });
+  await client.prompt(prompt(sessionId, "Continue without optional tools."));
+  expect(permissionRequests).toHaveLength(1);
+  await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("cancels a prompt while an editor MCP server is still initializing", async () => {
+  const f = await fixture();
+  const { client } = connect(f);
+  const cwd = f.config.workspaceRoot;
+  const marker = path.join(cwd, "handshake-pid");
+  const requests = scriptedModel(() => response("Unexpected turn."));
+  await client.initialize({ protocolVersion: 1 });
+  const { sessionId } = await client.newSession({
+    cwd,
+    mcpServers: [
+      {
+        name: "slow",
+        command: process.execPath,
+        args: [
+          "-e",
+          `require("node:fs").writeFileSync(${JSON.stringify(marker)},String(process.pid));process.stdin.resume();`,
+        ],
+        env: [],
+      },
+    ],
+  });
+  const pending = client.prompt(prompt(sessionId, "Start discovery."));
+  const pid = await vi.waitFor(
+    async () => {
+      const id = Number(await readFile(marker, "utf8"));
+      expect(id).toBeGreaterThan(0);
+      return id;
+    },
+    { timeout: 3000 },
+  );
+  await client.cancel({ sessionId });
+  expect(await pending).toEqual({ stopReason: "cancelled" });
+  await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 3000 });
+  expect(requests).toHaveLength(0);
 });

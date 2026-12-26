@@ -2,6 +2,7 @@ import type { StoredSessionOrigin } from "@spiritagent/api/stored-sessions";
 import { normalizeEffortToken, type EffortToken } from "@spiritagent/provider";
 import { isSessionId } from "@spiritagent/sessions";
 
+import { createAcpMcpBinding } from "../acp-mcp.js";
 import { normalizeHostUiPromptSection } from "../host-ui-prompt.js";
 import {
   SESSION_ABORT,
@@ -350,8 +351,22 @@ export function createSessionRpcHandler(deps: SessionRpcDeps) {
         if (typeof text !== "string") {
           throw new Error("missing text");
         }
-        return sessionManager.submitUserTurn(readSessionId(params), {
+        const sessionId = readSessionId(params);
+        let acpMcp;
+        if (params["acpMcp"] !== undefined) {
+          if (clientState?.clientKind !== "acp") throw new Error("ACP client required.");
+          registry.requireAttachedToSession(clientState, sessionId);
+          acpMcp = createAcpMcpBinding(
+            params["acpMcp"],
+            clientId,
+            () =>
+              registry.getClientState(conn) === clientState &&
+              clientState.attachedSessionIds?.has(sessionId) === true,
+          );
+        }
+        return sessionManager.submitUserTurn(sessionId, {
           text,
+          ...(acpMcp ? { acpMcp } : {}),
           ...(typeof params["clientTurnId"] === "string" && params["clientTurnId"].trim()
             ? { clientTurnId: params["clientTurnId"].trim() }
             : {}),

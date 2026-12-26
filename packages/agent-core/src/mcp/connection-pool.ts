@@ -118,6 +118,7 @@ export interface McpConnectionPoolHooks {
   enableMcpApps: boolean;
   idleTimeoutMs?: number | undefined;
   extensionTransports?: McpExtensionTransportProvider | undefined;
+  connectionSignal?(server: ResolvedMcpServerConfig): AbortSignal | undefined;
   getExtensionOwnership(serverName: string): ExtensionMcpServerOwnership | undefined;
   onServerCatalogInvalidated(serverName: string): void;
 }
@@ -320,6 +321,10 @@ export class McpConnectionPool {
         throw new McpConnectionError(`MCP service has been disposed: ${server.name}`);
       }
 
+      const signal = this.hooks.connectionSignal?.(server);
+      if (signal?.aborted) {
+        throw new McpConfigError("MCP server authorization expired.");
+      }
       const existing = this.connections.get(server.name);
       if (existing) {
         if (existing.digest === digest) {
@@ -387,7 +392,7 @@ export class McpConnectionPool {
 
       const connectPromise = (async () => {
         try {
-          await entry.connection.connect(server);
+          await entry.connection.connect(server, signal);
           if (this.disposed || this.connections.get(server.name) !== entry) {
             await this.closeConnectionQuietly(entry.connection, `abortedConnect:${server.name}`);
             throw new McpConnectionError(

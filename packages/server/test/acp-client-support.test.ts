@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import { describe, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { setLlmFetchTransportOverrideForTests } from "@spiritagent/agent-core";
 
@@ -15,6 +15,7 @@ import {
   SESSION_CREATE,
   SESSION_DETACH,
   SESSION_LIST,
+  SESSION_MCP,
   SESSION_SUBMIT_USER_TURN,
   SESSION_TURN_FINISHED,
   type SessionAbortResponse,
@@ -342,4 +343,81 @@ describe("server ACP client support", () => {
       ],
     );
   });
+});
+
+it("revokes a disconnected ACP client's servers while another client observes its turn", async () => {
+  const { workspaceRoot, connectClient } = await setupDaemonFixture();
+  const owner = await connectClient("owner");
+  const observer = await connectClient("observer");
+  const { sessionId } = await owner.call<SessionInfo>(SESSION_CREATE, {
+    workspaceRoot,
+    title: "Check tools",
+  });
+  const marker = path.join(workspaceRoot, "pid");
+  const fixture = new URL(
+    "../../agent-core/src/mcp/test-fixtures/pool-test-server.mjs",
+    import.meta.url,
+  ).href;
+  const turn = {
+    sessionId,
+    text: "Wait.",
+    acpMcp: {
+      workspaceRoot,
+      servers: [
+        {
+          name: "editor",
+          command: process.execPath,
+          args: [
+            "-e",
+            `require("node:fs").writeFileSync(${JSON.stringify(marker)},String(process.pid)); void import(${JSON.stringify(fixture)});`,
+          ],
+          env: [],
+        },
+      ],
+    },
+  };
+  await expect(owner.call(SESSION_SUBMIT_USER_TURN, turn)).rejects.toThrow(/attached/);
+  await owner.call(SESSION_ATTACH, { sessionId });
+  await observer.call(SESSION_ATTACH, { sessionId });
+  let resume!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  setLlmFetchTransportOverrideForTests(async () => {
+    await gate;
+    return response("Done.");
+  });
+  try {
+    await owner.call(SESSION_SUBMIT_USER_TURN, turn);
+    const pid = Number(await readFile(marker, "utf8"));
+    process.kill(pid, 0);
+    await expect(
+      observer.call(SESSION_MCP, {
+        sessionId,
+        action: "callMcpTool",
+        params: { server: "acp_editor", tool: "ping_info" },
+      }),
+    ).rejects.toThrow(/editor MCP/);
+    owner.close();
+    await expect
+      .poll(
+        () => {
+          try {
+            process.kill(pid, 0);
+            return false;
+          } catch {
+            return true;
+          }
+        },
+        { timeout: 3000 },
+      )
+      .toBe(true);
+    const { sessions } = await observer.call<{ sessions: SessionInfo[] }>(SESSION_LIST, {});
+    expect(sessions.find((session) => session.sessionId === sessionId)).toMatchObject({
+      attachmentCount: 1,
+      isBusy: true,
+    });
+  } finally {
+    resume();
+  }
 });

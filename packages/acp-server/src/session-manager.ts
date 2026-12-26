@@ -96,12 +96,12 @@ interface TrackedSession extends AcpSessionState {
   onTrustRequest?: TrustRequestSink;
   onTitleUpdated?: TitleUpdatedSink;
   generation: number;
+  cancelGeneration: number;
   /** `clientTurnId` of the ACP-submitted turn not yet confirmed finished or aborted on the daemon. */
   ownedTurnId?: string | undefined;
   closing: boolean;
   closingPromise?: Promise<void> | undefined;
   pendingAbort?: Promise<void> | undefined;
-  pendingSubmit?: Promise<unknown> | undefined;
   needsReattach: boolean;
   workspaceChangeSeq: number;
   waiter?:
@@ -235,6 +235,7 @@ export class SessionManager {
       ...(options?.onTrustRequest ? { onTrustRequest: options.onTrustRequest } : {}),
       ...(options?.onTitleUpdated ? { onTitleUpdated: options.onTitleUpdated } : {}),
       generation: 0,
+      cancelGeneration: 0,
       closing: false,
       needsReattach: false,
       workspaceChangeSeq: 0,
@@ -374,6 +375,7 @@ export class SessionManager {
       ...(options?.onTrustRequest ? { onTrustRequest: options.onTrustRequest } : {}),
       ...(options?.onTitleUpdated ? { onTitleUpdated: options.onTitleUpdated } : {}),
       generation: 0,
+      cancelGeneration: 0,
       closing: false,
       needsReattach: false,
       workspaceChangeSeq: 0,
@@ -513,14 +515,12 @@ export class SessionManager {
     client?: ServerRpcClient,
   ): Promise<void> {
     const previous = session.pendingAbort ?? Promise.resolve();
-    const pendingSubmit = session.pendingSubmit;
     let abortCall!: Promise<void>;
     abortCall = previous
       .catch(() => {})
       .then(async () => {
-        if (pendingSubmit) {
-          await pendingSubmit.catch(() => {});
-        }
+        // WebSocket preserves send order. The scheduler also cancels a matching submit
+        // still waiting for its lock or MCP discovery, before the RPC reply is ready.
         const payload = { sessionId: session.sessionId, clientTurnId };
         if (client) {
           await client.call(SESSION_ABORT, payload);
@@ -545,12 +545,14 @@ export class SessionManager {
     text: string,
     images: string[],
     skills: ToolAgentActiveSkill[],
+    acpMcp?: { workspaceRoot: string; servers: import("@agentclientprotocol/sdk").McpServer[] },
   ): Promise<StopReason> {
     const session = this.sessions.get(sessionId);
     if (!session || session.closing) {
       throw new Error(`Session ${sessionId} not found`);
     }
 
+    const cancelGeneration = session.cancelGeneration;
     if (session.pendingAbort) {
       // A prior `cancel()` already sent `session.abort`; wait for its reply (and preceding
       // `cancelled` notification) before checking whether the daemon turn is still active.
@@ -568,8 +570,8 @@ export class SessionManager {
       throw new Error("ACP daemon connection dropped before prompt submission.");
     }
 
-    session.generation += 1;
-    const generation = session.generation;
+    if (session.cancelGeneration !== cancelGeneration) return "cancelled";
+    const generation = ++session.generation;
     const priorTurnId = session.waiter?.clientTurnId ?? session.ownedTurnId;
     const previous = session.waiter;
     session.waiter = undefined;
@@ -604,24 +606,15 @@ export class SessionManager {
     session.waiter = waiter;
     session.ownedTurnId = clientTurnId;
 
-    let submitPromise!: Promise<unknown>;
-    submitPromise = client
-      .call(SESSION_SUBMIT_USER_TURN, {
+    try {
+      await client.call(SESSION_SUBMIT_USER_TURN, {
         sessionId,
         text,
         clientTurnId,
+        ...(acpMcp ? { acpMcp } : {}),
         ...(images.length > 0 ? { explicitImages: images } : {}),
         ...(skills.length > 0 ? { activeSkills: skills } : {}),
-      })
-      .finally(() => {
-        if (session.pendingSubmit === submitPromise) {
-          session.pendingSubmit = undefined;
-        }
       });
-    session.pendingSubmit = submitPromise;
-
-    try {
-      await submitPromise;
     } catch (error) {
       if (session.waiter === waiter) {
         session.waiter = undefined;
@@ -641,6 +634,7 @@ export class SessionManager {
       return;
     }
     session.generation += 1;
+    session.cancelGeneration += 1;
     const targetTurnId = session.waiter?.clientTurnId ?? session.ownedTurnId;
     if (!targetTurnId) return;
     const waiter = session.waiter;

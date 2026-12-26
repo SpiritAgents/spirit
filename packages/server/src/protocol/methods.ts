@@ -7,6 +7,7 @@ import type {
   SessionAbortResponse,
 } from "@spiritagent/api/types";
 
+export { parseAcpMcpServers, type AcpMcpServer } from "./acp-mcp.js";
 export type { SessionAbortOutcome, SessionAbortRequest, SessionAbortResponse };
 
 export const PROTOCOL_VERSION = 1;

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import { MCP_APPS_EXTENSION_ID, MCP_APPS_RESOURCE_MIME_TYPE, SdkMcpConnection } from "./client.js";
 import { McpService } from "./service.js";
@@ -649,6 +649,38 @@ test("McpService detects disk mcp.json edits and keeps existing extension server
   } finally {
     await service.dispose();
     rmSync(workspaceRoot, { recursive: true, force: true });
+  }
+});
+
+test("MCP startup shares its discovery budget and aborting one waiter leaves the others intact", async () => {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const service = new McpService(process.cwd(), false, {
+    extraConfigs: async () => {
+      await pending;
+      return { servers: {} };
+    },
+  });
+  vi.useFakeTimers();
+  try {
+    const controller = new AbortController();
+    const cancelled = service.waitForInitialToolingCache(0, controller.signal);
+    let finished = false;
+    const other = service.waitForInitialToolingCache().then(() => {
+      finished = true;
+    });
+    controller.abort();
+    await cancelled;
+    assert.equal(finished, false);
+    await vi.advanceTimersByTimeAsync(15_000);
+    await other;
+    await service.waitForInitialToolingCache();
+  } finally {
+    vi.useRealTimers();
+    release();
+    await service.dispose();
   }
 });
 
