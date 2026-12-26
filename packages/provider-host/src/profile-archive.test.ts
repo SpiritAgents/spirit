@@ -384,3 +384,26 @@ test("deepEqualJson matches canonicalJson semantics across edge cases", () => {
   assert.equal(deepEqualJson({ toString: "safe" }, {}), false);
   assert.equal(deepEqualJson({}, { constructor: "x" }), false);
 });
+
+test("a harness exposes model effort independently of stored session permissions", () => {
+  const archiveRecord = {
+    version: 1 as const,
+    instanceId: "demo-1",
+    extensionId: "built-in/demo",
+    provider: "demo",
+    fetchedAtUnixMs: 1_000_000,
+    credentialFingerprint: "fp-1",
+    ttlMs: 60_000,
+    models: [{ ...SAMPLE_CHAT_MODEL, modes: ["auto"] }],
+  };
+  const entry = {
+    modelPreferences: { [SAMPLE_CHAT_MODEL.name]: { mode: "auto", effort: "high" as const } },
+  };
+  const [model] = resolveEffectiveProviderModels({ entry, archiveRecord, harness: true });
+  assert.deepEqual(model?.preferences, { effort: "high" });
+  assert.deepEqual(model?.profile, { ...SAMPLE_CHAT_MODEL, source: "catalog" });
+  assert.deepEqual(
+    resolveEffectiveProviderModel({ entry, archiveRecord }, SAMPLE_CHAT_MODEL.name)?.profile?.modes,
+    ["auto"],
+  );
+});
