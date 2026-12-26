@@ -60,6 +60,10 @@ export const SESSION_POLL = "session.poll";
 export const SESSION_REPLY_TRUST = "session.replyWorkspaceCapabilityTrust";
 /** RPC: restore a session from a chat archive. */
 export const SESSION_REPLACE_FROM_ARCHIVE = "session.replaceFromArchive";
+/** Read only the data required to restore a client view. */
+export const SESSION_READ_PRESENTATION = "session.readPresentation";
+export const SESSION_READ_CONVERSATION = "session.readConversation";
+export const SESSION_READ_REPLAY = "session.readReplay";
 /** RPC: export the session as a chat archive. */
 export const SESSION_EXPORT_ARCHIVE = "session.exportArchive";
 /** RPC: push the authoritative desktop timeline snapshot for a session. */

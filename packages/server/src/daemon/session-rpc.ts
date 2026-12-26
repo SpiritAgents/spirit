@@ -21,6 +21,9 @@ import {
   SESSION_CREATE,
   SESSION_DETACH,
   SESSION_EXPORT_ARCHIVE,
+  SESSION_READ_PRESENTATION,
+  SESSION_READ_CONVERSATION,
+  SESSION_READ_REPLAY,
   SESSION_EXPORT_STATE,
   SESSION_GENERATE_WORKTREE_NAMES,
   SESSION_GET_DESKTOP_TIMELINE,
@@ -88,6 +91,9 @@ export const SESSION_METHODS = new Set([
   SESSION_REPLY_TRUST,
   SESSION_REPLACE_FROM_ARCHIVE,
   SESSION_EXPORT_ARCHIVE,
+  SESSION_READ_PRESENTATION,
+  SESSION_READ_CONVERSATION,
+  SESSION_READ_REPLAY,
   SESSION_EXPORT_STATE,
   SESSION_PUSH_DESKTOP_TIMELINE,
   SESSION_GENERATE_WORKTREE_NAMES,
@@ -510,6 +516,12 @@ export function createSessionRpcHandler(deps: SessionRpcDeps) {
           parseChatArchive(params["archive"]),
         );
         return { ok: true };
+      case SESSION_READ_REPLAY:
+        return sessionManager.readReplay(readSessionId(params));
+      case SESSION_READ_PRESENTATION:
+        return sessionManager.readPresentation(readSessionId(params), params["revision"]);
+      case SESSION_READ_CONVERSATION:
+        return sessionManager.readConversation(readSessionId(params));
       case SESSION_EXPORT_ARCHIVE:
         return sessionManager.exportArchive(
           readSessionId(params),

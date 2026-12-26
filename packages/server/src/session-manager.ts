@@ -6,6 +6,8 @@ import path from "node:path";
 
 import {
   isBackgroundTaskTerminal,
+  llmMessageTextContent,
+  createLlmMessageContentFromText,
   type AssistantAuxArchiveEntry,
   type ChatArchive,
   type JsonValue,
@@ -29,7 +31,11 @@ import type {
   DesktopExtensionHostSessions,
   DesktopExtensionWorkspaceTarget,
 } from "@spiritagent/sessions/host/extension-host-adapter";
-import { projectConversationMessagesFromSession } from "@spiritagent/sessions/host/timeline-projection";
+import {
+  projectConversationMessagesFromSession,
+  projectSessionConversation,
+  uncommittedResponseEntries,
+} from "@spiritagent/sessions/host/timeline-projection";
 import type { EffortToken } from "@spiritagent/provider";
 import { computeInstanceConfigHash } from "@spiritagent/provider-host";
 import { isProviderModelReady } from "@spiritagent/api/provider-readiness";
@@ -2700,15 +2706,99 @@ export class SessionManager {
     });
   }
 
+  /** ACP replays text and tool identities. Never expose provider state or inline media. */
+  readReplay(sessionId: string) {
+    const { runtime } = this.requireSession(sessionId).runtimeResult;
+    return {
+      llmHistory: runtime.history().map(({ role, content, toolCallId, toolCalls }) => ({
+        role,
+        content: createLlmMessageContentFromText(llmMessageTextContent(content)),
+        ...(toolCallId !== undefined ? { toolCallId } : {}),
+        ...(toolCalls
+          ? {
+              toolCalls: toolCalls.map(({ id, name, argumentsJson }) => ({
+                id,
+                name,
+                argumentsJson,
+              })),
+            }
+          : {}),
+      })),
+    };
+  }
+
+  /** A Workbench already holding the stored revision needs just the unacknowledged journal. */
+  readPresentation(sessionId: string, revision?: unknown) {
+    const { runtime, presentation } = this.requireSession(sessionId).runtimeResult;
+    const state = presentation.truncated ? undefined : this.store.readTimelineState(sessionId);
+    const journal = presentation.snapshotForPersistence();
+    const backgroundTaskNotifications = runtime.backgroundTaskNotifications();
+    const baseline = state && state.revision === revision;
+    const turns = baseline ? undefined : state ? this.store.readTimeline(sessionId)?.turns : [];
+    const desktopMessageTimelineRevision =
+      state?.revision ?? this.store.readTimelineRevision(sessionId);
+    const rewindableMessageIds = this.store
+      .listRewindCheckpoints(sessionId)
+      .map((entry) => entry.messageId);
+    const history = runtime.history();
+    const rebuild =
+      presentation.truncated ||
+      (!baseline &&
+        !turns?.length &&
+        history.length &&
+        !journal.entries.some((entry) => entry.kind === "user" && entry.startsConversation));
+    if (rebuild) {
+      return {
+        presentation: {
+          sequence: journal.sequence,
+          entries: structuredClone(uncommittedResponseEntries(journal.entries)),
+        },
+        desktopMessageTimelineRevision,
+        rewindableMessageIds,
+        projectedMessages: projectConversationMessagesFromSession({
+          llmHistory: [...history],
+          taskNotifications: backgroundTaskNotifications,
+        }),
+        backgroundTaskNotifications,
+      };
+    }
+    return {
+      presentation: presentation.snapshot(),
+      rewindableMessageIds,
+      ...(turns ? { desktopMessageTimeline: turns } : {}),
+      desktopPresentationSequence: state?.presentationSequence ?? 0,
+      desktopMessageTimelineRevision,
+      backgroundTaskNotifications,
+    };
+  }
+
+  /** The TUI renders a single projection, including events newer than the stored timeline. */
+  readConversation(sessionId: string) {
+    const { runtime, presentation } = this.requireSession(sessionId).runtimeResult;
+    const { entries } = presentation.snapshotForPersistence();
+    const stored = presentation.truncated ? undefined : this.store.readTimeline(sessionId);
+    const { projectedMessages, storedMessageCount } = projectSessionConversation({
+      timeline: stored?.turns,
+      presentationEntries: entries,
+      llmHistory: [...runtime.history()],
+      taskNotifications: runtime.backgroundTaskNotifications(),
+    });
+    return {
+      revision: stored?.revision ?? this.store.readTimelineRevision(sessionId),
+      turnCount: stored?.turns.length ?? 0,
+      presentationSequence: presentation.sequence,
+      hasHistory: runtime.history().length > 0,
+      projectedMessages,
+      ...(entries.length ? { storedMessageCount } : {}),
+    };
+  }
+
   exportArchive(
     sessionId: string,
     messages: ChatArchive["messages"] = [],
     assistantAux: AssistantAuxArchiveEntry[] = [],
   ): unknown {
     const session = this.requireSession(sessionId);
-    // RemoteDesktopRuntime.refreshArchive() overwrites subagentSessions when exportArchive returns,
-    // so re-announce active child archives on the next drain after exportArchive completes.
-    this.announcedSubagentArchives.delete(sessionId);
     const presentationTruncated = session.runtimeResult.presentation.truncated;
     const presentation = presentationTruncated
       ? { sequence: session.runtimeResult.presentation.sequence, entries: [] }

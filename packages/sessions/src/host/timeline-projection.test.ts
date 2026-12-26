@@ -4,7 +4,10 @@ import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 
 import { normalizeTimelineSnapshotForPersistence } from "./chat-schema.js";
 import { DesktopMessageTimeline } from "./message-timeline.js";
-import { projectConversationMessagesFromSession } from "./timeline-projection.js";
+import {
+  projectConversationMessagesFromSession,
+  projectSessionConversation,
+} from "./timeline-projection.js";
 
 function persistedTimelineTurns(messages: ConversationMessageSnapshot[]) {
   let nextMessageId = messages.reduce((max, msg) => Math.max(max, msg.id), 0) + 1;
@@ -20,6 +23,19 @@ function persistedTimelineTurns(messages: ConversationMessageSnapshot[]) {
 }
 
 describe("timeline-projection", () => {
+  it("counts every persisted message in a turn before replaying the journal", () => {
+    const timeline = persistedTimelineTurns([
+      { id: 1, role: "user", content: "Question", pending: false },
+      { id: 2, role: "assistant", content: "Answer", pending: false },
+    ]);
+    const { projectedMessages, storedMessageCount } = projectSessionConversation({
+      timeline,
+      presentationEntries: [{ kind: "user", text: "Follow up", sequence: 3 }],
+    });
+    expect(storedMessageCount).toBe(2);
+    expect(projectedMessages.slice(storedMessageCount)).toMatchObject([{ content: "Follow up" }]);
+  });
+
   it("preserves harness command, diff, external input and failures on archive replay", () => {
     const requests = [
       { name: "shell", command: "pnpm test", cwd: "/project" },
