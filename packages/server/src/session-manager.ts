@@ -215,6 +215,8 @@ interface PendingTrustRequest {
 
 interface ServerSession {
   predictions: ComposerPredictionService;
+  isolatedMcp?: boolean;
+  activeAcpMcp?: ReturnType<import("./acp-mcp.js").AcpMcpBinding>;
   pendingConfigChanges: number;
   info: ServerSessionInfo;
   runtimeResult: ServerRuntimeResult;
@@ -694,6 +696,7 @@ export class SessionManager {
       : undefined;
     return this.mcpRegistry.forWorkspace(workspaceRoot, {
       enableMcpApps: supportsMcpAppsForHostKind(hostKind),
+      ...(this.sessions.get(sessionId)?.isolatedMcp ? { isolatedSessionId: sessionId } : {}),
       includeWorkspace,
       ...(trust ? { trust } : {}),
     });
@@ -1090,17 +1093,31 @@ export class SessionManager {
         await fresh.persist();
         this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
       },
-      onClientTurnStarting: () => {
+      onTurnStarting: (turn) => {
         const session = getSession();
-        if (this.backgroundSessions.takeOver(sessionId) || session.backgroundParentId) {
+        if (turn.acpMcp) {
+          if (session.info.sessionKind === "dream-collector")
+            throw new Error("Cannot bind MCP servers to this session.");
+          session.isolatedMcp = true;
+        }
+        if (
+          !turn.threadMessage &&
+          (this.backgroundSessions.takeOver(sessionId) || session.backgroundParentId)
+        ) {
           delete session.backgroundParentId;
           return this.restoreSessionBindings(session);
         }
+        if (turn.acpMcp) return this.syncSessionMcpService(session);
       },
-      prepareUserTurnStart: async (turn, isStillCurrent) => {
+      prepareUserTurnStart: async (turn, isStillCurrent, signal) => {
         const session = getSession();
         if (session.info.sessionKind !== "dream-collector") {
-          await session.runtimeResult.mcpService.waitForInitialToolingCache();
+          const { mcpService } = session.runtimeResult;
+          if (turn.acpMcp) {
+            if (!isStillCurrent()) return null;
+            session.activeAcpMcp = turn.acpMcp(mcpService, session.info.workspaceRoot);
+          }
+          await mcpService.waitForInitialToolingCache(undefined, signal);
           if (!isStillCurrent()) {
             return null;
           }
@@ -1135,7 +1152,13 @@ export class SessionManager {
       },
       messageSender: (senderThreadId) => this.messageSender(senderThreadId, sessionId),
       onUserTurnBroadcast: (turn, presentationSequence, sender) => {
-        this.callbacks.broadcastUserTurnSubmitted?.(sessionId, turn, presentationSequence, sender);
+        const { acpMcp: _privateBinding, ...visible } = turn;
+        this.callbacks.broadcastUserTurnSubmitted?.(
+          sessionId,
+          visible,
+          presentationSequence,
+          sender,
+        );
         const session = getSession();
         if (
           session.info.subagentOrigin &&
@@ -1218,6 +1241,8 @@ export class SessionManager {
           session.runtimeResult.clearAgentRequest();
           this.ensurePump(session);
         } else if (wasBusy) {
+          session.activeAcpMcp?.release();
+          delete session.activeAcpMcp;
           // A cancelled or locally handled turn may never contact the provider.
           session.runtimeResult.cancelPendingRequestFork();
           session.runtimeResult.requestSource = session.runtimeResult.captureRequestSource();
@@ -1528,7 +1553,7 @@ export class SessionManager {
         : {}),
       includeWorkspaceMcp: session.includeWorkspaceMcp,
     });
-    if (!owner) await this.mcpRegistry.disposeSession(sessionId);
+    if (!owner && !session.isolatedMcp) await this.mcpRegistry.disposeSession(sessionId);
   }
 
   private async restoreSessionBindings(session: ServerSession): Promise<void> {
@@ -2003,7 +2028,12 @@ export class SessionManager {
     options: { closeIfUnattached?: boolean } = {},
   ): Promise<{ closed: boolean }> {
     const clients = this.attachments.get(sessionId);
-    this.sessions.get(sessionId)?.predictions.interest(clientId, false);
+    const session = this.sessions.get(sessionId);
+    session?.predictions.interest(clientId, false);
+    if (session?.activeAcpMcp?.clientId === clientId) {
+      session.activeAcpMcp.release();
+      delete session.activeAcpMcp;
+    }
     const wasAttached = Boolean(clients?.has(clientId));
     if (wasAttached && clients) {
       clients.delete(clientId);
@@ -2946,6 +2976,7 @@ export class SessionManager {
   }
 
   async attachMcpResource(sessionId: string, server: string, uri: string): Promise<string> {
+    this.assertManualMcpAccess(sessionId, server);
     return this.requireSession(sessionId).runtimeResult.runtime.attachMcpResource(server, uri);
   }
 
@@ -2963,6 +2994,7 @@ export class SessionManager {
     argsJson?: string,
     userMessage?: string,
   ): Promise<string> {
+    this.assertManualMcpAccess(sessionId, server);
     const session = this.requireSession(sessionId);
     const applied = await this.serializeSession(session, () =>
       session.turns.startForegroundAction(async () => {
@@ -2979,12 +3011,21 @@ export class SessionManager {
     return applied;
   }
 
+  /** Client-provided servers are reachable only through the submitting turn's tool executor. */
+  private assertManualMcpAccess(sessionId: string, server: string): void {
+    if (this.sessions.get(sessionId)?.activeAcpMcp?.servers.has(server.trim())) {
+      throw new Error("Manual access to editor MCP servers is unavailable.");
+    }
+  }
+
   /** MCP management/read pass-throughs to the session's tool executor. */
   async mcpCall(
     sessionId: string,
     action: string,
     params: Record<string, unknown>,
   ): Promise<unknown> {
+    this.assertManualMcpAccess(sessionId, String(params["server"] ?? ""));
+    this.assertManualMcpAccess(sessionId, String(params["name"] ?? ""));
     const { toolExecutor, runtime } = this.requireSession(sessionId).runtimeResult;
     switch (action) {
       case "listMcpServers":
@@ -3046,6 +3087,7 @@ export class SessionManager {
     server: string,
     uri: string,
   ): Promise<import("@spiritagent/agent-core").McpAppResourcePayload> {
+    this.assertManualMcpAccess(sessionId, server);
     const { toolExecutor } = this.requireSession(sessionId).runtimeResult;
     return toolExecutor.readMcpAppResource(server, uri);
   }
@@ -3058,6 +3100,7 @@ export class SessionManager {
     args?: Record<string, unknown>,
     approved?: boolean,
   ): Promise<import("@spiritagent/api/types").McpAppCallToolResponse> {
+    this.assertManualMcpAccess(sessionId, server);
     const { toolExecutor } = this.requireSession(sessionId).runtimeResult;
     try {
       const result = await toolExecutor.callMcpAppTool(

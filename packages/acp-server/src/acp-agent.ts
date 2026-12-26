@@ -8,6 +8,7 @@ import type { AuthState } from "./auth/auth-state.js";
 import { buildAuthMethods } from "./auth/build-auth-methods.js";
 import { TERMINAL_AUTH_METHOD_ID } from "./auth/constants.js";
 import { hasResolvableCredentialsAsync } from "./auth/session-auth.js";
+import { ClientMcp } from "./client-mcp.js";
 import { AcpDaemonConnection } from "./daemon-client.js";
 import {
   mapRuntimeEventToUpdate,
@@ -44,6 +45,7 @@ export class SpiritAcpAgent implements acp.Agent {
   private readonly updateCoalescer: SessionUpdateCoalescer;
   /** Per-session prompt generation counter to prevent stale turn results */
   private readonly promptGenerations = new Map<string, number>();
+  private readonly clientMcp = new Map<string, ClientMcp>();
   private readonly loadingSessions = new Set<string>();
 
   constructor(
@@ -66,6 +68,7 @@ export class SpiritAcpAgent implements acp.Agent {
     );
     this.sessionManager = new SessionManager(config, this.daemon, {
       onSessionDropped: (sessionId) => {
+        this.forgetClientMcp(sessionId);
         this.mapperStates.delete(sessionId);
         this.promptGenerations.delete(sessionId);
         this.updateCoalescer.deleteSession(sessionId);
@@ -80,6 +83,7 @@ export class SpiritAcpAgent implements acp.Agent {
       protocolVersion: 1, // PROTOCOL_VERSION
       agentCapabilities: {
         loadSession: true,
+        mcpCapabilities: { http: true },
         auth: {
           logout: {},
         },
@@ -109,6 +113,7 @@ export class SpiritAcpAgent implements acp.Agent {
     }
 
     const workspaceRoot = params.cwd;
+    const clientMcp = params.mcpServers.length ? new ClientMcp(params.mcpServers) : undefined;
 
     let result;
     try {
@@ -125,6 +130,7 @@ export class SpiritAcpAgent implements acp.Agent {
       throw mapSessionSetupError(err);
     }
 
+    if (clientMcp) this.clientMcp.set(result.sessionId, clientMcp);
     const options = await this.readConfigOptions(result.sessionId);
     this.mapperStates.set(result.sessionId, createEventMapperState());
 
@@ -192,6 +198,7 @@ export class SpiritAcpAgent implements acp.Agent {
     if (!this.authState.isAuthenticated()) {
       throw RequestError.authRequired();
     }
+    const clientMcp = params.mcpServers.length ? new ClientMcp(params.mcpServers) : undefined;
     this.loadingSessions.add(params.sessionId);
     try {
       const loaded = await this.sessionManager.loadSession(
@@ -206,6 +213,8 @@ export class SpiritAcpAgent implements acp.Agent {
         },
       );
 
+      this.forgetClientMcp(params.sessionId);
+      if (clientMcp) this.clientMcp.set(params.sessionId, clientMcp);
       await this.updateCoalescer.flush(params.sessionId);
       const mapper = createEventMapperState();
       this.mapperStates.set(params.sessionId, mapper);
@@ -284,8 +293,14 @@ export class SpiritAcpAgent implements acp.Agent {
   }
 
   async unstable_logout(_params: schema.LogoutRequest): Promise<schema.LogoutResponse | void> {
+    for (const id of this.clientMcp.keys()) this.forgetClientMcp(id);
     this.authState.logout();
     return {};
+  }
+
+  private forgetClientMcp(sessionId: string): void {
+    this.clientMcp.get(sessionId)?.cancel();
+    this.clientMcp.delete(sessionId);
   }
 
   async prompt(params: schema.PromptRequest): Promise<schema.PromptResponse> {
@@ -326,11 +341,23 @@ export class SpiritAcpAgent implements acp.Agent {
         if (this.promptGenerations.get(params.sessionId) !== generation) {
           return { stopReason: "cancelled" };
         }
+        const { sessionId } = params;
+        const clientMcp = this.clientMcp.get(sessionId);
+        const acpMcp = clientMcp
+          ? await clientMcp.authorize(this.connection, sessionId, session.workspaceRoot)
+          : undefined;
+        if (
+          acpMcp === "cancelled" ||
+          this.promptGenerations.get(sessionId) !== generation ||
+          this.clientMcp.get(sessionId) !== clientMcp
+        )
+          return { stopReason: "cancelled" };
         const stopReason = await this.sessionManager.runPrompt(
           params.sessionId,
           userInput,
           explicitImages,
           activeSkillsForTurn,
+          acpMcp,
         );
 
         if (this.promptGenerations.get(params.sessionId) !== generation) {
@@ -357,6 +384,7 @@ export class SpiritAcpAgent implements acp.Agent {
       params.sessionId,
       (this.promptGenerations.get(params.sessionId) ?? 0) + 1,
     );
+    this.clientMcp.get(params.sessionId)?.cancel();
     await this.sessionManager.cancel(params.sessionId);
     await this.updateCoalescer.flush(params.sessionId);
   }
@@ -364,6 +392,7 @@ export class SpiritAcpAgent implements acp.Agent {
   async closeSession(
     params: schema.CloseSessionRequest,
   ): Promise<schema.CloseSessionResponse | void> {
+    this.forgetClientMcp(params.sessionId);
     await this.sessionManager.closeSession(params.sessionId);
     await this.updateCoalescer.flush(params.sessionId);
     this.updateCoalescer.deleteSession(params.sessionId);
@@ -382,6 +411,7 @@ export class SpiritAcpAgent implements acp.Agent {
       if (!this.sessionManager.getSession(params.sessionId)) {
         await this.updateCoalescer.flush(params.sessionId);
         this.updateCoalescer.deleteSession(params.sessionId);
+        this.forgetClientMcp(params.sessionId);
         this.mapperStates.delete(params.sessionId);
         this.promptGenerations.delete(params.sessionId);
       }
@@ -389,6 +419,7 @@ export class SpiritAcpAgent implements acp.Agent {
   }
 
   async shutdown(): Promise<void> {
+    for (const id of this.clientMcp.keys()) this.forgetClientMcp(id);
     try {
       await this.sessionManager.shutdown();
     } finally {
