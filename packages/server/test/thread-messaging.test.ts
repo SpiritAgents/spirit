@@ -214,6 +214,8 @@ it("marks messages between a user thread and its subagents internal and names ot
 
   await manager.resumeSession(root.sessionId, workspaceRoot, "cli");
   expect(prompts((await manager.exportArchive(root.sessionId)) as Projection)).toEqual(expected);
+  expect(prompts(manager.readPresentation(root.sessionId) as Projection)).toEqual(expected);
+  expect(prompts(manager.readConversation(root.sessionId) as Projection)).toEqual(expected);
 });
 
 it("lets nested and visible threads address siblings after restart without changing the navigation parent", async () => {
