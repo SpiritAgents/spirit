@@ -8,7 +8,8 @@ export type ManualModelProvider = Pick<
 >;
 
 export function defaultCustomModelCapabilities(provider: ManualModelProvider): string[] {
-  if (provider.capabilities.includes("chat")) return ["languageModel"];
+  if (provider.capabilities.includes("chat") || provider.capabilities.includes("harness"))
+    return ["languageModel"];
   const operation = provider.modelCapabilities?.[0];
   return operation ? [operation.id] : [];
 }

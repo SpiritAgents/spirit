@@ -1,0 +1,66 @@
+import type { EffectiveModelKnobs } from "./profile.js";
+import type { JsonValue, ProviderUsage } from "./types.js";
+
+/** A host grant for this session only. Never include these addresses or headers in model history. */
+export interface HarnessMcpServer {
+  name: string;
+  url: string;
+  headers: Record<string, string>;
+}
+
+export type HarnessOperation =
+  | { kind: "shell"; command: string; cwd: string; terminal?: string; unsandboxed?: boolean }
+  | { kind: "read_file" | "ls"; path: string }
+  | {
+      kind: "edit_file" | "create_file" | "delete_file";
+      path: string;
+      original?: string;
+      modified?: string;
+    }
+  | { kind: "web_fetch"; url: string }
+  | {
+      kind: "external";
+      title: string;
+      /** Match a host-bridged MCP call for display only. Never grants permission. */
+      mcp?: { server: string; tool: string };
+    };
+
+export interface HarnessTool {
+  id: string;
+  name: string;
+  operation: HarnessOperation;
+  input?: JsonValue;
+}
+
+export type HarnessEvent =
+  | { type: "text-delta" | "reasoning-delta"; delta: string }
+  | { type: "tool"; tool: HarnessTool; phase: "start" | "done" | "error"; output?: JsonValue }
+  | { type: "usage"; usage: ProviderUsage };
+
+export interface HarnessTurnRequest {
+  threadId: string;
+  cwd: string;
+  model: string;
+  knobs: EffectiveModelKnobs;
+  /** Previously committed native session. If it cannot resume, use history instead of delta. */
+  resume?: { sessionId: string; delta: string };
+  history: string;
+  /** Current user request, always separate from quoted historical activity. */
+  prompt: string;
+  images: readonly string[];
+  instructions: readonly string[];
+  mcpServers: readonly HarnessMcpServer[];
+  signal: AbortSignal;
+  emit(event: HarnessEvent): void;
+  requestPermission(tool: HarnessTool): Promise<"allow" | "deny" | "cancelled">;
+}
+
+export interface HarnessTurnResult {
+  sessionId?: string;
+  stopReason: "end_turn" | "cancelled" | "refusal" | "max_tokens" | "max_turn_requests";
+}
+
+/** Runs an entire agent turn. Native tools are executed exclusively by the provider. */
+export interface ProviderHarnessCapability {
+  runTurn(request: HarnessTurnRequest): Promise<HarnessTurnResult>;
+}
