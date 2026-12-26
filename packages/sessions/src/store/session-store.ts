@@ -904,6 +904,11 @@ export class SessionStore {
       : undefined;
   }
 
+  /** Clearing a timeline removes its snapshot but still advances the session's revision. */
+  readTimelineRevision(sessionId: string): number {
+    return Number(this.sessionRow(sessionId, "timeline_revision").timeline_revision);
+  }
+
   /** Revision and presentation cursor of the session timeline, without its turns. */
   readTimelineState(sessionId: string): Omit<StoredTimeline, "turns"> | undefined {
     const row = this.sessionRow(
