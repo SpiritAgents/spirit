@@ -58,9 +58,13 @@ export class ComposerPredictionService {
     this.current = undefined;
   }
 
-  settled(completed: boolean): void {
+  settled(completed: boolean, suggestion?: string | null): void {
     this.invalidate();
-    this.current = { sourceTurnId: randomUUID(), endedAt: Date.now() };
+    this.current = {
+      sourceTurnId: randomUUID(),
+      endedAt: Date.now(),
+      ...(completed && suggestion !== undefined ? { suggestion: suggestion?.trim() || null } : {}),
+    };
     this.completed = completed;
     this.writeSource(this.current);
     this.schedule();
