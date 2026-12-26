@@ -41,15 +41,24 @@ class MockSocket extends EventEmitter {
   ended = false;
   noDelayCalls: boolean[] = [];
   readonly writes: Buffer[] = [];
+  private readonly pending: Array<{ bytes: number; callback: (() => void) | undefined }> = [];
 
   setNoDelay(noDelay = true): this {
     this.noDelayCalls.push(noDelay);
     return this;
   }
 
-  write(chunk: Buffer): boolean {
+  write(chunk: Buffer, callback?: () => void): boolean {
     this.writes.push(chunk);
+    this.writableLength += chunk.length;
+    this.pending.push({ bytes: chunk.length, callback });
     return true;
+  }
+
+  flushNext(): void {
+    const next = this.pending.shift()!;
+    this.writableLength -= next.bytes;
+    next.callback?.();
   }
 
   end(): this {
@@ -278,14 +287,43 @@ describe("WebSocketConnection", () => {
     assert.equal(sockB.writes[0], encoded);
   });
 
-  it("allows an oversized single RPC response on an idle socket without silently dropping it", () => {
+  it("queues a timeline notification and its reply behind an oversized archive", () => {
     const sock = new MockSocket();
     const conn = new WebSocketConnection(sock as unknown as Socket, { maxBufferedBytes: 64 });
 
     const largeRpcResponse = JSON.stringify({ id: 1, result: "r".repeat(512) });
     assert.equal(conn.send(largeRpcResponse), true);
-    assert.equal(sock.writes.length, 1);
+    const notification = encodeTextFrame("timeline updated");
+    assert.equal(conn.sendEncodedFrame(notification), true);
+    assert.equal(conn.send("ack"), true);
+    assert.deepEqual(sock.writes, [
+      encodeTextFrame(largeRpcResponse),
+      notification,
+      encodeTextFrame("ack"),
+    ]);
+    sock.flushNext();
+    assert.equal(conn.send(largeRpcResponse), true);
     assert.equal(sock.destroyed, false);
+  });
+
+  it("bounds the backlog behind a large broadcast even when each reply is small", () => {
+    const sock = new MockSocket();
+    const conn = new WebSocketConnection(sock as unknown as Socket, { maxBufferedBytes: 64 });
+    assert.equal(conn.sendEncodedFrame(encodeTextFrame("x".repeat(512))), true);
+    const reply = encodeTextFrame("y".repeat(30));
+    assert.equal(conn.sendEncodedFrame(reply), true);
+    assert.equal(conn.sendEncodedFrame(reply), true);
+    assert.equal(conn.send("overflow"), false);
+    assert.equal(sock.destroyed, true);
+  });
+
+  it("does not allow a second oversized frame to bypass a stalled write", () => {
+    const sock = new MockSocket();
+    const conn = new WebSocketConnection(sock as unknown as Socket, { maxBufferedBytes: 64 });
+    assert.equal(conn.send("x".repeat(512)), true);
+    assert.equal(conn.sendEncodedFrame(encodeTextFrame("y".repeat(512))), false);
+    assert.equal(sock.writes.length, 1);
+    assert.equal(sock.destroyed, true);
   });
 
   it("terminates stalled slow consumers cleanly when writableLength exceeds maxBufferedBytes", () => {
