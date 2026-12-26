@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "displayName": "Antigravity",
+    "description": "Google AI プランで Gemini などのモデルを使用できます。",
+    "keywords": {
+      "oauth": "oauth",
+      "provider": "プロバイダー",
+      "gemini": "Gemini"
+    }
+  },
+  "auth": {
+    "oauth": {
+      "displayName": "Google でサインイン"
+    }
+  },
+  "provider": {
+    "displayName": "Antigravity"
+  }
+}

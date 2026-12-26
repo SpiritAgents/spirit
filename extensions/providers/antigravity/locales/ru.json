@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "displayName": "Antigravity",
+    "description": "Используйте Gemini и другие модели с тарифными планами Google AI.",
+    "keywords": {
+      "oauth": "oauth",
+      "provider": "провайдер",
+      "gemini": "Gemini"
+    }
+  },
+  "auth": {
+    "oauth": {
+      "displayName": "Войти через Google"
+    }
+  },
+  "provider": {
+    "displayName": "Antigravity"
+  }
+}
