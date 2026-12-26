@@ -216,6 +216,15 @@ export function toolCallSummaryCopyForRequest(
   const tOpts = ctx ? { context: ctx } : {};
 
   switch (toolName) {
+    case "external": {
+      const title = typeof record.title === "string" ? record.title.trim() : "";
+      return title
+        ? {
+            headline: title,
+            ...(record.input != null ? { argsExcerpt: JSON.stringify(record.input, null, 2) } : {}),
+          }
+        : undefined;
+    }
     case "shell": {
       const reason = reasonForShellTool(toolName, request);
       const command = typeof record.command === "string" ? record.command.trim() : "";
@@ -223,7 +232,7 @@ export function toolCallSummaryCopyForRequest(
         return undefined;
       }
       return {
-        headline: reason ?? i18n.t("tool.runCommand", tOpts),
+        headline: reason ?? i18n.t("tool.run", tOpts),
         ...(command ? { headlineDetail: truncateSummaryDetail(command) } : {}),
       };
     }

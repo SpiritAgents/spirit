@@ -117,7 +117,7 @@ export function PendingApprovalCard({
   }, []);
   const shellCommand = pendingApproval.shellCommand?.trim() || undefined;
   const approvalBoundaryKey = pendingApproval.requestId ?? pendingApproval.toolName;
-  const mcpToolCallArgumentsJson = pendingApproval.mcpToolCallArgumentsJson?.trim() || undefined;
+  const toolCallArgumentsJson = pendingApproval.toolCallArgumentsJson?.trim() || undefined;
   const guidanceSendDisabled = approveBusy || approvalGuidance.trim().length === 0;
   const requestedApprovalLevel = pendingApproval.requestedApprovalLevel;
   const RequestedLevelIcon = requestedApprovalLevel
@@ -249,10 +249,10 @@ export function PendingApprovalCard({
               <ShellToolCommandHighlight command={shellCommand} />
             </div>
           </CardDescription>
-        ) : mcpToolCallArgumentsJson ? (
+        ) : toolCallArgumentsJson ? (
           <CardDescription className="text-xs leading-normal">
             <div className="max-h-[min(420px,50vh)] overflow-auto rounded-md border border-border/20 p-2">
-              <JsonToolArgumentsHighlight argumentsJson={mcpToolCallArgumentsJson} />
+              <JsonToolArgumentsHighlight argumentsJson={toolCallArgumentsJson} />
             </div>
           </CardDescription>
         ) : pendingApproval.prompt.trim() ? (
@@ -276,16 +276,18 @@ export function PendingApprovalCard({
               <CornerDownLeft className="size-3" aria-hidden strokeWidth={1.75} />
             </Kbd>
           </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8 w-full justify-start px-2.5"
-            onClick={() => onSubmitApproval({ kind: "allow", remember: "config" })}
-            disabled={approveBusy || !pendingApproval.rememberTarget}
-          >
-            <ShieldCheck data-icon="inline-start" strokeWidth={1.75} />
-            {t("app.alwaysAllow")}
-          </Button>
+          {!pendingApproval.oneTimeOnly && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8 w-full justify-start px-2.5"
+              onClick={() => onSubmitApproval({ kind: "allow", remember: "config" })}
+              disabled={approveBusy || !pendingApproval.rememberTarget}
+            >
+              <ShieldCheck data-icon="inline-start" strokeWidth={1.75} />
+              {t("app.alwaysAllow")}
+            </Button>
+          )}
           <Button
             size="sm"
             variant="outline"
@@ -297,32 +299,34 @@ export function PendingApprovalCard({
             {t("app.deny")}
           </Button>
         </div>
-        <div className={cn("flex min-h-8 items-stretch", DESKTOP_FORM_INPUT_SHELL)}>
-          <Textarea
-            value={approvalGuidance}
-            onChange={(event) => onApprovalGuidanceChange(event.target.value)}
-            onKeyDown={handleGuidanceKeyDown}
-            disabled={approveBusy}
-            aria-label={t("app.approvalGuidancePlaceholder")}
-            placeholder={t("app.approvalGuidancePlaceholder")}
-            className={DESKTOP_FORM_TEXTAREA_INNER}
-          />
-          {guidanceSendDisabled ? (
-            guidanceSendButton
-          ) : (
-            <Tooltip delayDuration={300} disableHoverableContent>
-              <TooltipTrigger asChild>{guidanceSendButton}</TooltipTrigger>
-              <TooltipContent side="top" sideOffset={4}>
-                {() => (
-                  // The shared tooltip host renders outside this card's provider subtree.
-                  <ComposerLabelsProvider value={composerLabels}>
-                    {t("app.send")} <ComposerSendEnterKbd />
-                  </ComposerLabelsProvider>
-                )}
-              </TooltipContent>
-            </Tooltip>
-          )}
-        </div>
+        {!pendingApproval.oneTimeOnly && (
+          <div className={cn("flex min-h-8 items-stretch", DESKTOP_FORM_INPUT_SHELL)}>
+            <Textarea
+              value={approvalGuidance}
+              onChange={(event) => onApprovalGuidanceChange(event.target.value)}
+              onKeyDown={handleGuidanceKeyDown}
+              disabled={approveBusy}
+              aria-label={t("app.approvalGuidancePlaceholder")}
+              placeholder={t("app.approvalGuidancePlaceholder")}
+              className={DESKTOP_FORM_TEXTAREA_INNER}
+            />
+            {guidanceSendDisabled ? (
+              guidanceSendButton
+            ) : (
+              <Tooltip delayDuration={300} disableHoverableContent>
+                <TooltipTrigger asChild>{guidanceSendButton}</TooltipTrigger>
+                <TooltipContent side="top" sideOffset={4}>
+                  {() => (
+                    // The shared tooltip host renders outside this card's provider subtree.
+                    <ComposerLabelsProvider value={composerLabels}>
+                      {t("app.send")} <ComposerSendEnterKbd />
+                    </ComposerLabelsProvider>
+                  )}
+                </TooltipContent>
+              </Tooltip>
+            )}
+          </div>
+        )}
       </CardContent>
     </Card>
   );
