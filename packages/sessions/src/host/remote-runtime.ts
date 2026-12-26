@@ -52,6 +52,7 @@ import { buildDesktopUiMarkdownPromptSection } from "./desktop-ui-markdown-promp
 import { sameWorkspaceRoot } from "./service-utils.js";
 
 type PresentationSnapshot = Pick<ChatArchive, "backgroundTaskNotifications"> & {
+  rewindableMessageIds?: number[];
   projectedMessages?: import("@spiritagent/api/types").ConversationMessageSnapshot[];
   presentation?: RuntimePresentationState;
   desktopMessageTimeline?: PersistedDesktopTimelineTurnSnapshot[];
@@ -80,7 +81,7 @@ interface RemoteDesktopRuntimeInput {
   /** Per-session effort override (e.g., from an automation definition). */
   effort?: EffortToken;
   initialRevision?: number;
-  onDisconnect?: (runtime: RemoteDesktopRuntime) => void;
+  onReattachRequired?: (runtime: RemoteDesktopRuntime, revision?: number) => void;
   approvalLevel: "default" | "bypass-approval";
   /** Current web tool toggles; pushed on attach so reused daemon sessions re-sync with config.json. */
   webToolExposure?: { webFetchEnabled: boolean };
@@ -375,7 +376,7 @@ function buildRemoteDesktopRuntime(
   input: Pick<
     RemoteDesktopRuntimeInput,
     | "initialRevision"
-    | "onDisconnect"
+    | "onReattachRequired"
     | "onActivity"
     | "onWorkspaceCapabilityTrustRequested"
     | "onExtensionUiRequested"
@@ -387,7 +388,7 @@ function buildRemoteDesktopRuntime(
   return new RemoteDesktopRuntime(
     client,
     sessionId,
-    { revision: input.initialRevision, onDisconnect: input.onDisconnect },
+    { revision: input.initialRevision, onReattachRequired: input.onReattachRequired },
     input.onActivity,
     input.onWorkspaceCapabilityTrustRequested,
     input.onExtensionUiRequested,
@@ -637,7 +638,7 @@ export class RemoteDesktopRuntime {
     readonly sessionId: string,
     options: {
       revision?: number | undefined;
-      onDisconnect?: ((runtime: RemoteDesktopRuntime) => void) | undefined;
+      onReattachRequired?: ((runtime: RemoteDesktopRuntime, revision?: number) => void) | undefined;
     },
     private readonly onActivity?: () => void,
     private readonly onWorkspaceCapabilityTrustRequested?: (
@@ -661,10 +662,20 @@ export class RemoteDesktopRuntime {
   ) {
     this.initialRevision = options.revision;
     const listener: ServerNotificationListener = (notification) => {
+      if (
+        notification.method === "session.desktopTimelineUpdated" &&
+        isPlainRecord(notification.params) &&
+        notification.params["sessionId"] === sessionId &&
+        notification.params["reset"] === true &&
+        typeof notification.params["revision"] === "number"
+      ) {
+        options.onReattachRequired?.(this, notification.params["revision"]);
+        return;
+      }
       this.handleNotification(notification.method, notification.params);
     };
     const off = client.onNotification(listener);
-    const disconnect = options.onDisconnect;
+    const disconnect = options.onReattachRequired;
     const offDisconnect = disconnect
       ? client.onDisconnect(() => {
           this.dropNotificationListener();
@@ -731,6 +742,7 @@ export class RemoteDesktopRuntime {
       sequence,
     );
     return {
+      rewindableMessageIds: archive.rewindableMessageIds,
       timeline: archive.desktopMessageTimeline,
       projectedMessages: archive.projectedMessages,
       /** Presentation sequence the daemon stored `timeline` at. */
@@ -802,6 +814,24 @@ export class RemoteDesktopRuntime {
 
   async clientCall(method: string, params: Record<string, unknown>): Promise<unknown> {
     return this.client.call(method, { sessionId: this.sessionId, ...params });
+  }
+
+  appliedRewindRevision?: number;
+  acceptRewind(revision: number, sequence: number): void {
+    this.appliedRewindRevision = revision;
+    this.projectedPresentationSequence = sequence;
+    this.events = [];
+    this.eventsHead = 0;
+    this.currentTurnText = [];
+    this.childArchives = [];
+    this.childPendingAux.clear();
+    this.childEventDrains = [];
+    this.completedTurnResult = undefined;
+    this.pendingAssistantTextStore = "";
+    this.thinkingTextStore = "";
+    this.compactionTextStore = "";
+    this.pendingAuxKind = undefined;
+    this.composerPrediction = undefined;
   }
 
   needsProjection(): boolean {
