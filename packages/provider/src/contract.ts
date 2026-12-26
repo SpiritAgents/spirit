@@ -186,6 +186,8 @@ export interface ProviderAuthorizationContext {
   log: ProviderLogger;
   /** True when the requesting client's browser is on the same host as the authorizing process. */
   loopbackAvailable: boolean;
+  /** Consume the client's single-use input after yielding an authorization-code step. */
+  requestAuthorizationCode(signal?: AbortSignal): Promise<string>;
   /** Absolute directory where the extension may store non-secret host metadata if needed. */
   dataDir: string;
   signal: AbortSignal;
@@ -197,6 +199,7 @@ export interface ProviderConnectionResult {
 }
 
 export interface ProviderInstance {
+  harness?: import("./harness.js").ProviderHarnessCapability;
   chat?: ProviderChatCapability;
   jsonSchema?: ProviderJsonSchemaCapability;
   modelCapabilities?: Record<string, ProviderModelCapability>;
@@ -209,6 +212,6 @@ export interface ProviderInstance {
 /** Entry exported by a provider extension under `activate().providers[providerId]`. */
 export interface ProviderImplementation {
   createInstance(ctx: ProviderInstanceContext): ProviderInstance | Promise<ProviderInstance>;
-  /** Optional headless provider-instance authorization step generator (`open-url` / `device-code`). */
+  /** Optional headless provider-instance authorization step generator. */
   authorize?(ctx: ProviderAuthorizationContext): AsyncIterable<AuthorizationStep>;
 }

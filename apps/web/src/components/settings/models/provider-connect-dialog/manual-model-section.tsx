@@ -235,7 +235,6 @@ export function ManualModelSection({
 }: ManualModelSectionProps) {
   const { t } = useTranslation();
   const prefix = useId();
-  const supportsChat = provider.capabilities.includes("chat");
   const options = useModelCapabilityOptions(provider);
   const protocols = protocolField?.options;
   const protocolFor = (value: string | undefined) =>
@@ -277,7 +276,7 @@ export function ManualModelSection({
   }, []);
 
   const entries = rows.map((row) => {
-    const isLanguage = supportsChat && row.capabilities.includes("languageModel");
+    const isLanguage = options.supportsLanguage && row.capabilities.includes("languageModel");
     const operation = resolveDirectModelCapability(row, provider.modelCapabilities);
     // Keep an unavailable operation visible by ID without substituting another output.
     const output = isLanguage
@@ -382,7 +381,7 @@ export function ManualModelSection({
         <table
           className="w-full table-fixed text-start wrap-anywhere"
           style={{
-            minWidth: `${51 + (supportsChat ? 11 : 0) + (showThinking ? 4 : 0) + (protocolField ? 12 : 0)}rem`,
+            minWidth: `${51 + (options.supportsLanguage ? 11 : 0) + (showThinking ? 4 : 0) + (protocolField ? 12 : 0)}rem`,
           }}
         >
           <thead
@@ -400,7 +399,7 @@ export function ManualModelSection({
                 {t("settings.modelOutput")}
               </th>
               <th scope="col">{t("settings.modelInput")}</th>
-              {supportsChat ? (
+              {options.supportsLanguage ? (
                 <th scope="col" className="w-44">
                   {labels.effort}
                 </th>
@@ -484,7 +483,7 @@ export function ManualModelSection({
                       onChange={(capabilities) => update({ capabilities })}
                     />
                   </td>
-                  {supportsChat ? (
+                  {options.supportsLanguage ? (
                     <td className="pe-3">
                       <ModelMultiSelect
                         id={`${id}-effort`}

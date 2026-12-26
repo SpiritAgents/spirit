@@ -168,6 +168,14 @@ pub struct ProviderContributionSummary {
     pub catalog_ttl_ms: Option<u64>,
 }
 
+impl ProviderContributionSummary {
+    pub fn supports_language_models(&self) -> bool {
+        self.capabilities
+            .iter()
+            .any(|id| matches!(id.as_str(), "chat" | "harness"))
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderListCatalogResponse {
@@ -563,6 +571,15 @@ pub struct ProviderModelsUpdatePreferencesResponse {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum ProviderAuthorizationStep {
+    Waiting {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        message: Option<String>,
+    },
+    AuthorizationCode {
+        url: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        message: Option<String>,
+    },
     #[serde(rename_all = "camelCase")]
     OpenUrl {
         url: String,
@@ -624,9 +641,11 @@ pub struct ProviderAuthBeginResponse {
     pub config_patch: Option<Map<String, Value>>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderAuthPollRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authorization_code: Option<String>,
     pub session_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub advance: Option<bool>,

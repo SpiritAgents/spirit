@@ -22,7 +22,10 @@ export function manualModelCapabilityChoices(
 ): Array<{ id: CoreModelCapability } | ResolvedModelCapability> {
   return [
     ...CORE_MODEL_CAPABILITIES.filter(
-      (id) => id !== "languageModel" || contribution.capabilities.includes("chat"),
+      (id) =>
+        id !== "languageModel" ||
+        contribution.capabilities.includes("chat") ||
+        contribution.capabilities.includes("harness"),
     ).map((id) => ({ id })),
     ...(contribution.modelCapabilities ?? []),
   ];
