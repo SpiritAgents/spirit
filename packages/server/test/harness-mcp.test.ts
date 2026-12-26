@@ -6,8 +6,9 @@ import {
   setLlmFetchTransportOverrideForTests,
   type JsonValue,
   type RuntimeEvent,
+  type RuntimePendingApproval,
 } from "@spiritagent/agent-core";
-import { createHarnessMcp, type HarnessMcpApproval } from "../src/runtime-factory/harness-mcp.js";
+import { createHarnessMcp } from "../src/runtime-factory/harness-mcp.js";
 import type { ServerRuntimeResult } from "../src/runtime-factory.js";
 import { response } from "./model-responses.js";
 import { sessionFixture, sessionManager } from "./session-fixture.js";
@@ -26,7 +27,7 @@ async function fixture() {
     manager as unknown as { sessions: Map<string, { runtimeResult: ServerRuntimeResult }> }
   ).sessions;
   const { toolExecutor } = sessions.get(caller.sessionId)!.runtimeResult;
-  const prompts: HarnessMcpApproval[] = [];
+  const prompts: RuntimePendingApproval<JsonValue>[] = [];
   const events: RuntimeEvent<JsonValue>[] = [];
   const controller = new AbortController();
   const postToolUse = vi.fn<HarnessContext<JsonValue>["postToolUse"]>(async () => {});
@@ -38,7 +39,7 @@ async function fixture() {
     preToolUse: async (_call, request) => ({ kind: "ready", request }),
     approve: async (input) => {
       prompts.push(input);
-      return false;
+      return { kind: "deny" };
     },
   });
   onTestFinished(() => bridge.dispose());

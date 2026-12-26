@@ -69,10 +69,13 @@ export function mapPendingToolApproval(input: {
     input.toolName,
     i18n.t,
   );
-  // The shell reason may only be present on the original call for a bare hook ask.
-  const hookShellReason =
-    input.prompt.kind === "hook" ? reasonForShellTool(input.toolName, input.request) : undefined;
   const structuredRequest = input.prompt.request;
+  // A structured reason can carry a host warning about the execution scope.
+  const hookShellReason =
+    input.prompt.kind === "hook" &&
+    !(structuredRequest?.kind === "shell" && structuredRequest.reason?.trim())
+      ? reasonForShellTool(input.toolName, input.request)
+      : undefined;
   const shellCommand = structuredRequest?.kind === "shell" ? structuredRequest.command : undefined;
   const toolCallArgumentsJson =
     structuredRequest?.kind === "lazy_tool_call" &&

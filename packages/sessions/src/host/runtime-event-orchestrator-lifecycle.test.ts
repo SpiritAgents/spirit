@@ -1074,6 +1074,22 @@ test("a hook preserves the MCP preview and requested run level on the card and t
   ]);
 });
 
+test("hook approval keeps the host execution scope ahead of the tool summary", () => {
+  const reason = "Outside sandbox · /workspace";
+  const view = mapPendingToolApproval({
+    toolName: "shell",
+    request: { name: "shell", command: "ls", reason: "List files" },
+    prompt: {
+      kind: "hook",
+      message: "Review access.",
+      request: { kind: "shell", command: "ls", terminal: "Shell", reason },
+    },
+  });
+  assert.equal(view.toolName, reason);
+  assert.equal(view.hookMessage, "Review access.");
+  assert.equal(view.shellCommand, "ls");
+});
+
 test("an unclassified operation retains its input and cannot inherit a native permission grant", () => {
   const approval = mapPendingToolApproval({
     requestId: "pending",

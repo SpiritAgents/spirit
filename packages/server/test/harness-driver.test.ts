@@ -67,6 +67,7 @@ async function setup(
   });
   const run = vi.spyOn(registry, "runHarnessTurn");
   const events: string[] = [];
+  const usage: unknown[] = [];
   const options: ServerRuntimeOptions = {
     workspaceRoot,
     spiritDataDir,
@@ -77,7 +78,10 @@ async function setup(
     approvalLevel: "default",
     requireConfiguredModel: true,
     modelRef: { providerId: "fixture", name: "fixture-model" },
-    onEvent: (e) => events.push(e.kind),
+    onEvent: (e) => {
+      events.push(e.kind);
+      if (e.kind === "context-usage-updated") usage.push(e.usage);
+    },
   };
   let env = await createServerRuntime(options);
   onTestFinished(async () => {
@@ -89,6 +93,7 @@ async function setup(
     run,
     requests,
     events,
+    usage,
     toolExecutor: env.toolExecutor,
     rules: env.enabledRules,
     get runtime() {
@@ -118,6 +123,40 @@ async function setup(
   };
 }
 
+it("preserves usage details and suggestions without requiring a native session", async () => {
+  const f = await setup();
+  const contextWindow = { used: 21, size: 512 };
+  f.run.mockImplementation(async (_config, _id, req) => {
+    req.emit({
+      type: "usage",
+      usage: {
+        inputTokens: 12,
+        outputTokens: 5,
+        totalTokens: 19,
+        reasoningTokens: 2,
+        cacheReadTokens: 4,
+        contextWindow,
+      },
+    });
+    return { stopReason: "end_turn", suggestion: "Check the next file" };
+  });
+  await f.runtime.startUserTurnStreaming("Check");
+  expect(await f.runtime.waitForCompletedTurnResult()).toMatchObject({
+    kind: "completed",
+    suggestion: "Check the next file",
+  });
+  expect(f.usage).toEqual([
+    {
+      inputTokens: 12,
+      outputTokens: 5,
+      totalTokens: 19,
+      reasoningTokens: 2,
+      cachedInputTokens: 4,
+      contextWindow,
+    },
+  ]);
+});
+
 it("rebuilds the native session only when clearing a previous effort override", async () => {
   const f = await setup();
   const calls: HarnessTurnRequest[] = [];
@@ -143,7 +182,7 @@ it("rebuilds the native session only when clearing a previous effort override", 
     undefined,
     "native-3",
   ]);
-  expect(calls[2]!.history).toContain("Answer 2");
+  expect(calls[2]!.getHistory()).toContain("Answer 2");
 });
 
 it("preserves native tool evidence across providers and resumes with only the unseen suffix", async () => {
@@ -186,8 +225,9 @@ it("preserves native tool evidence across providers and resumes with only the un
   await f.runtime.startUserTurnStreaming("Third request.");
   await f.complete();
   const last = calls[1]!;
-  expect(last.history).toContain("verified-42");
-  const firstUser = last.history
+  expect(last.getHistory()).toContain("verified-42");
+  const firstUser = last
+    .getHistory()
     .split("\n")
     .map((line) => JSON.parse(line))
     .find((entry) => entry.role === "user");
@@ -199,8 +239,54 @@ it("preserves native tool evidence across providers and resumes with only the un
   expect(last.resume?.delta).not.toMatch(/First request|verified-42|Native answer|Third request/);
 });
 
+it("delivers hook context after the native checkpoint and invalidates a changed prefix", async () => {
+  const f = await setup(async () => ({
+    ...emptyHookRunResult(),
+    additionalContexts: ["Only consider source files."],
+  }));
+  const calls: HarnessTurnRequest[] = [];
+  f.run.mockImplementation(async (_config, _id, req) => {
+    calls.push(req);
+    if (calls.length === 1) {
+      expect(
+        await req.requestPermission({
+          name: "list",
+          id: "list",
+          operation: { kind: "ls", path: req.cwd },
+        }),
+      ).toBe("allow");
+    }
+    req.emit({ type: "text-delta", delta: "Original answer" });
+    return { stopReason: "end_turn", sessionId: "native" };
+  });
+  for (const text of ["List", "Review", "Finish"]) {
+    await f.runtime.startUserTurnStreaming(text);
+    await f.complete();
+  }
+  expect(calls[1]!.resume?.delta).toContain("Only consider source files.");
+  expect(calls[2]!.resume?.delta).toBe("");
+  const previous = [...f.runtime.history()]
+    .reverse()
+    .find((entry) => entry.role === "assistant" && entry.content.length);
+  assert.ok(previous);
+  previous.content = [{ type: "text", text: "Revised answer" }];
+  await f.runtime.startUserTurnStreaming("Continue");
+  await f.complete();
+  expect(calls[3]!.resume).toBeUndefined();
+  expect(calls[3]!.getHistory()).toContain("Revised answer");
+});
+
 it("queues overlapping confirmations, denies unknown grants on cancellation and ignores late output", async () => {
-  const f = await setup();
+  const f = await setup(
+    vi
+      .fn<HookRunner["runPreToolUse"]>()
+      .mockImplementationOnce(async () => {
+        // The second check would finish first if both ran concurrently.
+        await delay(30);
+        return emptyHookRunResult();
+      })
+      .mockResolvedValue(emptyHookRunResult()),
+  );
   const decisions: string[] = [];
   f.run.mockImplementation(async (_c, _id, req) => {
     await Promise.all(
@@ -219,7 +305,9 @@ it("queues overlapping confirmations, denies unknown grants on cancellation and 
   expect(q.prompt).toEqual({ kind: "hook", message: "one" });
   expect(q.rememberTarget).toBeUndefined();
   await f.runtime.continuePendingApproval({ kind: "allow", remember: "config" }, q.requestId);
-  expect(f.runtime.currentPendingApproval()?.prompt).toEqual({ kind: "hook", message: "two" });
+  await vi.waitFor(() =>
+    expect(f.runtime.currentPendingApproval()?.prompt).toEqual({ kind: "hook", message: "two" }),
+  );
   await delay(0);
   const stopped = f.runtime.waitForHarnessStop();
   f.runtime.abort();
@@ -279,6 +367,65 @@ it("applies hooks only to forwarded native permissions and fails closed on rewri
   );
 });
 
+it("pairs native post hooks with authorized inputs and delivers their context on resume", async () => {
+  const pre = vi.fn<HookRunner["runPreToolUse"]>().mockResolvedValue(emptyHookRunResult());
+  const post = vi.fn<HookRunner["runPostToolUse"]>(async ({ toolOutput }) => {
+    await delay(10);
+    return { ...emptyHookRunResult(), additionalContexts: ["Checked " + toolOutput] };
+  });
+  const f = await setup(pre, post);
+  const calls: HarnessTurnRequest[] = [];
+  f.run.mockImplementation(async (_c, _id, req) => {
+    calls.push(req);
+    if (calls.length === 1) {
+      const read = (id: string) => ({
+        id,
+        name: "read_file",
+        operation: { kind: "read_file" as const, path: join(req.cwd, id) },
+      });
+      const first = read("one");
+      const second = read("two");
+      for (const tool of [first, second]) {
+        await writeFile(tool.operation.path, "example");
+        req.emit({ type: "tool", phase: "start", tool });
+        expect(await req.requestPermission(tool)).toBe("allow");
+      }
+      req.emit({ type: "tool", phase: "error", tool: second, output: "Read error" });
+      req.emit({
+        type: "tool",
+        phase: "done",
+        tool: { ...first, input: "late metadata" },
+        output: { lines: 3 },
+      });
+      req.emit({ type: "tool", phase: "done", tool: first, output: "Duplicate" });
+    }
+    return { stopReason: "end_turn", sessionId: "native" };
+  });
+  for (const text of ["Read", "Continue", "Finish"]) {
+    await f.runtime.startUserTurnStreaming(text);
+    await f.complete();
+  }
+  expect(post.mock.calls.map(([input]) => input)).toEqual([
+    expect.objectContaining({
+      ...pre.mock.calls[1]![0],
+      toolOutput: "Read error",
+      failed: true,
+      durationMs: expect.any(Number),
+    }),
+    expect.objectContaining({
+      ...pre.mock.calls[0]![0],
+      toolOutput: '{"lines":3}',
+      failed: false,
+      durationMs: expect.any(Number),
+    }),
+  ]);
+  expect(calls[1]!.resume?.delta.split("\n").map((line) => JSON.parse(line))).toEqual([
+    { role: "system", content: [{ type: "text", text: "Checked Read error" }] },
+    { role: "system", content: [{ type: "text", text: 'Checked {"lines":3}' }] },
+  ]);
+  expect(calls[2]!.resume?.delta).toBe("");
+});
+
 it("gates MCP calls and advances the approval queue when a waiting HTTP client disconnects", async () => {
   const post = vi.fn(async () => ({
     ...emptyHookRunResult(),
@@ -304,7 +451,13 @@ it("gates MCP calls and advances the approval queue when a waiting HTTP client d
     },
   ];
   vi.spyOn(f.toolExecutor, "modelMcpTools").mockReturnValue(tools);
-  const authorize = vi.spyOn(f.toolExecutor, "authorize").mockResolvedValue({ kind: "allowed" });
+  const rememberTarget = { kind: "read_file" as const, path: "/outside/file" };
+  const authorize = vi.spyOn(f.toolExecutor, "authorize").mockResolvedValue({
+    kind: "need-approval",
+    approval: { kind: "read_path", operation: "read_file", path: rememberTarget.path },
+    rememberTarget,
+  });
+  const remember = vi.spyOn(f.toolExecutor, "rememberApproval").mockResolvedValue(undefined);
   const execute = vi
     .spyOn(f.toolExecutor, "execute")
     .mockResolvedValue(createToolExecutionTextOutput('{"content":[]}'));
@@ -334,9 +487,23 @@ it("gates MCP calls and advances the approval queue when a waiting HTTP client d
     expect(authorize).not.toHaveBeenCalled();
     const lost = expect(call("disconnect", disconnected.signal)).rejects.toThrow();
     await vi.waitFor(() => expect(f.runtime.currentPendingApproval()).toBeDefined());
+    const tool = {
+      id: "echo",
+      name: "execute",
+      operation: { kind: "external" as const, title: "Review" },
+    };
+    req.emit({ type: "tool", phase: "start", tool });
     const live = call("continue");
     await lost;
     expect(await live).toMatchObject({ result: { content: [] } });
+    req.emit({
+      type: "tool",
+      phase: "done",
+      tool: {
+        ...tool,
+        operation: { ...tool.operation, mcp: { server: "fixture", tool: "review" } },
+      },
+    });
     return { stopReason: "end_turn" };
   });
   await f.runtime.startUserTurnStreaming("Review.");
@@ -357,8 +524,12 @@ it("gates MCP calls and advances the approval queue when a waiting HTTP client d
     "approval-resolved",
     "approval-requested",
   ]);
-  await f.runtime.continuePendingApproval({ kind: "allow" }, next.requestId);
+  expect(next.rememberTarget).toEqual(rememberTarget);
+  await f.runtime.continuePendingApproval({ kind: "allow", remember: "session" }, next.requestId);
   await f.complete();
+  expect(remember).toHaveBeenCalledExactlyOnceWith(rememberTarget, "session");
+  expect(f.events.filter((event) => event === "tool-call-started")).toHaveLength(3);
+  expect(f.runtime.history().filter((entry) => entry.role === "tool")).toHaveLength(3);
   expect(post).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({
       toolCallId: next.toolCallId,
@@ -368,6 +539,10 @@ it("gates MCP calls and advances the approval queue when a waiting HTTP client d
       durationMs: expect.any(Number),
     }),
   );
+  expect(f.runtime.history().at(-1)).toMatchObject({
+    role: "system",
+    content: [{ text: "Review completed." }],
+  });
   expect(execute).toHaveBeenCalledTimes(1);
   expect(execute.mock.calls[0]![0]).toBe(authorize.mock.calls[1]![0]);
   expect(execute.mock.calls[0]![0]).toMatchObject({
@@ -410,6 +585,39 @@ it("shows the native edit preview and returns the decision without performing a 
   await f.complete();
 });
 
+it("previews one-sided diffs and falls back to a local preview for path-only deletions", async () => {
+  const f = await setup(async () => ({ ...emptyHookRunResult(), permission: "ask" }));
+  f.run.mockImplementation(async (_config, _id, req) => {
+    const path = join(req.cwd, "sample.txt");
+    const local = join(req.cwd, "local.txt");
+    await writeFile(local, "local version");
+    for (const operation of [
+      { kind: "create_file" as const, path, modified: "created" },
+      { kind: "delete_file" as const, path, original: "removed" },
+      { kind: "delete_file" as const, path: local },
+    ]) {
+      expect(
+        await req.requestPermission({ name: operation.kind, id: randomUUID(), operation }),
+      ).toBe("deny");
+    }
+    return { stopReason: "end_turn" };
+  });
+  await f.runtime.startUserTurnStreaming("Preview changes.");
+  for (const fileDiffPreview of [
+    { operation: "create", original: "", modified: "created" },
+    { operation: "delete", original: "removed", modified: "" },
+    { operation: "delete", original: "local version", modified: "" },
+  ]) {
+    await vi.waitFor(() =>
+      expect(f.runtime.currentPendingApproval()?.prompt).toMatchObject({
+        request: { fileDiffPreview },
+      }),
+    );
+    await f.runtime.continuePendingApproval({ kind: "deny" });
+  }
+  await f.complete();
+});
+
 it("refreshes enabled rules on native resume and keeps hook warnings separate from tool input", async () => {
   const f = await setup(async () => ({
     ...emptyHookRunResult(),
@@ -418,7 +626,7 @@ it("refreshes enabled rules on native resume and keeps hook warnings separate fr
   }));
   const instructions: string[] = [];
   f.run.mockImplementation(async (_config, _id, req) => {
-    instructions.push(req.instructions.join("\n"));
+    instructions.push(req.systemPrompt);
     if (req.resume) {
       const tool = {
         id: "inspect",
@@ -456,4 +664,135 @@ it("refreshes enabled rules on native resume and keeps hook warnings separate fr
   expect(instructions[0]).toContain("Use tabs.");
   expect(instructions[1]).toContain("Use spaces.");
   expect(instructions[1]).not.toContain("Use tabs.");
+});
+
+it("preserves shell reason and read_file line range across approvals and tool history", async () => {
+  const f = await setup();
+  f.run.mockImplementation(async (_c, _id, req) => {
+    const readTool = {
+      id: "read-1",
+      name: "read_file",
+      operation: {
+        kind: "read_file" as const,
+        path: join(req.cwd, "README.md"),
+        offset: 2,
+        limit: 5,
+      },
+    };
+    req.emit({ type: "tool", phase: "start", tool: readTool });
+    req.emit({ type: "tool", phase: "done", tool: readTool, output: "excerpt" });
+    const shellTool = {
+      id: "shell-1",
+      name: "shell",
+      operation: {
+        kind: "shell" as const,
+        command: "node check.mjs",
+        cwd: req.cwd,
+        reason: "Run check script",
+      },
+    };
+    req.emit({ type: "tool", phase: "start", tool: shellTool });
+    expect(await req.requestPermission(shellTool)).toBe("allow");
+    req.emit({ type: "tool", phase: "done", tool: shellTool, output: "ok" });
+    req.emit({ type: "text-delta", delta: "Checked." });
+    return { stopReason: "end_turn" };
+  });
+  await f.runtime.startUserTurnStreaming("Verify.");
+  await vi.waitFor(() => expect(f.runtime.currentPendingApproval()).toBeDefined());
+  const approval = f.runtime.currentPendingApproval()!;
+  expect(approval.prompt).toMatchObject({
+    kind: "tool",
+    request: { kind: "shell", command: "node check.mjs", reason: "Run check script" },
+  });
+  expect(approval.request).toMatchObject({
+    name: "shell",
+    command: "node check.mjs",
+    reason: "Run check script",
+  });
+  await f.runtime.continuePendingApproval({ kind: "allow" }, approval.requestId);
+  expect(await f.complete()).toBe("Checked.");
+  const toolCalls = f.runtime
+    .history()
+    .flatMap((entry) => entry.toolCalls ?? [])
+    .map((call) => JSON.parse(call.argumentsJson) as Record<string, unknown>);
+  expect(toolCalls).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ name: "read_file", offset: 2, limit: 5 }),
+      expect.objectContaining({
+        name: "shell",
+        command: "node check.mjs",
+        reason: "Run check script",
+      }),
+    ]),
+  );
+});
+
+it("builds a unified diff preview for multi-hunk edit_file approvals and skips ambiguous hunks", async () => {
+  const f = await setup();
+  let targetPath = "";
+  let ambiguousPath = "";
+  f.run.mockImplementation(async (_c, _id, req) => {
+    targetPath = join(req.cwd, "multi.txt");
+    ambiguousPath = join(req.cwd, "ambiguous.txt");
+    await writeFile(targetPath, "alpha\nbeta\ngamma\ndelta\n", "utf8");
+    await writeFile(ambiguousPath, "dup\ndup\n", "utf8");
+    for (const editTool of [
+      {
+        id: "edit-multi",
+        name: "edit_file",
+        operation: {
+          kind: "edit_file" as const,
+          path: targetPath,
+          edits: [
+            { original: "alpha", modified: "ALPHA" },
+            { original: "delta", modified: "DELTA" },
+          ],
+        },
+      },
+      {
+        id: "edit-ambiguous",
+        name: "edit_file",
+        operation: {
+          kind: "edit_file" as const,
+          path: ambiguousPath,
+          edits: [{ original: "dup", modified: "unique" }],
+        },
+      },
+    ]) {
+      expect(await req.requestPermission(editTool)).toBe("deny");
+    }
+    return { stopReason: "end_turn" };
+  });
+  await f.runtime.startUserTurnStreaming("Edit multiple lines.");
+  await vi.waitFor(() =>
+    expect(f.runtime.currentPendingApproval()?.prompt).toMatchObject({
+      request: {
+        kind: "edit_file",
+        oldChars: 10,
+        newChars: 10,
+        fileDiffPreview: {
+          path: targetPath,
+          operation: "update",
+          original: "alpha\nbeta\ngamma\ndelta\n",
+          modified: "ALPHA\nbeta\ngamma\nDELTA\n",
+        },
+      },
+    }),
+  );
+  await f.runtime.continuePendingApproval({ kind: "deny" });
+  await vi.waitFor(() =>
+    expect(f.runtime.currentPendingApproval()?.prompt).toMatchObject({
+      request: {
+        kind: "edit_file",
+        oldChars: 3,
+        newChars: 6,
+      },
+    }),
+  );
+  expect(
+    (f.runtime.currentPendingApproval()?.prompt.request as { fileDiffPreview?: unknown })
+      ?.fileDiffPreview,
+  ).toBeUndefined();
+  await f.runtime.continuePendingApproval({ kind: "deny" });
+  await f.complete();
 });

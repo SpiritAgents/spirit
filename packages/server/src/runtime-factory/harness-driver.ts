@@ -1,8 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import {
   createToolExecutionTextOutput,
+  normalizeStoredLlmMessage,
   resolveDescribedApprovalGate,
 } from "@spiritagent/agent-core";
 import type {
@@ -20,6 +22,7 @@ import {
   type EffectiveModelKnobs,
   type HarnessOperation,
   type HarnessTool,
+  type HarnessTurnResult,
 } from "@spiritagent/provider";
 import { computeInstanceConfigHash } from "@spiritagent/provider-host";
 import { inferMimeType, type DaemonProviderRuntime } from "../provider-runtime.js";
@@ -39,34 +42,67 @@ interface DriverOptions {
   binding: ExtensionProviderSessionBinding;
   providerRuntime: DaemonProviderRuntime;
   toolExecutor: HostToolExecutorProxy;
-  resolveInstructions(): string[];
+  resolveSystemPrompt(): string;
+  lifetime: AbortSignal;
   getLatestInputTokens(): number | undefined;
 }
 
 /** Never transport hidden reasoning, native continuity data or live tool protocol frames. */
-export function renderHarnessHistory(messages: readonly LlmMessage[]) {
-  return messages
-    .flatMap((message) => {
-      const content = message.content
-        .filter((part) => part.type !== "reasoning")
-        .map((part) => {
-          // Keep text provenance and attachment storage paths local to Spirit.
-          if (part.type === "text") return { type: "text", text: part.text };
-          if (part.type === "provider-tool") return part;
-          return { type: part.type };
-        });
-      if (!content.length && !message.toolCalls?.length && !message.toolCallId) return [];
-      return [
-        JSON.stringify({
-          role: message.role,
-          content,
-          toolCalls: message.toolCalls,
-          toolCallId: message.toolCallId,
-          failed: message.providerState?.harnessActivity ? message.providerState.failed : undefined,
-        }),
-      ];
-    })
-    .join("\n");
+function renderMessage(message: LlmMessage) {
+  const content = message.content
+    .filter((part) => part.type !== "reasoning")
+    .map((part) => {
+      // Keep text provenance and attachment storage paths local to Spirit.
+      if (part.type === "text") return { type: "text", text: part.text };
+      if (part.type === "provider-tool") return part;
+      return { type: part.type };
+    });
+  if (!content.length && !message.toolCalls?.length && !message.toolCallId) return "";
+  return JSON.stringify({
+    role: message.role,
+    content,
+    toolCalls: message.toolCalls,
+    toolCallId: message.toolCallId,
+    failed: message.providerState?.harnessActivity ? message.providerState.failed : undefined,
+  });
+}
+
+function renderHarnessHistory(messages: readonly LlmMessage[]) {
+  return messages.map(renderMessage).filter(Boolean).join("\n");
+}
+
+/** Keep the running hash across turns. Snapshots share text strings but detect
+ * in-place edits, truncation and restored archives before reusing the digest. */
+class HistoryPrefix {
+  private digest = createHash("sha256");
+  private readonly messages: LlmMessage[] = [];
+
+  reset() {
+    this.digest = createHash("sha256");
+    this.messages.length = 0;
+  }
+
+  validate(history: readonly LlmMessage[], end: number) {
+    if (
+      this.messages.length > end ||
+      !this.messages.every((entry, i) => isDeepStrictEqual(entry, history[i]))
+    ) {
+      this.reset();
+    }
+    return this.extend(history, end);
+  }
+
+  extend(history: readonly LlmMessage[], end = history.length, renderedSuffix?: string) {
+    for (let i = this.messages.length; i < end; i++) {
+      const entry = history[i]!;
+      this.messages.push(normalizeStoredLlmMessage(entry));
+      if (renderedSuffix !== undefined) continue;
+      const line = renderMessage(entry);
+      if (line) this.digest.update(line).update("\n");
+    }
+    if (renderedSuffix) this.digest.update(renderedSuffix).update("\n");
+    return this.digest.copy().digest("hex");
+  }
 }
 
 function toolRequest(op: Exclude<HarnessOperation, { kind: "external" }>) {
@@ -80,12 +116,18 @@ function toolRequest(op: Exclude<HarnessOperation, { kind: "external" }>) {
       };
     case "create_file":
       return { name: op.kind, path: op.path, content: op.modified ?? "" };
-    case "delete_file":
     case "read_file":
+      return {
+        name: op.kind,
+        path: op.path,
+        ...(op.offset !== undefined ? { offset: op.offset } : {}),
+        ...(op.limit !== undefined ? { limit: op.limit } : {}),
+      };
+    case "delete_file":
     case "ls":
       return { name: op.kind, path: op.path };
     case "shell":
-      return { name: op.kind, command: op.command, reason: "" };
+      return { name: op.kind, command: op.command, reason: op.reason?.trim() ?? "" };
     case "web_fetch":
       return { name: op.kind, url: op.url };
   }
@@ -97,18 +139,67 @@ function describe(tool: HarnessTool, id: string) {
       ? { name: "external", title: tool.operation.title, method: tool.name }
       : { ...toolRequest(tool.operation) };
   if (tool.operation.kind === "shell") {
-    delete request.reason;
+    if (!tool.operation.reason?.trim()) delete request.reason;
     request.cwd = tool.operation.cwd;
   }
   if (tool.input !== undefined) request.input = tool.input;
   return { toolCallId: id, toolName: tool.operation.kind, request };
 }
 
-function preview(op: HarnessOperation, prompt: ToolApprovalPrompt): ToolApprovalPrompt {
+const MAX_EDIT_PREVIEW_BYTES = 2 * 1024 * 1024;
+
+async function applyEditPreview(
+  filePath: string,
+  edits: ReadonlyArray<{ original: string; modified: string }>,
+  cwd: string,
+  signal: AbortSignal,
+): Promise<{ original: string; modified: string } | undefined> {
+  if (signal.aborted) return undefined;
+  const resolved = path.resolve(cwd, filePath);
+  let original: string;
+  try {
+    const info = await stat(resolved);
+    if (!info.isFile() || info.size > MAX_EDIT_PREVIEW_BYTES) return undefined;
+    const buffer = await readFile(resolved, { signal });
+    if (buffer.byteLength > MAX_EDIT_PREVIEW_BYTES || buffer.includes(0)) return undefined;
+    original = buffer.toString("utf8");
+  } catch {
+    return undefined;
+  }
+  const ranges: Array<{ start: number; end: number; modified: string }> = [];
+  for (const edit of edits) {
+    if (!edit.original) return undefined;
+    const first = original.indexOf(edit.original);
+    if (first < 0 || original.indexOf(edit.original, first + 1) !== -1) return undefined;
+    ranges.push({ start: first, end: first + edit.original.length, modified: edit.modified });
+  }
+  ranges.sort((a, b) => a.start - b.start);
+  let cursor = 0;
+  let modified = "";
+  for (const range of ranges) {
+    if (range.start < cursor) return undefined;
+    modified += original.slice(cursor, range.start) + range.modified;
+    cursor = range.end;
+  }
+  modified += original.slice(cursor);
+  if (Buffer.byteLength(modified, "utf8") > MAX_EDIT_PREVIEW_BYTES) return undefined;
+  return { original, modified };
+}
+
+async function preview(
+  op: HarnessOperation,
+  prompt: ToolApprovalPrompt,
+  cwd: string,
+  signal: AbortSignal,
+): Promise<ToolApprovalPrompt> {
   if (op.kind === "shell" && prompt.request?.kind === "shell") {
     return {
       ...prompt,
-      request: { ...prompt.request, terminal: op.terminal ?? prompt.request.terminal, reason: "" },
+      request: {
+        ...prompt.request,
+        terminal: op.terminal ?? prompt.request.terminal,
+        reason: op.reason?.trim() ?? "",
+      },
     };
   }
   if (
@@ -117,16 +208,48 @@ function preview(op: HarnessOperation, prompt: ToolApprovalPrompt): ToolApproval
       prompt.request?.kind === "create_file" ||
       prompt.request?.kind === "delete_file")
   ) {
-    const { fileDiffPreview: _localPreview, ...request } = prompt.request;
-    if (op.original === undefined || op.modified === undefined) return { ...prompt, request };
+    if (op.kind === "delete_file" && op.original === undefined) return prompt;
+    const { fileDiffPreview: _localPreview, ...baseRequest } = prompt.request;
+    const request =
+      op.kind === "edit_file" &&
+      baseRequest.kind === "edit_file" &&
+      op.edits?.length &&
+      op.original === undefined &&
+      op.modified === undefined
+        ? {
+            ...baseRequest,
+            oldChars: op.edits.reduce((sum, edit) => sum + [...edit.original].length, 0),
+            newChars: op.edits.reduce((sum, edit) => sum + [...edit.modified].length, 0),
+          }
+        : baseRequest;
+    let original = op.original ?? (op.kind === "create_file" ? "" : undefined);
+    let modified = op.modified ?? (op.kind === "delete_file" ? "" : undefined);
+    if (
+      (original === undefined || modified === undefined) &&
+      op.kind === "edit_file" &&
+      op.edits?.length
+    ) {
+      const applied = await applyEditPreview(op.path, op.edits, cwd, signal);
+      if (applied) {
+        original = applied.original;
+        modified = applied.modified;
+      }
+    }
+    if (
+      original === undefined ||
+      modified === undefined ||
+      Buffer.byteLength(original, "utf8") > MAX_EDIT_PREVIEW_BYTES ||
+      Buffer.byteLength(modified, "utf8") > MAX_EDIT_PREVIEW_BYTES
+    )
+      return { ...prompt, request };
     return {
       ...prompt,
       request: {
         ...request,
         fileDiffPreview: {
           path: op.path,
-          original: op.original,
-          modified: op.modified,
+          original,
+          modified,
           operation:
             op.kind === "delete_file" ? "delete" : op.kind === "create_file" ? "create" : "update",
         },
@@ -202,7 +325,8 @@ async function authorizeHarnessTool(
       },
     };
   } else if (gate) {
-    prompt = preview(op, gate.gate.prompt);
+    prompt = await preview(op, gate.gate.prompt, cwd, ctx.signal);
+    if (ctx.signal.aborted) return "cancelled";
   } else {
     return post;
   }
@@ -225,6 +349,7 @@ const hash = (value: string) => createHash("sha256").update(value).digest("hex")
 async function takeCursor(
   file: string,
   history: readonly LlmMessage[],
+  prefix: HistoryPrefix,
   effort: EffectiveModelKnobs["effort"],
 ) {
   let content: string;
@@ -254,7 +379,12 @@ async function takeCursor(
   )
     return;
   const index = history.findIndex((msg) => msg.providerState?.harnessCheckpoint === data.marker);
-  if (index < 0 || hash(renderHarnessHistory(history.slice(0, index))) !== data.prefix) return;
+  if (
+    index < 0 ||
+    renderMessage(history[index]!) ||
+    prefix.validate(history, index) !== data.prefix
+  )
+    return;
   return { sessionId: data.sessionId, delta: renderHarnessHistory(history.slice(index + 1)) };
 }
 
@@ -267,6 +397,7 @@ export function createHarnessDriver(options: DriverOptions): HarnessDriver<JsonV
     JSON.stringify([workspaceRoot, instance.id, computeInstanceConfigHash(instance)]),
   );
   const file = path.join(sessionBlobsDir(spiritDataDir, sessionId), "harness", key + ".json");
+  const prefix = new HistoryPrefix();
   return async (ctx) => {
     const { signal, history, emit } = ctx;
     signal.throwIfAborted();
@@ -306,12 +437,13 @@ export function createHarnessDriver(options: DriverOptions): HarnessDriver<JsonV
       emit,
       preToolUse: ctx.preToolUse,
       postToolUse: ctx.postToolUse,
-      approve: async (input, signal) => (await ctx.approve(input, signal)).kind === "allow",
+      approve: ctx.approve,
     });
     const calls = new Map<string, string>();
     const authorized = new Map<string, { post: NativePostHook; startedAt: number }>();
     let postHooks = Promise.resolve();
     let postError: unknown;
+    const provisional = new Map<string, ReturnType<typeof ctx.deferToolStart>>();
     const idFor = (tool: HarnessTool) => {
       let id = calls.get(tool.id);
       if (!id) {
@@ -320,31 +452,50 @@ export function createHarnessDriver(options: DriverOptions): HarnessDriver<JsonV
       }
       return id;
     };
+    const classify = (tool: HarnessTool) => {
+      const bridged = bridge.handles(tool);
+      const resolve = provisional.get(tool.id);
+      if (resolve) {
+        provisional.delete(tool.id);
+        resolve(
+          bridged ? undefined : { kind: "tool-call-started", ...describe(tool, idFor(tool)) },
+        );
+      }
+      return bridged;
+    };
     let thought = "";
+    // Native requests can overlap. Preserve arrival order across asynchronous
+    // hooks and let the next decision observe any rule saved by the previous one.
+    let permissions: Promise<unknown> = Promise.resolve();
+    let result: HarnessTurnResult;
+    let knobs: EffectiveModelKnobs;
     try {
       const tokens = options.getLatestInputTokens();
-      const knobs = resolveEffectiveKnobs({
+      knobs = resolveEffectiveKnobs({
         profile: binding.profile,
         selection: binding.selection,
         ...(tokens !== undefined ? { lastInputTokens: tokens } : {}),
       });
-      const resume = await takeCursor(file, prior, knobs.effort);
-      const result = await providerRuntime.registry.runHarnessTurn(
-        binding.config,
-        binding.instanceId,
-        {
-          threadId: sessionId,
-          cwd: workspaceRoot,
-          model: binding.modelName,
-          knobs,
-          history: renderHarnessHistory(prior),
-          ...(resume ? { resume } : {}),
-          prompt,
-          images,
-          signal,
-          instructions: options.resolveInstructions(),
-          mcpServers: bridge.servers,
-          requestPermission: async (tool) => {
+      const resume = await takeCursor(file, prior, prefix, knobs.effort);
+      if (!resume) prefix.reset();
+      signal.throwIfAborted();
+      let fullHistory: string | undefined;
+      result = await providerRuntime.registry.runHarnessTurn(binding.config, binding.instanceId, {
+        threadId: sessionId,
+        cwd: workspaceRoot,
+        model: binding.modelName,
+        knobs,
+        getHistory: () => (fullHistory ??= renderHarnessHistory(prior)),
+        ...(resume ? { resume } : {}),
+        prompt,
+        images,
+        signal,
+        systemPrompt: options.resolveSystemPrompt(),
+        lifetime: options.lifetime,
+        mcpServers: bridge.servers,
+        requestPermission: (tool) => {
+          if (tool.operation.kind !== "external" || tool.operation.mcp) classify(tool);
+          const decision = permissions.then(async () => {
             const id = idFor(tool);
             authorized.delete(id);
             const post = await authorizeHarnessTool(ctx, options.service, tool, id, workspaceRoot);
@@ -352,78 +503,107 @@ export function createHarnessDriver(options: DriverOptions): HarnessDriver<JsonV
             if (signal.aborted) return "cancelled" as const;
             authorized.set(id, { post, startedAt: Date.now() });
             return "allow" as const;
-          },
-          emit(event) {
-            if (signal.aborted) return;
-            switch (event.type) {
-              case "text-delta":
-                thought = "";
-                emit({ kind: "assistant-chunk", text: event.delta });
-                break;
-              case "reasoning-delta":
-                thought += event.delta;
-                emit({ kind: "update-pending-assistant-thinking", text: thought });
-                break;
-              case "usage":
-                emit({
-                  kind: "context-usage-updated",
-                  usage: {
-                    ...event.usage,
-                    totalTokens: event.usage.inputTokens + event.usage.outputTokens,
-                  },
-                });
-                break;
-              case "tool": {
-                thought = "";
-                if (bridge.handles(event.tool)) return;
-                const call = describe(event.tool, idFor(event.tool));
-                if (event.phase === "start") emit({ kind: "tool-call-started", ...call });
-                else {
-                  const output = outputText(event.output);
-                  const failed = event.phase === "error";
-                  const pending = authorized.get(call.toolCallId);
-                  if (pending) {
-                    authorized.delete(call.toolCallId);
-                    const durationMs = Math.max(0, Date.now() - pending.startedAt);
-                    // Provider events are synchronous. Drain hooks in completion order before checkpointing.
-                    postHooks = postHooks
-                      .then(() => pending.post(output, failed, durationMs))
-                      .catch((error: unknown) => {
-                        postError ??= error;
-                      });
-                  }
-                  emit({
-                    kind: "tool-execution-finished",
-                    execution: { ...call, output, failed },
-                  });
-                }
-                break;
-              }
-            }
-          },
+          });
+          permissions = decision.catch(() => undefined);
+          return decision;
         },
-      );
-      await postHooks;
-      if (postError) throw postError;
-      signal.throwIfAborted();
-      if (result.stopReason !== "end_turn") throw new Error("Agent stopped: " + result.stopReason);
-      if (!result.sessionId) return {};
-      const marker = randomUUID();
-      await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-      await writeFile(
-        file,
-        JSON.stringify({
-          marker,
-          effort: knobs.effort ?? null,
-          sessionId: result.sessionId,
-          prefix: hash(renderHarnessHistory(ctx.history)),
-        }),
-        { mode: 0o600, flag: "wx", signal },
-      );
-      return { checkpoint: { harnessCheckpoint: marker } };
+        emit(event) {
+          if (signal.aborted) return;
+          switch (event.type) {
+            case "text-delta":
+              thought = "";
+              emit({ kind: "assistant-chunk", text: event.delta });
+              break;
+            case "reasoning-delta":
+              thought += event.delta;
+              emit({ kind: "update-pending-assistant-thinking", text: thought });
+              break;
+            case "usage": {
+              const {
+                inputTokens,
+                outputTokens,
+                totalTokens,
+                reasoningTokens,
+                cacheReadTokens,
+                contextWindow,
+              } = event.usage;
+              emit({
+                kind: "context-usage-updated",
+                usage: {
+                  inputTokens,
+                  outputTokens,
+                  totalTokens: totalTokens ?? inputTokens + outputTokens,
+                  ...(reasoningTokens !== undefined ? { reasoningTokens } : {}),
+                  ...(cacheReadTokens !== undefined ? { cachedInputTokens: cacheReadTokens } : {}),
+                  ...(contextWindow ? { contextWindow } : {}),
+                },
+              });
+              break;
+            }
+            case "tool": {
+              thought = "";
+              if (classify(event.tool)) return;
+              const call = describe(event.tool, idFor(event.tool));
+              if (event.phase === "start") {
+                const start = { kind: "tool-call-started" as const, ...call };
+                // Some agents send a title first, and identify the MCP server only in the final update.
+                if (
+                  bridge.servers.length &&
+                  event.tool.operation.kind === "external" &&
+                  !event.tool.operation.mcp
+                )
+                  provisional.set(event.tool.id, ctx.deferToolStart(start));
+                else emit(start);
+              } else {
+                const output = outputText(event.output);
+                const failed = event.phase === "error";
+                const pending = authorized.get(call.toolCallId);
+                if (pending) {
+                  authorized.delete(call.toolCallId);
+                  const durationMs = Math.max(0, Date.now() - pending.startedAt);
+                  // Provider events are synchronous. Drain hooks in completion order before checkpointing.
+                  postHooks = postHooks
+                    .then(() => pending.post(output, failed, durationMs))
+                    .catch((error: unknown) => {
+                      postError ??= error;
+                    });
+                }
+                emit({
+                  kind: "tool-execution-finished",
+                  execution: { ...call, output, failed },
+                });
+              }
+              break;
+            }
+          }
+        },
+      });
+      if (result.sessionId && result.stopReason === "end_turn" && !signal.aborted) {
+        // Reuse exactly the bytes sent to the provider, including on cold starts.
+        prefix.extend(prior, prior.length, resume?.delta ?? fullHistory);
+      }
     } finally {
       authorized.clear();
       await Promise.all([bridge.dispose(), postHooks]);
     }
+    signal.throwIfAborted();
+    if (postError) throw postError;
+    if (result.stopReason !== "end_turn") throw new Error("Agent stopped: " + result.stopReason);
+    const suggestion = result.suggestion === undefined ? {} : { suggestion: result.suggestion };
+    if (!result.sessionId) return suggestion;
+    ctx.flushOutput();
+    const marker = randomUUID();
+    await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+    await writeFile(
+      file,
+      JSON.stringify({
+        marker,
+        effort: knobs.effort ?? null,
+        sessionId: result.sessionId,
+        prefix: prefix.extend(ctx.history),
+      }),
+      { mode: 0o600, flag: "wx", signal },
+    );
+    return { ...suggestion, checkpoint: { harnessCheckpoint: marker } };
   };
 }

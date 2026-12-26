@@ -13,7 +13,6 @@ import {
   TOOL_CALL_TOOL_NAME,
   type HarnessContext,
   type JsonValue,
-  type ToolApprovalPrompt,
   type ToolExecutionOutput,
 } from "@spiritagent/agent-core";
 import {
@@ -21,13 +20,6 @@ import {
   type HostToolExecutorProxy,
 } from "@spiritagent/agent-core/host-bridge";
 import type { HarnessTool } from "@spiritagent/provider";
-
-export interface HarnessMcpApproval {
-  toolCallId: string;
-  toolName: string;
-  request: JsonValue;
-  prompt: ToolApprovalPrompt;
-}
 
 type Executor = Pick<
   HostToolExecutorProxy,
@@ -37,6 +29,7 @@ type Executor = Pick<
   | "attachRequestMetadata"
   | "authorize"
   | "describeApproval"
+  | "rememberApproval"
   | "execute"
 >;
 type Entry = ReturnType<Executor["modelMcpTools"]>[number];
@@ -46,7 +39,7 @@ interface HarnessMcpOptions {
   emit: HarnessContext<JsonValue>["emit"];
   preToolUse: HarnessContext<JsonValue>["preToolUse"];
   postToolUse: HarnessContext<JsonValue>["postToolUse"];
-  approve(input: HarnessMcpApproval, signal: AbortSignal): Promise<boolean>;
+  approve: HarnessContext<JsonValue>["approve"];
 }
 interface Route {
   name: string;
@@ -111,8 +104,15 @@ async function invoke(
     if (gate?.kind === "denied") throw new Error(gate.reason);
     if (decision.kind === "need-questions") throw new Error("Unexpected MCP questions.");
     if (gate?.kind === "needs-approval") {
-      const allowed = await approve({ ...call, prompt: gate.gate.prompt }, signal);
-      if (!allowed) throw new Error("MCP request rejected.");
+      const { prompt, rememberTarget } = gate.gate;
+      const reply = await approve(
+        { ...call, prompt, ...(rememberTarget ? { rememberTarget } : {}) },
+        signal,
+      );
+      if (reply.kind !== "allow") throw new Error(reply.resultText ?? "MCP request rejected.");
+      assertAvailable();
+      if (rememberTarget && reply.remember)
+        await toolExecutor.rememberApproval(rememberTarget, reply.remember);
     }
     assertAvailable();
     const startedAt = Date.now();
@@ -249,7 +249,7 @@ async function serve(
 export async function createHarnessMcp(input: HarnessMcpOptions) {
   const routes = new Map<string, Route>();
   const groups = new Map<string, Entry[]>();
-  for (const tool of await input.toolExecutor.discoverModelMcpTools()) {
+  for (const tool of await input.toolExecutor.discoverModelMcpTools(input.signal)) {
     const list = groups.get(tool.server) ?? [];
     list.push(tool);
     groups.set(tool.server, list);
