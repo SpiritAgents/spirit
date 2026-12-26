@@ -11,7 +11,7 @@ test("remote replies preserve the displayed input identity rather than the lates
     {
       onNotification: () => () => {},
       call: async (method: string, params: any) => {
-        if (method === "session.exportArchive") {
+        if (method === "session.readPresentation") {
           return { messages: [], llmHistory: [], assistantAux: [] };
         }
         calls.push({ method, params });
@@ -182,7 +182,7 @@ test("reconnect recovers offline replies and deduplicates notifications racing w
     },
     call: async (method: string, params: any) => {
       calls.push({ method, params });
-      if (method === "session.exportArchive") {
+      if (method === "session.readPresentation") {
         await new Promise<void>((resolve) => {
           release = resolve;
         });
@@ -345,7 +345,7 @@ test("native session archives refresh independently and retain their latest summ
         return () => {};
       },
       async call(method: string) {
-        if (method === "session.exportArchive") {
+        if (method === "session.readPresentation") {
           return { messages: [], llmHistory: [], assistantAux: [] };
         }
         if (method === "session.subagentSessionArchive") return nativeArchive;
@@ -415,7 +415,7 @@ test("native archives retain separate parent links for continued sessions", asyn
     {
       onNotification: () => () => {},
       async call(method: string, params: any) {
-        if (method === "session.exportArchive") {
+        if (method === "session.readPresentation") {
           return { messages: [], llmHistory: [], assistantAux: [] };
         }
         if (method === "session.subagentSessionArchive") {
@@ -454,7 +454,7 @@ test("queued session.turnFinished notifications do not clear active busy state o
         return () => {};
       },
       async call(method: string) {
-        if (method === "session.exportArchive") {
+        if (method === "session.readPresentation") {
           exportCalls += 1;
           return { messages: [], llmHistory: [], assistantAux: [] };
         }
@@ -491,5 +491,5 @@ test("queued session.turnFinished notifications do not clear active busy state o
   });
 
   assert.equal(runtime.isBusy(), false);
-  assert.equal(exportCalls, exportsAfterInit + 1);
+  assert.equal(exportCalls, exportsAfterInit);
 });

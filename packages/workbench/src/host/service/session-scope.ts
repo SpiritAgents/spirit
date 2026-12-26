@@ -180,8 +180,7 @@ export function scopeToSession(
         ctx.runtime.markInterruptedToolsInCurrentTurn(target),
       insertUserApprovalReplyMessage: (content, pendingToolCallId, target = bundle()) =>
         ctx.runtime.insertUserApprovalReplyMessage(content, pendingToolCallId, target),
-      refreshArchiveFromRuntime: (target = bundle()) =>
-        ctx.runtime.refreshArchiveFromRuntime(target),
+      syncChildArchives: (target = bundle()) => ctx.runtime.syncChildArchives(target),
       persistCurrentSessionIfNeeded: (target = bundle()) =>
         ctx.runtime.persistCurrentSessionIfNeeded(target),
     },
