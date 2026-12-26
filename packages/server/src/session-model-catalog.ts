@@ -1,3 +1,6 @@
+import { modelRefKey } from "@spiritagent/config";
+import type { StoredSessionModel } from "@spiritagent/sessions/store/session-store";
+import type { SessionModelOptions } from "./protocol/methods.js";
 import type { SpiritCatalogModel } from "@spiritagent/extension-sdk";
 import { listModelCatalog } from "@spiritagent/provider-host";
 import type { DaemonProviderRuntime } from "./provider-runtime.js";
@@ -35,4 +38,36 @@ export async function listSessionModels(
       }),
     };
   });
+}
+
+/** Only the selected model needs knob metadata. Keep extension tool schemas out of client menus. */
+export function sessionModelOptions(
+  catalog: SpiritCatalogModel[],
+  selected: StoredSessionModel | undefined,
+): SessionModelOptions {
+  const currentModel = selected && modelRefKey(selected);
+  const models = catalog
+    .filter(
+      ({ profile, operations }) =>
+        !profile || profile.capabilities.includes("languageModel") || operations?.length,
+    )
+    .map(({ id, ref, providerDisplayName, profile }) => ({
+      id,
+      name: profile?.displayName?.trim() || ref.name,
+      provider: providerDisplayName,
+    }));
+  const current = catalog.find((model) => model.id === currentModel);
+  const result: SessionModelOptions = { models, ...(currentModel ? { currentModel } : {}) };
+  if (!current?.profile?.capabilities.includes("languageModel")) return result;
+  const knobs = { ...current.preferences, ...selected?.options };
+  if (current.profile.effort?.values.length) {
+    result.effort = {
+      values: current.profile.effort.values,
+      ...(knobs.effort ? { current: knobs.effort } : {}),
+    };
+  }
+  if (current.profile.modes?.length) {
+    result.mode = { values: current.profile.modes, ...(knobs.mode ? { current: knobs.mode } : {}) };
+  }
+  return result;
 }
