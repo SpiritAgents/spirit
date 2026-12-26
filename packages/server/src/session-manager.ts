@@ -1204,9 +1204,13 @@ export class SessionManager {
           !session.backgroundParentId &&
           (session.info.sessionKind === "default" || session.info.sessionKind === "side-chat") &&
           !session.turns.queuedCount() &&
-          session.runtimeResult.requestSource
+          (session.runtimeResult.requestSource ||
+            (result?.kind === "completed" && result.suggestion !== undefined))
         ) {
-          session.predictions.settled(result?.kind === "completed");
+          session.predictions.settled(
+            result?.kind === "completed",
+            result?.kind === "completed" ? result.suggestion : undefined,
+          );
         }
         delete session.agentTurn;
         this.syncPump(session);

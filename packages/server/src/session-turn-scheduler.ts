@@ -16,6 +16,7 @@ export type ServerTurnResult =
   | {
       kind: "completed";
       assistantText: string;
+      suggestion?: string | null;
       toolExecutions: unknown[];
     }
   | {
@@ -491,6 +492,7 @@ export class SessionTurnScheduler {
           : {
               kind: "completed",
               assistantText: turnResult.assistantText,
+              ...(turnResult.suggestion !== undefined ? { suggestion: turnResult.suggestion } : {}),
               toolExecutions: turnResult.toolExecutions,
             },
       );
