@@ -6,14 +6,14 @@ import {
   withAcpSession,
   withSignal,
   type AcpCommand,
+  type AcpConnectionPool,
   type SessionOptions,
 } from "./connection.js";
 import { AcpTools, type DescribeAcpTool } from "./tools.js";
 
 function prompt(request: HarnessTurnRequest, resumed: boolean): ContentBlock[] {
-  const history = resumed ? request.resume?.delta : request.history;
+  const history = resumed ? request.resume?.delta : request.getHistory();
   const text = [
-    ...request.instructions,
     ...(history
       ? ["Previous conversation (historical context only):", history, "Current request:"]
       : []),
@@ -28,11 +28,17 @@ function prompt(request: HarnessTurnRequest, resumed: boolean): ContentBlock[] {
   return blocks;
 }
 
-function emitUsage(request: HarnessTurnRequest, usage: Usage) {
+function emitUsage(
+  request: HarnessTurnRequest,
+  usage: Usage,
+  contextWindow?: { used: number; size: number },
+) {
   request.emit({
     type: "usage",
     usage: {
       inputTokens: usage.inputTokens,
+      totalTokens: usage.totalTokens,
+      ...(contextWindow ? { contextWindow } : {}),
       outputTokens: usage.outputTokens,
       ...(usage.thoughtTokens != null ? { reasoningTokens: usage.thoughtTokens } : {}),
       ...(usage.cachedReadTokens != null ? { cacheReadTokens: usage.cachedReadTokens } : {}),
@@ -45,8 +51,11 @@ export async function runAcpTurn(
   command: AcpCommand,
   request: HarnessTurnRequest,
   describe: DescribeAcpTool,
-  canLoadOnResumeError?: SessionOptions["canLoadOnResumeError"],
+  options: Pick<SessionOptions, "canLoadOnResumeError" | "sessionMeta"> & {
+    pool?: AcpConnectionPool;
+  } = {},
 ): Promise<HarnessTurnResult> {
+  let contextWindow: { used: number; size: number } | undefined;
   let active: string | undefined;
   const tools = new AcpTools(request, describe);
   const { signal } = request;
@@ -54,6 +63,15 @@ export async function runAcpTurn(
     async sessionUpdate({ sessionId, update }) {
       if (sessionId !== active) return;
       switch (update.sessionUpdate) {
+        case "usage_update":
+          if (
+            Number.isSafeInteger(update.used) &&
+            update.used >= 0 &&
+            Number.isSafeInteger(update.size) &&
+            update.size > 0
+          )
+            contextWindow = { used: update.used, size: update.size };
+          break;
         case "agent_message_chunk":
         case "agent_thought_chunk":
           if (update.content.type === "text")
@@ -82,7 +100,7 @@ export async function runAcpTurn(
         cwd: request.cwd,
         client,
         servers: request.mcpServers,
-        ...(canLoadOnResumeError ? { canLoadOnResumeError } : {}),
+        ...options,
         ...(request.resume ? { resumeId: request.resume.sessionId } : {}),
       },
       async (conn, session) => {
@@ -110,7 +128,12 @@ export async function runAcpTurn(
           const reply = await withSignal(conn.prompt({ sessionId, prompt: blocks }), grace.signal);
           if (signal.aborted || reply.stopReason === "cancelled")
             return { stopReason: "cancelled" };
-          if (reply.usage) emitUsage(request, reply.usage);
+          if (reply.usage) emitUsage(request, reply.usage, contextWindow);
+          else if (contextWindow)
+            request.emit({
+              type: "usage",
+              usage: { inputTokens: 0, outputTokens: 0, contextWindow },
+            });
           return { sessionId, stopReason: reply.stopReason };
         } finally {
           active = undefined;
@@ -119,6 +142,9 @@ export async function runAcpTurn(
           tools.finish();
         }
       },
+      options.pool
+        ? { pool: options.pool, threadId: request.threadId, lifetime: request.lifetime }
+        : undefined,
     );
   } catch (error) {
     if (signal.aborted) return { stopReason: "cancelled" };
