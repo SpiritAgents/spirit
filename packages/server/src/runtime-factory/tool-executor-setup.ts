@@ -1,7 +1,6 @@
 import {
   buildDreamHostToolDefinitions,
   buildTodoHostToolDefinitions,
-  SET_THREAD_TITLE_TOOL,
   type ActiveMcpProviderContext,
   type JsonObject,
   type JsonValue,
@@ -131,7 +130,6 @@ export interface SetupRuntimeToolExecutorInput {
   activeMcpProvider?: ActiveMcpProviderContext;
   webFetchEnabled: boolean;
   onFileChange?: (change: unknown) => void;
-  setThreadTitle?: (title: string) => Promise<void>;
 }
 
 export interface WiredToolExecutor {
@@ -189,7 +187,6 @@ export async function setupRuntimeToolExecutor(
             todoScope: { sessionId },
           }),
       getApprovalLevel: () => currentApprovalLevel,
-      ...(input.setThreadTitle ? { setThreadTitle: input.setThreadTitle } : {}),
       ...(input.restrictFilesystemToWorkspace ? { restrictFilesystemToWorkspace: true } : {}),
     },
   );
@@ -206,7 +203,6 @@ export async function setupRuntimeToolExecutor(
     toolExecutor.setTodoToolDefinitions([]);
   } else {
     toolExecutor.setTodoToolDefinitions(buildTodoHostToolDefinitions());
-    toolExecutor.setBuiltInLazyTools(input.setThreadTitle ? [SET_THREAD_TITLE_TOOL] : []);
     toolExecutor.setLspHostBindings({
       LspService,
       appendLspDiagnosticsAfterWriteIfNeeded,

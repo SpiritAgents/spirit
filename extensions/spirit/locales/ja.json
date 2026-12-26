@@ -28,5 +28,10 @@
       "sendTitle": "「{{thread}}」を {{provider}} の {{model}} に切り替えて、このメッセージを送信しますか？",
       "notice": "このスレッドの履歴が新しいプロバイダーと共有されます。"
     }
+  },
+  "renameThread": {
+    "default": "スレッド名を変更",
+    "running": "スレッド名を変更中",
+    "succeeded": "スレッド名を変更しました"
   }
 }

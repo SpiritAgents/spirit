@@ -28,5 +28,10 @@
       "sendTitle": "将“{{thread}}”切换到来自 {{provider}} 的 {{model}} 并发送此消息？",
       "notice": "该线程的历史记录将分享给新提供商。"
     }
+  },
+  "renameThread": {
+    "default": "重命名线程",
+    "running": "重命名线程",
+    "succeeded": "重命名线程"
   }
 }
