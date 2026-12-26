@@ -316,3 +316,24 @@ test.each(["invalid", "failed", "tool", "cancelled"] as const)(
     expect(writeSource).not.toHaveBeenCalled();
   },
 );
+
+test("native suggestions follow interest without triggering another model turn", async () => {
+  const publish = vi.fn(),
+    sample = vi.fn();
+  const service = new ComposerPredictionService({
+    readSource: () => undefined,
+    writeSource: () => {},
+    ready: () => true,
+    enabled: async () => true,
+    sample,
+    publish,
+  });
+  service.settled(true, "  Run checks  ");
+  service.interest("client", true);
+  await tick();
+  expect(publish).toHaveBeenCalledWith(expect.objectContaining({ suggestion: "Run checks" }));
+  service.settled(true, null);
+  await tick();
+  expect(publish).toHaveBeenLastCalledWith(null);
+  expect(sample).not.toHaveBeenCalled();
+});
