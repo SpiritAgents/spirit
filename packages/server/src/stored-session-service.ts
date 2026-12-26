@@ -75,7 +75,10 @@ function loadDocument(
     ...(session.titleSource ? { sessionTitleSource: session.titleSource } : {}),
     rewindableMessageIds: store.listRewindCheckpoints(sessionId).map((entry) => entry.messageId),
   };
-  if (options?.view === "header") return header;
+  if (options?.view === "header") {
+    const { sessionTitleSource, rewindableMessageIds, ...session } = header;
+    return { session, sessionTitleSource, rewindableMessageIds };
+  }
   const timeline = store.readTimeline(sessionId);
   const workbench = options?.view === "workbench";
   const archive = workbench && timeline?.turns.length ? undefined : store.readArchive(sessionId);

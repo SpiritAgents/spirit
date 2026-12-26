@@ -443,6 +443,19 @@ impl DaemonClient {
         }
     }
 
+    /// The rewind RPC returns the projection for its own reset, which the daemon
+    /// broadcasts before answering. Leave any later resets in the queue.
+    pub(crate) fn discard_rewind_reset(&mut self, session_id: &str, revision: u64) {
+        if let Some(index) = self.notifications.iter().position(|message| {
+            message["method"] == "session.desktopTimelineUpdated"
+                && message["params"]["sessionId"] == session_id
+                && message["params"]["reset"] == true
+                && message["params"]["revision"] == revision
+        }) {
+            self.notifications.remove(index);
+        }
+    }
+
     /// Returns true when the reader thread has delivered frames or notifications are buffered.
     pub(crate) fn has_pending_frames(&self) -> bool {
         !self.notifications.is_empty()
