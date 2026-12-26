@@ -579,6 +579,56 @@ test("credential manager handles refresh lead bounds, fallback refresh token, pe
   );
 });
 
+test("optional MCP auth retries at expiry, omits the expired token and recovers with the retained grant", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+  const { store, secrets } = createSecretsFixture();
+  const config = { ...acmeConfig(), allowKeylessFallback: true, maxRefreshLeadMs: 120_000 };
+  const attempts: Array<string | null> = [];
+  const manager = createOAuthMcpCredentialManager(config, {
+    secrets,
+    fetch: async (_, init) => {
+      assert.ok(init?.body instanceof URLSearchParams);
+      attempts.push(init.body.get("refresh_token"));
+      return attempts.length < 3
+        ? jsonResponse({}, 503)
+        : jsonResponse({ access_token: "new", refresh_token: "rotated", expires_in: 600 });
+    },
+  });
+  const initial = await manager.store({
+    access_token: "old",
+    refresh_token: "grant",
+    expires_in: 3600,
+  });
+  assert.equal(initial.refreshLeadMs, 120_000);
+  vi.setSystemTime(initial.accessTokenExpiresAt - 10_000);
+  const scheduler = createOAuthMcpRefreshScheduler(config, {
+    signal: new AbortController().signal,
+    read: () => manager.read({ allowValidTokenOnRefreshFailure: false }),
+  });
+  const stored = () => JSON.parse(store.get(OAUTH_MCP_DEFAULT_CREDENTIAL_SLOT)!);
+  scheduler.start();
+  await vi.advanceTimersByTimeAsync(9_999);
+  assert.deepEqual(attempts, ["grant"]);
+  assert.equal(stored().accessToken, "old");
+  await vi.advanceTimersByTimeAsync(1);
+  assert.deepEqual(attempts, ["grant", "grant"]);
+  assert.equal("accessToken" in stored(), false);
+  assert.equal(stored().refreshToken, "grant");
+  const required = createOAuthMcpCredentialManager(acmeConfig(), {
+    secrets,
+    fetch: async () => assert.fail("required credentials must contain an access token"),
+  });
+  await assert.rejects(required.read(), InvalidOAuthMcpCredentialsError);
+  await vi.advanceTimersByTimeAsync(119_999);
+  assert.equal(attempts.length, 2);
+  await vi.advanceTimersByTimeAsync(1);
+  assert.deepEqual(attempts, ["grant", "grant", "grant"]);
+  assert.equal(stored().accessToken, "new");
+  assert.equal(stored().refreshToken, "rotated");
+  scheduler.dispose();
+});
+
 test("refresh scheduler backs off exponentially on transient errors and stops on abort", async () => {
   vi.useFakeTimers();
   const controller = new AbortController();
