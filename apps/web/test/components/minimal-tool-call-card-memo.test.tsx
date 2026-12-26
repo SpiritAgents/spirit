@@ -9,6 +9,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { ExecuteToolExpandedBody, MinimalToolCallCard } from "@/components/minimal-tool-call-card";
 import { ToolCallDiffHostProvider } from "@/components/tool-call-diff-host-context";
 import * as lineDeltaMod from "@/lib/edit-file-line-delta";
+import { toolCardFileNameDetailClass } from "@/lib/file-tool-lsp-diagnostics-display";
 import i18n from "@/lib/i18n";
 import * as toolDisplayMod from "@/lib/tool-call-display";
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
@@ -151,5 +152,54 @@ test("ExecuteToolExpandedBody avoids re-rendering when polled log text is unchan
     expect(commits).toBe(commitsAfterFirstRead);
   } finally {
     vi.useRealTimers();
+  }
+});
+
+test("MinimalToolCallCard renders shell command at secondary detail tone when reason is absent", async () => {
+  const originalLocale = i18n.language;
+  await i18n.changeLanguage("en-US");
+  try {
+    const withoutReason: ToolBlockSnapshot = {
+      toolCallId: "shell-no-reason",
+      toolName: "shell",
+      phase: "succeeded",
+      headline: "Ran",
+      headlineDetail: "git status",
+      argsExcerpt: JSON.stringify({ name: "shell", command: "git status", cwd: "/repo" }),
+      detailLines: [],
+    };
+    const withReason: ToolBlockSnapshot = {
+      toolCallId: "shell-with-reason",
+      toolName: "shell",
+      phase: "succeeded",
+      headline: "Check git status",
+      headlineDetail: "git diff",
+      argsExcerpt: JSON.stringify({
+        name: "shell",
+        command: "git diff",
+        reason: "Check git status",
+      }),
+      detailLines: [],
+    };
+
+    render(
+      <TooltipProvider>
+        <MinimalToolCallCard tool={withoutReason} workspaceRoot="/repo" />
+        <MinimalToolCallCard tool={withReason} workspaceRoot="/repo" />
+      </TooltipProvider>,
+    );
+
+    const twoLevelCommand = screen.getByText("git status");
+    expect(twoLevelCommand.className).toContain("text-foreground-subtle");
+    expect(twoLevelCommand.className).not.toContain(toolCardFileNameDetailClass);
+
+    const threeLevelReason = screen.getByText("Check git status");
+    const threeLevelCommand = screen.getByText("git diff");
+    expect(threeLevelReason.className).toContain("text-foreground-subtle");
+    expect(threeLevelCommand.className).toContain(toolCardFileNameDetailClass);
+  } finally {
+    await act(async () => {
+      await i18n.changeLanguage(originalLocale);
+    });
   }
 });
