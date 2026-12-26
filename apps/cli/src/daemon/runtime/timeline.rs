@@ -4,8 +4,10 @@ use serde_json::{Value, json};
 
 use crate::{
     logging,
-    ports::{ChatArchive, ThreadSessionListItem},
-    rewind::{self, ConversationMessageSnapshot, RewindRestoreOutcome},
+    ports::ThreadSessionListItem,
+    rewind::{
+        self, ConversationMessageSnapshot, ConversationUpdate, PersistedRow, RewindRestoreOutcome,
+    },
     runtime_sync::TodoCacheState,
     thread_timeline::{self, PersistedTimelineTurn, TimelinePushState},
 };
@@ -31,27 +33,62 @@ struct SessionRewindResult {
     warnings: Vec<rewind::HostFileRewindWarning>,
 }
 
-/// The stored timeline metadata a live archive export came with.
-pub(super) struct StoredTimeline {
-    pub(super) turn_count: usize,
-    pub(super) revision: u64,
-}
-
 impl DaemonRuntime {
-    /// Export the live archive and use its stored timeline as the baseline for later pushes.
-    pub fn fetch_live_chat_archive(&mut self) -> Result<ChatArchive> {
-        let (archive, stored) = self.export_live_archive(&[], &[])?;
-        self.recovered_presentation_sequence = self.exported_presentation_sequence;
-        self.sync.events.clear();
+    fn read_conversation(
+        &mut self,
+        since: Option<u64>,
+    ) -> Result<crate::host_protocol::BridgeConversation> {
+        let params = since.map(|revision| json!({"sinceRevision": revision}));
+        let mut view: crate::host_protocol::BridgeConversation =
+            serde_json::from_value(self.call_daemon("session.readConversation", params)?)?;
+        view.projected_messages =
+            thread_timeline::normalize_projected_messages(view.projected_messages);
+        Ok(view)
+    }
+
+    /// Keep the stable prefix only when the daemon confirms its revision and the
+    /// last retained message still exists locally. A reconnect has no such proof.
+    pub fn fetch_conversation(
+        &mut self,
+        local: Option<&[Option<PersistedRow>]>,
+    ) -> Result<ConversationUpdate> {
+        let since =
+            local.and_then(|_| (self.timeline_revision > 0).then_some(self.timeline_revision));
+        let mut view = self.read_conversation(since)?;
+        let mut retained = 0;
+        if let Some(anchor) = view.retain_through {
+            let boundary = local.and_then(|rows| {
+                rows.iter().enumerate().find_map(|(index, row)| {
+                    row.filter(|row| row.id == anchor).map(|row| (index, row))
+                })
+            });
+            if let Some((index, row)) = boundary
+                && since.and_then(|r| r.checked_add(1)) == Some(view.revision)
+                && view.stored_message_count.is_none()
+                && self
+                    .timeline
+                    .apply_suffix(row, view.turn_count, &view.projected_messages)
+            {
+                retained = index + 1;
+            } else {
+                view = self.read_conversation(None)?;
+                if view.retain_through.is_some() {
+                    return Err(anyhow!("missing conversation baseline"));
+                }
+            }
+        }
+        let messages = view.projected_messages;
+        if retained == 0 {
+            self.timeline =
+                TimelinePushState::from_view(view.turn_count, &messages, view.stored_message_count);
+        }
+        self.recovered_presentation_sequence = view.presentation_sequence;
+        self.presentation_sequence = self.presentation_sequence.max(view.presentation_sequence);
         self.sync.todos_dirty = true;
         self.sync.todo_cache = TodoCacheState::FreshEmpty;
-        self.rebase_timeline(
-            stored.turn_count,
-            archive.desktop_messages.as_deref().unwrap_or_default(),
-            stored.revision,
-        );
-        self.session_has_turn |= !archive.llm_history.is_empty();
-        Ok(archive)
+        self.timeline_revision = view.revision;
+        self.session_has_turn = view.has_history || retained > 0 || !messages.is_empty();
+        Ok(ConversationUpdate { retained, messages })
     }
 
     pub fn desktop_timeline_resync_pending(&self) -> bool {
@@ -72,53 +109,6 @@ impl DaemonRuntime {
         &mut self,
     ) -> Option<crate::runtime_sync::PendingWorkspaceChange> {
         self.sync.pending_workspace_change.take()
-    }
-
-    /// Pull the daemon-stored timeline after another client pushed one.
-    pub fn fetch_live_desktop_timeline(
-        &mut self,
-    ) -> Result<Option<Vec<ConversationMessageSnapshot>>> {
-        let value = self.call_daemon("session.getDesktopTimeline", None)?;
-        if value.is_null() {
-            return Ok(None);
-        }
-        let result: crate::host_protocol::BridgeDesktopTimelineResult =
-            serde_json::from_value(value)?;
-        let snapshots = thread_timeline::normalize_projected_messages(
-            result.projected_messages.unwrap_or_default(),
-        );
-        self.session_has_turn |= !snapshots.is_empty();
-        self.rebase_timeline(result.timeline.len(), &snapshots, result.revision);
-        self.sync.todos_dirty = true;
-        if snapshots.is_empty() {
-            return Ok(None);
-        }
-        logging::log_event(&format!(
-            "[daemon-runtime] fetched live desktop timeline revision={} messages={}",
-            result.revision,
-            snapshots.len()
-        ));
-        Ok(Some(snapshots))
-    }
-
-    /// Takes the daemon's projected conversation view as the baseline for
-    /// subsequent incremental timeline pushes.
-    fn rebase_timeline(
-        &mut self,
-        stored_turns: usize,
-        view: &[ConversationMessageSnapshot],
-        revision: u64,
-    ) {
-        // When the daemon has no persisted timeline yet (for example, a history-only
-        // imported session whose view was synthesized from llm_history), leave the
-        // baseline empty so the next push persists the projected turns.
-        let projected = if stored_turns == 0 {
-            Vec::new()
-        } else {
-            thread_timeline::reproject_view_timeline(view)
-        };
-        self.timeline = TimelinePushState::from_stored(stored_turns, &projected);
-        self.timeline_revision = revision;
     }
 
     pub(super) fn mark_local_turn(&mut self) {
@@ -296,11 +286,13 @@ impl DaemonRuntime {
         let messages = thread_timeline::normalize_projected_messages(
             result.projected_messages.unwrap_or_default(),
         );
-        self.rebase_timeline(
-            result.desktop_message_timeline.len(),
-            &messages,
-            result.desktop_message_timeline_revision,
-        );
+        self.timeline =
+            TimelinePushState::from_view(result.desktop_message_timeline.len(), &messages, None);
+        self.timeline_revision = result.desktop_message_timeline_revision;
+        if let Some(session_id) = self.session_id.as_deref() {
+            self.client
+                .discard_rewind_reset(session_id, self.timeline_revision);
+        }
         self.sync_snapshot_remote()?;
         self.sync.todos_dirty = false;
         if let Some(session_id) = self.session_id.clone() {
@@ -409,26 +401,9 @@ mod tests {
                             }),
                         }
                     }
-                    "session.exportArchive" => json!({
-                        "jsonrpc": "2.0",
-                        "id": id,
-                        "result": {
-                            "messages": [],
-                            "assistantAux": [],
-                            "llmHistory": [],
-                            "approvalLevel": "default",
-                            "subagentSessions": [],
-                            "desktopMessages": []
-                        }
-                    }),
-                    "session.getDesktopTimeline" => json!({
-                        "jsonrpc": "2.0",
-                        "id": id,
-                        "result": {
-                            "revision": 2,
-                            "timeline": [],
-                            "projectedMessages": []
-                        }
+                    "session.readConversation" => json!({
+                        "jsonrpc":"2.0","id":id,
+                        "result":{"revision":2,"turnCount":0,"presentationSequence":0,"hasHistory":false,"projectedMessages":[]}
                     }),
                     _ => json!({ "jsonrpc": "2.0", "id": id, "result": {} }),
                 }
@@ -441,14 +416,14 @@ mod tests {
         let mut runtime = DaemonRuntime::test_over_client(client, "sess-todo-stale");
 
         // First dirty fetch loads v1 todos into cache.
-        let _ = runtime.fetch_live_chat_archive().unwrap();
+        let _ = runtime.fetch_conversation(None).unwrap();
         let v1 = runtime.list_session_todos().unwrap();
         assert_eq!(v1.len(), 1);
         assert_eq!(v1[0].status, "pending");
         assert_eq!(calls.load(Ordering::Relaxed), 1);
 
         // Next dirty trigger fails transiently: must invalidate stale Loaded cache instead of serving v1.
-        let _ = runtime.fetch_live_desktop_timeline().unwrap();
+        let _ = runtime.fetch_conversation(None).unwrap();
         assert!(runtime.list_session_todos().is_err());
         assert_eq!(calls.load(Ordering::Relaxed), 2);
         assert!(
@@ -458,7 +433,7 @@ mod tests {
         assert_eq!(calls.load(Ordering::Relaxed), 2);
 
         // Subsequent dirty trigger retries cleanly and returns updated v2 todos.
-        let _ = runtime.fetch_live_desktop_timeline().unwrap();
+        let _ = runtime.fetch_conversation(None).unwrap();
         let v2 = runtime.list_session_todos().unwrap();
         assert_eq!(v2.len(), 1);
         assert_eq!(v2[0].status, "completed");
