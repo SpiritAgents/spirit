@@ -610,18 +610,24 @@ export class SessionTurnScheduler {
   ): Promise<SessionAbortResponse> {
     const targetClientTurnId = options.clientTurnId?.trim() || undefined;
     if (targetClientTurnId === undefined) {
-      return Promise.resolve(this.abortWholeSession(options.onActiveAborted));
+      return this.abortWholeSession(options.onActiveAborted);
     }
     return this.cancelTurnById(targetClientTurnId, options.onActiveAborted);
   }
 
-  private abortWholeSession(onActiveAborted?: () => void): SessionAbortResponse {
+  private async abortWholeSession(onActiveAborted?: () => void): Promise<SessionAbortResponse> {
     const runtimeResult = this.host.getRuntimeResult();
     const wasBusy = this.isBusy();
     const clientTurnId = this.activeClientTurnIdValue;
-    this.generation += 1;
+    const generation = ++this.generation;
     onActiveAborted?.();
     runtimeResult.runtime.abort();
+    // Keep the scheduler occupied while a downstream agent acknowledges cancellation.
+    const stopping = runtimeResult.runtime.waitForHarnessStop?.();
+    if (stopping) {
+      await stopping;
+      if (generation !== this.generation) return { ok: true, outcome: "no-op" };
+    }
     this.clearActiveTurn();
     if (wasBusy) {
       this.host.onActiveTurnFinished("cancelled", undefined, clientTurnId);
@@ -673,20 +679,9 @@ export class SessionTurnScheduler {
   private tryCancelTurnByIdNow(
     targetClientTurnId: string,
     onActiveAborted?: () => void,
-  ): SessionAbortResponse | undefined {
+  ): Promise<SessionAbortResponse> | SessionAbortResponse | undefined {
     if (this.turnActive && this.activeClientTurnIdValue === targetClientTurnId) {
-      const runtimeResult = this.host.getRuntimeResult();
-      this.generation += 1;
-      onActiveAborted?.();
-      runtimeResult.runtime.abort();
-      this.clearActiveTurn();
-      this.host.onActiveTurnFinished("cancelled", undefined, targetClientTurnId);
-      this.schedulePersistAndDrain();
-      return {
-        ok: true,
-        outcome: "aborted-active",
-        clientTurnId: targetClientTurnId,
-      };
+      return this.abortWholeSession(onActiveAborted);
     }
 
     const queuedIndex = this.queue.findIndex(

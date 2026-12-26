@@ -1,3 +1,4 @@
+import { createHarnessDriver } from "./runtime-factory/harness-driver.js";
 import { homedir } from "node:os";
 import path from "node:path";
 
@@ -9,6 +10,7 @@ import {
   appendUserLlmMessage,
   appendUserMessage,
   assistantToolCallMessageFromState,
+  buildRulesSystemMessage,
   extractLastAssistantText,
   finalAssistantHistoryMessageFromState,
   isBackgroundTaskTerminal,
@@ -776,6 +778,27 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       extractAssistantText: extractLastAssistantText,
       truncateStateForContextRetry: truncateToolAgentStateForContextRetry,
       truncateHistoryForCompaction,
+      ...(extensionBinding?.harness
+        ? {
+            harnessTurn: createHarnessDriver({
+              service: wiredExecutor.service,
+              sessionId,
+              workspaceRoot,
+              spiritDataDir,
+              toolExecutor,
+              providerRuntime,
+              binding: extensionBinding,
+              resolveInstructions: () => {
+                const rules = buildRulesSystemMessage(instructions.enabledRules);
+                const extensions = instructions
+                  .resolveExtensionSystemPrompts()
+                  .flatMap((p) => (p.content ? [p.content] : []));
+                return rules ? [rules, ...extensions] : extensions;
+              },
+              getLatestInputTokens: () => latestInputTokens,
+            }),
+          }
+        : {}),
       ...(extensionBinding?.directOperation && providerSession.modelRef
         ? {
             directToolTurn: directModelTurn(

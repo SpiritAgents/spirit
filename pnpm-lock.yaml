@@ -3391,6 +3391,9 @@ importers:
 
   packages/server:
     dependencies:
+      '@modelcontextprotocol/server':
+        specifier: 2.4.0
+        version: 2.4.0
       '@spiritagent/agent-core':
         specifier: workspace:*
         version: link:../agent-core

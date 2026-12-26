@@ -66,13 +66,18 @@ export function bindRequestForks(input: {
     return (
       !!source &&
       !providerSession.extensionBinding?.directOperation &&
+      !providerSession.extensionBinding?.harness &&
       source.instanceHash === instanceHash &&
       modelRefsEqual(source.model, providerSession.modelRef)
     );
   }
 
   async function validatedFork(capture: () => ForkRequestContext) {
-    if (!providerSession.extensionBinding || providerSession.extensionBinding.directOperation)
+    if (
+      !providerSession.extensionBinding ||
+      providerSession.extensionBinding.directOperation ||
+      providerSession.extensionBinding.harness
+    )
       return;
     // An archive import can clear the completed request and replace the history
     // at its saved offsets. Capture that prefix before reading config.
@@ -146,7 +151,11 @@ export function bindRequestForks(input: {
     },
     cancelPendingRequestFork: providerSession.cancelPendingRequestFork,
     async generateSessionTitle(signal: AbortSignal) {
-      if (providerSession.extensionBinding?.directOperation) return undefined;
+      if (
+        providerSession.extensionBinding?.directOperation ||
+        providerSession.extensionBinding?.harness
+      )
+        return undefined;
       const submitted = await providerSession.nextAgentRequest(signal);
       if (!submitted || signal.aborted) return undefined;
       const context = await validatedFork(() => fork(submitted));

@@ -499,6 +499,7 @@ export interface DirectToolTurn<ToolRequest> {
 }
 
 export interface AgentRuntimeOptions<Config, State, ToolRequest> {
+  harnessTurn?: import("./harness-turn.js").HarnessDriver<ToolRequest>;
   /** Run a single model operation as the whole turn, outside the language-model loop. */
   directToolTurn?: (submission: {
     input: string;

@@ -36,6 +36,7 @@ import type { DaemonProviderRuntime } from "../provider-runtime.js";
 import { validateThreadModel } from "../thread-model.js";
 
 export interface ExtensionProviderSessionBinding {
+  harness?: boolean;
   config: ExtensionSpiritConfigFile;
   extensionId: string;
   providerId: string;
@@ -304,7 +305,9 @@ export async function resolveProviderSessionBinding(
           inspectedModel.profile,
           inspected.modelCapabilities,
         );
-        if (input.dreamCollector && directOperation) {
+        const harness =
+          inspected.contribution?.capabilities.includes("harness") && !directOperation;
+        if (input.dreamCollector && (directOperation || harness)) {
           throw new Error("The source model no longer supports conversation turns.");
         }
         if (
@@ -320,6 +323,7 @@ export async function resolveProviderSessionBinding(
         }
         if (!unconfiguredError) {
           extensionBinding = {
+            ...(harness ? { harness: true } : {}),
             ...(directOperation ? { directOperation } : {}),
             config: extConfig,
             extensionId: inspected.extensionId,
@@ -528,6 +532,8 @@ export async function resolveProviderSessionBinding(
         !model ||
         !evaluateProviderModelReadiness([provider], targetRef).ready ||
         !isDeepStrictEqual(model.profile, extensionBinding.profile) ||
+        (provider.contribution?.capabilities.includes("harness") === true &&
+          !extensionBinding.directOperation) !== Boolean(extensionBinding.harness) ||
         !isDeepStrictEqual(
           resolveDirectModelCapability(model.profile, provider.modelCapabilities),
           extensionBinding.directOperation,

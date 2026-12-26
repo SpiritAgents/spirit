@@ -172,6 +172,25 @@ export function llmMessagesToProviderMessages(
   }
 
   for (const msg of messages) {
+    if (msg.providerState?.harnessActivity === true) {
+      const text = msg.toolCalls
+        ? msg.toolCalls
+            .map((call) =>
+              JSON.stringify({ tool: call.name, id: call.id, input: call.argumentsJson }),
+            )
+            .join("\n")
+        : JSON.stringify({
+            id: msg.toolCallId,
+            failed: msg.providerState.failed,
+            output: llmMessageTextContent(msg.content),
+          });
+      result.push({
+        role: "assistant",
+        content: [{ type: "text", text: "Historical tool activity: " + text }],
+      });
+      continue;
+    }
+    if (msg.providerState?.harnessCheckpoint && !msg.content.length) continue;
     if (msg.role === "system") {
       const text = llmMessageTextContent(msg.content);
       if (text.trim().length > 0) {
