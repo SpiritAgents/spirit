@@ -153,6 +153,7 @@ export {
   buildRulesSystemMessage,
   buildSkillsCatalogSystemMessage,
   buildSpiritCoreHostPrompt,
+  buildHarnessHostPrompt,
   buildToolAgentHostPrompt,
   extractLastAssistantText,
   finalAssistantHistoryMessageFromState,

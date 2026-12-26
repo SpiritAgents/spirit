@@ -399,6 +399,7 @@ export type RuntimeTurnResult<State, ToolRequest> =
   | {
       kind: "completed";
       assistantText: string;
+      suggestion?: string | null;
       state: State;
       requestTrace: JsonValue[];
       toolExecutions: RuntimeToolExecution<ToolRequest>[];

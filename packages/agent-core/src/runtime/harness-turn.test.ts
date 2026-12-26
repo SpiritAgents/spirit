@@ -1,6 +1,76 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { AgentRuntime } from "../runtime.js";
 import { createScriptedRuntimeOptions } from "../test-support/scripted-runtime-harness.js";
+
+it("archives overlapping tool pairs in start order around intervening text", async () => {
+  const options = createScriptedRuntimeOptions({});
+  options.harnessTurn = async ({ emit }) => {
+    const call = (toolCallId: string) => ({
+      toolCallId,
+      toolName: "inspect",
+      request: { name: "inspect", argumentsJson: "{}" },
+    });
+    emit({ kind: "assistant-chunk", text: "before" });
+    emit({ kind: "tool-call-started", ...call("a") });
+    emit({ kind: "assistant-chunk", text: "between" });
+    emit({ kind: "tool-call-started", ...call("b") });
+    emit({ kind: "assistant-chunk", text: "after" });
+    for (const id of ["b", "a"])
+      emit({
+        kind: "tool-execution-finished",
+        execution: { ...call(id), output: id, failed: false },
+      });
+    return {};
+  };
+  const runtime = new AgentRuntime(options);
+  await runtime.startUserTurnStreaming("Inspect");
+  const result = await runtime.waitForCompletedTurnResult();
+  expect(result).toMatchObject({
+    kind: "completed",
+    assistantText: "beforebetweenafter",
+    toolExecutions: [{ toolCallId: "a" }, { toolCallId: "b" }],
+  });
+  expect(
+    runtime
+      .history()
+      .slice(1)
+      .map(
+        (m) =>
+          m.toolCalls?.[0]?.id ?? (m.toolCallId ? "output " + m.toolCallId : m.content[0]?.text),
+      ),
+  ).toEqual(["before", "a", "output a", "between", "b", "output b", "after"]);
+});
+
+it("delivers approval guidance once even if the provider throws after rejection", async () => {
+  const options = createScriptedRuntimeOptions({});
+  const requests: unknown[] = [];
+  options.harnessTurn = async ({ approve, history, emit }) => {
+    requests.push(history.at(-1)?.content);
+    if (requests.length === 1) {
+      const call = {
+        toolName: "inspect",
+        toolCallId: "a",
+        request: { name: "inspect", argumentsJson: "{}" },
+      };
+      emit({ kind: "tool-call-started", ...call });
+      await approve({ ...call, prompt: { kind: "hook", message: "Inspect?" } });
+      throw new Error("Permission denied");
+    }
+    emit({ kind: "assistant-chunk", text: "Corrected" });
+    return {};
+  };
+  const runtime = new AgentRuntime(options);
+  await runtime.startUserTurnStreaming("Inspect");
+  await vi.waitFor(() => expect(runtime.currentPendingApproval()).toBeDefined());
+  await runtime.continuePendingApproval({ kind: "guidance", userMessage: "Only summarize" });
+  expect(await runtime.waitForCompletedTurnResult()).toMatchObject({
+    kind: "completed",
+    assistantText: "Corrected",
+    toolExecutions: [{ toolCallId: "a", failed: true }],
+  });
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).toEqual([{ type: "text", text: expect.stringContaining("Only summarize") }]);
+});
 
 it("routes MCP prompts through the selected harness including assistant-prefilled continuations", async () => {
   const options = createScriptedRuntimeOptions({});
