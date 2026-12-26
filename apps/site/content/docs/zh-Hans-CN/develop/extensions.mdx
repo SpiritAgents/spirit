@@ -524,7 +524,9 @@ export const mcpServers = {
 
 对于 `scope: "extension"`，通过 `actions` 实现动作。`host.ui.open(viewId, params)` 在 Desktop 与 Web Host 上均返回属于当前扩展的 view session，提供 `result` 与 `close(result)`，不能打开或关闭其他扩展的视图。`host.openExternal(url)` 支持 HTTPS 与本地回环 HTTP。
 
-对于 `scope: "provider-instance"`，在提供商的 `ProviderImplementation` 上实现 `authorize(ctx)` 并产出无头步骤（`open-url`、`device-code`、`completed`、`failed`），使 Desktop、Web Host、Rust CLI 与 ACP `--setup` 都能完成登录并按实例保存凭据。Loopback OAuth 回调仅在浏览器与执行授权的进程位于同一台机器时可用（`ctx.loopbackAvailable`）。
+对于 `scope: "provider-instance"`，在提供商的 `ProviderImplementation` 上实现 `authorize(ctx)` 并产出无头步骤（`open-url`、`device-code`、`waiting`、`authorization-code`、`completed`、`failed`），使 Desktop、Web Host、Rust CLI 与 ACP `--setup` 都能完成登录并按实例保存凭据。Loopback OAuth 回调仅在浏览器与执行授权的进程位于同一台机器时可用（`ctx.loopbackAvailable`）。
+
+如果 CLI 自行管理登录，验证现有会话后即可产出带 `credentials: {}` 的 `completed`。CLI 自行打开浏览器时，先产出 `waiting`。如果需要用户粘贴授权码，产出带登录链接的 `authorization-code`，再用 `await ctx.requestAuthorizationCode()` 读取一次。请勿将授权码写入日志或配置。
 
 ```js
 export const actions = {
@@ -582,7 +584,9 @@ export const actions = {
 
 开发提供商扩展的核心要求：
 
-- **静态元数据与跨端表单：** 声明 `capabilities`（`chat`、`jsonSchema`、`catalog`）、`models`（`{ catalog, manual }`）、`credentialSlots`、静态 `configSchema` 以及声明式 `connectForm`（`string`、`secret`、`select`、`boolean`、`number`、`url`、`text`，支持 `visibleWhen`）。打开连接选择器时不会执行任何扩展 JS。可选的 `setupView` 引用 `contributes.ui.views[].id`，在 Desktop 与 Web Host 均可用；但为了支持 Rust CLI 与 ACP `--setup`，始终必须同时提供 `connectForm`。
+- **静态元数据与跨端表单：** 声明 `capabilities`（`chat`、`harness`、`jsonSchema`、`catalog`）、`models`（`{ catalog, manual }`）、`credentialSlots`、静态 `configSchema` 以及声明式 `connectForm`（`string`、`secret`、`select`、`boolean`、`number`、`url`、`text`，支持 `visibleWhen`）。打开连接选择器时不会执行任何扩展 JS。可选的 `setupView` 引用 `contributes.ui.views[].id`，在 Desktop 与 Web Host 均可用；但为了支持 Rust CLI 与 ACP `--setup`，始终必须同时提供 `connectForm`。
+- 通过 ACP 客户端、CLI 或 Agent SDK 接入时，声明 `harness`，并让 `createInstance` 返回实现了 `harness.runTurn(request)` 的实例。提供商负责执行原生工具，通过 `request.emit` 流式发送事件，并用 `request.requestPermission` 转交审批请求。无法可靠识别操作时使用 `external`，用户只能允许本次或拒绝，Spirit 不匹配规则，也不记住选择。
+- 将 `request.mcpServers` 传给代理，即可调用 `create_thread`、`send_message` 等应用层工具。每个本机回环 MCP 服务都有仅限本轮使用的独立授权头。恢复会话时重新连接，避免将 URL 和授权头写入提示词或日志，并响应 `request.signal` 的取消通知。
 - **运行时契约（`@spiritagent/provider`）：** 从 `activate()` 返回 `providers: { [providerId]: ProviderImplementation }`。零运行时依赖的根包 `@spiritagent/provider` 提供契约类型，按需可选引入 `@spiritagent/provider/presets/*`（`chat-completions`、`responses`、`messages`）或 `@spiritagent/provider/model-knowledge`。务必向 HTTP 客户端或 SDK 传入 `ctx.fetch`，并通过 `ctx.assets` 读写附件，禁止直接访问工作区路径。
 - **禁止声明 `onStartup`：** 提供商扩展不得在 `activationEvents` 中声明 `onStartup`（构建与安装校验会拒绝）。它们仅在已配置实例发起回合、刷新目录、测试连接、执行授权或启动受门控的 MCP 服务器时按需懒激活。
 - **禁止原生 `.node` 依赖并自包含打包：** 守护进程的 Node/V8 ABI 取决于启动方，构建检查禁止提供商扩展携带任何原生 `.node` 二进制。每个提供商扩展必须打包为压缩后的自包含 ESM bundle，只将 `node:*` 标为 external。

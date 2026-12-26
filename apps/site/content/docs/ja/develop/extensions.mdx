@@ -498,11 +498,15 @@ export const mcpServers = {
 
 `contributes.authorizations[]` は `scope: "extension"`（デフォルト — 拡張機能詳細ページの認可ボタン）と `scope: "provider-instance"`（詳細ページには表示されず、`contributes.providers[].authorization` から参照されてプロバイダー接続フロー内で直接開始。`ProviderImplementation.authorize(ctx)` が `open-url` / `device-code` などのヘッドレスステップを返し、Desktop・Web Host・Rust CLI・ACP `--setup` すべてでインスタンス単位の認証情報を保存）をサポートします。
 
+CLI がログインを管理する場合はセッションを確認し、`credentials: {}` を指定した `completed` を返します。CLI がブラウザを開く場合は `waiting` を生成します。コードの貼り付けが必要な場合はログイン URL を含む `authorization-code` を生成し、`await ctx.requestAuthorizationCode()` で一度だけ読み取ります。コードはログや設定に保存しないでください。
+
 ### `contributes.providers`
 
 `provider` 機能が必要です。{{product.name|mdx}} のすべてのモデルプロバイダー（組み込み `built-in/<id>` もサードパーティも）は、ホスト特権を持たない通常の拡張機能です:
 
-- **静的メタデータとクロスクライアントフォーム:** `capabilities`（`chat`、`jsonSchema`、`catalog`）、`models`（`{ catalog, manual }`）、`credentialSlots`、静的な `configSchema`、宣言的な `connectForm`（`string`、`secret`、`select`、`boolean`、`number`、`url`、`text`、任意の `visibleWhen`）を宣言します。接続ピッカーを開いただけでは拡張機能 JS は一切実行されません。任意の `setupView`（`contributes.ui.views[].id`）は Desktop と Web Host の両方で動作しますが、Rust CLI と ACP `--setup` のため `connectForm` は常に必須です。
+- **静的メタデータとクロスクライアントフォーム:** `capabilities`（`chat`、`harness`、`jsonSchema`、`catalog`）、`models`（`{ catalog, manual }`）、`credentialSlots`、静的な `configSchema`、宣言的な `connectForm`（`string`、`secret`、`select`、`boolean`、`number`、`url`、`text`、任意の `visibleWhen`）を宣言します。接続ピッカーを開いただけでは拡張機能 JS は一切実行されません。任意の `setupView`（`contributes.ui.views[].id`）は Desktop と Web Host の両方で動作しますが、Rust CLI と ACP `--setup` のため `connectForm` は常に必須です。
+- ACP クライアント、CLI、Agent SDK を使う場合は `harness` を宣言し、`createInstance` から `harness.runTurn(request)` を実装したインスタンスを返します。プロバイダーがネイティブツールを実行し、`request.emit` でイベントを配信して、`request.requestPermission` で承認を求めます。操作を特定できない場合は `external` を使います。今回のみ許可するか拒否するかをユーザーが選び、Spirit はルールの照合や選択の保存を行いません。
+- `request.mcpServers` をエージェントに渡すと `create_thread` や `send_message` などのアプリのツールを利用できます。各ループバック MCP サーバーにはターンごとに固有の認証ヘッダーがあります。再開時には再接続し、URL とヘッダーをプロンプトやログに含めず、`request.signal` に従って中止してください。
 - **ランタイム契約（`@spiritagent/provider`）:** `activate()` から `providers: { [providerId]: ProviderImplementation }` を返します。ランタイム依存ゼロのルート `@spiritagent/provider` から契約型をインポートし、必要に応じて `@spiritagent/provider/presets/*`（`chat-completions`、`responses`、`messages`）や `@spiritagent/provider/model-knowledge` をバンドルできます。HTTP クライアントや SDK には必ず `ctx.fetch` を渡し、ワークスペースのパスを直接読まず `ctx.assets` を使用してください。
 - **`onStartup` 禁止:** プロバイダー拡張機能は `onStartup` を宣言できません（ビルド・インストール検証で拒否）。常にオンデマンドで遅延アクティブ化されます。
 - **ネイティブ `.node` アドオン禁止と自己完結バンドル:** デーモンの Node/V8 ABI は起動元に依存するため、ネイティブ `.node` バイナリは禁止です。各プロバイダー拡張機能は `node:*` のみを external とするミニファイ済み自己完結 ESM バンドルとしてビルドしてください。
