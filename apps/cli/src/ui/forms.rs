@@ -243,6 +243,9 @@ pub(in crate::ui) fn bottom_form_display_height(
 ) -> u16 {
     let full_height = bottom_form_block_height(form, panel_width);
     let available = panel_height.saturating_sub(input_height).max(3);
+    if matches!(form.kind, BottomFormKind::ProviderAuth { .. }) {
+        return full_height.min(available);
+    }
     let ratio_cap = panel_height.saturating_mul(3) / 5;
     let capped = available.min(ratio_cap.max(3));
     full_height.min(capped.max(3))
@@ -1388,24 +1391,61 @@ pub(in crate::ui) fn draw_bottom_form_with_dir(
     let error_y = footer_y.saturating_sub(rendered_error_height);
     let fields_limit_y = error_y.saturating_sub(footer_gap);
     let visible_height = fields_limit_y.saturating_sub(content_area.y) as usize;
-    let effective_scroll = generic_bottom_form_effective_scroll(
-        form,
-        content_area.width as usize,
-        text_inner_w,
-        visible_height,
-    );
+    // The authorization instructions can include a URL taller than the terminal.
+    // Scroll their wrapped rows independently while pinning the secret editor.
+    let auth_form = matches!(form.kind, BottomFormKind::ProviderAuth { .. });
+    let (effective_scroll, areas) = if auth_form && let Some(info) = form.fields.first() {
+        let mut instructions = Rect {
+            height: visible_height as u16,
+            ..content_area
+        };
+        let mut areas = Vec::new();
+        if let Some(editor) = form.fields.get(1) {
+            let height =
+                bottom_form_field_outer_height(editor, content_area.width as usize, text_inner_w)
+                    .min(instructions.height.saturating_sub(2).max(4))
+                    .min(instructions.height);
+            instructions.height = instructions.height.saturating_sub(height + 1);
+            areas.push((
+                1,
+                Rect {
+                    y: fields_limit_y.saturating_sub(height),
+                    height,
+                    ..content_area
+                },
+            ));
+        }
+        let rows = bottom_form_field_outer_height(info, content_area.width as usize, text_inner_w);
+        let scroll = form
+            .scroll_offset
+            .min(rows.saturating_sub(instructions.height) as usize);
+        areas.push((0, instructions));
+        (scroll, areas)
+    } else {
+        let scroll = generic_bottom_form_effective_scroll(
+            form,
+            content_area.width as usize,
+            text_inner_w,
+            visible_height,
+        );
+        (
+            scroll,
+            generic_bottom_form_visible_field_areas(
+                form,
+                content_area,
+                fields_limit_y,
+                text_inner_w,
+                scroll,
+            ),
+        )
+    };
     let mut cursor = None;
-    for (index, field_area) in generic_bottom_form_visible_field_areas(
-        form,
-        content_area,
-        fields_limit_y,
-        text_inner_w,
-        effective_scroll,
-    ) {
+    for (index, field_area) in areas {
         let field = &form.fields[index];
         let field_cursor = match &field.editor {
             BottomFormFieldEditorView::Section { text } => {
-                draw_bottom_form_section_field(frame, field_area, text, direction);
+                let offset = if auth_form { effective_scroll } else { 0 };
+                draw_bottom_form_section_field(frame, field_area, text, direction, offset);
                 None
             }
             BottomFormFieldEditorView::Text {
@@ -1801,9 +1841,11 @@ pub(in crate::ui) fn draw_bottom_form_section_field(
     area: Rect,
     text: &str,
     direction: TextDirection,
+    offset: usize,
 ) {
     let lines = build_bottom_form_footer_lines(text, area.width as usize)
         .into_iter()
+        .skip(offset)
         .map(|line| {
             patch_line_foreground(
                 line,
@@ -2284,6 +2326,42 @@ mod tests {
             scroll_offset: 0,
             error_message: None,
         }
+    }
+
+    #[test]
+    fn long_authorization_link_scrolls_without_displacing_the_masked_code() {
+        use crate::{host_protocol::ProviderAuthorizationStep, shell::bottom_form};
+        let url = format!(
+            "https://studio.invalid/authorize?state={}&end=1",
+            "a".repeat(1800)
+        );
+        let mut form = bottom_form::new_provider_auth_form(
+            "session".into(),
+            "Studio".into(),
+            Some(&ProviderAuthorizationStep::AuthorizationCode {
+                url: url.clone(),
+                message: None,
+            }),
+        );
+        bottom_form::insert_text(&mut form, "private-code");
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        for (offset, expected) in [(0, "https://studio.invalid"), (usize::MAX, "end=1")] {
+            form.scroll_offset = offset;
+            terminal
+                .draw(|frame| {
+                    let height = bottom_form_display_height(&form, 80, 24, 4);
+                    let result =
+                        draw_bottom_form(frame, Rect::new(0, 24 - height, 80, height), &form);
+                    assert!(result.cursor.is_some());
+                })
+                .unwrap();
+            let text = render_buffer_text(&terminal);
+            assert!(text.contains(expected), "{text}");
+            assert!(text.contains("••••") && !text.contains("private-code"));
+        }
+        assert!(
+            matches!(&form.kind, BottomFormKind::ProviderAuth { url: Some(original), .. } if original == &url)
+        );
     }
 
     #[test]
