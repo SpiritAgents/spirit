@@ -69,6 +69,7 @@ pub enum RuntimeEvent {
     },
     /// A direct generation turn returns host artifact paths or the original error.
     DirectModelTurnFinished(Result<Vec<String>, String>),
+    TurnFinished(crate::host_protocol::SessionTurnFinishedNotification),
     OpenAskQuestions {
         request_id: Option<String>,
         tool_call_id: String,
@@ -1239,19 +1240,16 @@ pub(crate) fn build_tool_result_block(
             output_excerpt(),
         ),
         "read_file" => {
-            let (offset, end) = read_file_range_display(request);
-            make_block(
-                t!("tui.tool.result.read_done").into_owned(),
-                vec![
-                    t!(
-                        "tui.tool.detail.path",
-                        path = string_arg(request, "path").unwrap_or("<unknown>")
-                    )
-                    .into_owned(),
-                    t!("tui.tool.detail.line_range", start = offset, end = end).into_owned(),
-                ],
-                None,
-            )
+            let path = string_arg(request, "path")
+                .or_else(|| string_arg(request, "filePath"))
+                .unwrap_or("<unknown>");
+            let mut details = vec![t!("tui.tool.detail.path", path = path).into_owned()];
+            if u64_arg(request, "offset").is_some() || u64_arg(request, "limit").is_some() {
+                let (offset, end) = read_file_range_display(request);
+                details
+                    .push(t!("tui.tool.detail.line_range", start = offset, end = end).into_owned());
+            }
+            make_block(t!("tui.tool.result.read_done").into_owned(), details, None)
         }
         "grep" => make_block(
             t!("tui.tool.result.grep_done").into_owned(),

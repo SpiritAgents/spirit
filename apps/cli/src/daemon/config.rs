@@ -183,6 +183,13 @@ pub(super) fn discard_pooled_config_client() {
 /// discarded before sending, and mid-flight transport errors retry only known
 /// idempotent read RPCs.
 pub(crate) fn call_config_rpc(workspace_root: &Path, method: &str, params: Value) -> Result<Value> {
+    // Browser authorization waits for user input. Holding the shared pool lock
+    // during that wait can block unrelated TUI work and prevent Esc cancellation.
+    if method == "provider.auth.poll" {
+        let mut client =
+            connect_initialized_client_with_id(workspace_root, &next_config_client_id())?;
+        return Ok(client.call(method, params)?);
+    }
     let key = current_pool_key(workspace_root);
     let mut guard = config_rpc_pool()
         .lock()

@@ -86,6 +86,8 @@ pub(crate) struct BottomFormUiState {
     /// Previous bottom form temporarily hidden while a workspace trust prompt is active.
     pub(crate) suspended: Option<BottomFormView>,
     pub(crate) pending_provider_auth: Option<PendingProviderAuthState>,
+    // On Linux the clipboard owner must stay alive until another app pastes the URL.
+    authorization_clipboard: Option<arboard::Clipboard>,
 }
 
 impl BottomFormUiState {
@@ -105,6 +107,30 @@ impl BottomFormUiState {
 }
 
 impl TuiShell {
+    pub fn copy_provider_auth_url(&mut self) {
+        let Some(form) = self.forms.active.as_mut() else {
+            return;
+        };
+        let BottomFormKind::ProviderAuth { url: Some(url), .. } = &form.kind else {
+            return;
+        };
+        let result = arboard::Clipboard::new().and_then(|mut clipboard| {
+            clipboard.set_text(url.clone())?;
+            Ok(clipboard)
+        });
+        match result {
+            Ok(clipboard) => {
+                self.forms.authorization_clipboard = Some(clipboard);
+                let copied = t!("form.model.auth.copied");
+                if !form.footer_hint.ends_with(copied.as_ref()) {
+                    form.footer_hint.push_str(&format!("  {copied}"));
+                }
+                form.error_message = None;
+            }
+            Err(_) => form.error_message = Some(t!("form.model.auth.copy_failed").into_owned()),
+        }
+    }
+
     pub fn is_bottom_form_active(&self) -> bool {
         self.forms.active.is_some()
     }
@@ -136,7 +162,10 @@ impl TuiShell {
         }
         if matches!(
             form.kind,
-            BottomFormKind::Rules | BottomFormKind::Skills | BottomFormKind::Extensions
+            BottomFormKind::Rules
+                | BottomFormKind::Skills
+                | BottomFormKind::Extensions
+                | BottomFormKind::ProviderAuth { .. }
         ) {
             form.scroll_offset = form.scroll_offset.saturating_sub(lines);
             return true;
@@ -160,7 +189,10 @@ impl TuiShell {
         }
         if matches!(
             form.kind,
-            BottomFormKind::Rules | BottomFormKind::Skills | BottomFormKind::Extensions
+            BottomFormKind::Rules
+                | BottomFormKind::Skills
+                | BottomFormKind::Extensions
+                | BottomFormKind::ProviderAuth { .. }
         ) {
             form.scroll_offset = form.scroll_offset.saturating_add(lines);
             return true;
@@ -205,6 +237,10 @@ impl TuiShell {
         let Some(form) = self.forms.active.as_mut() else {
             return;
         };
+        if matches!(form.kind, BottomFormKind::ProviderAuth { .. }) {
+            form.scroll_offset = form.scroll_offset.saturating_add(1);
+            return;
+        }
         if matches!(form.kind, BottomFormKind::AskQuestions { .. }) {
             ask_questions::select_next_row(form);
             return;
@@ -220,6 +256,10 @@ impl TuiShell {
         let Some(form) = self.forms.active.as_mut() else {
             return;
         };
+        if matches!(form.kind, BottomFormKind::ProviderAuth { .. }) {
+            form.scroll_offset = form.scroll_offset.saturating_sub(1);
+            return;
+        }
         if matches!(form.kind, BottomFormKind::AskQuestions { .. }) {
             ask_questions::select_prev_row(form);
             return;
@@ -969,6 +1009,7 @@ impl TuiShell {
                 }
             }
             Err(err) => {
+                let _ = self.runtime.provider_auth_cancel(&pending.session_id);
                 self.forms.active = None;
                 self.push_agent_message(t!("tui.model_add.auth_failed", err = err).into_owned());
             }

@@ -11,7 +11,8 @@ use std::sync::Arc;
 
 use crate::{
     adapters::DefaultAppPaths, cli_bootstrap::GlobalCliOptions, daemon::DaemonRuntime,
-    host_runtime::RuntimeEvent, ports::AppPaths, view::MessageRole,
+    host_protocol::SessionTurnStopReason, host_runtime::RuntimeEvent, ports::AppPaths,
+    view::MessageRole,
 };
 
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
@@ -140,6 +141,12 @@ impl HeadlessSignalGuard {
     }
 }
 
+/// Keep signal handling scoped to daemon waits so terminal input can install its own guards.
+pub(crate) fn with_interrupt_guard<T>(wait: impl FnOnce(&AtomicBool) -> Result<T>) -> Result<T> {
+    let guard = HeadlessSignalGuard::install()?;
+    wait(guard.flag())
+}
+
 /// Print the final assistant text or one host path per generated file for a direct turn.
 pub fn run_headless_prompt(
     prompt: &str,
@@ -174,13 +181,19 @@ fn run_headless_session(
     }
 
     runtime.run_session_start("startup")?;
-    runtime.submit_user_turn(prompt.to_string(), None, None)?;
+    let client_turn_id = runtime.submit_user_turn(prompt.to_string(), None, None)?;
 
-    run_daemon_headless_turn(runtime, Instant::now() + DEFAULT_TURN_TIMEOUT, interrupted)
+    run_daemon_headless_turn(
+        runtime,
+        &client_turn_id,
+        Instant::now() + DEFAULT_TURN_TIMEOUT,
+        interrupted,
+    )
 }
 
 fn run_daemon_headless_turn(
     runtime: &mut DaemonRuntime,
+    client_turn_id: &str,
     deadline: Instant,
     interrupted: &AtomicBool,
 ) -> Result<String> {
@@ -190,7 +203,8 @@ fn run_daemon_headless_turn(
     let mut runtime_error_hint: Option<String> = None;
     let mut direct_result = None;
 
-    loop {
+    // Idle snapshots can precede the terminal notification, including on failed turns.
+    let finished = loop {
         if interrupted.load(Ordering::Relaxed) {
             if !runtime.is_daemon_failed() {
                 runtime.abort();
@@ -205,6 +219,7 @@ fn run_daemon_headless_turn(
             return Err(anyhow!("{}", t!("cli.headless.timeout")));
         }
 
+        let mut terminal = None;
         for event in runtime.drain_events() {
             match event {
                 RuntimeEvent::BeginAssistantResponse => {
@@ -231,6 +246,12 @@ fn run_daemon_headless_turn(
                     has_pending_assistant = false;
                 }
                 RuntimeEvent::DirectModelTurnFinished(result) => direct_result = Some(result),
+                RuntimeEvent::TurnFinished(finished)
+                    if finished.client_turn_id.as_deref() == Some(client_turn_id) =>
+                {
+                    terminal = Some(finished);
+                    break;
+                }
                 RuntimeEvent::OpenAskQuestions { .. } => {
                     return Err(anyhow!("{}", t!("cli.headless.blocked_questions")));
                 }
@@ -253,6 +274,10 @@ fn run_daemon_headless_turn(
             return Err(anyhow!("{}", t!("cli.headless.runtime_failed", err = err)));
         }
 
+        if let Some(finished) = terminal {
+            break finished;
+        }
+
         if runtime.has_pending_tool_approval() {
             runtime.respond_to_pending_tool_approval("n");
             return Err(anyhow!("{}", t!("cli.headless.blocked_approval")));
@@ -262,19 +287,26 @@ fn run_daemon_headless_turn(
             return Err(anyhow!("{}", t!("cli.headless.blocked_approval")));
         }
 
-        if !runtime.is_busy() {
-            break;
-        }
-
         thread::sleep(POLL_INTERVAL);
-    }
+    };
 
-    if let Some(err) = runtime.take_daemon_error() {
-        return Err(anyhow!("{}", t!("cli.headless.runtime_failed", err = err)));
-    }
-    if runtime.is_daemon_failed() {
-        let err = runtime_error_hint.unwrap_or_else(|| "daemon connection lost".to_string());
-        return Err(anyhow!("{}", t!("cli.headless.runtime_failed", err = err)));
+    match finished.stop_reason {
+        SessionTurnStopReason::Completed => {}
+        SessionTurnStopReason::Cancelled => {
+            return Err(anyhow!("{}", t!("cli.headless.interrupted")));
+        }
+        SessionTurnStopReason::Failed => {
+            let error = finished
+                .result
+                .and_then(|result| result.error)
+                .filter(|message| !message.trim().is_empty())
+                .or_else(|| direct_result.and_then(Result::err))
+                .or(runtime_error_hint);
+            return Err(match error {
+                Some(err) => anyhow!("{}", t!("cli.headless.runtime_failed", err = err)),
+                None => anyhow!("{}", t!("cli.headless.turn_failed")),
+            });
+        }
     }
 
     if final_assistant.trim().is_empty() && !pending_assistant.trim().is_empty() {
@@ -370,6 +402,7 @@ mod tests {
 
         let err = run_daemon_headless_turn(
             &mut runtime,
+            "turn-1",
             Instant::now() + Duration::from_secs(5),
             &interrupted,
         )
@@ -422,6 +455,7 @@ mod tests {
 
         let err = run_daemon_headless_turn(
             &mut runtime,
+            "turn-1",
             Instant::now() + Duration::from_secs(5),
             &interrupted,
         )
@@ -439,6 +473,14 @@ mod tests {
     }
 
     fn completed_turn(events: Vec<Value>) -> anyhow::Result<String> {
+        finish_turn(events, "completed", None)
+    }
+
+    fn finish_turn(
+        events: Vec<Value>,
+        reason: &'static str,
+        error: Option<&'static str>,
+    ) -> anyhow::Result<String> {
         rust_i18n::set_locale("en-US");
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -461,6 +503,33 @@ mod tests {
                 let text = frame.to_string();
                 write_server_frame(&mut socket, SERVER_OPCODE_TEXT, text.as_bytes(), true).unwrap();
             }
+            for (id, stop_reason) in [("other", "completed"), ("turn-1", reason)] {
+                let finished = json!({
+                    "jsonrpc": "2.0", "method": "session.turnFinished",
+                    "params": {
+                        "sessionId": "sess-1", "clientTurnId": id,
+                        "stopReason": stop_reason, "result": error.map(|error| json!({"kind":"failed", "error":error}))
+                    }
+                });
+                write_server_frame(
+                    &mut socket,
+                    SERVER_OPCODE_TEXT,
+                    finished.to_string().as_bytes(),
+                    true,
+                )
+                .unwrap();
+                let frame = read_client_frame(&mut socket).unwrap();
+                let req: Value = serde_json::from_slice(&frame.payload).unwrap();
+                assert_eq!(req["method"], "session.poll");
+                let resp = json!({ "jsonrpc": "2.0", "id": req["id"], "result": {"snapshot": busy_snapshot(false)} });
+                write_server_frame(
+                    &mut socket,
+                    SERVER_OPCODE_TEXT,
+                    resp.to_string().as_bytes(),
+                    true,
+                )
+                .unwrap();
+            }
             let _ = read_client_frame(&mut socket);
         });
 
@@ -471,6 +540,7 @@ mod tests {
 
         let output = run_daemon_headless_turn(
             &mut runtime,
+            "turn-1",
             Instant::now() + Duration::from_secs(5),
             &interrupted,
         );
@@ -519,6 +589,19 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(output, "Hello world");
+    }
+
+    #[test]
+    fn idle_and_another_turn_finishing_cannot_commit_partial_output() {
+        let events = vec![
+            json!({ "kind": "begin-assistant-response" }),
+            json!({ "kind": "assistant-chunk", "text": "Partial answer" }),
+            json!({ "kind": "assistant-response-completed" }),
+        ];
+        let error = finish_turn(events.clone(), "failed", Some("Request rejected")).unwrap_err();
+        assert!(error.to_string().contains("Request rejected"));
+        assert!(finish_turn(events.clone(), "failed", None).is_err());
+        assert!(finish_turn(events, "cancelled", None).is_err());
     }
 
     #[test]

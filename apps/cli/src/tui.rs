@@ -1206,7 +1206,8 @@ impl TuiShell {
                 let can_continue = self.last_turn_can_continue;
                 self.restore_conversation_from_snapshots(&snapshots);
                 self.last_turn_can_continue = can_continue;
-                self.scroll_history_to_bottom();
+                // Offsets are measured from the bottom. Zero follows the stream,
+                // while a user reading earlier rows should stay scrolled up.
                 logging::log_event("[tui-timeline] applied live desktop timeline resync");
                 true
             }
@@ -1317,7 +1318,13 @@ impl TuiShell {
         self.assistant_aux_by_message = assistant_aux_by_message;
         self.persisted_standalone_pending_aux = None;
         self.persisted_standalone_pending_aux_anchor = None;
-        self.pending_assistant_msg_index = None;
+        self.pending_assistant_msg_index = snapshots.len().checked_sub(1).filter(|&idx| {
+            let row = &snapshots[idx];
+            self.runtime.is_busy()
+                && row.pending
+                && row.tool.is_none()
+                && row.role == rewind::ConversationMessageRole::Assistant
+        });
         self.last_completed_assistant_msg_index = None;
         self.last_turn_can_continue = false;
         self.clear_input_history();

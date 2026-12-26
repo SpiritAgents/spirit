@@ -623,6 +623,7 @@ fn compute_frame_env_hash(
     locale_str: &str,
     direction: TextDirection,
     bidi_mode: bidi::BidiDisplayMode,
+    workspace_root: Option<&std::path::Path>,
 ) -> u64 {
     let mut h = DefaultHasher::new();
     wrap_width.hash(&mut h);
@@ -633,6 +634,7 @@ fn compute_frame_env_hash(
     locale_str.hash(&mut h);
     direction.hash(&mut h);
     bidi_mode.hash(&mut h);
+    workspace_root.hash(&mut h);
     h.finish()
 }
 
@@ -742,6 +744,7 @@ pub(in crate::ui) fn build_wrapped_history_cached(
         locale_str,
         app.direction,
         bidi_mode,
+        app.workspace_root,
     );
 
     let (visible_messages, skipped, start_index) = visible_messages(app);
@@ -1690,6 +1693,7 @@ fn render_message_history_lines_split_spinner(
                     tool,
                     app.show_aux_details,
                     app.direction,
+                    app.workspace_root,
                 ),
                 picker_deemphasized_message,
             ),
@@ -2079,10 +2083,34 @@ pub(in crate::ui) fn render_tool_card_lines(
         tool,
         show_aux_details,
         TextDirection::Ltr,
+        None,
     )
     .into_iter()
     .map(|entry| entry.line)
     .collect()
+}
+
+// Keep the full request in the shared timeline. Only compact cards whose
+// structured summary already includes the file, never approval or error details.
+fn summarized_file_path(tool: &ToolUiBlock) -> Option<String> {
+    if !matches!(
+        tool.tool_name.as_str(),
+        "read_file" | "ls" | "create_file" | "edit_file" | "delete_file"
+    ) || matches!(
+        tool.phase,
+        ToolUiPhase::PendingApproval | ToolUiPhase::Failed
+    ) {
+        return None;
+    }
+    let args: serde_json::Value = serde_json::from_str(tool.args_excerpt.as_deref()?).ok()?;
+    let path = args
+        .get("path")
+        .or_else(|| args.get("filePath"))?
+        .as_str()?;
+    (!path.is_empty()
+        && (tool.headline.ends_with(path)
+            || tool.detail_lines.iter().any(|line| line.ends_with(path))))
+    .then(|| path.to_owned())
 }
 
 pub(in crate::ui) fn render_tool_card_history_lines_with_dir(
@@ -2090,7 +2118,22 @@ pub(in crate::ui) fn render_tool_card_history_lines_with_dir(
     tool: &ToolUiBlock,
     show_aux_details: bool,
     direction: TextDirection,
+    workspace_root: Option<&std::path::Path>,
 ) -> Vec<LogicalHistoryLine> {
+    let file = summarized_file_path(tool);
+    let display = |line: &str| {
+        if let (Some(path), Some(root)) = (file.as_deref(), workspace_root)
+            && let Some(prefix) = line.strip_suffix(path)
+            && let Ok(relative) = std::path::Path::new(path).strip_prefix(root)
+            && let Some(relative) = relative.to_str()
+        {
+            return format!(
+                "{prefix}{}",
+                if relative.is_empty() { "." } else { relative }
+            );
+        }
+        line.to_owned()
+    };
     let is_rtl = direction.is_rtl();
     let (phase_label, phase_color) = tool_phase_label(tool.phase);
     let rail = patch_style_foreground(
@@ -2253,7 +2296,7 @@ pub(in crate::ui) fn render_tool_card_history_lines_with_dir(
     {
         push_chrome_row(
             &mut out,
-            Span::styled(tool.headline.clone(), tool_name_style),
+            Span::styled(display(&tool.headline), tool_name_style),
         );
     }
 
@@ -2264,7 +2307,7 @@ pub(in crate::ui) fn render_tool_card_history_lines_with_dir(
         push_chrome_row(
             &mut out,
             Span::styled(
-                line.clone(),
+                display(line),
                 patch_style_foreground(
                     conversation_body_text_style(),
                     cli_ui_foreground_color(CliUiHookSlot::MessageTool),
@@ -2297,6 +2340,7 @@ pub(in crate::ui) fn render_tool_card_history_lines_with_dir(
 
     // Args JSON and command/tool output stay strictly LTR even inside an RTL UI.
     if expand_details
+        && file.is_none()
         && let Some(ref args) = tool.args_excerpt
         && !args.trim().is_empty()
     {
@@ -2436,6 +2480,8 @@ mod conversation_perf_tests {
 
     fn test_view_model(messages: Vec<ThreadMessage>) -> TuiViewModel<'static> {
         TuiViewModel {
+            workspace_root: None,
+            model_effort: None,
             input: Cow::Owned(String::new()),
             input_cursor: 0,
             composer_prediction_hint: None,

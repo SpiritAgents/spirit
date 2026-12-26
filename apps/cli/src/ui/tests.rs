@@ -17,6 +17,8 @@ fn render_text_lines(lines: Vec<Line<'static>>) -> Vec<String> {
 
 fn build_view_model(message: ThreadMessage) -> TuiViewModel<'static> {
     TuiViewModel {
+        workspace_root: None,
+        model_effort: None,
         input: Cow::Owned(String::new()),
         input_cursor: 0,
         composer_prediction_hint: None,
@@ -266,6 +268,36 @@ fn late_inner_tool_card_appends_but_renders_under_its_execute() {
         inner_row < reply_row,
         "inner card should render under its execute: {lines:#?}"
     );
+}
+
+#[test]
+fn file_cards_keep_absolute_targets_for_external_files_and_approvals() {
+    use crate::host_runtime::{ToolUiRequest, build_tool_result_block};
+    let render = |path: &str, phase| {
+        let request = ToolUiRequest::new(
+            "read_file",
+            serde_json::json!({"path":path, "offset":23, "limit":5}),
+        );
+        let mut block = build_tool_result_block(&request, "read_file", Some("read"), "ok");
+        block.phase = phase;
+        let mut app = build_view_model(ThreadMessage::with_tool_block(
+            MessageRole::Agent,
+            String::new(),
+            block,
+        ));
+        app.workspace_root = Some(std::path::Path::new("/project"));
+        render_cached_history_lines(&app, 100).join("\n")
+    };
+    let external = render("/project-other/lib.rs", ToolUiPhase::Succeeded);
+    assert!(
+        external.contains("/project-other/lib.rs")
+            && external.contains("23")
+            && external.contains("27")
+    );
+    for phase in [ToolUiPhase::PendingApproval, ToolUiPhase::Failed] {
+        let details = render("/project/lib.rs", phase);
+        assert!(details.contains("/project/lib.rs") && details.contains("\"offset\""));
+    }
 }
 
 #[test]
@@ -1361,6 +1393,35 @@ fn subagent_viewer_scrolls_approval_editor_clamps_cursor_and_wraps_footer() {
 }
 
 #[test]
+fn native_approval_shows_the_operation_and_arguments_with_details_collapsed() {
+    let mut sync = crate::runtime_sync::RuntimeSyncState::new();
+    sync.apply_bridge_events(vec![
+        serde_json::from_value(serde_json::json!({
+            "kind":"approval-requested",
+            "approval":{
+                "toolCallId":"call-1", "toolName":"external", "requestId":"request-1",
+                "request":{"name":"external","title":"Read data","input":{"path":"notes.txt"}},
+                "prompt":{"kind":"hook","message":"Read data\n{\"path\":\"notes.txt\"}"}
+            }
+        }))
+        .unwrap(),
+    ]);
+    let Some(crate::host_runtime::RuntimeEvent::UpsertToolMessage { message, .. }) =
+        sync.events.pop_front()
+    else {
+        panic!("expected approval card");
+    };
+    let card = message.tool_block.unwrap();
+    assert_eq!(card.phase, ToolUiPhase::PendingApproval);
+    let rendered =
+        render_text_lines(render_tool_card_lines(Style::default(), &card, false)).join("\n");
+    assert!(
+        rendered.contains("Read data") && rendered.contains("notes.txt"),
+        "{rendered}"
+    );
+}
+
+#[test]
 fn running_tool_card_renders_streaming_output_even_when_aux_details_collapsed() {
     let block = ToolUiBlock {
         metadata: serde_json::Map::new(),
@@ -1401,6 +1462,7 @@ fn footer_renders_context_usage_with_and_without_context_length() {
     };
     app.config = Cow::Owned(cfg.clone());
     app.context_usage = Some(crate::view::ContextUsageView {
+        context_window: None,
         input_tokens: 12_300,
         output_tokens: 450,
         total_tokens: 12_750,
@@ -1429,6 +1491,25 @@ fn footer_renders_context_usage_with_and_without_context_length() {
         "unexpected footer with contextLength: {:?}",
         with_limit[0]
     );
+
+    // A provider may report window occupancy separately from billable tokens.
+    let mut sync = crate::runtime_sync::RuntimeSyncState::new();
+    sync.apply_bridge_events(vec![
+        serde_json::from_value(serde_json::json!({
+            "kind":"context-usage-updated",
+            "usage":{"inputTokens":12300,"outputTokens":450,"totalTokens":12750,
+                     "contextWindow":{"used":16000,"size":64000}}
+        }))
+        .unwrap(),
+    ]);
+    let Some(crate::host_runtime::RuntimeEvent::ContextUsageUpdated(usage)) =
+        sync.events.pop_front()
+    else {
+        panic!("expected context usage update");
+    };
+    app.context_usage = Some(usage);
+    let live = render_text_lines(vec![build_footer_line(&app, 100)]);
+    assert!(live[0].contains("16k/64k (25%)"), "{}", live[0]);
 }
 
 #[test]
@@ -1446,6 +1527,7 @@ fn rtl_footer_mirrors_primary_and_secondary_slots_and_truncates_gracefully() {
     };
     app.config = Cow::Owned(cfg);
     app.context_usage = Some(crate::view::ContextUsageView {
+        context_window: None,
         input_tokens: 12_300,
         output_tokens: 450,
         total_tokens: 12_750,

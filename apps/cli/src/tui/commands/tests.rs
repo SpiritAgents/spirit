@@ -509,6 +509,85 @@ fn dismissing_rules_skills_and_extensions_forms_closes_even_when_save_rpc_fails(
 }
 
 #[test]
+fn failed_poll_cancels_the_authorization_session() {
+    let (mut shell, server) = spawn_mock_rpc_shell(|method, params| {
+        assert_eq!(method, "provider.auth.cancel");
+        assert_eq!(params["sessionId"], "auth-session");
+        json!({"ok":true})
+    });
+    let (tx, rx) = std::sync::mpsc::channel();
+    tx.send(Err("poll timed out".to_owned())).unwrap();
+    shell.forms.active = Some(bottom_form::new_provider_auth_form(
+        "auth-session".into(),
+        "Studio".into(),
+        None,
+    ));
+    shell.forms.pending_provider_auth = Some(forms::PendingProviderAuthState {
+        session_id: "auth-session".into(),
+        parsed: bottom_form::ParsedModelAddForm {
+            extension_id: "studio".into(),
+            provider_id: "studio".into(),
+            display_name: "Studio".into(),
+            has_authorization: true,
+            supports_catalog: true,
+            supports_manual: false,
+            credentials: Default::default(),
+            config: Default::default(),
+            model_name: None,
+            context_length: None,
+        },
+        rx: Some(rx),
+    });
+    assert!(shell.poll_pending_provider_auth());
+    assert!(shell.forms.active.is_none() && shell.forms.pending_provider_auth.is_none());
+    drop(shell);
+    assert_eq!(server.join().unwrap().len(), 1);
+}
+
+#[test]
+fn opening_a_live_session_attaches_to_its_pending_shell_approval() {
+    let (mut shell, server) = spawn_mock_rpc_shell(|method, params| match method {
+        "session.create" => {
+            json!({"sessionId":params["sessionId"],"workspaceRoot":"/workspace","attachmentCount":1})
+        }
+        "session.attach" => json!({"snapshot":{
+            "pendingImagePaths":[], "pendingMcpResources":[], "hasPendingManualApproval":false,
+            "isBusy":true, "hasPendingQuestions":false, "hasPendingApproval":true,
+            "currentPendingApproval":{
+                "requestId":"approval-1","toolCallId":"call-1","toolName":"shell",
+                "request":{"name":"shell","command":"pwd","cwd":"/other"},
+                "prompt":{"kind":"tool","request":{"kind":"shell","command":"pwd","terminal":"Shell","reason":"/other"}}
+            }
+        }}),
+        "session.detach" | "session.discardDraft" | "session.replyPendingApproval" => {
+            json!({"ok":true})
+        }
+        _ => panic!("unexpected RPC {method}"),
+    });
+    let stored = crate::ports::ThreadSessionListItem {
+        session_id: "shared-session".into(),
+        display_name: "Shared".into(),
+        workspace_root: "/workspace".into(),
+        modified_at_unix_ms: 1,
+    };
+    assert_eq!(
+        shell.runtime.open_stored_session(&stored, &[]).unwrap(),
+        OpenSessionOutcome::JoinedLive
+    );
+    assert!(shell.runtime.is_busy() && shell.runtime.has_pending_tool_approval());
+    shell.runtime.respond_to_pending_tool_approval("n");
+    drop(shell);
+    let calls = server.join().unwrap();
+    let (_, params) = calls
+        .iter()
+        .find(|(method, _)| method == "session.replyPendingApproval")
+        .unwrap();
+    assert_eq!(params["sessionId"], "shared-session");
+    assert_eq!(params["requestId"], "approval-1");
+    assert_eq!(params["decision"]["kind"], "deny");
+}
+
+#[test]
 fn skills_and_extensions_forms_support_line_scrolling_and_overlays_block_background_mouse() {
     let (mut shell, server) = spawn_mock_rpc_shell(|_, _| json!({}));
 

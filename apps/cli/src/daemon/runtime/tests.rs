@@ -38,6 +38,57 @@ fn minimal_snapshot_json() -> Value {
 }
 
 #[test]
+fn interrupted_browser_poll_allows_cancellation_before_the_poll_returns() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    let interrupted = Arc::new(AtomicBool::new(false));
+    let flag = interrupted.clone();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        accept_ws_handshake(&mut socket).unwrap();
+        let mut read = || -> Value {
+            let frame = read_client_frame(&mut socket).unwrap();
+            serde_json::from_slice(&frame.payload).unwrap()
+        };
+        let poll = read();
+        assert_eq!(poll["method"], "provider.auth.poll");
+        flag.store(true, Ordering::SeqCst);
+        let cancel = read();
+        assert_eq!(cancel["method"], "provider.auth.cancel");
+        assert_eq!(cancel["params"]["sessionId"], "auth-1");
+        for id in [&poll["id"], &cancel["id"]] {
+            let response = json!({"jsonrpc":"2.0", "id":id, "result":{"ok":true}});
+            write_server_frame(
+                &mut socket,
+                SERVER_OPCODE_TEXT,
+                response.to_string().as_bytes(),
+                true,
+            )
+            .unwrap();
+        }
+    });
+    let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+    let mut runtime = test_runtime_over_client(client, "chat-session");
+    let request = crate::host_protocol::ProviderAuthPollRequest {
+        session_id: "auth-1".into(),
+        authorization_code: None,
+        advance: Some(true),
+    };
+    assert!(runtime.provider_auth_poll(&request, &interrupted).is_err());
+    assert!(
+        runtime
+            .provider_auth_cancel(&request.session_id)
+            .unwrap()
+            .ok
+    );
+    server.join().unwrap();
+}
+
+#[test]
 fn interactive_session_start_queues_trust_request_and_completes_after_reply() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();

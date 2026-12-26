@@ -28,6 +28,22 @@ impl DaemonRuntime {
             .map_or(&self.config, |(_, view)| view)
     }
 
+    pub(crate) fn active_model_effort(&self) -> Option<&str> {
+        let selected = self
+            .thread_model
+            .as_ref()
+            .and_then(|(selection, _)| selection.options.as_ref())
+            .and_then(|options| options.effort.as_deref());
+        selected.or_else(|| {
+            let config = self.config();
+            let model = &config.active_model;
+            let provider = config.find_provider_entry(&model.provider_id)?;
+            AppConfig::find_model_preferences_in_provider(provider, &model.name)?
+                .effort
+                .as_deref()
+        })
+    }
+
     pub(super) fn apply_runtime_snapshot(
         &mut self,
         mut snapshot: crate::host_protocol::BridgeRuntimeSnapshot,

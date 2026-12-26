@@ -105,9 +105,18 @@ pub enum SessionTurnStopReason {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SessionTurnResult {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SessionTurnFinishedNotification {
     pub session_id: String,
     pub stop_reason: SessionTurnStopReason,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<SessionTurnResult>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_turn_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -460,6 +469,8 @@ pub(crate) enum BridgeManualToolCommandStartResult {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BridgeLlmTokenUsage {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) context_window: Option<crate::view::ContextWindow>,
     pub(crate) input_tokens: u64,
     pub(crate) output_tokens: u64,
     pub(crate) total_tokens: u64,

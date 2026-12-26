@@ -779,7 +779,10 @@ pub(crate) fn new_provider_auth_form(
     step: Option<&ProviderAuthorizationStep>,
 ) -> BottomFormView {
     let mut form = BottomFormView {
-        kind: BottomFormKind::ProviderAuth { session_id },
+        kind: BottomFormKind::ProviderAuth {
+            session_id,
+            url: None,
+        },
         title: format!(
             "{} · {}",
             t!("form.model.auth.title"),
@@ -807,10 +810,30 @@ pub(crate) fn provider_auth_form_apply_step(
     form: &mut BottomFormView,
     step: &ProviderAuthorizationStep,
 ) {
-    if !matches!(form.kind, BottomFormKind::ProviderAuth { .. }) {
+    let BottomFormKind::ProviderAuth { url, .. } = &mut form.kind else {
         return;
-    }
+    };
+    *url = match step {
+        ProviderAuthorizationStep::AuthorizationCode { url, .. }
+        | ProviderAuthorizationStep::OpenUrl { url, .. } => Some(url.clone()),
+        ProviderAuthorizationStep::DeviceCode {
+            verification_url, ..
+        } => Some(verification_url.clone()),
+        _ => None,
+    };
     form.footer_hint = t!("form.model.auth.footer").into_owned();
+    if url.is_some() {
+        let submit = if matches!(step, ProviderAuthorizationStep::AuthorizationCode { .. }) {
+            format!("  Enter {}", t!("form.ask_questions.submit_tab"))
+        } else {
+            String::new()
+        };
+        form.footer_hint = format!(
+            "{}{submit}  {}",
+            t!("form.model.auth.url_hint"),
+            form.footer_hint
+        );
+    }
     form.selected_field = 0;
     form.scroll_offset = 0;
     form.error_message = None;
@@ -874,7 +897,6 @@ pub(crate) fn provider_auth_form_apply_step(
                 true,
             ));
             form.selected_field = 1;
-            form.footer_hint = t!("form.model.footer_hint").into_owned();
         }
     }
 }

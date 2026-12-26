@@ -318,6 +318,7 @@ impl RuntimeSyncState {
                 BridgeRuntimeEvent::ContextUsageUpdated { usage } => {
                     self.events
                         .push_back(RuntimeEvent::ContextUsageUpdated(ContextUsageView {
+                            context_window: usage.context_window,
                             input_tokens: usage.input_tokens,
                             output_tokens: usage.output_tokens,
                             total_tokens: usage.total_tokens,

@@ -106,7 +106,7 @@ impl DaemonRuntime {
         text: String,
         explicit_images: Option<Vec<String>>,
         rewind: Option<TurnRewindTarget>,
-    ) -> Result<()> {
+    ) -> Result<String> {
         logging::log_event(&format!(
             "[daemon-runtime] session.submitUserTurn chars={} explicit_images={}",
             text.chars().count(),
@@ -127,13 +127,12 @@ impl DaemonRuntime {
             self.pending_local_client_turn_ids.remove(&client_turn_id);
             return Err(err);
         }
-        // Headless callers check is_busy immediately, before the first snapshot can arrive.
         self.mark_turn_started();
         if let Some(rewind) = rewind {
             self.rewindable_message_ids.insert(rewind.message_id);
             self.rewind_checkpoint_revision = self.rewind_checkpoint_revision.wrapping_add(1);
         }
-        Ok(())
+        Ok(client_turn_id)
     }
 
     pub fn compact_history(&mut self) {

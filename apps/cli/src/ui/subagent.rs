@@ -374,6 +374,7 @@ pub(in crate::ui) fn render_subagent_message_lines(
             tool,
             show_aux_details,
             direction,
+            None,
         );
     }
 

@@ -663,10 +663,13 @@ fn run_cli_headless_authorization(
             "cancelled" => return Err(anyhow!("provider authorization cancelled")),
             _ => {
                 println!("{}", t!("cli.model.auth.waiting"));
-                let polled = match runtime.provider_auth_poll(&ProviderAuthPollRequest {
+                let request = ProviderAuthPollRequest {
                     authorization_code,
                     session_id: session_id.clone(),
                     advance: Some(true),
+                };
+                let polled = match crate::headless::with_interrupt_guard(|interrupted| {
+                    runtime.provider_auth_poll(&request, interrupted)
                 }) {
                     Ok(resp) => resp,
                     Err(err) => {
