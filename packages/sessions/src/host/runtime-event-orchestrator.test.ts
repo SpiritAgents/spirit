@@ -43,7 +43,7 @@ function createTestHarness(
     messageTimeline: () => timeline,
     clearCurrentTurnSkills: () => {},
     setLastRuntimeError: () => {},
-    refreshArchiveFromRuntime: () => {},
+    syncChildArchives: () => {},
     dispatchExtensionEvent: () => {},
   });
 
@@ -74,10 +74,7 @@ describe("DesktopRuntimeEventOrchestrator", () => {
     "keeps only the finalized summary after reconnect (automatic: %s)",
     async (automatic) => {
       let notify!: ServerNotificationListener;
-      const archive = {
-        messages: [],
-        llmHistory: [],
-        assistantAux: [],
+      const snapshot = {
         presentation: {
           sequence: 3,
           entries: [
@@ -100,11 +97,11 @@ describe("DesktopRuntimeEventOrchestrator", () => {
           notify = listener;
           return () => {};
         },
-        call: async <Result>() => archive as Result,
+        call: async <Result>() => snapshot as Result,
         onDisconnect: () => () => {},
         close: () => {},
       };
-      const runtime = new RemoteDesktopRuntime(client, "session", archive);
+      const runtime = new RemoteDesktopRuntime(client, "session", {});
       await runtime.initializeFromSnapshot(
         {
           pendingImagePaths: [],
