@@ -322,6 +322,7 @@ export {
   isPreHookEvent,
   mergePreEventHookPermission,
   parseHooksConfigFile,
+  resolveDescribedApprovalGate,
   resolveHookCommandPath,
   resolveMergedHookDefinitions,
   runSessionEndHook,
@@ -349,3 +350,5 @@ export {
   sampleWorktreeNames,
   type ForkRequestContext,
 } from "./request-fork.js";
+
+export type { HarnessContext, HarnessDriver } from "./runtime/harness-turn.js";
