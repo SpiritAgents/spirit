@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "sourceId": "built-in",
+  "name": "antigravity",
+  "version": "1.0.0",
+  "defaultLocale": "en-US",
+  "displayName": {
+    "message": "metadata.displayName"
+  },
+  "description": {
+    "message": "metadata.description"
+  },
+  "icon": "icon.svg",
+  "author": {
+    "name": "Spirit",
+    "email": "hi@spirit.dev",
+    "url": "https://spirit.dev"
+  },
+  "homepage": "https://spirit.dev",
+  "category": "providers",
+  "keywords": [
+    {
+      "message": "metadata.keywords.gemini"
+    },
+    {
+      "message": "metadata.keywords.oauth"
+    },
+    {
+      "message": "metadata.keywords.provider"
+    }
+  ],
+  "manifest": {
+    "supportedHosts": ["desktop", "cli"],
+    "activationEvents": [],
+    "requestedCapabilities": ["provider"],
+    "contributes": {
+      "authorizations": [
+        {
+          "id": "oauth",
+          "displayName": {
+            "message": "auth.oauth.displayName"
+          },
+          "action": "authorize",
+          "scope": "provider-instance",
+          "secretSlots": []
+        }
+      ],
+      "providers": [
+        {
+          "id": "antigravity",
+          "displayName": {
+            "message": "provider.displayName"
+          },
+          "icon": {
+            "type": "file",
+            "path": "provider-icon.svg",
+            "monochrome": false
+          },
+          "capabilities": ["harness", "catalog"],
+          "models": {
+            "catalog": true,
+            "manual": false
+          },
+          "authorization": "oauth",
+          "credentialSlots": [],
+          "configSchema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "connectForm": {
+            "fields": []
+          }
+        }
+      ]
+    }
+  }
+}

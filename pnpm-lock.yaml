@@ -1417,6 +1417,28 @@ importers:
         specifier: ^5.1.0
         version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
 
+  extensions/providers/antigravity:
+    dependencies:
+      '@spiritagent/acp-client':
+        specifier: workspace:*
+        version: link:../../../packages/acp-client
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
   extensions/providers/azure:
     dependencies:
       '@ai-sdk/azure':
@@ -2973,6 +2995,9 @@ importers:
       '@spiritagent/provider-anthropic':
         specifier: workspace:*
         version: link:../../extensions/providers/anthropic
+      '@spiritagent/provider-antigravity':
+        specifier: workspace:*
+        version: link:../../extensions/providers/antigravity
       '@spiritagent/provider-azure':
         specifier: workspace:*
         version: link:../../extensions/providers/azure

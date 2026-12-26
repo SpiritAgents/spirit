@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "displayName": "Antigravity",
+    "description": "Use Gemini and other models with Google AI plans.",
+    "keywords": {
+      "oauth": "oauth",
+      "provider": "provider",
+      "gemini": "Gemini"
+    }
+  },
+  "auth": {
+    "oauth": {
+      "displayName": "Sign in with Google"
+    }
+  },
+  "provider": {
+    "displayName": "Antigravity"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "displayName": "Antigravity",
+    "description": "Utilisez Gemini et d’autres modèles avec les forfaits Google AI.",
+    "keywords": {
+      "oauth": "oauth",
+      "provider": "fournisseur",
+      "gemini": "Gemini"
+    }
+  },
+  "auth": {
+    "oauth": {
+      "displayName": "Se Connecter avec Google"
+    }
+  },
+  "provider": {
+    "displayName": "Antigravity"
+  }
+}

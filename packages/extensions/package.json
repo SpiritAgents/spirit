@@ -58,6 +58,7 @@
     "@spiritagent/provider-alibaba": "workspace:*",
     "@spiritagent/provider-amazon-bedrock": "workspace:*",
     "@spiritagent/provider-anthropic": "workspace:*",
+    "@spiritagent/provider-antigravity": "workspace:*",
     "@spiritagent/provider-azure": "workspace:*",
     "@spiritagent/provider-baseten": "workspace:*",
     "@spiritagent/provider-byteplus": "workspace:*",

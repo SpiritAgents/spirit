@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "displayName": "Antigravity",
+    "description": "استخدم Gemini ونماذج أخرى مع خطط Google AI.",
+    "keywords": {
+      "oauth": "oauth",
+      "provider": "مزوّد",
+      "gemini": "Gemini"
+    }
+  },
+  "auth": {
+    "oauth": {
+      "displayName": "تسجيل الدخول باستخدام Google"
+    }
+  },
+  "provider": {
+    "displayName": "Antigravity"
+  }
+}

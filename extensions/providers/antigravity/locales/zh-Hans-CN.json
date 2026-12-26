@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "displayName": "Antigravity",
+    "description": "通过 Google AI 方案使用 Gemini 等模型。",
+    "keywords": {
+      "oauth": "oauth",
+      "provider": "提供商",
+      "gemini": "Gemini"
+    }
+  },
+  "auth": {
+    "oauth": {
+      "displayName": "使用 Google 登录"
+    }
+  },
+  "provider": {
+    "displayName": "Antigravity"
+  }
+}

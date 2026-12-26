@@ -93,6 +93,12 @@
       "defaultInstalled": true
     },
     {
+      "name": "antigravity",
+      "source": "./extensions/antigravity",
+      "icon": "./extensions/antigravity/icon.svg",
+      "defaultInstalled": true
+    },
+    {
       "name": "azure",
       "source": "./extensions/azure",
       "icon": "./extensions/azure/icon.svg",

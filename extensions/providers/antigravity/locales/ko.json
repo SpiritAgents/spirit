@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "displayName": "Antigravity",
+    "description": "Google AI 요금제로 Gemini 등의 모델을 사용하세요.",
+    "keywords": {
+      "oauth": "oauth",
+      "provider": "공급자",
+      "gemini": "Gemini"
+    }
+  },
+  "auth": {
+    "oauth": {
+      "displayName": "Google로 로그인"
+    }
+  },
+  "provider": {
+    "displayName": "Antigravity"
+  }
+}
