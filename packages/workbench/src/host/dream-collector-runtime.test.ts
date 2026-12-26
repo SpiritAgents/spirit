@@ -79,7 +79,7 @@ function setupMockDaemon(options: {
           options.onSubmitTurn(String(record["sessionId"]), emit);
           return {} as Result;
         }
-        if (method === "session.exportArchive") {
+        if (method === "session.readPresentation") {
           return {
             messages: [],
             assistantAux: [],
