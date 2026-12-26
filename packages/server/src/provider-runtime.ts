@@ -103,7 +103,7 @@ export function extensionForAsset(mimeType: string, filename?: string): string {
   return ".bin";
 }
 
-function inferMimeType(filePath: string, fallback?: string): string {
+export function inferMimeType(filePath: string, fallback?: string): string {
   if (fallback?.trim()) {
     return fallback.trim();
   }
