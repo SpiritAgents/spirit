@@ -28,5 +28,10 @@
       "sendTitle": "„{{thread}}“ auf {{model}} von {{provider}} umstellen und diese Nachricht senden?",
       "notice": "Der Verlauf dieses Threads wird mit dem neuen Anbieter geteilt."
     }
+  },
+  "renameThread": {
+    "default": "Thread umbenennen",
+    "running": "Benenne Thread um",
+    "succeeded": "Thread umbenannt"
   }
 }
