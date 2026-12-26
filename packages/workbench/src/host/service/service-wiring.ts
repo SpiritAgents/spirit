@@ -129,7 +129,7 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
         controllers.runtime.insertUserApprovalReplyMessage(content, pendingToolCallId, bundle),
       syncSubagentToolStreamingOutput: (bundle) =>
         controllers.runtime.syncSubagentToolStreamingOutput(bundle),
-      refreshArchiveFromRuntime: (bundle) => controllers.runtime.refreshArchiveFromRuntime(bundle),
+      syncChildArchives: (bundle) => controllers.runtime.syncChildArchives(bundle),
       applyRewindResult: (bundle, result) => controllers.runtime.applyRewindResult(bundle, result),
       persistCurrentSessionIfNeeded: (bundle) =>
         controllers.runtime.persistCurrentSessionIfNeeded(bundle),

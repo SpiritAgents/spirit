@@ -46,7 +46,7 @@ function createHarness(
     messageTimeline: () => timeline,
     clearCurrentTurnSkills: () => {},
     setLastRuntimeError: () => {},
-    refreshArchiveFromRuntime: () => {},
+    syncChildArchives: () => {},
     dispatchExtensionEvent: () => {},
     ...options.orchestrator,
   });
@@ -179,10 +179,7 @@ test("a remote continuation journal reopens the stopped baseline without a local
   baseline.abortActiveAssistantSegment();
   baseline.markActiveTurnCompleted("2026-04-01T10:00:00.000Z", "stopped");
   baseline.markRowContinuable(partial.id);
-  const archive = {
-    messages: [],
-    llmHistory: [],
-    assistantAux: [],
+  const snapshot = {
     desktopMessageTimeline: normalizeTimelineSnapshotForPersistence(baseline.snapshot()),
     presentation: {
       sequence: 2,
@@ -198,13 +195,13 @@ test("a remote continuation journal reopens the stopped baseline without a local
   };
   const runtime = new RemoteDesktopRuntime(
     {
-      call: async <Result>() => structuredClone(archive) as Result,
+      call: async <Result>() => structuredClone(snapshot) as Result,
       onNotification: () => () => {},
       onDisconnect: () => () => {},
       close: () => {},
     },
     "session",
-    archive,
+    {},
   );
   await runtime.initializeFromSnapshot(
     {
