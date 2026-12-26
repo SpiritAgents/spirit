@@ -48,6 +48,7 @@ import {
 } from "../src/setup/provider-wizard.js";
 import {
   runInteractiveProviderSetup,
+  runTerminalAuthorizationFlow,
   type ProviderSetupRpcCaller,
   type SetupCheckboxChoice,
   type SetupPromptAdapter,
@@ -255,6 +256,60 @@ function catalogInspectedModel(
 }
 
 describe("ACP runInteractiveProviderSetup over Daemon RPC", () => {
+  it("prompts for a masked code only when requested and keeps it out of terminal output", async () => {
+    const { prompts, assertExhausted } = createScriptedPrompts([
+      { kind: "password", answer: "masked-code" },
+    ]);
+    const opened: string[] = [];
+    const output: string[] = [];
+    const identity = { extensionId: "built-in/studio", providerId: "studio" };
+    const session = { ...identity, instanceId: "studio", sessionId: "auth_1" };
+    const url = "https://auth.example.invalid/login";
+    let polls = 0;
+    const result = await runTerminalAuthorizationFlow({
+      ...identity,
+      config: {},
+      prompts,
+      writeLine: (line) => output.push(line),
+      openBrowser: (link) => {
+        opened.push(link);
+        return true;
+      },
+      rpc: {
+        async call<Result>(method: string, params?: unknown): Promise<Result> {
+          if (method === PROVIDER_AUTH_BEGIN) {
+            return {
+              ...session,
+              status: "running",
+              step: { type: "waiting" },
+            } satisfies ProviderAuthBeginResponse as Result;
+          }
+          assert.equal(method, PROVIDER_AUTH_POLL);
+          const expected = { sessionId: session.sessionId, advance: true };
+          if (++polls === 1) {
+            assert.deepEqual(params, expected);
+            return {
+              ...session,
+              status: "running",
+              step: { type: "authorization-code", url },
+            } satisfies ProviderAuthPollResponse as Result;
+          }
+          assert.deepEqual(params, { ...expected, authorizationCode: "masked-code" });
+          return {
+            ...session,
+            status: "completed",
+            step: { type: "completed", credentialSlots: [] },
+          } satisfies ProviderAuthPollResponse as Result;
+        },
+      },
+    });
+    assertExhausted();
+    assert.deepEqual(opened, [url]);
+    assert.equal(polls, 2);
+    assert.deepEqual(result, { instanceId: session.instanceId, writtenCredentialSlots: [] });
+    assert.doesNotMatch(output.join(" "), /masked-code/);
+  });
+
   it("drives connectForm visibleWhen, env hints, OAuth open-url + device-code, and selects active catalog model without persisting catalog models into config", async () => {
     const oauthContribution: ProviderContributionSummaryDto = {
       extensionId: "built-in/synth-oauth",
