@@ -12,7 +12,7 @@ import type { SessionBundle } from "./session-bundle.js";
 import type { SessionRegistry } from "./session-registry.js";
 import type { DesktopConfigFile, DesktopWorkspaceBinding } from "./storage.js";
 import { markClientStatePersisted, markTimelinesPersisted } from "./session-persistence.js";
-import { loadDaemonSession } from "./daemon-sessions.js";
+import { loadSessionView } from "./daemon-sessions.js";
 import { restoreStoredSessionState } from "./sessions.js";
 import type { DesktopTimelineTurnSnapshot, DesktopMessageTimeline } from "./message-timeline.js";
 import { sameWorkspaceRoot } from "./service-utils.js";
@@ -77,7 +77,7 @@ async function loadSessionBundle(
   ctx: SessionActivationContext,
   sessionId: string,
 ): Promise<SessionBundle> {
-  const document = await loadDaemonSession(sessionId);
+  const document = await loadSessionView(sessionId);
   const workspaceRoot = await resolveStoredSessionWorkspaceRoot({
     workspaceRoot: document.workspaceRoot,
     gitBranch: document.gitBranch,
@@ -157,7 +157,7 @@ export async function openSessionCommand(
     const bundle = loaded ?? (await loadSessionBundle(ctx, sessionId));
     ctx.sessionRegistry().activate(bundle);
     const sessionStartSource: SessionStartHookInput["source"] =
-      bundle.messages.length > 0 || bundle.archiveHistory.length > 0 ? "resume" : "open";
+      bundle.messages.length > 0 || !bundle.draft ? "resume" : "open";
     await finishSessionActivationCommand(ctx, bundle, { sessionStartSource });
     ctx.setLastRuntimeError("");
     if (!bundle.draft) {
