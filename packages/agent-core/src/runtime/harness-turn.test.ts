@@ -110,10 +110,12 @@ it("marks a native continuation so remote views reopen the existing response", a
   await runtime.startUserTurnStreaming("Inspect");
   await runtime.waitForCompletedTurnResult();
   runtime.drainEvents();
+  const harnessHistoryStart = runtime.history().length;
   await runtime.continueAssistantCompletionStreaming();
   expect(runtime.drainEvents()).toContainEqual({
     kind: "begin-assistant-response",
     origin: "continuation",
+    harnessHistoryStart,
   });
   expect(await runtime.waitForCompletedTurnResult()).toMatchObject({
     kind: "completed",

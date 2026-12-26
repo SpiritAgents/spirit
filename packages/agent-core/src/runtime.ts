@@ -2278,6 +2278,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
     this.harness = turn;
     this.emitEvent({
       kind: "begin-assistant-response",
+      harnessHistoryStart: this.historyStore.length,
       ...(continuation ? { origin: "continuation" } : {}),
     });
     const finish = (

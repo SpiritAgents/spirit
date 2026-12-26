@@ -4,7 +4,10 @@ import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 
 import { normalizeTimelineSnapshotForPersistence } from "./chat-schema.js";
 import { DesktopMessageTimeline } from "./message-timeline.js";
-import { projectConversationMessagesFromSession } from "./timeline-projection.js";
+import {
+  projectConversationMessagesFromSession,
+  projectSessionConversation,
+} from "./timeline-projection.js";
 
 function persistedTimelineTurns(messages: ConversationMessageSnapshot[]) {
   let nextMessageId = messages.reduce((max, msg) => Math.max(max, msg.id), 0) + 1;
@@ -20,6 +23,74 @@ function persistedTimelineTurns(messages: ConversationMessageSnapshot[]) {
 }
 
 describe("timeline-projection", () => {
+  it("replays only uncommitted text when native calls overlap on a resumed thread", () => {
+    const calls = ["a", "b"].map((toolCallId) => ({
+      toolCallId,
+      toolName: "read_file",
+      request: { path: toolCallId },
+    }));
+    const events = [
+      { kind: "begin-assistant-response", origin: "continuation", harnessHistoryStart: 2 },
+      { kind: "assistant-chunk", text: "Before" },
+      { kind: "tool-call-started", ...calls[0] },
+      { kind: "assistant-chunk", text: "Between" },
+      { kind: "assistant-chunk", text: "After" },
+      // A provisional native call is confirmed after more text arrives.
+      { kind: "tool-call-started", ...calls[1] },
+      ...[...calls].reverse().map((call) => ({
+        kind: "tool-execution-finished",
+        execution: { ...call, failed: false, output: "Done" },
+      })),
+      { kind: "assistant-chunk", text: " both" },
+    ];
+    const projected = projectConversationMessagesFromSession({
+      llmHistory: [
+        { role: "user", content: createLlmMessageContentFromText("Read") },
+        { role: "assistant", content: createLlmMessageContentFromText("Earlier") },
+        ...calls.flatMap(({ toolCallId, toolName, request }, i) => [
+          {
+            role: "assistant" as const,
+            content: createLlmMessageContentFromText(i ? "Between" : "Before"),
+          },
+          {
+            role: "assistant" as const,
+            content: [],
+            toolCalls: [{ id: toolCallId, name: toolName, argumentsJson: JSON.stringify(request) }],
+          },
+          {
+            role: "tool" as const,
+            toolCallId,
+            content: createLlmMessageContentFromText("Done"),
+            providerState: { harnessActivity: true },
+          },
+        ]),
+      ],
+      presentationEntries: events.map((event, sequence) => ({ kind: "runtime", event, sequence })),
+    });
+    expect(projected.map((message) => message.tool?.toolCallId ?? message.content)).toEqual([
+      "Read",
+      "Earlier",
+      "Before",
+      "a",
+      "Between",
+      "b",
+      "After both",
+    ]);
+  });
+
+  it("counts every persisted message in a turn before replaying the journal", () => {
+    const timeline = persistedTimelineTurns([
+      { id: 1, role: "user", content: "Question", pending: false },
+      { id: 2, role: "assistant", content: "Answer", pending: false },
+    ]);
+    const { projectedMessages, storedMessageCount } = projectSessionConversation({
+      timeline,
+      presentationEntries: [{ kind: "user", text: "Follow up", sequence: 3 }],
+    });
+    expect(storedMessageCount).toBe(2);
+    expect(projectedMessages.slice(storedMessageCount)).toMatchObject([{ content: "Follow up" }]);
+  });
+
   it("preserves harness command, diff, external input and failures on archive replay", () => {
     const requests = [
       { name: "shell", command: "pnpm test", cwd: "/project" },

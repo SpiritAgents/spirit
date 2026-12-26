@@ -874,6 +874,72 @@ function replayPresentationEntries(
   });
 }
 
+/** History already contains the user turn and completed rounds. Only the open response
+ * needs to be replayed when there is no timeline and the journal starts mid-conversation. */
+export function uncommittedResponseEntries<T>(
+  entries: T[],
+  history: readonly ArchivedLlmEntry[],
+): T[] {
+  for (let index = entries.length - 1; index >= 0; index--) {
+    const entry = entries[index];
+    if (!isRecord(entry)) continue;
+    if (entry.kind === "user") break;
+    if (entry.kind !== "runtime" || !isRecord(entry.event)) continue;
+    switch (entry.event.kind) {
+      case "begin-assistant-response":
+        return replayableResponseSuffix(
+          entries.slice(index),
+          history,
+          entry.event.harnessHistoryStart,
+        );
+      case "assistant-response-completed":
+      case "remove-pending-assistant":
+        return [];
+    }
+  }
+  return [];
+}
+
+function replayableResponseSuffix<T>(
+  entries: T[],
+  history: readonly ArchivedLlmEntry[],
+  start: unknown,
+): T[] {
+  if (
+    typeof start !== "number" ||
+    !Number.isSafeInteger(start) ||
+    start < 0 ||
+    start >= history.length
+  )
+    return entries;
+  // A native call can be announced late or finish after the next text has streamed.
+  // Count the text actually committed, independent of the order of tool events.
+  const committed = new Set<string>();
+  let textLength = 0;
+  for (let i = start; i < history.length; i++) {
+    const message = history[i]!;
+    if (message.role === "tool" && message.toolCallId) committed.add(message.toolCallId);
+    if (message.role === "assistant") textLength += extractMessageText(message.content).length;
+  }
+  return entries.filter((entry) => {
+    if (!isRecord(entry) || !isRecord(entry.event)) return true;
+    const event = entry.event;
+    if (
+      event.kind === "assistant-chunk" &&
+      typeof event.text === "string" &&
+      textLength >= event.text.length
+    ) {
+      textLength -= event.text.length;
+      return false;
+    }
+    const id =
+      event.kind === "tool-execution-finished" && isRecord(event.execution)
+        ? event.execution.toolCallId
+        : event.toolCallId;
+    return typeof id !== "string" || !committed.has(id);
+  });
+}
+
 /**
  * Canonical daemon-side conversation projection shared by CLI, Desktop, Web, and ACP.
  * Hydrates stored timeline turns, replays unacknowledged presentation entries, and
@@ -882,18 +948,26 @@ function replayPresentationEntries(
 export function projectConversationMessagesFromSession(
   input: ProjectSessionConversationInput,
 ): ConversationMessageSnapshot[] {
-  const messages = projectConversationMessages(input);
-  for (const { sender } of messages) {
+  return projectSessionConversation(input).projectedMessages;
+}
+
+/** The stored prefix and the live journal must be distinguished when checkpointing a projection. */
+export function projectSessionConversation(input: ProjectSessionConversationInput): {
+  projectedMessages: ConversationMessageSnapshot[];
+  storedMessageCount: number;
+} {
+  const projection = projectWithStoredTitles(input);
+  for (const { sender } of projection.projectedMessages) {
     if (sender?.kind !== "thread") continue;
     const title = input.threadTitle?.(sender.threadId);
     if (title) sender.title = title;
   }
-  return messages;
+  return projection;
 }
 
-function projectConversationMessages(
+function projectWithStoredTitles(
   input: ProjectSessionConversationInput,
-): ConversationMessageSnapshot[] {
+): ReturnType<typeof projectSessionConversation> {
   const timeline = Array.isArray(input.timeline) ? input.timeline : [];
   const presentationEntries = Array.isArray(input.presentationEntries)
     ? input.presentationEntries
@@ -914,10 +988,16 @@ function projectConversationMessages(
     ) {
       const combined = replayPresentationEntries(hydrated, presentationEntries);
       if (combined.length > 0) {
-        return combined;
+        return { projectedMessages: combined, storedMessageCount: hydrated.length };
       }
     }
   }
 
-  return projectFromLlmHistory(llmHistory, taskNotifications, input.resolveSender);
+  return {
+    projectedMessages: replayPresentationEntries(
+      projectFromLlmHistory(llmHistory, taskNotifications, input.resolveSender),
+      uncommittedResponseEntries(presentationEntries, llmHistory),
+    ),
+    storedMessageCount: 0,
+  };
 }

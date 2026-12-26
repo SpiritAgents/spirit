@@ -158,6 +158,8 @@ export type RuntimeEvent<ToolRequest> =
     }
   | {
       kind: "begin-assistant-response";
+      /** First history entry owned by this response, including continuations without a new user turn. */
+      harnessHistoryStart?: number;
       auxKind?: AssistantAuxKind;
       /** Only the first segment of these operations changes the prior response on replay. */
       origin?: "continuation" | "manual-compaction";
