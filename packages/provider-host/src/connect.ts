@@ -1122,6 +1122,12 @@ export async function updateModelPreferencesOnInstance(
   const ext = await registry.extensionManager.get(existingBefore.extensionId);
   const contribution = findProviderContribution(ext, existingBefore.provider);
   const supportsCatalog = contribution?.models.catalog === true;
+  if (
+    contribution?.capabilities.includes("harness") &&
+    (request.patch.mode != null || request.patch.profile?.modes != null)
+  ) {
+    throw new Error("Session permission modes are managed by Spirit.");
+  }
   const fingerprint = contribution
     ? registry.computeInstanceCredentialFingerprint(existingBefore, contribution)
     : undefined;

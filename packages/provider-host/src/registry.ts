@@ -513,6 +513,7 @@ export class ProviderHostRegistry {
       ...(archiveRecord !== undefined ? { archiveRecord } : {}),
       ...(describeModel !== undefined ? { describeModel } : {}),
       supportsCatalog,
+      harness: contribution?.capabilities.includes("harness") === true,
     });
 
     const modelCapabilities = contributionSummary?.modelCapabilities;
@@ -1142,6 +1143,7 @@ export class ProviderHostRegistry {
     let effective = resolveEffectiveProviderModel(
       {
         entry: handle.entry,
+        harness: handle.contribution.capabilities.includes("harness"),
         ...(archiveRecord !== undefined ? { archiveRecord } : {}),
         ...(describeModel !== undefined ? { describeModel } : {}),
         supportsCatalog,
@@ -1157,6 +1159,7 @@ export class ProviderHostRegistry {
       effective = resolveEffectiveProviderModel(
         {
           entry: handle.entry,
+          harness: handle.contribution.capabilities.includes("harness"),
           ...(archiveRecord !== undefined ? { archiveRecord } : {}),
           ...(describeModel !== undefined ? { describeModel } : {}),
           supportsCatalog,

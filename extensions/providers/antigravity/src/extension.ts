@@ -26,7 +26,7 @@ const antigravity: ProviderImplementation = {
             await resolveCommand(),
             {
               ...request,
-              knobs: { ...request.knobs, mode: request.knobs.mode ?? "default" },
+              knobs: { ...request.knobs, mode: "default" },
               emit: (event) => request.emit(normalizeEvent(event)),
             },
             describeTool,

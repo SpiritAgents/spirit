@@ -477,6 +477,8 @@ export interface ResolveEffectiveModelsInput {
   describeModel?: (name: string) => ModelProfile | undefined;
   /** Whether the provider contribution declares catalog discovery (defaults to `true`). */
   supportsCatalog?: boolean;
+  /** Native session modes belong to the harness permission protocol. */
+  harness?: boolean;
 }
 
 export interface EffectiveProviderModel {
@@ -492,13 +494,19 @@ export interface EffectiveProviderModel {
 }
 
 function buildEffectiveProviderModel(params: {
+  harness: boolean;
   name: string;
   catalogProfile: ModelProfile | undefined;
   manualEntry: ProviderManualModelEntry | undefined;
   preferences: ProviderModelPreferences | undefined;
   describeModel?: (name: string) => ModelProfile | undefined;
 }): EffectiveProviderModel {
-  const { name, catalogProfile, manualEntry, preferences, describeModel } = params;
+  const { name, catalogProfile, manualEntry, describeModel } = params;
+  const preferences = params.preferences && structuredClone(params.preferences);
+  if (params.harness && preferences) {
+    delete preferences.mode;
+    if (preferences.profile) delete preferences.profile.modes;
+  }
   const resolved = resolveModelProfile({
     modelName: name,
     ...(catalogProfile !== undefined ? { catalogProfile } : {}),
@@ -507,6 +515,8 @@ function buildEffectiveProviderModel(params: {
     ...(describeModel !== undefined ? { describeModel } : {}),
   });
 
+  // Filter at resolution, including archived catalogs and user profile overrides.
+  if (params.harness && resolved.profile) delete resolved.profile.modes;
   let knobsError: string | undefined;
   let knobsErrorField: KnobValidationField | undefined;
   try {
@@ -525,7 +535,7 @@ function buildEffectiveProviderModel(params: {
     name,
     inCatalog: catalogProfile !== undefined,
     isManual: manualEntry !== undefined,
-    ...(preferences !== undefined ? { preferences: structuredClone(preferences) } : {}),
+    ...(preferences !== undefined ? { preferences } : {}),
     ...(manualEntry?.profile !== undefined
       ? { manualProfile: structuredClone(manualEntry.profile) }
       : {}),
@@ -577,6 +587,7 @@ export function resolveEffectiveProviderModels(
       name,
       catalogProfile: catalogByName.get(name),
       manualEntry: manualByName.get(name),
+      harness: input.harness === true,
       preferences: getProviderModelPreferences(entry, name),
       ...(describeModel !== undefined ? { describeModel } : {}),
     }),
@@ -604,6 +615,7 @@ export function resolveEffectiveProviderModel(
     name: modelName,
     catalogProfile,
     manualEntry,
+    harness: input.harness === true,
     preferences: getProviderModelPreferences(entry, modelName),
     ...(describeModel !== undefined ? { describeModel } : {}),
   });

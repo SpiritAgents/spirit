@@ -230,7 +230,7 @@ export async function resolveProviderSessionBinding(
   const targetRef =
     pinned && input.effort !== undefined
       ? { ...pinned, options: { ...pinned.options, effort: input.effort } }
-      : pinned;
+      : pinned && { ...pinned };
   let checkedRevision = providerRuntime.stateRevision;
   let checkedInstance = instance;
   let inspectedInstances = await providerRuntime.registry.inspectInstances(extConfig, "en-US");
@@ -281,6 +281,14 @@ export async function resolveProviderSessionBinding(
         unconfiguredReason = unconfiguredError.message;
       } else {
         const defaultDisplayName = inspected.contribution?.defaultDisplayName ?? inspected.id;
+        if (
+          inspected.contribution?.capabilities.includes("harness") &&
+          targetRef.options?.mode !== undefined
+        ) {
+          const options = { ...targetRef.options };
+          delete options.mode;
+          targetRef.options = options;
+        }
         const selection = {
           ...modelKnobSelection(inspectedModel.preferences),
           ...targetRef.options,
