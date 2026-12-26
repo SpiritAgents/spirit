@@ -43,7 +43,7 @@ function approvalViewTitle(
     if (reason) {
       return reason;
     }
-    return toolName;
+    return t("approval.title.runCommand");
   }
   switch (request.kind) {
     case "web_fetch":

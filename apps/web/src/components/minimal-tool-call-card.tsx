@@ -283,12 +283,21 @@ export const MinimalToolSummary = memo(function MinimalToolSummary({
     ? "spirit-thinking-shimmer-text font-normal tracking-wide"
     : summaryClass;
   const truncateSummary = detailTone !== "default";
+  const truncateToneClass = statusSuffix
+    ? statusSuffixToneClass[statusSuffixTone]
+    : resultDetail
+      ? summaryResultDetailToneClass[resultDetailTone]
+      : (detailNode ?? detail)
+        ? summaryDetailToneClass[detailTone]
+        : shellSummary
+          ? "text-foreground-subtle"
+          : "text-muted-foreground";
 
   return (
     <span
       className={cn(
         "min-w-0 text-[13px] leading-relaxed",
-        truncateSummary ? cn("block truncate", toolCardFileNameDetailClass) : "break-words",
+        truncateSummary ? cn("block truncate", truncateToneClass) : "break-words",
       )}
     >
       {shellSummary ? (
@@ -560,7 +569,12 @@ const FileToolDiffExpandedBody = memo(function FileToolDiffExpandedBody({
   }
 
   if (displayDiff) {
-    return <FileToolDiffScrollView diff={displayDiff} />;
+    return (
+      <>
+        <FileToolDiffScrollView diff={displayDiff} />
+        {tool.phase === "failed" && tool.outputExcerpt && <GenericToolExpandedBody tool={tool} />}
+      </>
+    );
   }
 
   return <GenericToolExpandedBody tool={tool} />;
@@ -831,7 +845,9 @@ export const MinimalToolCallCard = memo(function MinimalToolCallCard({
   const canOpenFileDiffNav = Boolean(!shimmerActive && fileDiffEditorTarget && onOpenReadFile);
   const editLineDelta = useMemo(() => resolveToolLineDeltaForDisplay(tool), [tool]);
   const isFileDiff = isFileDiffTool(tool.toolName);
-  const isProviderToolCard = Boolean(tool.toolCardHeadlines) && tool.toolName !== "tool_call";
+  const isProviderToolCard =
+    tool.toolName === "external" ||
+    (Boolean(tool.toolCardHeadlines) && tool.toolName !== "tool_call");
   const shellCommand = useMemo(
     () => (isShell ? resolveShellToolExpandedCommand(tool) : undefined),
     [isShell, tool],
@@ -851,7 +867,15 @@ export const MinimalToolCallCard = memo(function MinimalToolCallCard({
       resultDetailTone={summary.resultDetailTone}
       shellSummary={summary.shellSummary}
       shimmerActive={shimmerActive}
-      detailTone={isShell ? "shell-command" : tool.taskNotification ? "single-line" : "default"}
+      detailTone={
+        isShell
+          ? summary.shellSummary
+            ? "shell-command"
+            : "single-line"
+          : tool.taskNotification
+            ? "single-line"
+            : "default"
+      }
       hideLineDelta={canOpenFileDiffNav}
       hideLspBadge={canOpenFileDiffNav}
       editLineDelta={editLineDelta ?? null}
