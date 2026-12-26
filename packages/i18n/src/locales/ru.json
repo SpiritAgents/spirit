@@ -660,6 +660,7 @@
   },
   "approval": {
     "title": {
+      "runCommand": "Выполнить команду",
       "fetchWebPage": "Загрузить {{url}}",
       "readFile": "Чтение файла",
       "readFileOutsideWorkspace": "Чтение файла вне рабочей области",
@@ -1023,8 +1024,7 @@
   },
   "tool": {
     "moveToBackground": "Перенести в фон",
-    "runCommand": "Выполнить команду",
-    "runShellVerb": "Выполнить",
+    "run": "Выполнить",
     "create": "Создать",
     "edit": "Редактировать",
     "delete": "Удалить",
@@ -1100,10 +1100,8 @@
     "fetchMcpResource": "Получить ресурс MCP",
     "fetchMcpResource_running": "Получение ресурса MCP",
     "fetchMcpResource_succeeded": "Ресурс MCP получен",
-    "runCommand_running": "Выполнение команды",
-    "runCommand_succeeded": "Команда выполнена",
-    "runShellVerb_running": "Выполнение",
-    "runShellVerb_succeeded": "Выполнено",
+    "run_running": "Выполнение",
+    "run_succeeded": "Выполнено",
     "create_running": "Создание",
     "create_succeeded": "Создано",
     "edit_running": "Редактирование",

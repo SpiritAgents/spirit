@@ -119,7 +119,11 @@ function segmentRowsNeedInsertionOrder(segment: DesktopTimelineSegment): boolean
     if (row?.kind === "assistant-text" && row.section === "after-tools" && row.content.trim()) {
       lastAfterToolsTextIndex = index;
     }
-    if (lastAfterToolsTextIndex >= 0 && row?.kind === "tool" && index > lastAfterToolsTextIndex) {
+    if (
+      lastAfterToolsTextIndex >= 0 &&
+      (row?.kind === "tool" || row?.kind === "assistant-thinking") &&
+      index > lastAfterToolsTextIndex
+    ) {
       return true;
     }
   }

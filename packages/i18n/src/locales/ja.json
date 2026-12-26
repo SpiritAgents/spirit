@@ -650,6 +650,7 @@
   },
   "approval": {
     "title": {
+      "runCommand": "コマンドを実行",
       "fetchWebPage": "取得{{url}}",
       "readFile": "ファイルの読み取り",
       "readFileOutsideWorkspace": "ワークスペース外のファイルの読み取り",
@@ -1011,8 +1012,7 @@
   },
   "tool": {
     "moveToBackground": "バックグラウンドに移動",
-    "runCommand": "コマンドを実行",
-    "runShellVerb": "実行",
+    "run": "実行",
     "create": "作成",
     "edit": "編集",
     "delete": "削除",
@@ -1086,10 +1086,8 @@
     "fetchMcpResource": "MCP リソースを取得",
     "fetchMcpResource_running": "MCP リソースを取得中",
     "fetchMcpResource_succeeded": "MCP リソースを取得しました",
-    "runCommand_running": "コマンドを実行中",
-    "runCommand_succeeded": "コマンドを実行しました",
-    "runShellVerb_running": "実行中",
-    "runShellVerb_succeeded": "実行しました",
+    "run_running": "実行中",
+    "run_succeeded": "実行しました",
     "create_running": "作成中",
     "create_succeeded": "作成しました",
     "edit_running": "編集中",

@@ -143,7 +143,7 @@ function ApprovalPreviewDemoCard({
     ...(entry.approval.kind === "lazy_tool_call" &&
     entry.approval.provider === "mcp" &&
     entry.approval.arguments !== undefined
-      ? { mcpToolCallArgumentsJson: JSON.stringify(entry.approval.arguments, null, 2) }
+      ? { toolCallArgumentsJson: JSON.stringify(entry.approval.arguments, null, 2) }
       : {}),
     ...(view.requestedApprovalLevel ? { requestedApprovalLevel: view.requestedApprovalLevel } : {}),
     ...(view.hookMessage ? { hookMessage: view.hookMessage } : {}),

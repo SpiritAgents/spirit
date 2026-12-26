@@ -669,6 +669,7 @@
   },
   "approval": {
     "title": {
+      "runCommand": "تشغيل أمر",
       "fetchWebPage": "جلب {{url}}",
       "readFile": "قراءة ملف",
       "readFileOutsideWorkspace": "قراءة ملف خارج مساحة العمل",
@@ -1034,8 +1035,7 @@
   },
   "tool": {
     "moveToBackground": "نقل إلى الخلفية",
-    "runCommand": "تشغيل أمر",
-    "runShellVerb": "تشغيل",
+    "run": "تشغيل",
     "create": "إنشاء",
     "edit": "تعديل",
     "delete": "حذف",
@@ -1113,10 +1113,8 @@
     "fetchMcpResource": "جلب مورد MCP",
     "fetchMcpResource_running": "جارٍ جلب مورد MCP",
     "fetchMcpResource_succeeded": "تم جلب مورد MCP",
-    "runCommand_running": "جارٍ تشغيل الأمر",
-    "runCommand_succeeded": "تم تشغيل الأمر",
-    "runShellVerb_running": "قيد التشغيل",
-    "runShellVerb_succeeded": "تم التشغيل",
+    "run_running": "قيد التشغيل",
+    "run_succeeded": "تم التشغيل",
     "create_running": "جارٍ الإنشاء",
     "create_succeeded": "تم الإنشاء",
     "edit_running": "جارٍ التعديل",

@@ -18,6 +18,7 @@ import {
 import { readFileToolHeadlineDetail, readFileVerbKey } from "@/lib/read-file-tool-display";
 import { truncateSummaryDetail } from "@/lib/diagnostics-path-display";
 import { phaseToVerbContext } from "@/lib/tool-verb-context";
+import { parseToolArgsExcerpt } from "@/lib/tool-args-excerpt";
 import { grepToolHeadlineDetail, parseGrepRequestFromArgsExcerpt } from "@/lib/grep-tool-display";
 import { resolveTodoWriteBeforeSnapshot, todoWriteSummaryDetail } from "@/lib/todo-tool-display.js";
 import type { ToolBlockSnapshot } from "@spiritagent/api/types";
@@ -70,17 +71,39 @@ const TOOL_VERB_KEY_MAP: Record<string, string> = {
 };
 
 /**
- * All known locale variants of the "runCommand" key (base + context suffixes).
- * Used to detect whether a stored headline is the default translation (from
- * any locale) vs a custom model-supplied reason.
+ * Known locale variants of `tool.run` (base + running/succeeded contexts).
+ * Only consulted when `argsExcerpt` is absent or incomplete so a stored
+ * default verb is not mistaken for a model-supplied shell reason.
  */
-const RUN_COMMAND_DEFAULT_HEADLINES = new Set([
-  "运行命令",
-  "运行命令中",
-  "已运行命令",
-  "Run command",
-  "Running command",
-  "Ran command",
+const RUN_SHELL_DEFAULT_HEADLINES = new Set([
+  "Run",
+  "Running",
+  "Ran",
+  "运行",
+  "執行",
+  "実行",
+  "実行中",
+  "実行しました",
+  "실행",
+  "실행 중",
+  "실행 완료",
+  "Ausführen",
+  "Ausgeführt",
+  "Exécuter",
+  "Exécution",
+  "Exécuté",
+  "Ejecutar",
+  "Ejecutando",
+  "Ejecutado",
+  "Executar",
+  "Executando",
+  "Executado",
+  "Выполнить",
+  "Выполнение",
+  "Выполнено",
+  "تشغيل",
+  "قيد التشغيل",
+  "تم التشغيل",
 ]);
 
 const APPLY_PATCH_VERB_VARIANTS: ReadonlyArray<{ key: string; values: Set<string> }> = [
@@ -95,21 +118,47 @@ const APPLY_PATCH_VERB_VARIANTS: ReadonlyArray<{ key: string; values: Set<string
   },
 ];
 
-function shellToolSummaryFromReason(
-  reason: string,
-  phase: ToolBlockSnapshot["phase"],
-): Pick<ToolCallSummaryParts, "headline" | "shellSummary"> {
-  const trimmed = reason.trim();
-  const ctx = phaseToVerbContext(phase);
-  const tOpts = ctx ? { context: ctx } : {};
-  const defaultHeadline = i18n.t("tool.runCommand", tOpts);
-  if (!trimmed || RUN_COMMAND_DEFAULT_HEADLINES.has(trimmed)) {
-    return { headline: defaultHeadline };
+function resolveShellToolReason(tool: ToolBlockSnapshot): string | undefined {
+  const parsed = parseToolArgsExcerpt(tool.argsExcerpt);
+  if (parsed) {
+    const raw = typeof parsed.reason === "string" ? parsed.reason.trim() : "";
+    return raw || undefined;
   }
-  const verb = i18n.t("tool.runShellVerb", tOpts);
+  if (tool.phase === "preview") {
+    return undefined;
+  }
+  const trimmed = tool.headline.trim();
+  if (!trimmed || RUN_SHELL_DEFAULT_HEADLINES.has(trimmed)) {
+    return undefined;
+  }
+  if (
+    trimmed === i18n.t("tool.run") ||
+    trimmed === i18n.t("tool.run", { context: "running" }) ||
+    trimmed === i18n.t("tool.run", { context: "succeeded" }) ||
+    trimmed === i18n.t("tool.previewing", { toolName: tool.toolName }) ||
+    trimmed === i18n.t("tool.pendingApproval", { toolName: tool.toolName }) ||
+    trimmed === i18n.t("tool.running", { toolName: tool.toolName }) ||
+    trimmed === i18n.t("tool.failed", { toolName: tool.toolName }) ||
+    trimmed === i18n.t("tool.succeeded", { toolName: tool.toolName }) ||
+    trimmed === i18n.t("tool.queued", { toolName: tool.toolName })
+  ) {
+    return undefined;
+  }
+  return trimmed;
+}
+
+function shellToolSummary(
+  tool: ToolBlockSnapshot,
+): Pick<ToolCallSummaryParts, "headline" | "shellSummary"> {
+  const ctx = phaseToVerbContext(tool.phase);
+  const verb = i18n.t("tool.run", ctx ? { context: ctx } : {});
+  const reason = resolveShellToolReason(tool);
+  if (!reason) {
+    return { headline: verb };
+  }
   return {
-    headline: `${verb} ${trimmed}`,
-    shellSummary: { verb, reason: trimmed },
+    headline: `${verb} ${reason}`,
+    shellSummary: { verb, reason },
   };
 }
 
@@ -265,7 +314,7 @@ export function getToolCallSummaryParts(tool: ToolBlockSnapshot): ToolCallSummar
   if (tool.toolName === "shell") {
     const command = snapshotDetail || parseShellToolCommand(tool);
     return {
-      ...shellToolSummaryFromReason(headline, tool.phase),
+      ...shellToolSummary(tool),
       ...(command ? { detail: command } : {}),
     };
   }
@@ -432,14 +481,14 @@ export function toolHasExpandableContent(tool: ToolBlockSnapshot): boolean {
     return tool.toolName === EXECUTE_TOOL_NAME && executeToolHasExpandableOutput(tool);
   }
   if (tool.toolName === "read_file") {
-    return false;
+    return tool.phase === "failed" && Boolean(tool.outputExcerpt?.trim());
   }
 
   if (FILE_DIFF_TOOL_NAMES.has(tool.toolName)) {
     return fileDiffToolHasExpandableContent(tool);
   }
 
-  if (tool.toolCardHeadlines && tool.toolName !== "tool_call") {
+  if (tool.toolName === "external" || (tool.toolCardHeadlines && tool.toolName !== "tool_call")) {
     return providerToolCardHasExpandableContent(tool);
   }
 

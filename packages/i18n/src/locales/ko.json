@@ -650,6 +650,7 @@
   },
   "approval": {
     "title": {
+      "runCommand": "명령 실행",
       "fetchWebPage": "가져오기 {{url}}",
       "readFile": "파일 읽기",
       "readFileOutsideWorkspace": "작업 공간 외부 파일 읽기",
@@ -1011,8 +1012,7 @@
   },
   "tool": {
     "moveToBackground": "백그라운드로 이동",
-    "runCommand": "명령 실행",
-    "runShellVerb": "실행",
+    "run": "실행",
     "create": "생성",
     "edit": "편집",
     "delete": "삭제",
@@ -1086,10 +1086,8 @@
     "fetchMcpResource": "MCP 리소스 가져오기",
     "fetchMcpResource_running": "MCP 리소스 가져오는 중",
     "fetchMcpResource_succeeded": "MCP 리소스 가져오기 완료",
-    "runCommand_running": "명령 실행 중",
-    "runCommand_succeeded": "명령 실행 완료",
-    "runShellVerb_running": "실행 중",
-    "runShellVerb_succeeded": "실행 완료",
+    "run_running": "실행 중",
+    "run_succeeded": "실행 완료",
     "create_running": "생성 중",
     "create_succeeded": "생성 완료",
     "edit_running": "편집 중",

@@ -451,11 +451,15 @@ export class DesktopMessageTimeline {
     row: DesktopTimelineRow,
     placement?: DesktopThinkingSegmentPlacement,
   ): void {
+    const hasAfterToolsBodyAfterLastTool = Boolean(
+      this.findAfterToolsAssistantTextRow(segment, { afterLastTool: true })?.content.trim(),
+    );
     const insertAfterTools =
-      placement === "before-next-tool" ||
-      (placement === "after-stream" &&
-        segmentHasToolRows(segment) &&
-        !segmentHasPostToolAssistantAnswer(segment));
+      !hasAfterToolsBodyAfterLastTool &&
+      (placement === "before-next-tool" ||
+        (placement === "after-stream" &&
+          segmentHasToolRows(segment) &&
+          !segmentHasPostToolAssistantAnswer(segment)));
     if (!insertAfterTools) {
       segment.rows.push(row);
       return;
@@ -747,27 +751,65 @@ export class DesktopMessageTimeline {
     let row = this.activeAssistantTextRow(segment);
     let materializeContent = content;
     let normalizedContent = content.trim();
-    // Streaming already wrote the pre-tool preamble to before-tools; the turn-completion assistantText is often "preamble + answer".
-    // Materializing the whole thing again into after-tools would stack a duplicated body on top of before-tools.
+    // Streaming already wrote pre-tool and mid-turn assistant bodies to earlier rows; the turn-completion
+    // assistantText often concatenates every text segment from the turn. Only strip when no post-barrier
+    // row already matches verbatim and every pre-barrier assistant text row matches in display order.
     if (segmentHasToolRows(segment)) {
-      const beforeRow = this.findLastBeforeToolsAssistantTextRow(segment);
-      const beforeText = beforeRow?.content.trim() ?? "";
-      if (beforeRow && beforeText && normalizedContent.startsWith(beforeText)) {
-        const suffix = normalizedContent.slice(beforeText.length).replace(/^\s+/, "");
-        if (!suffix) {
-          beforeRow.pending = false;
-          const nextAux = normalizeMessageAuxSnapshot(aux);
-          if (nextAux) {
-            beforeRow.aux = nextAux;
+      const existingPostBarrier = this.findAfterToolsAssistantTextRow(segment, {
+        afterLastTool: true,
+      });
+      const alreadyMatchesPostBarrier =
+        Boolean(existingPostBarrier) && existingPostBarrier!.content.trim() === normalizedContent;
+      if (!alreadyMatchesPostBarrier) {
+        const displayRows = orderedSegmentRows(segment);
+        let displayBarrierIndex = -1;
+        for (let index = 0; index < displayRows.length; index += 1) {
+          if (this.isAfterToolsTextBarrier(displayRows[index])) {
+            displayBarrierIndex = index;
           }
-          segment.status = "completed";
-          segment.activeAssistantTextRowId = undefined;
-          this.logCompletedAssistantMaterialization(segment, beforeRow, true, beforeRow.content);
-          this.logSegmentRows("complete-text", segment);
-          return rowToMessage(beforeRow);
         }
-        materializeContent = suffix;
-        normalizedContent = suffix;
+        const preBarrierTexts: DesktopTimelineRow[] = [];
+        for (let index = 0; index < displayBarrierIndex; index += 1) {
+          const candidate = displayRows[index];
+          if (candidate?.kind === "assistant-text" && candidate.content.trim()) {
+            preBarrierTexts.push(candidate);
+          }
+        }
+        if (preBarrierTexts.length > 0) {
+          let remaining = normalizedContent;
+          let allMatched = true;
+          for (const candidate of preBarrierTexts) {
+            const candidateText = candidate.content.trim();
+            if (!remaining.startsWith(candidateText)) {
+              allMatched = false;
+              break;
+            }
+            remaining = remaining.slice(candidateText.length).replace(/^\s+/, "");
+          }
+          if (allMatched) {
+            const matchedLastRow = preBarrierTexts[preBarrierTexts.length - 1]!;
+            if (!remaining) {
+              matchedLastRow.pending = false;
+              const nextAux = normalizeMessageAuxSnapshot(aux);
+              if (nextAux) {
+                matchedLastRow.aux = nextAux;
+              }
+              this.pruneEmptyAssistantTextRows(segment);
+              segment.status = "completed";
+              segment.activeAssistantTextRowId = undefined;
+              this.logCompletedAssistantMaterialization(
+                segment,
+                matchedLastRow,
+                true,
+                matchedLastRow.content,
+              );
+              this.logSegmentRows("complete-text", segment);
+              return rowToMessage(matchedLastRow);
+            }
+            materializeContent = remaining;
+            normalizedContent = remaining;
+          }
+        }
       }
     }
     if (!row) {
@@ -1200,10 +1242,19 @@ export class DesktopMessageTimeline {
     }
   }
 
-  private lastToolRowIndex(segment: DesktopTimelineSegment): number {
+  private isAfterToolsTextBarrier(row: DesktopTimelineRow | undefined): boolean {
+    return (
+      row?.kind === "tool" ||
+      row?.kind === "assistant-thinking" ||
+      row?.kind === "assistant-compaction" ||
+      row?.kind === "user"
+    );
+  }
+
+  private lastAfterToolsBarrierIndex(segment: DesktopTimelineSegment): number {
     let lastIndex = -1;
     for (let index = 0; index < segment.rows.length; index += 1) {
-      if (segment.rows[index]?.kind === "tool") {
+      if (this.isAfterToolsTextBarrier(segment.rows[index])) {
         lastIndex = index;
       }
     }
@@ -1214,22 +1265,10 @@ export class DesktopMessageTimeline {
     segment: DesktopTimelineSegment,
     options: { afterLastTool?: boolean } = {},
   ): DesktopTimelineRow | undefined {
-    const minIndex = options.afterLastTool ? this.lastToolRowIndex(segment) : -1;
+    const minIndex = options.afterLastTool ? this.lastAfterToolsBarrierIndex(segment) : -1;
     for (let index = segment.rows.length - 1; index > minIndex; index -= 1) {
       const row = segment.rows[index];
       if (row?.kind === "assistant-text" && row.section === "after-tools") {
-        return row;
-      }
-    }
-    return undefined;
-  }
-
-  private findLastBeforeToolsAssistantTextRow(
-    segment: DesktopTimelineSegment,
-  ): DesktopTimelineRow | undefined {
-    for (let index = segment.rows.length - 1; index >= 0; index -= 1) {
-      const row = segment.rows[index];
-      if (row?.kind === "assistant-text" && row.section === "before-tools" && row.content.trim()) {
         return row;
       }
     }
@@ -1240,6 +1279,18 @@ export class DesktopMessageTimeline {
     const segment = this.ensureActiveSegment();
     const existing = this.activeAssistantTextRow(segment);
     if (existing) {
+      if (
+        mode === "aux" &&
+        existing.content.trim() &&
+        (existing.section === "after-tools" || segmentAllToolsTerminal(segment))
+      ) {
+        // Post-tool thinking arriving after non-empty assistant text belongs after that text,
+        // never attached above it as its own thinking header.
+        existing.pending = false;
+        const row = this.createAssistantTextRow(segment, "after-tools", true);
+        segment.activeAssistantTextRowId = row.rowId;
+        return row;
+      }
       if (segmentHasToolRows(segment) && existing.section === "before-tools") {
         if (mode === "text") {
           if (existing.content.trim() || hasRowAux(existing)) {
@@ -1249,14 +1300,6 @@ export class DesktopMessageTimeline {
           }
           existing.section = "after-tools";
         } else if (mode === "aux") {
-          if (existing.content.trim() && segmentAllToolsTerminal(segment)) {
-            // Gateway provider-search resume: the pre-tool prefix already landed on the before-tools row, so the synthesized thinking after all tools complete must go to after-tools.
-            const afterToolsRow =
-              this.findAfterToolsAssistantTextRow(segment, { afterLastTool: true }) ??
-              this.createAssistantTextRow(segment, "after-tools", true);
-            segment.activeAssistantTextRowId = afterToolsRow.rowId;
-            return afterToolsRow;
-          }
           if (!existing.content.trim()) {
             if (hasRowAux(existing)) {
               const row = this.createAssistantTextRow(segment, "tools", true);

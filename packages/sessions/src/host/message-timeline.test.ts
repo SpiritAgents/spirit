@@ -428,3 +428,87 @@ test("markActiveTurnCompleted projects turnCompletedAt onto assistant rows and c
   timeline.markActiveTurnCompleted("2026-06-28T12:05:00.000Z");
   assert.equal(timeline.toMessages()[1].turnCompletedAt, "2026-06-28T12:05:00.000Z");
 });
+
+test("multi-round harness turn keeps chronological thinking and text without duplicating earlier segments", () => {
+  const timeline = createTimeline();
+  timeline.beginUserTurn("run build and tests");
+  timeline.beginAssistantSegment("initial");
+
+  // Round 1: tool starts, progress text streams while running, tool completes, then wakeup thinking streams.
+  timeline.upsertToolMessage("bg-1", toolBlock("bg-1", "running", "shell"));
+  timeline.appendAssistantTextChunk("Building in isolated worktree.");
+  timeline.upsertToolMessage("bg-1", toolBlock("bg-1", "succeeded", "shell"));
+  timeline.ensureAfterToolsThinkingPlaceholderRow();
+  timeline.updatePendingAssistantAux("thinking", "Build passed, run full tests next.");
+  // Thinking must stay after the already-emitted progress text, never attached onto it.
+  const midTurnMessages = timeline.toMessages();
+  assert.equal(midTurnMessages[2].content, "Building in isolated worktree.");
+  assert.equal(midTurnMessages[2].aux?.thinking, undefined);
+  assert.equal(midTurnMessages[3].aux?.thinking, "Build passed, run full tests next.");
+
+  // Round 2: thinking finalizes before next tool, tool 2 runs and streams progress text.
+  timeline.finalizeThinkingSegment("Build passed, run full tests next.", "before-next-tool");
+  timeline.upsertToolMessage("bg-2", toolBlock("bg-2", "running", "shell"));
+  timeline.appendAssistantTextChunk("Running full test suite.");
+  timeline.upsertToolMessage("bg-2", toolBlock("bg-2", "succeeded", "shell"));
+  timeline.ensureAfterToolsThinkingPlaceholderRow();
+
+  // Final wakeup: thinking finalizes before final answer (no tool between progress text and final answer).
+  timeline.updatePendingAssistantAux("thinking", "All checks passed, summarize.");
+  timeline.finalizeThinkingSegment("All checks passed, summarize.", "after-stream");
+  timeline.appendAssistantTextChunk("Everything is fixed and verified.");
+  timeline.completeActiveAssistantSegment();
+  timeline.materializeCompletedAssistantText(
+    "Building in isolated worktree.Running full test suite.Everything is fixed and verified.",
+  );
+
+  const expected = [
+    "user:run build and tests",
+    "tool:bg-1:succeeded",
+    "assistant:Building in isolated worktree.",
+    "thinking:Build passed, run full tests next.",
+    "tool:bg-2:succeeded",
+    "assistant:Running full test suite.",
+    "thinking:All checks passed, summarize.",
+    "assistant:Everything is fixed and verified.",
+  ];
+  assert.deepEqual(visibleRowTokens(timeline.toMessages()), expected);
+
+  const restored = DesktopMessageTimeline.fromSnapshot(timeline.snapshot(), allocator());
+  assert.deepEqual(visibleRowTokens(restored.toMessages()), expected);
+});
+
+test("post-tool text without thinking stays unsplit and non-concatenated final answers are not truncated", () => {
+  const noThinking = createTimeline();
+  noThinking.beginUserTurn("run");
+  noThinking.beginAssistantSegment("initial");
+  noThinking.upsertToolMessage("bg-1", toolBlock("bg-1", "running", "shell"));
+  noThinking.appendAssistantTextChunk("Building.");
+  noThinking.upsertToolMessage("bg-1", toolBlock("bg-1", "succeeded", "shell"));
+  noThinking.ensureAfterToolsThinkingPlaceholderRow();
+  noThinking.appendAssistantTextChunk(" Done.");
+  noThinking.completeActiveAssistantSegment();
+  noThinking.materializeCompletedAssistantText("Building. Done.");
+  assert.deepEqual(visibleRowTokens(noThinking.toMessages()), [
+    "user:run",
+    "tool:bg-1:succeeded",
+    "assistant:Building. Done.",
+  ]);
+
+  const samePrefix = createTimeline();
+  samePrefix.beginUserTurn("check");
+  samePrefix.beginAssistantSegment("initial");
+  samePrefix.upsertToolMessage("t-1", toolBlock("t-1", "succeeded", "shell"));
+  samePrefix.appendAssistantTextChunk("All checks passed.");
+  samePrefix.upsertToolMessage("t-2", toolBlock("t-2", "succeeded", "shell"));
+  samePrefix.appendAssistantTextChunk("All checks passed. Ready.");
+  samePrefix.completeActiveAssistantSegment();
+  samePrefix.materializeCompletedAssistantText("All checks passed. Ready.");
+  assert.deepEqual(visibleRowTokens(samePrefix.toMessages()), [
+    "user:check",
+    "tool:t-1:succeeded",
+    "assistant:All checks passed.",
+    "tool:t-2:succeeded",
+    "assistant:All checks passed. Ready.",
+  ]);
+});

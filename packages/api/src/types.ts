@@ -1885,8 +1885,10 @@ export interface PendingToolApprovalSnapshot {
   prompt: string;
   /** Shell approvals render the command as a syntax-highlighted block instead of the plain prompt. */
   shellCommand?: string;
-  /** MCP tool_call approvals render the arguments as a Shiki JSON block instead of the plain prompt. */
-  mcpToolCallArgumentsJson?: string;
+  /** Structured arguments render as a JSON block instead of the plain prompt. */
+  toolCallArgumentsJson?: string;
+  /** The requesting agent only accepts an explicit allow-once or deny decision. */
+  oneTimeOnly?: boolean;
   /** File-change approvals render diff preview frames instead of the plain prompt. */
   fileDiffPreviews?: FileDiffPreviewPayload[];
   /** Out-of-workspace read approvals render a line-numbered content frame instead of the plain prompt. */

@@ -42,11 +42,28 @@ export function mapPendingAuxState(
 export function mapPendingToolApproval(input: {
   requestId?: string;
   toolName: string;
-  request: DesktopToolRequest;
+  request:
+    | DesktopToolRequest
+    | { name: "external"; title: string; method: string; input?: unknown; hookMessage?: string };
   prompt: ToolApprovalPrompt;
   rememberTarget?: PermissionMemoryTarget;
   subagentSessionId?: string;
 }): PendingToolApprovalSnapshot {
+  // An unclassified operation has no Spirit permission target or guidance channel.
+  const request = input.request;
+  if (request.name === "external") {
+    return {
+      toolName: request.title.trim() || input.toolName,
+      prompt: "",
+      oneTimeOnly: true,
+      ...(request.hookMessage ? { hookMessage: request.hookMessage } : {}),
+      ...(input.requestId ? { requestId: input.requestId } : {}),
+      ...(input.subagentSessionId ? { subagentSessionId: input.subagentSessionId } : {}),
+      ...(request.input != null
+        ? { toolCallArgumentsJson: JSON.stringify(request.input, null, 2) }
+        : {}),
+    };
+  }
   const { title, primaryText, body, hookMessage, requestedApprovalLevel } = buildApprovalPromptView(
     input.prompt,
     input.toolName,
@@ -57,7 +74,7 @@ export function mapPendingToolApproval(input: {
     input.prompt.kind === "hook" ? reasonForShellTool(input.toolName, input.request) : undefined;
   const structuredRequest = input.prompt.request;
   const shellCommand = structuredRequest?.kind === "shell" ? structuredRequest.command : undefined;
-  const mcpToolCallArgumentsJson =
+  const toolCallArgumentsJson =
     structuredRequest?.kind === "lazy_tool_call" &&
     structuredRequest.provider === "mcp" &&
     structuredRequest.arguments !== undefined
@@ -75,7 +92,7 @@ export function mapPendingToolApproval(input: {
     ...(primaryText ? { primaryText } : {}),
     prompt: body,
     ...(shellCommand !== undefined ? { shellCommand } : {}),
-    ...(mcpToolCallArgumentsJson !== undefined ? { mcpToolCallArgumentsJson } : {}),
+    ...(toolCallArgumentsJson !== undefined ? { toolCallArgumentsJson } : {}),
     ...(fileDiffPreviews !== undefined ? { fileDiffPreviews } : {}),
     ...(fileContentPreview !== undefined ? { fileContentPreview } : {}),
     ...(hookMessage !== undefined ? { hookMessage } : {}),

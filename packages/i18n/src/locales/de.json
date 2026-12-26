@@ -650,6 +650,7 @@
   },
   "approval": {
     "title": {
+      "runCommand": "Befehl ausführen",
       "fetchWebPage": "Abrufen {{url}}",
       "readFile": "Datei lesen",
       "readFileOutsideWorkspace": "Datei außerhalb des Workspace lesen",
@@ -1011,8 +1012,7 @@
   },
   "tool": {
     "moveToBackground": "In den Hintergrund verschieben",
-    "runCommand": "Befehl ausführen",
-    "runShellVerb": "Ausführen",
+    "run": "Ausführen",
     "create": "Erstellen",
     "edit": "Bearbeiten",
     "delete": "Löschen",
@@ -1086,10 +1086,8 @@
     "fetchMcpResource": "MCP-Ressource abrufen",
     "fetchMcpResource_running": "Rufe MCP-Ressource ab",
     "fetchMcpResource_succeeded": "MCP-Ressource abgerufen",
-    "runCommand_running": "Führe Befehl aus",
-    "runCommand_succeeded": "Befehl ausgeführt",
-    "runShellVerb_running": "Ausführen",
-    "runShellVerb_succeeded": "Ausgeführt",
+    "run_running": "Ausführen",
+    "run_succeeded": "Ausgeführt",
     "create_running": "Erstelle",
     "create_succeeded": "Erstellt",
     "edit_running": "Bearbeite",

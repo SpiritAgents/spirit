@@ -20,6 +20,51 @@ function persistedTimelineTurns(messages: ConversationMessageSnapshot[]) {
 }
 
 describe("timeline-projection", () => {
+  it("preserves harness command, diff, external input and failures on archive replay", () => {
+    const requests = [
+      { name: "shell", command: "pnpm test", cwd: "/project" },
+      { name: "edit_file", path: "src/main.ts", old_text: "old", new_text: "new" },
+      { name: "external", title: "Inspect workspace", input: { scope: "project" } },
+    ];
+    const projected = projectConversationMessagesFromSession({
+      llmHistory: [
+        {
+          role: "assistant",
+          content: [],
+          providerState: { harnessActivity: true },
+          toolCalls: requests.map((request) => ({
+            id: request.name,
+            name: request.name,
+            argumentsJson: JSON.stringify(request),
+          })),
+        },
+        ...requests.map((request) => ({
+          role: "tool" as const,
+          toolCallId: request.name,
+          content: createLlmMessageContentFromText("Permission denied"),
+          providerState: { harnessActivity: true, failed: true },
+        })),
+      ],
+    });
+    for (const messages of [
+      projected,
+      projectConversationMessagesFromSession({ timeline: persistedTimelineTurns(projected) }),
+    ]) {
+      expect(messages.map((message) => message.tool?.phase)).toEqual([
+        "failed",
+        "failed",
+        "failed",
+      ]);
+      expect(messages[0]?.tool?.headlineDetail).toBe("pnpm test");
+      expect(messages[1]?.tool?.headlineDetail).toBe("main.ts");
+      expect(JSON.parse(messages[1]?.tool?.argsExcerpt ?? "{}")).toMatchObject({
+        old_text: "old",
+        new_text: "new",
+      });
+      expect(messages[2]?.tool?.headline).toBe("Inspect workspace");
+      expect(JSON.parse(messages[2]?.tool?.argsExcerpt ?? "{}")).toEqual({ scope: "project" });
+    }
+  });
   it("preserves ordered host artifacts and the contribution on replay and timeline restore", () => {
     const target = {
       provider: "mcp",
@@ -551,5 +596,138 @@ describe("timeline-projection", () => {
     expect(projected[1]?.tool?.phase).toBe("succeeded");
     expect(projected[1]?.tool?.outputExcerpt).toBe("contents");
     expect(projected[2]?.content).toBe("Final answer");
+  });
+
+  it("preserves interleaved tool, progress text, thinking, and final answer order in presentation replay", () => {
+    const projected = projectConversationMessagesFromSession({
+      timeline: [],
+      presentationEntries: [
+        { kind: "user", text: "Build and test", sequence: 1, startsConversation: true },
+        { kind: "runtime", sequence: 2, event: { kind: "begin-assistant-response" } },
+        {
+          kind: "runtime",
+          sequence: 3,
+          event: {
+            kind: "tool-call-started",
+            toolCallId: "bg-1",
+            toolName: "shell",
+            request: { name: "shell", command: "pnpm build" },
+          },
+        },
+        { kind: "runtime", sequence: 4, event: { kind: "assistant-chunk", text: "Building..." } },
+        {
+          kind: "runtime",
+          sequence: 5,
+          event: {
+            kind: "tool-execution-finished",
+            execution: {
+              toolCallId: "bg-1",
+              toolName: "shell",
+              request: { name: "shell", command: "pnpm build" },
+              output: "ok",
+              failed: false,
+            },
+          },
+        },
+        {
+          kind: "runtime",
+          sequence: 6,
+          event: {
+            kind: "assistant-thinking-segment-finalized",
+            text: "Build succeeded.",
+            placement: "after-stream",
+          },
+        },
+        { kind: "runtime", sequence: 7, event: { kind: "assistant-chunk", text: "All done." } },
+        { kind: "runtime", sequence: 8, event: { kind: "assistant-response-completed" } },
+      ],
+    });
+
+    expect(
+      projected.map((m) =>
+        m.role === "user"
+          ? `user:${m.content}`
+          : m.tool
+            ? `tool:${m.tool.toolCallId}:${m.tool.phase}`
+            : m.aux?.thinking
+              ? `thinking:${m.aux.thinking}`
+              : `assistant:${m.content}`,
+      ),
+    ).toEqual([
+      "user:Build and test",
+      "tool:bg-1:succeeded",
+      "assistant:Building...",
+      "thinking:Build succeeded.",
+      "assistant:All done.",
+    ]);
+
+    const toolFirst = projectConversationMessagesFromSession({
+      timeline: [],
+      presentationEntries: [
+        { kind: "user", text: "Inspect", sequence: 1, startsConversation: true },
+        { kind: "runtime", sequence: 2, event: { kind: "begin-assistant-response" } },
+        {
+          kind: "runtime",
+          sequence: 3,
+          event: {
+            kind: "tool-call-started",
+            toolCallId: "t-1",
+            toolName: "read_file",
+            request: { name: "read_file", path: "README.md" },
+          },
+        },
+        {
+          kind: "runtime",
+          sequence: 4,
+          event: {
+            kind: "tool-execution-finished",
+            execution: {
+              toolCallId: "t-1",
+              toolName: "read_file",
+              request: { name: "read_file", path: "README.md" },
+              output: "ok",
+              failed: false,
+            },
+          },
+        },
+        {
+          kind: "runtime",
+          sequence: 5,
+          event: { kind: "update-pending-assistant-thinking", text: "Step 1" },
+        },
+        {
+          kind: "runtime",
+          sequence: 6,
+          event: { kind: "update-pending-assistant-thinking", text: "Step 1 and 2" },
+        },
+        {
+          kind: "runtime",
+          sequence: 7,
+          event: {
+            kind: "assistant-thinking-segment-finalized",
+            text: "Step 1 and 2",
+            placement: "after-stream",
+          },
+        },
+        { kind: "runtime", sequence: 8, event: { kind: "assistant-chunk", text: "Summary." } },
+        { kind: "runtime", sequence: 9, event: { kind: "assistant-response-completed" } },
+      ],
+    });
+    expect(
+      toolFirst.map((m) =>
+        m.role === "user"
+          ? `user:${m.content}`
+          : m.tool
+            ? `tool:${m.tool.toolCallId}:${m.tool.phase}`
+            : m.aux?.thinking
+              ? `thinking:${m.aux.thinking}`
+              : `assistant:${m.content}`,
+      ),
+    ).toEqual([
+      "user:Inspect",
+      "tool:t-1:succeeded",
+      "thinking:Step 1 and 2",
+      "assistant:Summary.",
+    ]);
   });
 });

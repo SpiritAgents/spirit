@@ -650,6 +650,7 @@
   },
   "approval": {
     "title": {
+      "runCommand": "Executar comando",
       "fetchWebPage": "Buscar {{url}}",
       "readFile": "Ler arquivo",
       "readFileOutsideWorkspace": "Ler arquivo fora do workspace",
@@ -1011,8 +1012,7 @@
   },
   "tool": {
     "moveToBackground": "Mover para segundo plano",
-    "runCommand": "Executar comando",
-    "runShellVerb": "Executar",
+    "run": "Executar",
     "create": "Criar",
     "edit": "Editar",
     "delete": "Excluir",
@@ -1086,10 +1086,8 @@
     "fetchMcpResource": "Buscar recurso MCP",
     "fetchMcpResource_running": "Buscando recurso MCP",
     "fetchMcpResource_succeeded": "Recurso MCP buscado",
-    "runCommand_running": "Executando comando",
-    "runCommand_succeeded": "Comando executado",
-    "runShellVerb_running": "Executando",
-    "runShellVerb_succeeded": "Executado",
+    "run_running": "Executando",
+    "run_succeeded": "Executado",
     "create_running": "Criando",
     "create_succeeded": "Criado",
     "edit_running": "Editando",

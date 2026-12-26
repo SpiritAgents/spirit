@@ -57,7 +57,7 @@ function toolBlock(
     phase: "succeeded",
     headline:
       toolName === "shell"
-        ? "Ran command"
+        ? "Ran"
         : toolName === "grep"
           ? "Searched workspace"
           : toolName === "glob"

@@ -105,6 +105,24 @@ describe("buildApprovalPromptView", () => {
       hookMessage: "Policy requires confirmation.",
     });
 
+    const withoutReason = buildApprovalPromptView(
+      {
+        kind: "tool",
+        request: {
+          kind: "shell",
+          command: "pnpm test",
+          reason: "",
+          terminal: "zsh",
+        },
+      },
+      "shell",
+      mockT,
+    );
+    expect(withoutReason).toEqual({
+      title: "approval.title.runCommand",
+      body: "pnpm test",
+    });
+
     const withoutRequest = buildApprovalPromptView(
       { kind: "hook", message: undefined },
       "custom_tool",

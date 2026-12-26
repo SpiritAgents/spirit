@@ -650,6 +650,7 @@
   },
   "approval": {
     "title": {
+      "runCommand": "Exécuter la commande",
       "fetchWebPage": "Récupérer {{url}}",
       "readFile": "Lire le fichier",
       "readFileOutsideWorkspace": "Lecture d'un fichier hors de l'espace de travail",
@@ -1011,8 +1012,7 @@
   },
   "tool": {
     "moveToBackground": "Passer en arrière-plan",
-    "runCommand": "Exécuter la commande",
-    "runShellVerb": "Exécuter",
+    "run": "Exécuter",
     "create": "Créer",
     "edit": "Modifier",
     "delete": "Supprimer",
@@ -1086,10 +1086,8 @@
     "fetchMcpResource": "Récupérer une ressource MCP",
     "fetchMcpResource_running": "Récupération de la ressource MCP",
     "fetchMcpResource_succeeded": "Ressource MCP récupérée",
-    "runCommand_running": "Exécution de la commande",
-    "runCommand_succeeded": "Commande exécutée",
-    "runShellVerb_running": "Exécution",
-    "runShellVerb_succeeded": "Exécuté",
+    "run_running": "Exécution",
+    "run_succeeded": "Exécuté",
     "create_running": "Création",
     "create_succeeded": "Créé",
     "edit_running": "Édition",

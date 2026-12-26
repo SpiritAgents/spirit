@@ -650,6 +650,7 @@
   },
   "approval": {
     "title": {
+      "runCommand": "Run Command",
       "fetchWebPage": "Fetch {{url}}",
       "readFile": "Read File",
       "readFileOutsideWorkspace": "Read File Outside the Workspace",
@@ -1011,8 +1012,7 @@
   },
   "tool": {
     "moveToBackground": "Move to Background",
-    "runCommand": "Run command",
-    "runShellVerb": "Run",
+    "run": "Run",
     "create": "Create",
     "edit": "Edit",
     "delete": "Delete",
@@ -1086,10 +1086,8 @@
     "fetchMcpResource": "Fetch MCP resource",
     "fetchMcpResource_running": "Fetching MCP resource",
     "fetchMcpResource_succeeded": "Fetched MCP resource",
-    "runCommand_running": "Running command",
-    "runCommand_succeeded": "Ran command",
-    "runShellVerb_running": "Running",
-    "runShellVerb_succeeded": "Ran",
+    "run_running": "Running",
+    "run_succeeded": "Ran",
     "create_running": "Creating",
     "create_succeeded": "Created",
     "edit_running": "Editing",

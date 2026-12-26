@@ -78,7 +78,7 @@ test("inner approval guidance anchors the inline user reply to the inner tool ca
     toolName: "shell",
     parentToolCallId: "exec-1",
     phase: "pending-approval",
-    headline: "Run command",
+    headline: "Run",
     detailLines: [],
   });
   timeline.upsertToolMessage("exec-1#cm2", {

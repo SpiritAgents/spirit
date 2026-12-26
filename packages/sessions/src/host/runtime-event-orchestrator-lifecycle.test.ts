@@ -776,6 +776,30 @@ test("a hook preserves the MCP preview and requested run level on the card and t
   ]);
 });
 
+test("an unclassified operation retains its input and cannot inherit a native permission grant", () => {
+  const approval = mapPendingToolApproval({
+    requestId: "pending",
+    toolName: "external",
+    request: {
+      name: "external",
+      title: "Inspect project",
+      hookMessage: "Review access to private files.",
+      method: "execute",
+      input: { scope: "project" },
+    },
+    prompt: { kind: "hook", message: "Inspect project" },
+    rememberTarget: { kind: "shell", command: "inspect" },
+  });
+  assert.deepEqual(approval, {
+    requestId: "pending",
+    toolName: "Inspect project",
+    oneTimeOnly: true,
+    hookMessage: "Review access to private files.",
+    prompt: "",
+    toolCallArgumentsJson: JSON.stringify({ scope: "project" }, null, 2),
+  });
+});
+
 test("Code Mode inner calls keep their execute parent link through approval and completion", () => {
   let pendingApproval: RuntimePendingApproval<DesktopToolRequest> | undefined;
   let pendingQuestions: RuntimePendingQuestions<DesktopToolRequest> | undefined;
