@@ -19,7 +19,8 @@ use super::{DaemonRuntime, RpcScope};
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SessionRewindResult {
-    desktop_message_timeline: Vec<PersistedTimelineTurn>,
+    turn_count: usize,
+    presentation_sequence: u64,
     desktop_message_timeline_revision: u64,
     #[serde(default)]
     projected_messages: Option<Vec<ConversationMessageSnapshot>>,
@@ -277,17 +278,19 @@ impl DaemonRuntime {
     /// restores the changed files, the live runtime, the stored timeline and
     /// the todos itself.
     pub fn rewind_message(&mut self, message_id: usize) -> Result<RewindRestoreOutcome> {
-        let result: SessionRewindResult = serde_json::from_value(
-            self.call_daemon("session.rewind", Some(json!({ "messageId": message_id })))?,
-        )?;
+        let result: SessionRewindResult = serde_json::from_value(self.call_daemon(
+            "session.rewind",
+            Some(json!({ "messageId": message_id, "view":"conversation" })),
+        )?)?;
+        self.recovered_presentation_sequence = result.presentation_sequence;
+        self.presentation_sequence = result.presentation_sequence;
         self.rewindable_message_ids = result.rewindable_message_ids.iter().copied().collect();
         self.rewind_checkpoint_revision = self.rewind_checkpoint_revision.wrapping_add(1);
         self.sync.subagent_message_cache.clear();
         let messages = thread_timeline::normalize_projected_messages(
             result.projected_messages.unwrap_or_default(),
         );
-        self.timeline =
-            TimelinePushState::from_view(result.desktop_message_timeline.len(), &messages, None);
+        self.timeline = TimelinePushState::from_view(result.turn_count, &messages, None);
         self.timeline_revision = result.desktop_message_timeline_revision;
         if let Some(session_id) = self.session_id.as_deref() {
             self.client
