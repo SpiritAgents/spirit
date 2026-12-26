@@ -51,6 +51,9 @@ impl TuiShell {
             messages: Cow::Borrowed(visible_messages),
             assistant_aux_by_message: Cow::Borrowed(&self.assistant_aux_by_message),
             config: Cow::Borrowed(self.runtime.config()),
+            workspace_root: (self.workspace_binding == WorkspaceBinding::Project)
+                .then(|| self.runtime.session_workspace_root()),
+            model_effort: self.runtime.active_model_effort(),
             show_aux_details: self.show_aux_details,
             input_suggestion_kind: self.current_input_suggestion_kind(),
             input_suggestion_loading: self.file_reference_index_loading,
