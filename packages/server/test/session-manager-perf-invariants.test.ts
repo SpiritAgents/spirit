@@ -396,4 +396,30 @@ it("restores each client from its own view and invalidates stale presentation cu
   expect(conversation).toMatchObject({ storedMessageCount: 1 });
   expect(conversation.turnCount).toBe(1);
   expect(conversation.presentationSequence).toBe(sequence);
+  const next = {
+    ...timeline[0],
+    turnId: 2,
+    createdOrder: 2,
+    userRow: {
+      ...timeline[0]!.userRow,
+      messageId: 2,
+      turnId: 2,
+      rowId: "user-2",
+      content: "Follow up",
+    },
+  };
+  await manager.pushDesktopTimeline(sessionId, {
+    turnCount: 2,
+    turns: [{ position: 1, turn: next }],
+    presentationSequence: sequence,
+  });
+  expect(manager.readConversation(sessionId, revision)).toMatchObject({
+    retainThrough: 1,
+    revision: revision + 1,
+    turnCount: 2,
+    projectedMessages: [{ id: 2, content: "Follow up" }],
+  });
+  expect(
+    manager.readConversation(sessionId, revision - 1).projectedMessages.map((m) => m.content),
+  ).toEqual(["Displayed", "Follow up"]);
 });

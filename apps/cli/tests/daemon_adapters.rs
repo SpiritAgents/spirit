@@ -3,10 +3,8 @@ mod daemon {
     use spirit::{
         adapters::{DaemonChatRepository, DaemonConfigStore},
         daemon::domain_error_code,
-        ports::{
-            ChatArchive, ChatRepository, ConfigStore, OpenSessionOutcome, ThreadSessionListItem,
-        },
-        rewind::{HostTodoRecord, conversation_snapshots},
+        ports::{ChatRepository, ConfigStore, OpenSessionOutcome, ThreadSessionListItem},
+        rewind::{ConversationMessageSnapshot, HostTodoRecord, conversation_snapshots},
         runtime_handle::RuntimeHandle,
         thread_timeline::build_persisted_timeline,
         tui::TuiShell,
@@ -113,11 +111,8 @@ mod daemon {
             .to_string()
     }
 
-    fn conversation(archive: &ChatArchive) -> Vec<(String, String)> {
-        archive
-            .desktop_messages
-            .as_deref()
-            .unwrap_or_default()
+    fn conversation(messages: &[ConversationMessageSnapshot]) -> Vec<(String, String)> {
+        messages
             .iter()
             .map(|message| (format!("{:?}", message.role), message.content.clone()))
             .collect()
@@ -202,7 +197,10 @@ mod daemon {
         let loaded = repository
             .load(&history_only.session_id)
             .expect("load the session without a timeline");
-        assert_eq!(conversation(&loaded.archive), expected_conversation);
+        assert_eq!(
+            conversation(loaded.archive.desktop_messages.as_deref().unwrap()),
+            expected_conversation
+        );
 
         // Opening it restores it in the daemon; the first push stores the
         // projected turns, a second push of the same timeline sends nothing.
@@ -214,10 +212,11 @@ mod daemon {
         );
         assert!(!is_stored(&repository, &startup_draft));
         let live = runtime
-            .fetch_live_chat_archive()
-            .expect("export the opened session");
+            .fetch_conversation(None)
+            .expect("export the opened session")
+            .messages;
         assert_eq!(conversation(&live), expected_conversation);
-        let timeline = build_persisted_timeline(live.desktop_messages.as_deref().unwrap());
+        let timeline = build_persisted_timeline(&live);
         assert_eq!(timeline.len(), 1);
         runtime
             .push_desktop_timeline(&timeline)
@@ -239,7 +238,12 @@ mod daemon {
             OpenSessionOutcome::Restored
         );
         assert_eq!(
-            conversation(&runtime.fetch_live_chat_archive().expect("export the fork")),
+            conversation(
+                &runtime
+                    .fetch_conversation(None)
+                    .expect("export the fork")
+                    .messages
+            ),
             vec![
                 ("User".to_string(), "hello".to_string()),
                 ("Assistant".to_string(), "Hi there.".to_string()),
@@ -260,10 +264,10 @@ mod daemon {
         runtime.start_new_session().expect("start a new session");
         assert!(
             runtime
-                .fetch_live_chat_archive()
+                .fetch_conversation(None)
                 .expect("export the new session")
-                .desktop_messages
-                .is_none()
+                .messages
+                .is_empty()
         );
         assert!(runtime.list_session_todos().expect("list todos").is_empty());
         assert_eq!(repository.list().expect("list stored sessions").len(), 3);
