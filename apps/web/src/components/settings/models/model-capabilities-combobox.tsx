@@ -47,7 +47,8 @@ export function useModelCapabilityOptions(provider: ManualModelProvider) {
     description: outputMenuDescription(operation.description),
     referenceImages: !!operation.referenceImages,
   }));
-  if (provider.capabilities.includes("chat")) {
+  const supportsLanguage = inputs.some(({ value }) => value === "languageModel");
+  if (supportsLanguage) {
     outputs.unshift({
       value: "languageModel",
       label: core.languageModel.label,
@@ -55,7 +56,7 @@ export function useModelCapabilityOptions(provider: ManualModelProvider) {
       referenceImages: false,
     });
   }
-  return { inputs, outputs };
+  return { inputs, outputs, supportsLanguage };
 }
 
 type CapabilityProps = {
