@@ -5,10 +5,10 @@ mod contract_tests;
 pub mod provider;
 
 pub(crate) use bridge::{
-    BridgeChatArchive, BridgeDesktopTimelineResult, BridgeExportState,
-    BridgeManualToolCommandStartResult, BridgePendingApproval, BridgeRuntimeEvent,
-    BridgeRuntimeSnapshot, BridgeSubagentSessionArchiveEntry, BridgeToolApprovalPrompt,
-    BridgeToolApprovalRequest, BridgeWorkspaceFileReferenceSuggestions,
+    BridgeConversation, BridgeExportState, BridgeManualToolCommandStartResult,
+    BridgePendingApproval, BridgeRuntimeEvent, BridgeRuntimeSnapshot,
+    BridgeSubagentSessionArchiveEntry, BridgeToolApprovalPrompt, BridgeToolApprovalRequest,
+    BridgeWorkspaceFileReferenceSuggestions,
 };
 pub use bridge::{
     PendingWorkspaceCapabilityTrustRequest, SessionAbortOutcome, SessionAbortRequest,
