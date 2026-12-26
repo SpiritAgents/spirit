@@ -1,6 +1,7 @@
 export { runAcpTurn } from "./turn.js";
 export { selectOption, choices } from "./config.js";
 export {
+  AcpConnectionPool,
   withAcpConnection,
   withAcpSession,
   withSignal,
