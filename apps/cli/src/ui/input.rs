@@ -88,11 +88,24 @@ pub(in crate::ui) fn build_footer_line(app: &TuiViewModel<'_>, width: usize) -> 
         left_segments.push((suffix, style));
     }
 
-    let model_label = app.config.active_model_name();
+    let model_name = app.config.active_model_name();
+    let model_label = match app
+        .model_effort
+        .and_then(crate::host_protocol::normalize_effort_token)
+    {
+        Some(effort) if effort != "default" && !model_name.is_empty() => {
+            let label = match effort {
+                "xhigh" => "Extra High".to_owned(),
+                _ => format!("{}{}", effort[..1].to_ascii_uppercase(), &effort[1..]),
+            };
+            format!("{model_name} · {label}")
+        }
+        _ => model_name.to_owned(),
+    };
     let right_label = match format_context_usage_badge(app) {
         Some(ctx_text) if !model_label.is_empty() => format!("{ctx_text}  |  {model_label}"),
         Some(ctx_text) => ctx_text,
-        None => model_label.to_string(),
+        None => model_label,
     };
     let side_padding = if width >= 12 {
         2
@@ -287,15 +300,21 @@ fn format_compact_tokens(tokens: u64) -> String {
 
 fn format_context_usage_badge(app: &TuiViewModel<'_>) -> Option<String> {
     let usage = app.context_usage?;
-    let tokens = if usage.input_tokens > 0 {
-        usage.input_tokens
-    } else {
-        usage.total_tokens
-    };
-    if tokens == 0 {
-        return None;
-    }
-    if let Some(limit) = app.config.active_model_context_length() {
+    let (tokens, limit) =
+        if let Some(window) = usage.context_window.filter(|window| window.size > 0) {
+            (window.used, Some(window.size))
+        } else {
+            let tokens = if usage.input_tokens > 0 {
+                usage.input_tokens
+            } else {
+                usage.total_tokens
+            };
+            if tokens == 0 {
+                return None;
+            }
+            (tokens, app.config.active_model_context_length())
+        };
+    if let Some(limit) = limit {
         let pct = ((tokens as f64 / limit as f64) * 100.0).round() as u64;
         Some(format!(
             "ctx {}/{} ({}%)",

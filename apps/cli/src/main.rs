@@ -1025,6 +1025,11 @@ fn handle_bottom_form_key(
 ) {
     match key.code {
         KeyCode::Esc => shell.dismiss_bottom_form(),
+        KeyCode::Char(ch)
+            if ch.eq_ignore_ascii_case(&'y') && key.modifiers.contains(KeyModifiers::CONTROL) =>
+        {
+            shell.copy_provider_auth_url()
+        }
         KeyCode::Up => shell.select_prev_bottom_form_field(),
         KeyCode::Down => shell.select_next_bottom_form_field(),
         KeyCode::Left => shell.bottom_form_move_left(),
