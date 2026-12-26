@@ -20,7 +20,7 @@ import {
   SESSION_ATTACH,
   SESSION_CREATE,
   SESSION_DETACH,
-  SESSION_EXPORT_ARCHIVE,
+  SESSION_READ_REPLAY,
   SESSION_REPLY_PENDING_APPROVAL,
   SESSION_REPLY_PENDING_QUESTIONS,
   SESSION_REPLY_TRUST,
@@ -342,15 +342,13 @@ export class SessionManager {
     const skillCatalogPromise = this.shuttingDown
       ? Promise.resolve<ToolAgentEnabledSkillCatalogEntry[]>([])
       : this.loadSkillCatalog(initialWorkspaceRoot, undefined, initialBinding);
-    const exportPromise: Promise<
+    const replayPromise: Promise<
       { ok: true; value: { llmHistory?: LlmMessage[] } } | { ok: false; error: unknown }
     > = this.shuttingDown
       ? Promise.resolve({ ok: true as const, value: { llmHistory: [] } })
       : this.daemon
-          .call<{ llmHistory?: LlmMessage[] }>(SESSION_EXPORT_ARCHIVE, {
+          .call<{ llmHistory?: LlmMessage[] }>(SESSION_READ_REPLAY, {
             sessionId: info.sessionId,
-            messages: [],
-            assistantAux: [],
           })
           .then(
             (value) => ({ ok: true as const, value }),
@@ -390,23 +388,23 @@ export class SessionManager {
     const workspaceUnchanged =
       normalizeComparablePath(attached.session.workspaceRoot) ===
         normalizeComparablePath(initialWorkspaceRoot) && workspaceBinding === initialBinding;
-    const [catalog, exportResult] = await Promise.all([
+    const [catalog, replayResult] = await Promise.all([
       workspaceUnchanged
         ? skillCatalogPromise
         : this.loadSkillCatalog(attached.session.workspaceRoot, undefined, workspaceBinding),
-      exportPromise,
+      replayPromise,
     ]);
     tracked.enabledSkillCatalog = catalog;
     if (this.shuttingDown) {
       throw new Error("ACP host is shutting down.");
     }
-    if (!exportResult.ok) {
-      throw exportResult.error;
+    if (!replayResult.ok) {
+      throw replayResult.error;
     }
     const loaded = this.buildLoadedState(
       tracked,
       (attached.snapshot as DaemonSnapshotLike | undefined) ?? {},
-      exportResult.value,
+      replayResult.value,
     );
     this.inspectSnapshotInteractions(tracked, attached.snapshot as DaemonSnapshotLike | undefined);
     return loaded;
@@ -416,7 +414,7 @@ export class SessionManager {
     tracked: TrackedSession,
     existingSnapshot?: DaemonSnapshotLike,
   ): Promise<LoadedSessionState> {
-    const [snapshot, exported] = await Promise.all([
+    const [snapshot, replay] = await Promise.all([
       existingSnapshot !== undefined
         ? Promise.resolve(existingSnapshot)
         : this.daemon
@@ -424,23 +422,21 @@ export class SessionManager {
               sessionId: tracked.sessionId,
             })
             .then((result) => result?.snapshot ?? {}),
-      this.daemon.call<{ llmHistory?: LlmMessage[] }>(SESSION_EXPORT_ARCHIVE, {
+      this.daemon.call<{ llmHistory?: LlmMessage[] }>(SESSION_READ_REPLAY, {
         sessionId: tracked.sessionId,
-        messages: [],
-        assistantAux: [],
       }),
     ]);
-    return this.buildLoadedState(tracked, snapshot, exported);
+    return this.buildLoadedState(tracked, snapshot, replay);
   }
 
   private buildLoadedState(
     tracked: TrackedSession,
     snapshot: DaemonSnapshotLike,
-    exported: { llmHistory?: LlmMessage[] } | undefined,
+    replay: { llmHistory?: LlmMessage[] } | undefined,
   ): LoadedSessionState {
     return {
       ...this.summary(tracked),
-      history: Array.isArray(exported?.llmHistory) ? exported.llmHistory : [],
+      history: Array.isArray(replay?.llmHistory) ? replay.llmHistory : [],
       backgroundTasks: Array.isArray(snapshot.backgroundTasks) ? snapshot.backgroundTasks : [],
       backgroundTaskNotifications: Array.isArray(snapshot.backgroundTaskNotifications)
         ? snapshot.backgroundTaskNotifications
