@@ -110,11 +110,9 @@ export interface SessionRewindWarning {
 
 /** `session.rewind`: the session as it is after returning to before one of its user messages. */
 export interface SessionRewindResult {
-  archive: ChatArchive;
   desktopMessageTimeline: unknown[];
   desktopMessageTimelineRevision: number;
-  /** Canonical conversation messages projected by the daemon after rewinding. */
-  projectedMessages?: ConversationMessageSnapshot[];
+  presentationSequence: number;
   todos: HostTodoRecord[];
   /** Messages that still have a checkpoint after the rewind. */
   rewindableMessageIds: number[];

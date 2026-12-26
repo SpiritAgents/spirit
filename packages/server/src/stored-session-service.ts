@@ -298,7 +298,11 @@ export async function executeStoredSessionCommand(
       if (!Number.isSafeInteger(messageId)) {
         throw new Error("invalid messageId");
       }
-      return sessions.rewind(requiredString(params, "sessionId"), messageId);
+      return sessions.rewind(
+        requiredString(params, "sessionId"),
+        messageId,
+        params["view"] === "conversation",
+      );
     }
     default:
       throw new Error(`unknown stored session command: ${method}`);

@@ -212,9 +212,15 @@ test("todos are part of the stored session: a restart keeps them and a rewind re
   assert.equal(reopened.restoredFromDisk, true);
   const result = (await executeStoredSessionCommand(
     "session.rewind",
-    { sessionId, messageId: 3 },
+    { sessionId, messageId: 3, view: "conversation" },
     { spiritDataDir: dataDir, sessions: restarted },
-  )) as { todos: { title: string; status: string }[] };
+  )) as {
+    todos: { title: string; status: string }[];
+    turnCount: number;
+    projectedMessages: unknown[];
+  };
+  assert.ok(Array.isArray(result.projectedMessages));
+  assert.ok(Number.isInteger(result.turnCount));
   assert.deepEqual(
     result.todos.map((todo) => [todo.title, todo.status]),
     [["Before the second turn", "pending"]],
@@ -262,7 +268,9 @@ test("rewinds a session to the state before a message and restores changed files
     desktopMessageTimeline: unknown[];
     rewindableMessageIds: number[];
     restored: number;
+    presentationSequence: number;
   }>("session.rewind", { sessionId, messageId: 3 });
+  assert.ok(Number.isInteger(result.presentationSequence));
 
   assert.equal(result.restored, 1);
   assert.equal(await readFile(filePath, "utf8"), "before");

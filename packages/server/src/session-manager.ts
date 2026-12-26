@@ -318,7 +318,7 @@ export interface SessionManagerCallbacks {
     },
   ) => void;
   broadcastFileChange: (sessionId: string, change: unknown) => void;
-  broadcastDesktopTimelineUpdated?: (sessionId: string, revision: number) => void;
+  broadcastDesktopTimelineUpdated?: (sessionId: string, revision: number, reset?: boolean) => void;
   /** Session title changes, including automatic and explicit renames. */
   broadcastTitleUpdated?: (
     sessionId: string,
@@ -2474,7 +2474,7 @@ export class SessionManager {
    * Rewinds a session to the state before one of its user messages: files changed since are
    * restored, then history, subagents, timeline, and todos return to the checkpoint.
    */
-  async rewind(sessionId: string, messageId: number): Promise<SessionRewindResult> {
+  async rewind(sessionId: string, messageId: number, conversation = false) {
     const session = this.requireSession(sessionId);
     return this.serializeSession(session, async () => {
       const { runtime } = session.runtimeResult;
@@ -2505,23 +2505,33 @@ export class SessionManager {
       await session.runtimeResult.restoreTaskNotifications();
       await session.runtimeResult.persist({ initialized: true });
       this.syncPump(session);
-      this.callbacks.broadcastDesktopTimelineUpdated?.(sessionId, restored.timeline.revision);
+      delete session.timelineChange;
+      this.callbacks.broadcastDesktopTimelineUpdated?.(sessionId, restored.timeline.revision, true);
       this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
-      return {
-        archive: restored.archive,
-        desktopMessageTimeline: restored.timeline.turns,
+      const common = {
         desktopMessageTimelineRevision: restored.timeline.revision,
-        projectedMessages: projectConversationMessagesFromSession({
-          timeline: restored.timeline.turns,
-          llmHistory: restored.archive.llmHistory,
-          taskNotifications: restored.archive.backgroundTaskNotifications,
-        }),
+        presentationSequence: session.runtimeResult.presentation.sequence,
         todos: restored.todos,
         rewindableMessageIds: restored.checkpoints.map((entry) => entry.messageId),
         restored: files.restored,
         skipped: files.skipped,
         warnings: files.warnings,
       };
+      if (conversation) {
+        return {
+          ...common,
+          turnCount: restored.timeline.turns.length,
+          projectedMessages: projectConversationMessagesFromSession({
+            timeline: restored.timeline.turns,
+            llmHistory: restored.archive.llmHistory,
+            taskNotifications: restored.archive.backgroundTaskNotifications,
+          }),
+        };
+      }
+      return {
+        ...common,
+        desktopMessageTimeline: restored.timeline.turns,
+      } satisfies SessionRewindResult;
     });
   }
 
@@ -2704,6 +2714,13 @@ export class SessionManager {
       }
       await session.runtimeResult.restoreTaskNotifications();
       await session.runtimeResult.persist({ initialized: true });
+      delete session.timelineChange;
+      this.callbacks.broadcastDesktopTimelineUpdated?.(
+        sessionId,
+        this.store.readTimelineRevision(sessionId),
+        true,
+      );
+      this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
       this.syncPump(session);
     });
   }

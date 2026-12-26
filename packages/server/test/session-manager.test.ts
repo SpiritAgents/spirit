@@ -374,6 +374,14 @@ describe("SessionManager", () => {
       subagentSessions: [],
     });
     assert.equal(manager.getDesktopTimeline(created.sessionId), null);
+    assert.deepEqual(broadcasts.at(-1), { sessionId: created.sessionId, revision: 4 });
+    const reset = manager.readPresentation(created.sessionId, 3);
+    assert.equal(reset.desktopMessageTimelineRevision, 4);
+    assert.ok("desktopMessageTimeline" in reset);
+    assert.deepEqual(reset.desktopMessageTimeline, []);
+    const conversation = manager.readConversation(created.sessionId, 3);
+    assert.equal(conversation.revision, 4);
+    assert.deepEqual(conversation.projectedMessages, []);
   });
 
   it("creates a session without an active model and rejects turns until setup", async () => {
