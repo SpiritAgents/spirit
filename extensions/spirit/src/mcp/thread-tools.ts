@@ -18,14 +18,14 @@ const SEND_MESSAGE = "send_message";
 const message = { type: "string", minLength: 1 };
 const threadId = { type: "string", minLength: 1, description: "Recipient thread ID." };
 const selection = {
-  model: { type: "string", minLength: 1, description: "Exact ID from tools.spirit.models." },
+  model: { type: "string", minLength: 1, description: "Exact ID from the models tool." },
   effort: { type: "string", minLength: 1 },
   thinking: { type: "boolean" },
   service_tier: { type: "string", minLength: 1 },
   mode: { type: "string", minLength: 1 },
   generation_options: {
     type: "object",
-    description: "For media-only models, use operations[].optionsSchema from tools.spirit.models.",
+    description: "For media-only models, use operations[].optionsSchema from the models tool.",
   },
 };
 const metadata = {
@@ -56,7 +56,7 @@ function parseMessage(args: unknown) {
   )
     throw new Error("thread_id and message must be non-empty strings.");
   if (model !== undefined && (typeof model !== "string" || !model.trim()))
-    throw new Error("Expected an exact model ID from tools.spirit.models.");
+    throw new Error("Expected an exact model ID from the models tool.");
   return { target: thread_id.trim(), text: message };
 }
 
@@ -101,7 +101,7 @@ export function registerThreadTools(server: McpServer, { host }: SpiritExtension
     "create_thread",
     {
       description:
-        "Start a fresh thread and return its ID immediately. Use subagent for parallel work or user for a separate visible thread. Inherits your model and options. Use tools.spirit.models for exact IDs and supported options. Media-only models save outputs in the thread. Agents reply via send_message.",
+        "Start a fresh thread and return its ID immediately. Use subagent for parallel work or user for a separate visible thread. Inherits your model and options. Use the models tool for exact IDs and supported options. Media-only models save outputs in the thread. Agents reply via send_message.",
       inputSchema: fromJsonSchema<SpiritThreadCreation>({
         type: "object",
         properties: {
@@ -133,7 +133,7 @@ export function registerThreadTools(server: McpServer, { host }: SpiritExtension
     SEND_MESSAGE,
     {
       description:
-        "Send without waiting. Reply to dispatched_from_thread_id with findings, questions and results. Final responses stay local. Avoid acknowledgement loops. Explicit model or options change the recipient’s defaults. Use tools.spirit.models for exact IDs and options.",
+        "Send without waiting. Reply to dispatched_from_thread_id with findings, questions and results. Final responses stay local. Avoid acknowledgement loops. Explicit model or options change the recipient’s defaults. Use the models tool for exact IDs and options.",
       inputSchema: fromJsonSchema<SpiritThreadMessage>({
         type: "object",
         properties: { thread_id: threadId, message, ...selection },
