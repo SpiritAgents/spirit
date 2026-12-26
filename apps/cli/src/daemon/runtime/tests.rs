@@ -748,17 +748,8 @@ fn save_config_and_load_stored_session_reuse_active_daemon_connection() {
             let result = match method.as_str() {
                 "host.replaceConfig" => json!({ "ok": true }),
                 "session.loadStored" => json!({
-                    "sessionId": "stored-1",
-                    "displayName": "Saved Thread",
-                    "titleSource": "manual",
-                    "workspaceRoot": "/workspace",
-                    "modifiedAtUnixMs": 1_700_000_000_000u64,
-                    "llmHistory": [],
-                    "projectedMessages": [
-                        { "id": 1, "role": "user", "content": "hi", "pending": false }
-                    ],
-                    "desktopMessageTimeline": [],
-                    "desktopMessageTimelineRevision": 2
+                    "session":{"sessionId":"stored-1","displayName":"Saved Thread","workspaceRoot":"/workspace","modifiedAtUnixMs":1_700_000_000_000u64},
+                    "sessionTitleSource":"manual","rewindableMessageIds":[]
                 }),
                 other => panic!("unexpected RPC method: {other}"),
             };
@@ -776,16 +767,7 @@ fn save_config_and_load_stored_session_reuse_active_daemon_connection() {
     let loaded = runtime.load_stored_session("stored-1").unwrap();
     assert_eq!(loaded.session.session_id, "stored-1");
     assert_eq!(loaded.session.display_name, "Saved Thread");
-    assert_eq!(loaded.archive.messages.len(), 1);
-    assert_eq!(loaded.archive.messages[0].1, "hi");
-    assert_eq!(
-        loaded
-            .archive
-            .desktop_messages
-            .as_ref()
-            .map(|m| m[0].content.as_str()),
-        Some("hi")
-    );
+    assert_eq!(loaded.session_title_source.as_deref(), Some("manual"));
     runtime.client.close();
 
     assert_eq!(

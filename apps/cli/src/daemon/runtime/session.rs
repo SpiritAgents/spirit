@@ -3,23 +3,18 @@ use serde_json::{Value, json};
 
 use crate::{
     host_protocol::{
-        BridgeChatArchive, BridgeExportState, BridgeManualToolCommandStartResult,
-        BridgeSubagentSessionArchiveEntry, PendingWorkspaceCapabilityTrustRequest,
-        WorkspaceCapabilityTrustDecision,
+        BridgeExportState, BridgeManualToolCommandStartResult, BridgeSubagentSessionArchiveEntry,
+        PendingWorkspaceCapabilityTrustRequest, WorkspaceCapabilityTrustDecision,
     },
     host_runtime::approval_prompt_text,
     logging,
-    ports::{
-        ApprovalLevel, AssistantAuxArchiveEntry, ChatArchive, SubagentSessionArchiveEntry,
-        SubagentSessionSummary,
-    },
+    ports::{ApprovalLevel, SubagentSessionArchiveEntry, SubagentSessionSummary},
     rewind::TurnRewindTarget,
-    thread_timeline,
     tool_ui::approval_decision_from_input,
     view::{PendingAssistantAux, PendingSubagentApprovalView, ThreadMessage},
 };
 
-use super::{DaemonRuntime, NOTIFICATION_DRAIN_TIMEOUT, timeline::StoredTimeline};
+use super::{DaemonRuntime, NOTIFICATION_DRAIN_TIMEOUT};
 
 impl DaemonRuntime {
     pub fn abort(&mut self) {
@@ -286,55 +281,6 @@ impl DaemonRuntime {
         })
     }
 
-    pub fn export_chat_archive(
-        &mut self,
-        messages: &[(String, String)],
-        assistant_aux: &[AssistantAuxArchiveEntry],
-    ) -> Result<ChatArchive> {
-        Ok(self.export_live_archive(messages, assistant_aux)?.0)
-    }
-
-    pub(super) fn export_live_archive(
-        &mut self,
-        messages: &[(String, String)],
-        assistant_aux: &[AssistantAuxArchiveEntry],
-    ) -> Result<(ChatArchive, StoredTimeline)> {
-        let message_values = messages
-            .iter()
-            .map(|(role, content)| json!({ "role": role, "content": content }))
-            .collect::<Vec<_>>();
-        let value = self.call_daemon(
-            "session.exportArchive",
-            Some(json!({ "messages": message_values, "assistantAux": assistant_aux })),
-        )?;
-        let mut bridge_archive: BridgeChatArchive = serde_json::from_value(value)?;
-        self.exported_presentation_sequence = bridge_archive
-            .presentation
-            .as_ref()
-            .and_then(|journal| journal.get("sequence"))
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
-        self.presentation_sequence = self
-            .presentation_sequence
-            .max(self.exported_presentation_sequence)
-            .max(bridge_archive.desktop_presentation_sequence.unwrap_or(0));
-        let desktop_messages = thread_timeline::normalize_projected_messages(
-            bridge_archive.projected_messages.take().unwrap_or_default(),
-        );
-        let stored = StoredTimeline {
-            turn_count: bridge_archive
-                .desktop_message_timeline
-                .as_ref()
-                .map_or(0, Vec::len),
-            revision: bridge_archive
-                .desktop_message_timeline_revision
-                .unwrap_or(0),
-        };
-        let mut archive = chat_archive_from_bridge(bridge_archive);
-        archive.desktop_messages = (!desktop_messages.is_empty()).then_some(desktop_messages);
-        Ok((archive, stored))
-    }
-
     pub fn subagent_sessions(&self) -> &[SubagentSessionSummary] {
         &self.sync.child_sessions_cache
     }
@@ -463,46 +409,5 @@ impl DaemonRuntime {
             self.handle_daemon_error(err);
         }
         cleared
-    }
-}
-
-pub(super) fn chat_archive_from_bridge(archive: BridgeChatArchive) -> ChatArchive {
-    ChatArchive {
-        messages: archive
-            .messages
-            .into_iter()
-            .map(|message| (message.role, message.content))
-            .collect(),
-        assistant_aux: archive
-            .assistant_aux
-            .into_iter()
-            .map(|entry| AssistantAuxArchiveEntry {
-                message_index: entry.message_index,
-                thinking: entry.thinking,
-                compaction: entry.compaction,
-            })
-            .collect(),
-        llm_history: archive.llm_history,
-        approval_level: archive.approval_level,
-        subagent_sessions: archive
-            .subagent_sessions
-            .into_iter()
-            .map(|entry| SubagentSessionArchiveEntry {
-                summary: SubagentSessionSummary {
-                    session_id: entry.summary.session_id,
-                    parent_tool_call_id: entry.summary.parent_tool_call_id,
-                    title: entry.summary.title,
-                    status: entry.summary.status,
-                    started_at_unix_ms: entry.summary.started_at_unix_ms,
-                    updated_at_unix_ms: entry.summary.updated_at_unix_ms,
-                    completed_at_unix_ms: entry.summary.completed_at_unix_ms,
-                    latest_message: entry.summary.latest_message,
-                    final_output: entry.summary.final_output,
-                    error: entry.summary.error,
-                },
-                llm_history: entry.llm_history,
-            })
-            .collect(),
-        desktop_messages: None,
     }
 }

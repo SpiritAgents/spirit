@@ -808,19 +808,8 @@ fn workspace_change_skips_priming_without_a_workspace_and_restores_project_bindi
                     "extensionSkillEntries": [],
                 }),
                 "session.loadStored" => json!({
-                    "sessionId": "sess-proj",
-                    "kind": "default",
-                    "displayName": "Project Thread",
-                    "workspaceRoot": "/workspace-proj",
-                    "modifiedAtUnixMs": 1_700_000_000_000u64,
-                    "transcriptPath": "/data/sessions/sess-proj/transcript.jsonl",
-                    "sessionTitleSource": "seed",
-                    "llmHistory": [],
-                    "subagentSessions": [],
-                    "desktopMessageTimeline": [],
-                    "desktopMessageTimelineRevision": 0,
-                    "subagentDesktopTimelines": {},
-                    "rewindableMessageIds": []
+                    "session":{"sessionId":"sess-proj","displayName":"Project Thread","workspaceRoot":"/workspace-proj","modifiedAtUnixMs":1_700_000_000_000u64},
+                    "sessionTitleSource":"seed","rewindableMessageIds":[]
                 }),
                 "session.create" => json!({
                     "sessionId": "sess-proj",
@@ -846,11 +835,9 @@ fn workspace_change_skips_priming_without_a_workspace_and_restores_project_bindi
                 }),
                 "session.detach" => json!({ "ok": true }),
                 "session.discardDraft" => json!({ "discarded": true }),
-                "session.exportArchive" => json!({
-                    "messages": [],
-                    "llmHistory": [],
-                    "desktopMessages": []
-                }),
+                "session.readConversation" => {
+                    json!({"revision":0,"turnCount":0,"presentationSequence":0,"hasHistory":false,"projectedMessages":[]})
+                }
                 "session.mcp" => json!({ "revision": 0, "servers": [] }),
                 "host.primeWorkspaceFileReferenceIndex" => json!({ "ok": true }),
                 "session.listTodos" => json!({ "todos": [] }),

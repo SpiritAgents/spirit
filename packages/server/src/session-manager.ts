@@ -218,6 +218,8 @@ interface PendingTrustRequest {
 }
 
 interface ServerSession {
+  /** Only the latest contiguous write can be served as a suffix. Never retain its payload. */
+  timelineChange?: { revision: number; start: number };
   predictions: ComposerPredictionService;
   isolatedMcp?: boolean;
   activeAcpMcp?: ReturnType<import("./acp-mcp.js").AcpMcpBinding>;
@@ -2734,7 +2736,7 @@ export class SessionManager {
     const journal = presentation.snapshotForPersistence();
     const backgroundTaskNotifications = runtime.backgroundTaskNotifications();
     const baseline = state && state.revision === revision;
-    const turns = baseline ? undefined : state ? this.store.readTimeline(sessionId)?.turns : [];
+    const turns = baseline ? undefined : state ? this.store.readTimelineSuffix(sessionId, 0) : [];
     const desktopMessageTimelineRevision =
       state?.revision ?? this.store.readTimelineRevision(sessionId);
     const rewindableMessageIds = this.store
@@ -2773,9 +2775,34 @@ export class SessionManager {
   }
 
   /** The TUI renders a single projection, including events newer than the stored timeline. */
-  readConversation(sessionId: string) {
-    const { runtime, presentation } = this.requireSession(sessionId).runtimeResult;
+  readConversation(sessionId: string, sinceRevision?: unknown) {
+    const session = this.requireSession(sessionId);
+    const { runtime, presentation } = session.runtimeResult;
+    const change = session.timelineChange;
     const { entries } = presentation.snapshotForPersistence();
+    if (
+      change &&
+      change.start > 0 &&
+      sinceRevision === change.revision - 1 &&
+      !presentation.truncated &&
+      entries.length === 0 &&
+      this.store.readTimelineState(sessionId)?.revision === change.revision
+    ) {
+      const [anchor, ...suffix] = this.store.readTimelineSuffix(sessionId, change.start - 1);
+      const retainThrough = projectConversationMessagesFromSession({ timeline: [anchor] }).at(
+        -1,
+      )?.id;
+      if (retainThrough !== undefined) {
+        return {
+          revision: change.revision,
+          retainThrough,
+          turnCount: change.start + suffix.length,
+          presentationSequence: presentation.sequence,
+          hasHistory: runtime.history().length > 0,
+          projectedMessages: projectConversationMessagesFromSession({ timeline: suffix }),
+        };
+      }
+    }
     const stored = presentation.truncated ? undefined : this.store.readTimeline(sessionId);
     const { projectedMessages, storedMessageCount } = projectSessionConversation({
       timeline: stored?.turns,
@@ -2880,6 +2907,13 @@ export class SessionManager {
       });
       // A session that shows a conversation is no longer a draft, even without a model turn.
       await session.runtimeResult.persist(timeline.turnCount > 0 ? { initialized: true } : {});
+      session.timelineChange = {
+        revision,
+        start: timeline.turns.reduce(
+          (start, { position }) => Math.min(start, position),
+          timeline.turnCount,
+        ),
+      };
       this.callbacks.broadcastDesktopTimelineUpdated?.(sessionId, revision);
       return { ok: true, revision };
     });

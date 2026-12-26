@@ -966,12 +966,10 @@ impl TuiShell {
     /// Shows the attached session: its stored timeline plus the presentation
     /// events that timeline does not reflect yet, or a projection of the model
     /// history when no client ever stored a timeline for it.
-    fn populate_ui_from_live_archive(&mut self) -> Result<()> {
-        let live = self.runtime.fetch_live_chat_archive()?;
+    fn populate_ui_from_conversation(&mut self) -> Result<()> {
+        let live = self.runtime.fetch_conversation(None)?;
         self.reset_loaded_session_ui_state();
-        self.restore_conversation_from_snapshots(
-            live.desktop_messages.as_deref().unwrap_or_default(),
-        );
+        self.restore_conversation_from_snapshots(&live.messages);
         Ok(())
     }
 
@@ -1041,7 +1039,7 @@ impl TuiShell {
             }
         };
         self.resync_workspace_after_session_switch(&previous_root, previous_binding);
-        if let Err(err) = self.populate_ui_from_live_archive() {
+        if let Err(err) = self.populate_ui_from_conversation() {
             self.push_session_notice(t!("tui.session.load_failed", err = err).into_owned());
             return;
         }
@@ -1054,7 +1052,7 @@ impl TuiShell {
         self.reset_mcp_status_sync_from_runtime();
         self.apply_runtime_events();
         self.session_display_name = Some(document.session.display_name.clone());
-        self.session_title_source = document.title_source.clone();
+        self.session_title_source = document.session_title_source.clone();
         self.scroll_history_to_bottom();
         let name = document.session.display_name.as_str();
         self.push_session_notice(match outcome {
@@ -1198,22 +1196,23 @@ impl TuiShell {
         if self.runtime.is_busy() {
             return false;
         }
-        match self.runtime.fetch_live_desktop_timeline() {
-            Ok(Some(snapshots)) => {
+        let local = self.persisted_rows();
+        match self.runtime.fetch_conversation(Some(&local)) {
+            Ok(update) => {
                 self.runtime.clear_desktop_timeline_resync_pending();
                 // Continue-after-abort is a daemon-side history operation; the
                 // timeline rebuild must not clear the affordance.
                 let can_continue = self.last_turn_can_continue;
-                self.restore_conversation_from_snapshots(&snapshots);
+                if update.retained == 0 {
+                    self.restore_conversation_from_snapshots(&update.messages);
+                } else {
+                    self.restore_conversation_suffix(&local, update.retained, &update.messages);
+                }
                 self.last_turn_can_continue = can_continue;
                 // Offsets are measured from the bottom. Zero follows the stream,
                 // while a user reading earlier rows should stay scrolled up.
                 logging::log_event("[tui-timeline] applied live desktop timeline resync");
                 true
-            }
-            Ok(None) => {
-                self.runtime.clear_desktop_timeline_resync_pending();
-                false
             }
             Err(err) => {
                 self.runtime.clear_desktop_timeline_resync_pending();
@@ -1299,6 +1298,37 @@ impl TuiShell {
         )
     }
 
+    fn restore_conversation_suffix(
+        &mut self,
+        rows: &[Option<PersistedRow>],
+        retained: usize,
+        snapshots: &[ConversationMessageSnapshot],
+    ) {
+        let anchor = rows[retained - 1].expect("a retained row has a stored message id");
+        let mut notices = Vec::new();
+        for (index, message) in self.messages.drain(retained..).enumerate() {
+            let index = index + retained;
+            self.tool_index.on_pop(index, &message);
+            self.assistant_aux_by_message.remove(&index);
+            if rows[index].is_none() {
+                notices.push(message);
+            }
+        }
+        let (messages, aux) = rewind::restore_conversation(snapshots);
+        for message in messages {
+            self.tool_index.on_push(self.messages.len(), &message);
+            self.messages.push(message);
+        }
+        self.messages.extend(notices);
+        self.assistant_aux_by_message.extend(
+            aux.into_iter()
+                .map(|(index, data)| (retained + index, data)),
+        );
+        self.message_ids.replace_suffix(anchor.index + 1, snapshots);
+        self.bump_conversation_revision();
+        self.finish_conversation_restore(retained, snapshots);
+    }
+
     fn restore_conversation_from_snapshots(&mut self, snapshots: &[ConversationMessageSnapshot]) {
         let (messages, assistant_aux_by_message) = rewind::restore_conversation(snapshots);
         self.replace_messages(messages);
@@ -1316,15 +1346,27 @@ impl TuiShell {
         self.messages.extend(notices);
         self.bump_conversation_revision();
         self.assistant_aux_by_message = assistant_aux_by_message;
+        self.finish_conversation_restore(0, snapshots);
+    }
+
+    fn finish_conversation_restore(
+        &mut self,
+        retained: usize,
+        snapshots: &[ConversationMessageSnapshot],
+    ) {
         self.persisted_standalone_pending_aux = None;
         self.persisted_standalone_pending_aux_anchor = None;
-        self.pending_assistant_msg_index = snapshots.len().checked_sub(1).filter(|&idx| {
-            let row = &snapshots[idx];
-            self.runtime.is_busy()
-                && row.pending
-                && row.tool.is_none()
-                && row.role == rewind::ConversationMessageRole::Assistant
-        });
+        self.pending_assistant_msg_index = snapshots
+            .len()
+            .checked_sub(1)
+            .filter(|&idx| {
+                let row = &snapshots[idx];
+                self.runtime.is_busy()
+                    && row.pending
+                    && row.tool.is_none()
+                    && row.role == rewind::ConversationMessageRole::Assistant
+            })
+            .map(|idx| retained + idx);
         self.last_completed_assistant_msg_index = None;
         self.last_turn_can_continue = false;
         self.clear_input_history();
@@ -1403,7 +1445,7 @@ impl TuiShell {
         }
         let forked = self.runtime.fork_session(anchor)?;
         self.runtime.open_stored_session(&forked, &[])?;
-        self.populate_ui_from_live_archive()?;
+        self.populate_ui_from_conversation()?;
         self.session_display_name = Some(forked.display_name.clone());
         self.session_title_source = Some("seed".to_string());
         self.scroll_history_to_bottom();
@@ -1754,6 +1796,227 @@ mod tests {
     };
     use crate::thread_timeline::build_persisted_timeline;
     use crate::view::{MessageRole, ThreadMessage};
+    use serde_json::{Value, json};
+
+    fn timeline_shell(
+        mut respond: impl FnMut(&str, &Value) -> (Vec<Value>, Value) + Send + 'static,
+    ) -> (super::TuiShell, std::thread::JoinHandle<()>) {
+        use crate::daemon::{
+            client::DaemonClient,
+            ws::test_support::{
+                SERVER_OPCODE_CLOSE, SERVER_OPCODE_TEXT, accept_ws_handshake, read_client_frame,
+                write_server_frame,
+            },
+        };
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+            while let Ok(frame) = read_client_frame(&mut socket) {
+                if frame.opcode == SERVER_OPCODE_CLOSE {
+                    break;
+                }
+                let req: Value = serde_json::from_slice(&frame.payload).unwrap();
+                let (mut frames, result) = respond(req["method"].as_str().unwrap(), &req["params"]);
+                frames.push(json!({"jsonrpc":"2.0","id":req["id"],"result":result}));
+                for frame in frames {
+                    write_server_frame(
+                        &mut socket,
+                        SERVER_OPCODE_TEXT,
+                        frame.to_string().as_bytes(),
+                        true,
+                    )
+                    .unwrap();
+                }
+            }
+        });
+        let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+        (
+            super::TuiShell::test_over_client(client, "timeline"),
+            server,
+        )
+    }
+
+    fn timeline_notification(revision: u64, reset: bool) -> Value {
+        json!({"method":"session.desktopTimelineUpdated","params":{
+            "sessionId":"timeline","revision":revision,"reset":reset
+        }})
+    }
+
+    #[test]
+    fn recovered_journal_survives_the_next_local_push_and_keeps_live_questions() {
+        let (mut shell, server) = timeline_shell(|method, params| match method {
+            "session.readConversation" => {
+                let event = |sequence: u64, event: Value| {
+                    json!({"method":"runtime.event","params":{
+                        "sessionId":"timeline","presentationSequence":sequence,"event":event
+                    }})
+                };
+                (
+                    vec![
+                        event(5, json!({"kind":"assistant-chunk","text":"answer"})),
+                        event(
+                            6,
+                            json!({"kind":"questions-requested","questions":{
+                                "requestId":"choice","toolName":"ask_questions","toolCallId":"q","request":{},
+                                "questions":{"questions":[{"id":"target","title":"Target"}]}
+                            }}),
+                        ),
+                    ],
+                    json!({
+                        "revision":1,"turnCount":1,"storedMessageCount":2,"presentationSequence":6,"hasHistory":true,
+                        "projectedMessages":[
+                            {"id":1,"role":"user","content":"A","pending":false},
+                            {"id":2,"role":"assistant","content":"updated","pending":false},
+                            {"id":3,"role":"user","content":"B","pending":false},
+                            {"id":4,"role":"assistant","content":"answer","pending":false}
+                        ]
+                    }),
+                )
+            }
+            "session.pushDesktopTimeline" => {
+                assert_eq!(params["presentationSequence"], 6);
+                assert_eq!(params["turnCount"], 3);
+                let turns = params["turns"].as_array().unwrap();
+                assert_eq!(
+                    turns[0]["turn"]["segments"][0]["rows"][0]["content"],
+                    "updated"
+                );
+                for (index, text) in ["A", "B", "C"].into_iter().enumerate() {
+                    assert_eq!(turns[index]["position"], index);
+                    assert_eq!(turns[index]["turn"]["userRow"]["content"], text);
+                }
+                (vec![], json!({"revision":2}))
+            }
+            _ => panic!("unexpected RPC {method}"),
+        });
+        shell.populate_ui_from_conversation().unwrap();
+        assert!(matches!(shell.runtime.drain_events().as_slice(), [
+            super::RuntimeEvent::OpenAskQuestions { request_id: Some(id), .. }
+        ] if id == "choice"));
+        shell.push_message(ThreadMessage::new(MessageRole::User, "C"));
+        shell.push_timeline();
+        drop(shell);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn live_timeline_suffix_keeps_notice_ids_and_only_pushes_the_next_turn() {
+        let (mut shell, server) = timeline_shell(|method, params| match method {
+            "session.readConversation" if params.get("sinceRevision").is_none() => (
+                vec![timeline_notification(3, false)],
+                json!({"revision":2,"turnCount":2,"presentationSequence":4,"hasHistory":true,
+                "projectedMessages":[
+                    {"id":3,"role":"user","content":"A","pending":false},
+                    {"id":7,"role":"assistant","content":"prefix","pending":false,"aux":{"thinking":"retained"}},
+                    {"id":8,"role":"user","content":"replaced","pending":false}
+                ]}),
+            ),
+            "session.readConversation" => {
+                assert_eq!(params["sinceRevision"], 2);
+                (
+                    vec![],
+                    json!({"revision":3,"retainThrough":7,"turnCount":2,"presentationSequence":6,"hasHistory":true,
+                    "projectedMessages":[
+                        {"id":11,"role":"user","content":"B","pending":false},
+                        {"id":13,"role":"assistant","content":"suffix","pending":false,"aux":{"thinking":"new"}}
+                    ]}),
+                )
+            }
+            "session.pushDesktopTimeline" => {
+                assert_eq!(params["turnCount"], 3);
+                assert_eq!(params["turns"].as_array().unwrap().len(), 1);
+                assert_eq!(params["turns"][0]["position"], 2);
+                assert_eq!(params["turns"][0]["turn"]["userRow"]["messageId"], 14);
+                (vec![], json!({"revision":4}))
+            }
+            _ => panic!("unexpected RPC {method}"),
+        });
+        shell.populate_ui_from_conversation().unwrap();
+        shell.push_session_notice("Loaded".to_string());
+        shell.runtime.poll();
+        assert!(shell.maybe_resync_live_desktop_timeline());
+        assert_eq!(shell.messages[2].content, "B");
+        assert_eq!(shell.messages[4].content, "Loaded");
+        assert_eq!(
+            shell.assistant_aux_by_message[&1].thinking.as_deref(),
+            Some("retained")
+        );
+        assert_eq!(
+            shell.assistant_aux_by_message[&3].thinking.as_deref(),
+            Some("new")
+        );
+        shell.push_message(ThreadMessage::new(MessageRole::User, "C"));
+        shell.push_timeline();
+        drop(shell);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn missing_anchor_revision_gap_and_reset_require_full_conversation_reads() {
+        let mut read = 0;
+        let (mut shell, server) = timeline_shell(move |method, params| {
+            assert_eq!(method, "session.readConversation");
+            read += 1;
+            let (revision, notifications) = match read {
+                1 => (2, vec![timeline_notification(3, false)]),
+                2 | 4 => {
+                    assert_eq!(params["sinceRevision"], if read == 2 { 2 } else { 3 });
+                    let (revision, anchor) = if read == 2 { (3, 99) } else { (5, 1) };
+                    return (
+                        vec![],
+                        json!({"revision":revision,"retainThrough":anchor,"turnCount":1,
+                        "presentationSequence":0,"hasHistory":true,"projectedMessages":[]}),
+                    );
+                }
+                3 => (3, vec![timeline_notification(5, false)]),
+                5 => (5, vec![timeline_notification(0, true)]),
+                6 => (0, vec![]),
+                _ => panic!("unexpected read"),
+            };
+            assert!(params.get("sinceRevision").is_none());
+            (
+                notifications,
+                json!({"revision":revision,"turnCount":1,"presentationSequence":0,"hasHistory":true,
+                "projectedMessages":[{"id":1,"role":"user","content":revision.to_string(),"pending":false}]}),
+            )
+        });
+        shell.populate_ui_from_conversation().unwrap();
+        for expected in ["3", "5", "0"] {
+            shell.runtime.poll();
+            assert!(shell.maybe_resync_live_desktop_timeline());
+            assert_eq!(shell.messages[0].content, expected);
+        }
+        drop(shell);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn rewind_consumes_its_own_reset_before_the_next_poll() {
+        let (mut shell, server) = timeline_shell(|method, _| match method {
+            "session.rewind" => (
+                vec![timeline_notification(4, true)],
+                json!({
+                    "turnCount":0,"desktopMessageTimelineRevision":4,"presentationSequence":6,
+                    "projectedMessages":[],"restored":0,"skipped":0
+                }),
+            ),
+            "session.poll" => (
+                vec![],
+                json!({"snapshot":{
+                    "pendingImagePaths":[],"pendingMcpResources":[],"hasPendingApproval":false,
+                    "hasPendingManualApproval":false,"hasPendingQuestions":false,"isBusy":false
+                }}),
+            ),
+            _ => panic!("unexpected RPC {method}"),
+        });
+        shell.runtime.rewind_message(1).unwrap();
+        shell.runtime.poll();
+        assert!(!shell.runtime.desktop_timeline_resync_pending());
+        drop(shell);
+        server.join().unwrap();
+    }
 
     fn stored_message(
         id: usize,
@@ -2318,17 +2581,9 @@ mod tests {
                             })
                         }
                     }
-                    "session.exportArchive" => json!({
-                        "jsonrpc": "2.0",
-                        "id": id,
-                        "result": {
-                            "messages": [],
-                            "assistantAux": [],
-                            "llmHistory": [],
-                            "approvalLevel": "default",
-                            "subagentSessions": [],
-                            "desktopMessages": []
-                        }
+                    "session.readConversation" => json!({
+                        "jsonrpc":"2.0","id":id,
+                        "result":{"revision":0,"turnCount":0,"presentationSequence":0,"hasHistory":false,"projectedMessages":[]}
                     }),
                     _ => json!({ "jsonrpc": "2.0", "id": id, "result": {} }),
                 }
@@ -2342,7 +2597,7 @@ mod tests {
             crate::daemon::runtime::DaemonRuntime::test_over_client(client, "sess-todo-err");
 
         // Trigger a dirty fetch via live archive load; first attempt fails.
-        let _ = runtime.fetch_live_chat_archive().unwrap();
+        let _ = runtime.fetch_conversation(None).unwrap();
         assert!(runtime.list_session_todos().is_err());
         assert_eq!(calls.load(Ordering::Relaxed), 1);
 

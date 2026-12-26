@@ -521,7 +521,7 @@ export function createSessionRpcHandler(deps: SessionRpcDeps) {
       case SESSION_READ_PRESENTATION:
         return sessionManager.readPresentation(readSessionId(params), params["revision"]);
       case SESSION_READ_CONVERSATION:
-        return sessionManager.readConversation(readSessionId(params));
+        return sessionManager.readConversation(readSessionId(params), params["sinceRevision"]);
       case SESSION_EXPORT_ARCHIVE:
         return sessionManager.exportArchive(
           readSessionId(params),

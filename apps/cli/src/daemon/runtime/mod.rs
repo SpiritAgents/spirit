@@ -21,11 +21,10 @@ use std::{
 };
 
 use crate::{
-    adapters::stored_session_document,
     host_protocol::{BridgeRuntimeSnapshot, PendingWorkspaceCapabilityTrustRequest},
     logging,
     model_registry::AppConfig,
-    ports::{OpenSessionOutcome, StoredSessionDocument, ThreadSessionListItem, WorkspaceBinding},
+    ports::{OpenSessionOutcome, StoredSessionHeader, ThreadSessionListItem, WorkspaceBinding},
     runtime_sync::RuntimeSyncState,
     thread_timeline::TimelinePushState,
 };
@@ -87,7 +86,6 @@ pub(crate) struct DaemonRuntime {
     pending_session_start_rpc_id: Option<u64>,
     pending_local_client_turn_ids: HashSet<String>,
     recovered_presentation_sequence: u64,
-    exported_presentation_sequence: u64,
     /// Highest presentation sequence seen for the attached session.
     presentation_sequence: u64,
     /// What the daemon stores of the session timeline, and whether this
@@ -197,7 +195,6 @@ impl DaemonRuntime {
             pending_session_start_rpc_id: None,
             pending_local_client_turn_ids: HashSet::new(),
             recovered_presentation_sequence: 0,
-            exported_presentation_sequence: 0,
             presentation_sequence: 0,
             timeline: TimelinePushState::default(),
             timeline_revision: 0,
@@ -504,9 +501,12 @@ impl DaemonRuntime {
         Ok(serde_json::from_value(value)?)
     }
 
-    pub fn load_stored_session(&mut self, session_id: &str) -> Result<StoredSessionDocument> {
-        let value = self.call_host_rpc("session.loadStored", json!({ "sessionId": session_id }))?;
-        stored_session_document(value)
+    pub fn load_stored_session(&mut self, session_id: &str) -> Result<StoredSessionHeader> {
+        let value = self.call_host_rpc(
+            "session.loadStored",
+            json!({ "sessionId": session_id, "view":"header" }),
+        )?;
+        Ok(serde_json::from_value(value)?)
     }
 
     /// Creates or opens a daemon session and attaches to it. The previously
@@ -565,7 +565,6 @@ impl DaemonRuntime {
         self.rewindable_message_ids.clear();
         self.rewind_checkpoint_revision = self.rewind_checkpoint_revision.wrapping_add(1);
         self.recovered_presentation_sequence = 0;
-        self.exported_presentation_sequence = 0;
         self.presentation_sequence = 0;
         self.timeline = TimelinePushState::default();
         self.timeline_revision = 0;
@@ -744,7 +743,6 @@ impl DaemonRuntime {
             pending_session_start_rpc_id: None,
             pending_local_client_turn_ids: HashSet::new(),
             recovered_presentation_sequence: 0,
-            exported_presentation_sequence: 0,
             presentation_sequence: 0,
             timeline: TimelinePushState::default(),
             timeline_revision: 0,

@@ -199,13 +199,21 @@ pub fn count_persisted_timeline_turns_from_view(
 pub fn build_persisted_timeline(
     messages: &[ConversationMessageSnapshot],
 ) -> Vec<PersistedTimelineTurn> {
+    build_timeline_suffix(messages, 0, TurnBaseline::default())
+}
+
+fn build_timeline_suffix(
+    messages: &[ConversationMessageSnapshot],
+    retained: usize,
+    prefix: TurnBaseline,
+) -> Vec<PersistedTimelineTurn> {
     let mut turns = Vec::new();
     let mut current_turn: Option<PersistedTimelineTurn> = None;
     let mut current_segment: Option<PersistedTimelineSegment> = None;
-    let mut next_turn_id = 1u64;
-    let mut next_segment_id = 1u64;
-    let mut next_row_id = 1u64;
-    let mut next_created_order = 0u64;
+    let mut next_turn_id = retained as u64 + 1;
+    let mut next_segment_id = prefix.segments + 1;
+    let mut next_row_id = prefix.rows as u64 + 1;
+    let mut next_created_order = prefix.next_order;
 
     let push_segment = |turn: &mut PersistedTimelineTurn, segment: PersistedTimelineSegment| {
         if !segment.rows.is_empty() {
@@ -418,14 +426,46 @@ pub fn derive_archive_projection(
 }
 
 /// Serialize the projected turns in the same form used for incremental pushes.
-pub(crate) fn reproject_view_timeline(
+fn reproject_view_timeline(
     view: &[ConversationMessageSnapshot],
+    retained: usize,
+    prefix: TurnBaseline,
 ) -> Vec<PersistedTimelineTurn> {
     let (messages, assistant_aux_by_message) = crate::rewind::restore_conversation(view);
     let mut snapshots =
         crate::rewind::conversation_snapshots(&messages, &assistant_aux_by_message, None);
     crate::rewind::MessageIds::from_snapshots(view).apply(&mut snapshots);
-    build_persisted_timeline(&snapshots)
+    build_timeline_suffix(&snapshots, retained, prefix)
+}
+
+/// Resume the CLI's generated row and segment numbering at a stored turn
+/// boundary so a suffix hashes identically to the same turns in a full push.
+#[derive(Clone, Copy, Debug, Default)]
+struct TurnBaseline {
+    hash: Option<u64>,
+    last_id: usize,
+    rows: usize,
+    segments: u64,
+    next_order: u64,
+}
+
+impl TurnBaseline {
+    fn append(self, turn: &PersistedTimelineTurn) -> Self {
+        let last = turn
+            .segments
+            .last()
+            .and_then(|s| s.rows.last())
+            .or(turn.user_row.as_ref());
+        Self {
+            hash: Some(hash_timeline_turn(turn)),
+            last_id: last.map_or(0, |row| row.message_id),
+            rows: self.rows
+                + usize::from(turn.user_row.is_some())
+                + turn.segments.iter().map(|s| s.rows.len()).sum::<usize>(),
+            segments: self.segments + turn.segments.len() as u64,
+            next_order: last.map_or(turn.created_order, |row| row.created_order) + 1,
+        }
+    }
 }
 
 /// Tracks which turns the daemon already holds via 64-bit structural hashes so
@@ -433,7 +473,7 @@ pub(crate) fn reproject_view_timeline(
 /// session JSON in memory or re-serializing unchanged turns.
 #[derive(Debug, Default)]
 pub(crate) struct TimelinePushState {
-    known_turn_hashes: Vec<u64>,
+    known_turns: Vec<TurnBaseline>,
     position_offset: isize,
     protected_turns: usize,
     pending: PendingPush,
@@ -452,25 +492,94 @@ pub(crate) struct TimelinePush {
     pub(crate) turn_count: usize,
     pub(crate) turns: Vec<(usize, serde_json::Value)>,
     new_len: usize,
-    changed_hashes: Vec<(usize, u64)>,
+    changed: Vec<(usize, TurnBaseline)>,
 }
 
 impl TimelinePushState {
-    pub(crate) fn from_stored(stored_turns: usize, projected: &[PersistedTimelineTurn]) -> Self {
-        let aligned = projected.len() == stored_turns;
-        let protected_turns = if aligned { 0 } else { projected.len() };
-        let known_turn_hashes = if aligned {
-            projected.iter().map(hash_timeline_turn).collect()
+    fn from_stored(stored_turns: usize, projected: &[PersistedTimelineTurn]) -> Self {
+        let protected_turns = if projected.len() == stored_turns {
+            0
         } else {
-            // Protected prefix indices are never diffed in `plan`.
-            vec![0; projected.len()]
+            projected.len()
         };
-        Self {
-            position_offset: stored_turns as isize - known_turn_hashes.len() as isize,
+        let mut state = Self {
+            position_offset: stored_turns as isize - projected.len() as isize,
             protected_turns,
-            known_turn_hashes,
+            known_turns: Vec::with_capacity(projected.len()),
             pending: PendingPush::None,
+        };
+        if protected_turns > 0 {
+            // Protected turns are never diffed or used as suffix anchors.
+            state
+                .known_turns
+                .resize(protected_turns, TurnBaseline::default());
+        } else {
+            state.extend(projected);
         }
+        state
+    }
+
+    fn extend(&mut self, turns: &[PersistedTimelineTurn]) {
+        for turn in turns {
+            let prefix = self.known_turns.last().copied().unwrap_or_default();
+            self.known_turns.push(prefix.append(turn));
+        }
+    }
+
+    pub(crate) fn from_view(
+        stored_turns: usize,
+        view: &[ConversationMessageSnapshot],
+        stored_messages: Option<usize>,
+    ) -> Self {
+        if stored_turns == 0 {
+            return Self::default();
+        }
+        let count = stored_messages.unwrap_or(view.len()).min(view.len());
+        let projected = reproject_view_timeline(&view[..count], 0, TurnBaseline::default());
+        let mut state = Self::from_stored(stored_turns, &projected);
+        // Replay can edit the last assistant or tool in place, even if the
+        // number of messages did not change. Include it in the next push.
+        if stored_messages.is_some()
+            && let Some(last) = state.known_turns.last_mut()
+        {
+            last.hash = None;
+        }
+        state
+    }
+
+    pub(crate) fn apply_suffix(
+        &mut self,
+        anchor: PersistedRow,
+        stored_turns: usize,
+        suffix: &[ConversationMessageSnapshot],
+    ) -> bool {
+        if self.protected_turns != 0
+            || self.position_offset != 0
+            || suffix
+                .first()
+                .is_some_and(|m| m.role != ConversationMessageRole::User)
+        {
+            return false;
+        }
+        let Some(retained) = stored_turns.checked_sub(count_persisted_timeline_turns(suffix))
+        else {
+            return false;
+        };
+        let Some(prefix) = retained
+            .checked_sub(1)
+            .and_then(|i| self.known_turns.get(i))
+            .copied()
+        else {
+            return false;
+        };
+        if prefix.hash.is_none() || prefix.last_id != anchor.id || prefix.rows != anchor.index + 1 {
+            return false;
+        }
+        let projected = reproject_view_timeline(suffix, retained, prefix);
+        self.known_turns.truncate(retained);
+        self.extend(&projected);
+        self.pending = PendingPush::None;
+        true
     }
 
     pub(crate) fn mark_due(&mut self) {
@@ -496,11 +605,10 @@ impl TimelinePushState {
         };
         match send(&push) {
             Ok(sent) => {
-                self.known_turn_hashes.resize(push.new_len, 0);
-                for &(index, hash) in &push.changed_hashes {
-                    if index < self.known_turn_hashes.len() {
-                        self.known_turn_hashes[index] = hash;
-                    }
+                self.known_turns
+                    .resize(push.new_len, TurnBaseline::default());
+                for &(index, baseline) in &push.changed {
+                    self.known_turns[index] = baseline;
                 }
                 self.pending = PendingPush::None;
                 Ok(Some(sent))
@@ -521,26 +629,30 @@ impl TimelinePushState {
             return None;
         }
         let mut turns = Vec::new();
-        let mut changed_hashes = Vec::new();
+        let mut changed = Vec::new();
+        let mut prefix = self.known_turns[..self.protected_turns]
+            .last()
+            .copied()
+            .unwrap_or_default();
 
         for (index, turn) in timeline.iter().enumerate().skip(self.protected_turns) {
-            let hash = hash_timeline_turn(turn);
-            if self.known_turn_hashes.get(index).copied() != Some(hash) {
-                changed_hashes.push((index, hash));
+            prefix = prefix.append(turn);
+            if self.known_turns.get(index).and_then(|t| t.hash) != prefix.hash {
+                changed.push((index, prefix));
                 turns.push((
                     self.stored_turns_before(index),
                     serde_json::to_value(turn).unwrap_or(serde_json::Value::Null),
                 ));
             }
         }
-        if turns.is_empty() && timeline.len() == self.known_turn_hashes.len() {
+        if turns.is_empty() && timeline.len() == self.known_turns.len() {
             return None;
         }
         Some(TimelinePush {
             turn_count: self.stored_turns_before(timeline.len()),
             turns,
             new_len: timeline.len(),
-            changed_hashes,
+            changed,
         })
     }
 }

@@ -144,6 +144,12 @@ pub struct RewindRestoreOutcome {
     pub warnings: Vec<HostFileRewindWarning>,
 }
 
+pub struct ConversationUpdate {
+    /// Number of local view rows to keep, including any client-only notices.
+    pub retained: usize,
+    pub messages: Vec<ConversationMessageSnapshot>,
+}
+
 /// Rewind message ids of the stored conversation, by position in it. Messages
 /// restored from a stored timeline keep the ids they were stored with;
 /// messages added afterwards are numbered by position, continuing after the
@@ -239,16 +245,26 @@ pub fn persisted_snapshots(
 }
 
 impl MessageIds {
-    pub fn from_snapshots(snapshots: &[ConversationMessageSnapshot]) -> Self {
-        let restored = snapshots
+    pub fn replace_suffix(&mut self, retained: usize, snapshots: &[ConversationMessageSnapshot]) {
+        self.restored.truncate(retained);
+        // Rows added locally since the last restore only have implicit ids.
+        self.restored
+            .extend((self.restored.len()..retained).map(|i| i + 1 + self.offset));
+        self.restored
+            .extend(snapshots.iter().map(|snapshot| snapshot.id));
+        self.offset = self
+            .restored
             .iter()
-            .map(|snapshot| snapshot.id)
-            .collect::<Vec<_>>();
-        let highest = restored.iter().copied().max().unwrap_or(0);
-        Self {
-            offset: highest.saturating_sub(restored.len()),
-            restored,
-        }
+            .copied()
+            .max()
+            .unwrap_or(0)
+            .saturating_sub(self.restored.len());
+    }
+
+    pub fn from_snapshots(snapshots: &[ConversationMessageSnapshot]) -> Self {
+        let mut ids = Self::default();
+        ids.replace_suffix(0, snapshots);
+        ids
     }
 
     /// Id of the message at `stored_index` in the stored conversation.

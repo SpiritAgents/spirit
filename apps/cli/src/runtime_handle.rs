@@ -18,11 +18,10 @@ use crate::{
     },
     model_registry::AppConfig,
     ports::{
-        AssistantAuxArchiveEntry, ChatArchive, McpStatusSnapshot, OpenSessionOutcome,
-        StoredSessionDocument, SubagentSessionArchiveEntry, SubagentSessionSummary,
-        ThreadSessionListItem, WorkspaceBinding,
+        McpStatusSnapshot, OpenSessionOutcome, StoredSessionHeader, SubagentSessionArchiveEntry,
+        SubagentSessionSummary, ThreadSessionListItem, WorkspaceBinding,
     },
-    rewind::{ConversationMessageSnapshot, RewindRestoreOutcome, TurnRewindTarget},
+    rewind::{ConversationUpdate, PersistedRow, RewindRestoreOutcome, TurnRewindTarget},
     session::SessionModel,
     skills::ActiveSkillPayload,
     thread_timeline::PersistedTimelineTurn,
@@ -118,7 +117,7 @@ impl RuntimeHandle {
         self.backend.list_stored_sessions()
     }
 
-    pub fn load_stored_session(&mut self, session_id: &str) -> Result<StoredSessionDocument> {
+    pub fn load_stored_session(&mut self, session_id: &str) -> Result<StoredSessionHeader> {
         self.backend.load_stored_session(session_id)
     }
 
@@ -303,14 +302,6 @@ impl RuntimeHandle {
 
     pub fn export_llm_state(&mut self) -> Result<RuntimeExportState> {
         self.backend.export_llm_state()
-    }
-
-    pub fn export_chat_archive(
-        &mut self,
-        messages: &[(String, String)],
-        assistant_aux: &[AssistantAuxArchiveEntry],
-    ) -> Result<ChatArchive> {
-        self.backend.export_chat_archive(messages, assistant_aux)
     }
 
     pub fn mcp_status_snapshot(&mut self) -> Result<McpStatusSnapshot> {
@@ -551,8 +542,11 @@ impl RuntimeHandle {
         self.backend.session_workspace_binding()
     }
 
-    pub fn fetch_live_chat_archive(&mut self) -> Result<ChatArchive> {
-        self.backend.fetch_live_chat_archive()
+    pub fn fetch_conversation(
+        &mut self,
+        local: Option<&[Option<PersistedRow>]>,
+    ) -> Result<ConversationUpdate> {
+        self.backend.fetch_conversation(local)
     }
 
     pub fn desktop_timeline_resync_pending(&self) -> bool {
@@ -573,12 +567,6 @@ impl RuntimeHandle {
         &mut self,
     ) -> Option<crate::runtime_sync::PendingWorkspaceChange> {
         self.backend.take_pending_workspace_change()
-    }
-
-    pub fn fetch_live_desktop_timeline(
-        &mut self,
-    ) -> Result<Option<Vec<ConversationMessageSnapshot>>> {
-        self.backend.fetch_live_desktop_timeline()
     }
 
     pub fn timeline_push_due(&self) -> bool {

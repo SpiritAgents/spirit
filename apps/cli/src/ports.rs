@@ -310,6 +310,16 @@ pub struct ThreadSessionListItem {
     pub modified_at_unix_ms: u128,
 }
 
+/// The TUI only needs metadata until it has attached to the live session.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoredSessionHeader {
+    pub session: ThreadSessionListItem,
+    pub session_title_source: Option<String>,
+    #[serde(default)]
+    pub rewindable_message_ids: Vec<usize>,
+}
+
 /// A stored session with its conversation, projected from `session.loadStored`.
 #[derive(Clone, Debug)]
 pub struct StoredSessionDocument {
