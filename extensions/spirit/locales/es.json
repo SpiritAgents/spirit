@@ -28,5 +28,10 @@
       "sendTitle": "¿Cambiar «{{thread}}» a {{model}} de {{provider}} y enviar este mensaje?",
       "notice": "El historial de este hilo se compartirá con el nuevo proveedor."
     }
+  },
+  "renameThread": {
+    "default": "Renombrar hilo",
+    "running": "Renombrando hilo",
+    "succeeded": "Hilo renombrado"
   }
 }
