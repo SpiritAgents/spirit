@@ -4,6 +4,8 @@ import {
   readSpiritSessionCallToken,
   SPIRIT_ACCESS_KEY,
   SPIRIT_CODE_MODE_KEY,
+  SPIRIT_TOOL_CARD_KEY,
+  type SpiritMcpToolCard,
   type SpiritExtensionMcpServerContext,
   type SpiritMcpAccessResolveResult,
   type SpiritThreadCreation,
@@ -11,6 +13,7 @@ import {
 } from "@spiritagent/extension-sdk";
 import { resolveSpiritLocale, resources } from "../locales.js";
 
+const SET_THREAD_TITLE = "set_thread_title";
 const SEND_MESSAGE = "send_message";
 const message = { type: "string", minLength: 1 };
 const threadId = { type: "string", minLength: 1, description: "Recipient thread ID." };
@@ -65,6 +68,35 @@ function receipt(payload: Record<string, unknown>) {
 }
 
 export function registerThreadTools(server: McpServer, { host }: SpiritExtensionMcpServerContext) {
+  server.registerTool(
+    SET_THREAD_TITLE,
+    {
+      description: "Rename the current thread when the user asks.",
+      inputSchema: fromJsonSchema<{ title: string }>({
+        type: "object",
+        properties: { title: { type: "string", minLength: 1 } },
+        required: ["title"],
+        additionalProperties: false,
+      } as never),
+      annotations: { openWorldHint: false },
+      _meta: {
+        ...metadata,
+        [SPIRIT_TOOL_CARD_KEY]: {
+          titleArguments: ["title"],
+          headline: resources["en-US"].renameThread,
+          localizedHeadlines: Object.fromEntries(
+            Object.entries(resources).map(([locale, copy]) => [locale, copy.renameThread]),
+          ),
+        } satisfies SpiritMcpToolCard,
+      },
+    },
+    async ({ title }, ctx) => {
+      const { sessionId, callToken } = authorizedCaller(ctx.mcpReq["_meta"]);
+      await host.sessions.setThreadTitle(sessionId, callToken, title);
+      return receipt({ title: title.trim() });
+    },
+  );
+
   server.registerTool(
     "create_thread",
     {
@@ -130,7 +162,7 @@ export async function resolveThreadAccess(
   meta: unknown,
   locale: string,
 ): Promise<SpiritMcpAccessResolveResult | undefined> {
-  if (name === "create_thread") return { skip: true };
+  if (name === SET_THREAD_TITLE || name === "create_thread") return { skip: true };
   if (name !== SEND_MESSAGE) return undefined;
   const { target, text } = parseMessage(args);
   const recipient = await context.host.sessions.messageTarget(

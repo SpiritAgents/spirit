@@ -28,5 +28,10 @@
       "sendTitle": "“{{thread}}”을(를) {{provider}}의 {{model}}(으)로 전환하고 이 메시지를 보낼까요?",
       "notice": "이 스레드의 기록이 새 제공업체와 공유됩니다."
     }
+  },
+  "renameThread": {
+    "default": "스레드 이름 바꾸기",
+    "running": "스레드 이름 변경 중",
+    "succeeded": "스레드 이름 변경 완료"
   }
 }
