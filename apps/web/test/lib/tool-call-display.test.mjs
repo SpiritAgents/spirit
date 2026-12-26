@@ -247,3 +247,87 @@ test("getToolCallSummaryParts resolves localized toolCardHeadlines by phase and 
     await i18n.changeLanguage("zh-Hans-CN");
   }
 });
+
+test("getToolCallSummaryParts formats shell cards with and without reason using tool.run verbs", async () => {
+  const originalLocale = i18n.language;
+  try {
+    await i18n.changeLanguage("en-US");
+    assert.deepEqual(
+      getToolCallSummaryParts({
+        toolName: "shell",
+        phase: "preview",
+        headline: "Running: shell",
+        argsExcerpt: '{"command":"pnpm',
+        detailLines: [],
+      }),
+      { headline: "Running" },
+    );
+    assert.deepEqual(
+      getToolCallSummaryParts({
+        toolName: "shell",
+        phase: "failed",
+        headline: "Tool execution failed: shell",
+        detailLines: [],
+      }),
+      { headline: "Run" },
+    );
+    assert.deepEqual(
+      getToolCallSummaryParts({
+        toolName: "shell",
+        phase: "running",
+        headline: "Run",
+        headlineDetail: "pnpm test",
+        argsExcerpt: JSON.stringify({ name: "shell", command: "pnpm test", cwd: "/repo" }),
+        detailLines: [],
+      }),
+      { headline: "Running", detail: "pnpm test" },
+    );
+    assert.deepEqual(
+      getToolCallSummaryParts({
+        toolName: "shell",
+        phase: "succeeded",
+        headline: "Check git status",
+        headlineDetail: "git status",
+        argsExcerpt: JSON.stringify({
+          name: "shell",
+          command: "git status",
+          reason: "Check git status",
+        }),
+        detailLines: [],
+      }),
+      {
+        headline: "Ran Check git status",
+        shellSummary: { verb: "Ran", reason: "Check git status" },
+        detail: "git status",
+      },
+    );
+    assert.deepEqual(
+      getToolCallSummaryParts({
+        toolName: "shell",
+        phase: "failed",
+        headline: "実行",
+        headlineDetail: "pnpm test",
+        argsExcerpt: JSON.stringify({ name: "shell", command: "pnpm test", cwd: "/repo" }),
+        detailLines: [],
+      }),
+      { headline: "Run", detail: "pnpm test" },
+    );
+
+    await i18n.changeLanguage("zh-Hans-CN");
+    for (const phase of ["running", "succeeded", "failed"]) {
+      assert.deepEqual(
+        getToolCallSummaryParts({
+          toolName: "shell",
+          phase,
+          headline: "Run",
+          headlineDetail: "pnpm test",
+          argsExcerpt: JSON.stringify({ name: "shell", command: "pnpm test", cwd: "/repo" }),
+          detailLines: [],
+        }),
+        { headline: "运行", detail: "pnpm test" },
+      );
+    }
+  } finally {
+    await i18n.changeLanguage(originalLocale);
+  }
+});
