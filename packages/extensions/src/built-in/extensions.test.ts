@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { test } from "vitest";
 
@@ -157,10 +157,15 @@ async function verifyOptionalOAuth(name: string) {
   let service: McpService | undefined;
 
   try {
+    const index = await readBuiltInMarketplaceIndex();
+    assert.equal(index.extensions.find((entry) => entry.name === name)?.defaultInstalled, false);
     const installed = await installBuiltInExtension({
       spiritDataDir,
       extensionId: id,
     });
+    // Connector backends resolve their shared OAuth runtime from the installed tree.
+    const backend = await import(pathToFileURL(join(installed.directoryPath, "index.mjs")).href);
+    assert.equal(typeof backend.activate, "function");
     const mcpPath = join(installed.directoryPath, "mcp.json");
     const mcpConfig = JSON.parse(await readFile(mcpPath, "utf8")) as {
       servers: Record<string, { transport: { url: string } }>;
@@ -188,47 +193,45 @@ async function verifyOptionalOAuth(name: string) {
       },
     });
 
-    await service.refreshConfig();
-    await service.ensureToolingCache();
-    assert.deepEqual(
-      service
-        .catalogSnapshot()
-        .servers.find((entry) => entry.name === name)
-        ?.tools.map((tool) => tool.name),
-      ["search"],
-    );
-    assert.equal(seenAuthorizations.at(-1), undefined);
+    const mcp = service;
+    const verifyTools = async (expected: string[], authorization?: string) => {
+      const previousRequests = seenAuthorizations.length;
+      const changed = await mcp.refreshConfig();
+      if (previousRequests > 0) assert.equal(changed, true);
+      await mcp.ensureToolingCache();
+      assert.deepEqual(
+        mcp
+          .catalogSnapshot()
+          .servers.find((entry) => entry.name === name)
+          ?.tools.map((tool) => tool.name),
+        expected,
+      );
+      assert.ok(seenAuthorizations.length > previousRequests);
+      assert.equal(seenAuthorizations.at(-1), authorization);
+    };
 
+    const credential = JSON.stringify({
+      accessToken: "test-oauth-token",
+      refreshToken: "test-refresh-token",
+      accessTokenExpiresAt: Date.now() + 3_600_000,
+    });
+    await verifyTools(["search"]);
+    secretStore.set("oauthCredentials", credential);
+    await verifyTools(["search", "create_job"], "Bearer test-oauth-token");
+
+    // A transient failure can leave a refresh grant in place until OAuth recovers.
     secretStore.set(
       "oauthCredentials",
       JSON.stringify({
-        accessToken: "test-oauth-token",
         refreshToken: "test-refresh-token",
-        accessTokenExpiresAt: Date.now() + 3_600_000,
+        accessTokenExpiresAt: Date.now() - 1000,
       }),
     );
-    assert.equal(await service.refreshConfig(), true);
-    await service.ensureToolingCache();
-    assert.deepEqual(
-      service
-        .catalogSnapshot()
-        .servers.find((entry) => entry.name === name)
-        ?.tools.map((tool) => tool.name),
-      ["search", "create_job"],
-    );
-    assert.equal(seenAuthorizations.at(-1), "Bearer test-oauth-token");
-
+    await verifyTools(["search"]);
+    secretStore.set("oauthCredentials", credential);
+    await verifyTools(["search", "create_job"], "Bearer test-oauth-token");
     secretStore.delete("oauthCredentials");
-    assert.equal(await service.refreshConfig(), true);
-    await service.ensureToolingCache();
-    assert.deepEqual(
-      service
-        .catalogSnapshot()
-        .servers.find((entry) => entry.name === name)
-        ?.tools.map((tool) => tool.name),
-      ["search"],
-    );
-    assert.equal(seenAuthorizations.at(-1), undefined);
+    await verifyTools(["search"]);
   } finally {
     await service?.dispose();
     server.close();

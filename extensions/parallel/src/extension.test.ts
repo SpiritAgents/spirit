@@ -6,12 +6,8 @@ import type {
   SpiritExtensionContext,
 } from "@spiritagent/extension-sdk";
 
-import {
-  createParallelExtension,
-  PARALLEL_CREDENTIAL_SLOT,
-  type ParallelAuthorizationState,
-} from "./extension.js";
-import { PARALLEL_OAUTH_ISSUER } from "./oauth-config.js";
+import { createParallelExtension, type ParallelAuthorizationState } from "./extension.js";
+import { PARALLEL_CREDENTIAL_SLOT, PARALLEL_OAUTH_ISSUER } from "./oauth-config.js";
 
 const NOW = 1_800_000_000_000;
 const encodedIssuer = encodeURIComponent(PARALLEL_OAUTH_ISSUER);
@@ -134,7 +130,6 @@ function fixture() {
     logs,
     opened,
     result,
-    controller,
     action: { ...context, actionId: "authorize" } satisfies SpiritDesktopActionContext,
   };
 }
@@ -171,7 +166,20 @@ test("authorization stores one Secret from the loopback code and never shows cre
   );
   const extension = createParallelExtension(f.context, {
     now: () => NOW,
-    openExternal: browser.openExternal,
+    openExternal: async (url) => {
+      const authorization = new URL(url);
+      assert.equal(
+        authorization.origin + authorization.pathname,
+        "https://platform.parallel.ai/getServiceKeys/authorize",
+      );
+      assert.equal(
+        authorization.searchParams.get("client_id"),
+        "https://spirit.dev/oauth/client-metadata.json",
+      );
+      assert.equal(authorization.searchParams.get("resource"), "https://mcp.parallel.ai/mcp?login");
+      assert.equal(authorization.searchParams.get("scope"), "*");
+      await browser.openExternal(url);
+    },
     fetch: async (input, init) => {
       assert.equal(String(input), "https://platform.parallel.ai/getServiceKeys/token");
       tokenRequests.push(init?.body as URLSearchParams);
@@ -191,12 +199,13 @@ test("authorization stores one Secret from the loopback code and never shows cre
     accessToken: "private-access-token",
     refreshToken: "private-refresh-token",
     accessTokenExpiresAt: NOW + 600_000,
-    accessTokenRefreshAt: NOW + 480_000,
+    refreshLeadMs: 120_000,
   });
   assert.deepEqual(
     f.states.map((state) => state.phase),
     ["loading", "waiting"],
   );
+  assert.equal(tokenRequests[0]?.get("resource"), "https://mcp.parallel.ai/mcp?login");
   const verifier = tokenRequests[0]?.get("code_verifier");
   assert.ok(verifier);
   assert.equal(tokenRequests[0]?.get("code"), "private-code");
@@ -232,26 +241,27 @@ test("a denied browser authorization stays visible and stores nothing", async ()
   assert.equal(f.secrets.size, 0);
 });
 
-test("an authorization callback with a mismatched issuer shows an error and stores nothing", async () => {
-  const f = fixture();
-  const browser = browserReturning(
-    (state) => `state=${state}&iss=${encodeURIComponent("https://example.com")}&code=private-code`,
-  );
-  const extension = createParallelExtension(f.context, {
-    openExternal: browser.openExternal,
-    fetch: async () => assert.fail("an issuer mismatch must not request tokens"),
-  });
-  const action = extension.actions.authorize(f.action);
-  await until(() => f.states.at(-1)?.phase === "error");
-  assert.equal((await browser.responses[0]).status, 400);
-  assert.deepEqual(f.states.at(-1), {
-    phase: "error",
-    message: "Parallel authorization returned an unexpected issuer.",
-  });
-  f.result.resolve({ dismissed: true });
-  assert.deepEqual(await action, { connected: false });
-  assert.equal(f.secrets.size, 0);
-});
+test.each(["", "&iss=https%3A%2F%2Fexample.test", `&iss=${encodedIssuer}&iss=${encodedIssuer}`])(
+  "rejects missing, mismatched or duplicate issuer (%s)",
+  async (issuer) => {
+    const f = fixture();
+    const browser = browserReturning((state) => `state=${state}${issuer}&code=private-code`);
+    const extension = createParallelExtension(f.context, {
+      openExternal: browser.openExternal,
+      fetch: async () => assert.fail("an issuer mismatch must not request tokens"),
+    });
+    const action = extension.actions.authorize(f.action);
+    await until(() => f.states.at(-1)?.phase === "error");
+    assert.equal((await browser.responses[0]).status, 400);
+    assert.deepEqual(f.states.at(-1), {
+      phase: "error",
+      message: "Parallel authorization returned an unexpected issuer.",
+    });
+    f.result.resolve({ dismissed: true });
+    assert.deepEqual(await action, { connected: false });
+    assert.equal(f.secrets.size, 0);
+  },
+);
 
 test("cancelling the view releases the loopback listener", async () => {
   const f = fixture();
@@ -296,16 +306,16 @@ test("disconnect removes the credential first and revokes the refresh token", as
       accessToken: "stored-access",
       refreshToken: "stored-refresh",
       accessTokenExpiresAt: NOW + 600_000,
-      accessTokenRefreshAt: NOW + 480_000,
+      refreshLeadMs: 120_000,
     }),
   );
-  const revoked: Array<[string | null, boolean]> = [];
+  const revoked: Array<[string, boolean]> = [];
   const extension = createParallelExtension(f.context, {
     now: () => NOW,
     fetch: async (input, init) => {
       assert.equal(String(input), "https://platform.parallel.ai/getServiceKeys/token/revoke");
       const body = init?.body as URLSearchParams;
-      revoked.push([body.get("refresh_token"), f.secrets.size === 0]);
+      revoked.push([body.toString(), f.secrets.size === 0]);
       return new Response(null, { status: 503 });
     },
   });
@@ -315,7 +325,7 @@ test("disconnect removes the credential first and revokes the refresh token", as
   f.result.resolve({ disconnect: true });
   assert.deepEqual(await action, { connected: false });
   assert.equal(f.secrets.size, 0);
-  assert.deepEqual(revoked, [["stored-refresh", true]]);
+  assert.deepEqual(revoked, [["refresh_token=stored-refresh", true]]);
   assert.deepEqual(f.logs, [
     "Parallel refresh_token revocation failed; the local credential was removed.",
   ]);
@@ -349,7 +359,7 @@ test("non-401 refresh failure on an expired token strips accessToken and opens d
       accessToken: "expired-access",
       refreshToken: "stored-refresh",
       accessTokenExpiresAt: NOW - 1_000,
-      accessTokenRefreshAt: NOW - 121_000,
+      refreshLeadMs: 120_000,
     }),
   );
   const revoked: string[] = [];
@@ -379,7 +389,7 @@ test("non-401 refresh failure on an expired token strips accessToken and opens d
   assert.deepEqual(JSON.parse(f.secrets.get(PARALLEL_CREDENTIAL_SLOT)!), {
     refreshToken: "stored-refresh",
     accessTokenExpiresAt: NOW - 1_000,
-    accessTokenRefreshAt: NOW - 121_000,
+    refreshLeadMs: 120_000,
   });
   f.result.resolve({ disconnect: true });
   assert.deepEqual(await action, { connected: false });
