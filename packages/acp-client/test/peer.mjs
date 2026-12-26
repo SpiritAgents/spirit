@@ -2,11 +2,11 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
 
-function reply(id, result) {
-  send({ id, result });
+function reply(id, result, callback) {
+  send({ id, result }, callback);
 }
-function send(message) {
-  process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
+function send(message, callback) {
+  process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n", callback);
 }
 function update(sessionId, update) {
   send({ method: "session/update", params: { sessionId, update } });
@@ -35,6 +35,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   const { method, params, id, result } = JSON.parse(line);
   switch (method) {
     case "initialize":
+      if (process.argv.includes("--notify")) send({ method: "_ready", params: {} });
       if (process.argv.includes("--hold-stdio")) {
         process.on("SIGTERM", () => {});
         const script =
@@ -97,6 +98,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       reply(id, { configOptions: config(model, level) });
       break;
     case "session/prompt": {
+      const { _meta: meta } = prepared;
       pending = { id, sessionId: params.sessionId };
       const { sessionId } = params;
       const text = (type, text) =>
@@ -104,7 +106,14 @@ for await (const line of createInterface({ input: process.stdin })) {
       text("agent_thought_chunk", "planning");
       text(
         "agent_message_chunk",
-        JSON.stringify({ model, level, request: params.prompt, servers: prepared.mcpServers }),
+        JSON.stringify({
+          pid: process.pid,
+          meta,
+          model,
+          level,
+          request: params.prompt,
+          servers: prepared.mcpServers,
+        }),
       );
       const toolCall = {
         toolCallId: "operation",
@@ -132,10 +141,19 @@ for await (const line of createInterface({ input: process.stdin })) {
       cancelled = true;
       break;
     case "session/close":
+      if (process.argv.includes("--drop-close")) process.exit(0);
+      if (process.argv.includes("--leave-stdout-open")) {
+        spawn(process.execPath, ["-e", "setTimeout(() => {}, 2000)"], {
+          stdio: ["ignore", "inherit", "ignore"],
+        });
+        reply(id, {}, () => process.exit(0));
+        break;
+      }
       reply(id, {});
       break;
     default: {
       if (id !== "permission") throw new Error("Unexpected response");
+      if (process.argv.includes("--drop-prompt")) process.exit(0);
       const { outcome } = result;
       if (outcome.outcome === "cancelled" && !cancelled) throw new Error("Missing cancel");
       update(pending.sessionId, {
@@ -144,6 +162,8 @@ for await (const line of createInterface({ input: process.stdin })) {
         status: outcome.optionId === "approved" ? "completed" : "failed",
         rawOutput: outcome.optionId ?? outcome.outcome,
       });
+      if (process.argv.includes("--usage"))
+        update(pending.sessionId, { sessionUpdate: "usage_update", used: 2000, size: 4096 });
       reply(pending.id, { stopReason: cancelled ? "cancelled" : "end_turn" });
       break;
     }

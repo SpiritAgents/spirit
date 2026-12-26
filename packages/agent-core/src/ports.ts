@@ -445,6 +445,8 @@ export type ToolAgentStep =
     };
 
 export interface LlmTokenUsage {
+  /** Live context occupancy, independent of billable input and cache hits. */
+  contextWindow?: { used: number; size: number };
   inputTokens: number;
   outputTokens: number;
   totalTokens: number;
