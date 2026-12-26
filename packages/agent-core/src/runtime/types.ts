@@ -402,6 +402,7 @@ export type RuntimeTurnResult<State, ToolRequest> =
       kind: "completed";
       finishReason?: import("@spiritagent/provider").ProviderFinishReason;
       assistantText: string;
+      suggestion?: string | null;
       state: State;
       requestTrace: JsonValue[];
       toolExecutions: RuntimeToolExecution<ToolRequest>[];
