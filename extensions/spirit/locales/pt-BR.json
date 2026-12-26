@@ -28,5 +28,10 @@
       "sendTitle": "Mudar “{{thread}}” para {{model}} de {{provider}} e enviar esta mensagem?",
       "notice": "O histórico desta conversa será compartilhado com o novo provedor."
     }
+  },
+  "renameThread": {
+    "default": "Renomear thread",
+    "running": "Renomeando thread",
+    "succeeded": "Thread renomeada"
   }
 }
