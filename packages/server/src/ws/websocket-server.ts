@@ -477,8 +477,8 @@ export class WebSocketProtocolError extends Error {
 
 export interface WebSocketConnectionOptions {
   /**
-   * Maximum queued outbound bytes allowed on `socket.writableLength` before
-   * terminating a stalled slow consumer. Defaults to {@link DEFAULT_MAX_BUFFERED_BYTES}.
+   * Maximum outbound backlog, excluding one outstanding frame larger than
+   * the budget. Defaults to {@link DEFAULT_MAX_BUFFERED_BYTES}.
    */
   maxBufferedBytes?: number;
 }
@@ -490,6 +490,7 @@ export interface WebSocketConnectionOptions {
 export class WebSocketConnection extends EventEmitter {
   private readonly parser = new WebSocketFrameParser();
   private readonly maxBufferedBytes: number;
+  private oversizedWriteBytes = 0;
   private fragmentOpcode: number | null = null;
   private fragments: Buffer[] = [];
   private closeSent = false;
@@ -526,15 +527,7 @@ export class WebSocketConnection extends EventEmitter {
   }
 
   send(text: string): boolean {
-    if (this.closed) {
-      return false;
-    }
-    if (this.socket.writableLength > this.maxBufferedBytes) {
-      this.terminateSlowConsumer();
-      return false;
-    }
-    this.socket.write(encodeTextFrame(text));
-    return true;
+    return this.writeMessage(text);
   }
 
   /**
@@ -543,14 +536,33 @@ export class WebSocketConnection extends EventEmitter {
    * closed or was terminated for exceeding outbound backpressure limits.
    */
   sendEncodedFrame(frame: Buffer): boolean {
+    return this.writeMessage(frame);
+  }
+
+  private writeMessage(message: string | Buffer): boolean {
     if (this.closed) {
       return false;
     }
-    if (this.socket.writableLength > this.maxBufferedBytes) {
+    // Node counts the entire active write until it completes. A single archive
+    // can exceed the budget even when the client is reading at full speed.
+    const backlog = Math.max(0, this.socket.writableLength - this.oversizedWriteBytes);
+    if (backlog > this.maxBufferedBytes) {
       this.terminateSlowConsumer();
       return false;
     }
-    this.socket.write(frame);
+    const frame = typeof message === "string" ? encodeTextFrame(message) : message;
+    if (this.oversizedWriteBytes > 0 && backlog + frame.length > this.maxBufferedBytes) {
+      this.terminateSlowConsumer();
+      return false;
+    }
+    if (frame.length > this.maxBufferedBytes) {
+      this.oversizedWriteBytes = frame.length;
+      this.socket.write(frame, () => {
+        this.oversizedWriteBytes = 0;
+      });
+    } else {
+      this.socket.write(frame);
+    }
     return true;
   }
 
