@@ -41,6 +41,7 @@ import type { LspHostBindings, LspHostServiceInstance } from "./lsp-host-binding
 import { McpAccessGrants, type McpAccessCallContext } from "../mcp/access.js";
 import type { ActiveMcpProviderContext } from "../mcp/provider.js";
 import type { ActiveMcpSessionContext } from "../mcp/session.js";
+import type { McpToolIndexEntry } from "../mcp/types.js";
 import { McpService, type McpCallToolOptions, type McpToolRequest } from "../mcp/service.js";
 import { parseLazyToolGatewayArguments } from "../tool-gateway/parse.js";
 import type { McpUiOpener } from "../mcp/spirit-ui.js";
@@ -336,20 +337,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
             `Arguments for MCP tool ${lazyTarget.server}/${lazyTarget.tool} must be a JSON object`,
           );
         }
-        const gatewayArgs = JSON.stringify({
-          provider: "mcp",
-          server: lazyTarget.server,
-          tool: lazyTarget.tool,
-          arguments: parsedArgs,
-        });
-        const localMcpRequest = await this.mcp.requestFromFunctionCall(
-          TOOL_CALL_TOOL_NAME,
-          gatewayArgs,
-        );
-        if (localMcpRequest) {
-          return localMcpRequest;
-        }
-        throw new Error(`Unknown MCP tool: ${lazyTarget.server}/${lazyTarget.tool}`);
+        return this.requestFromMcpCall(lazyTarget.server, lazyTarget.tool, parsedArgs);
       }
       const entry = findBuiltInLazyToolIndexEntry(
         this.builtInLazyToolsCache,
@@ -391,6 +379,41 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
         argumentsJson,
       }),
     );
+  }
+
+  /** The same scoped gateway serves both Code Mode and externally hosted turns. */
+  async requestFromMcpCall(
+    server: string,
+    tool: string,
+    args: Record<string, unknown>,
+  ): Promise<JsonValue> {
+    const request = await this.mcp.requestFromFunctionCall(
+      TOOL_CALL_TOOL_NAME,
+      JSON.stringify({ provider: "mcp", server, tool, arguments: args }),
+    );
+    if (!request) throw new Error(`Unknown MCP tool: ${server}/${tool}`);
+    return request;
+  }
+
+  async discoverModelMcpTools(): Promise<readonly McpToolIndexEntry[]> {
+    if (this.dreamOnlyToolSurface) return [];
+    await this.mcp.waitForInitialToolingCache();
+    return this.modelMcpTools();
+  }
+
+  modelMcpTools(): readonly McpToolIndexEntry[] {
+    if (this.dreamOnlyToolSurface) return [];
+    const visible = new Map<string, boolean>();
+    return this.mcp.toolIndexEntries({ activeProvider: this.activeProvider }).filter((entry) => {
+      if (entry.ui?.appOnly) return false;
+      if (!visible.has(entry.server)) {
+        visible.set(
+          entry.server,
+          this.mcp.isServerVisibleForProvider(entry.server, this.activeProvider),
+        );
+      }
+      return visible.get(entry.server);
+    });
   }
 
   async authorize(request: JsonValue): Promise<AuthorizationDecision> {
