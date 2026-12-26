@@ -1,0 +1,139 @@
+import path from "node:path";
+import { describe, it, expect } from "vitest";
+import type { HarnessTurnRequest, HarnessEvent } from "@spiritagent/provider";
+import { runAcpTurn, withAcpConnection, type DescribeAcpTool } from "../src/index.js";
+import { AcpTools } from "../src/tools.js";
+
+const peer = { executable: process.execPath, args: [path.join(import.meta.dirname, "peer.mjs")] };
+const descriptor: DescribeAcpTool = (call) => ({
+  name: "read",
+  operation: { kind: "external", title: call.title ?? "" },
+});
+function setup() {
+  const events: HarnessEvent[] = [];
+  const controller = new AbortController();
+  const request: HarnessTurnRequest = {
+    threadId: "thread",
+    model: "chosen",
+    knobs: { effort: "high" },
+    cwd: process.cwd(),
+    signal: controller.signal,
+    instructions: ["instruction"],
+    images: [],
+    prompt: "next",
+    history: "full",
+    resume: { sessionId: "restored", delta: "missing events" },
+    mcpServers: [
+      { name: "app", url: "http://127.0.0.1:22222", headers: { Authorization: "session-grant" } },
+    ],
+    requestPermission: async () => "allow",
+    emit: (e) => {
+      events.push(e);
+    },
+  };
+  return { events, controller, request };
+}
+
+describe("ACP session transport", () => {
+  it("rehydrates session grants, selects model before effort and answers only once", async () => {
+    const { events, request } = setup();
+    expect(await runAcpTurn(peer, request, descriptor)).toEqual({
+      sessionId: "restored",
+      stopReason: "end_turn",
+    });
+    expect(events).toMatchObject([
+      { type: "reasoning-delta", delta: "planning" },
+      { type: "text-delta" },
+      { type: "tool", phase: "start", tool: { id: "operation" } },
+      {
+        type: "tool",
+        phase: "done",
+        output: "approved",
+        tool: { id: "operation", input: { path: "target" } },
+      },
+    ]);
+    const body = JSON.parse((events[1] as { delta: string }).delta);
+    expect(body).toMatchObject({
+      model: "chosen",
+      level: "high",
+      servers: [{ type: "http", headers: [{ name: "Authorization", value: "session-grant" }] }],
+    });
+    expect(body.request[0].text).toContain("missing events");
+    expect(body.request[0].text).not.toContain("full");
+    expect(body.request[0].text).not.toContain("session-grant");
+  });
+  it("rebuilds missing sessions with full history, but never retries an ambiguous resume error", async () => {
+    const { request, events } = setup();
+    request.resume!.sessionId = "missing";
+    request.requestPermission = async () => "deny";
+    expect((await runAcpTurn(peer, request, descriptor)).sessionId).toEqual("fresh");
+    expect(events[1]).toMatchObject({ delta: expect.stringContaining("full") });
+    expect(events.at(-1)).toMatchObject({ phase: "error", output: "denied" });
+    request.resume!.sessionId = "busy";
+    await expect(runAcpTurn(peer, request, descriptor)).rejects.toMatchObject({ code: -32001 });
+    request.resume!.sessionId = "missing-file";
+    await expect(runAcpTurn(peer, request, descriptor)).rejects.toMatchObject({ code: -32002 });
+  });
+  it("probes an unreadable session via load without repeating history or losing recoverable state", async () => {
+    const { request, events } = setup();
+    request.resume!.sessionId = "unreadable";
+    await expect(runAcpTurn(peer, request, descriptor)).rejects.toMatchObject({ code: -32603 });
+    const run = () => runAcpTurn(peer, request, descriptor, (e) => e.code === -32603);
+    expect((await run()).sessionId).toBe("fresh");
+    expect(events[1]).toMatchObject({ delta: expect.stringContaining("full") });
+    events.length = 0;
+    request.resume!.sessionId = "recoverable";
+    expect((await run()).sessionId).toBe("recoverable");
+    expect(events[1]).toMatchObject({ delta: expect.stringContaining("missing events") });
+    expect(events).not.toContainEqual({ type: "text-delta", delta: "replay" });
+  });
+  it("unblocks an unanswered approval and drains terminal updates before completing cancellation", async () => {
+    const { request, events, controller } = setup();
+    request.requestPermission = () => {
+      controller.abort();
+      return new Promise(() => {});
+    };
+    expect(await runAcpTurn(peer, request, descriptor)).toEqual({ stopReason: "cancelled" });
+    expect(events.at(-1)).toMatchObject({ phase: "error", output: "cancelled" });
+  });
+  it.skipIf(process.platform === "win32")(
+    "bounds cancellation and stops descendants holding stdout",
+    async () => {
+      const { controller, request } = setup();
+      const holder = await withAcpConnection(
+        { ...peer, args: [...peer.args, "--hold-stdio"] },
+        request,
+        async (_, { _meta: meta }) => {
+          controller.abort();
+          return meta?.holder;
+        },
+      );
+      expect(holder).toBeTypeOf("number");
+      await expect
+        .poll(() => {
+          try {
+            process.kill(holder as number, 0);
+            return true;
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
+            throw error;
+          }
+        })
+        .toBe(false);
+    },
+  );
+  it("invalidates approval when the peer changes an operation during review", async () => {
+    const { request } = setup();
+    const calls = new AcpTools(request, descriptor);
+    request.requestPermission = async () => {
+      calls.update({ toolCallId: "changed", rawInput: { path: "other" } });
+      return "allow";
+    };
+    const reply = await calls.permission({
+      sessionId: "session",
+      toolCall: { toolCallId: "changed", rawInput: { path: "submitted" } },
+      options: [{ kind: "allow_once", optionId: "yes", name: "Allow" }],
+    });
+    expect(reply.outcome.outcome).toBe("cancelled");
+  });
+});
