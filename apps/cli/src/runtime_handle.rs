@@ -56,6 +56,10 @@ impl RuntimeHandle {
         self.backend.config()
     }
 
+    pub(crate) fn active_model_effort(&self) -> Option<&str> {
+        self.backend.active_model_effort()
+    }
+
     pub fn select_model(&mut self, model: crate::model_registry::ModelRef) -> Result<AppConfig> {
         self.backend.select_model(model)
     }
@@ -427,7 +431,9 @@ impl RuntimeHandle {
         explicit_images: Option<Vec<String>>,
         rewind: Option<TurnRewindTarget>,
     ) -> Result<()> {
-        self.backend.submit_user_turn(text, explicit_images, rewind)
+        self.backend
+            .submit_user_turn(text, explicit_images, rewind)
+            .map(|_| ())
     }
 
     pub fn list_mcp_servers(&mut self) -> Result<Vec<ManagedMcpServer>> {
