@@ -105,7 +105,7 @@ export class SubagentConversationProjection {
       takeNextAssistantSegmentKind: () => this.nextTimelineAssistantSegmentKind,
       clearCurrentTurnSkills: () => {},
       setLastRuntimeError: () => {},
-      refreshArchiveFromRuntime: () => {},
+      syncChildArchives: () => {},
       dispatchExtensionEvent: () => {},
       ...(mcpToolDisplayTitles ? { mcpToolDisplayTitles } : {}),
     });

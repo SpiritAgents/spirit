@@ -211,7 +211,7 @@ export interface WorkbenchServiceContext {
       bundle?: SessionBundle,
     ): void;
     syncSubagentToolStreamingOutput(bundle: SessionBundle): void;
-    refreshArchiveFromRuntime(bundle?: SessionBundle): void;
+    syncChildArchives(bundle?: SessionBundle): void;
     applyRewindResult(bundle: SessionBundle, result: SessionRewindResult): void;
     persistCurrentSessionIfNeeded(bundle?: SessionBundle): Promise<void>;
     persistSessionBundle(bundle: SessionBundle): Promise<void>;
