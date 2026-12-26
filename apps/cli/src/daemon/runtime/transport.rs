@@ -7,7 +7,8 @@ use std::time::Duration;
 use crate::{
     host_protocol::{
         BridgeRuntimeEvent, BridgeRuntimeSnapshot, PendingWorkspaceCapabilityTrustRequest,
-        WorkspaceCapabilityTrustDecision, WorkspaceCapabilityTrustRequest,
+        SessionTurnFinishedNotification, WorkspaceCapabilityTrustDecision,
+        WorkspaceCapabilityTrustRequest,
     },
     host_runtime::RuntimeEvent,
     logging,
@@ -287,11 +288,24 @@ impl DaemonRuntime {
                 }
             }
             "session.turnFinished" if for_this_session => {
-                if params.get("queued").and_then(Value::as_bool) == Some(true) {
-                    if let Some(client_turn_id) = params.get("clientTurnId").and_then(Value::as_str)
-                    {
-                        self.pending_local_client_turn_ids.remove(client_turn_id);
-                    }
+                let finished =
+                    match serde_json::from_value::<SessionTurnFinishedNotification>(params) {
+                        Ok(finished) => finished,
+                        Err(err) => {
+                            self.handle_daemon_error(anyhow!(
+                                "invalid session.turnFinished: {err}"
+                            ));
+                            return;
+                        }
+                    };
+                let queued = finished.queued == Some(true);
+                if let Some(id) = &finished.client_turn_id {
+                    self.pending_local_client_turn_ids.remove(id);
+                }
+                self.sync
+                    .events
+                    .push_back(RuntimeEvent::TurnFinished(finished));
+                if queued {
                     return;
                 }
                 // Terminal state is also reflected in the pushed snapshot; a

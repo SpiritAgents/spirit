@@ -1314,6 +1314,8 @@ mod tests {
 
     fn base_view_model<'a>(config: &'a crate::model_registry::AppConfig) -> TuiViewModel<'a> {
         TuiViewModel {
+            workspace_root: None,
+            model_effort: None,
             input: Cow::Borrowed(""),
             input_cursor: 0,
             composer_prediction_hint: None,

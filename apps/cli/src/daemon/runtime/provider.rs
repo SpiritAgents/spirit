@@ -1,5 +1,10 @@
-use anyhow::Result;
+use crate::daemon::client::AUTH_POLL_TIMEOUT;
+use anyhow::{Result, anyhow};
 use serde_json::json;
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
+};
 
 use crate::host_protocol::{
     CliExtensionEntry, CliMarketplaceActionResult, CliMarketplaceCatalogResponse,
@@ -302,13 +307,38 @@ impl DaemonRuntime {
     pub fn provider_auth_poll(
         &mut self,
         request: &crate::host_protocol::ProviderAuthPollRequest,
+        interrupted: &AtomicBool,
     ) -> Result<crate::host_protocol::ProviderAuthPollResponse> {
-        let value = self.call_rpc(
-            RpcScope::Direct,
-            "provider.auth.poll",
-            serde_json::to_value(request)?,
-        )?;
-        Ok(serde_json::from_value(value)?)
+        // Browser sign-in can outlast a normal RPC. Keep this socket usable to
+        // cancel the session immediately on Ctrl+C, even with a poll in flight.
+        let id = self
+            .client
+            .send_request("provider.auth.poll", serde_json::to_value(request)?)
+            .inspect_err(|err| self.daemon_failed = err.is_transport())?;
+        let deadline = Instant::now() + AUTH_POLL_TIMEOUT;
+        loop {
+            if let Some(result) = self.client.try_take_response(id) {
+                return Ok(serde_json::from_value(result?)?);
+            }
+            if interrupted.load(Ordering::Relaxed) {
+                self.client.discard_response(id);
+                return Err(anyhow!("{}", rust_i18n::t!("tui.model_add.auth_cancelled")));
+            }
+            if Instant::now() >= deadline {
+                self.client.discard_response(id);
+                return Err(anyhow!(
+                    "provider.auth.poll timed out after {}s",
+                    AUTH_POLL_TIMEOUT.as_secs()
+                ));
+            }
+            if let Some(notification) = self
+                .client
+                .next_notification(Duration::from_millis(100))
+                .inspect_err(|err| self.daemon_failed = err.is_transport())?
+            {
+                self.handle_notification(notification);
+            }
+        }
     }
 
     pub fn provider_auth_cancel(
