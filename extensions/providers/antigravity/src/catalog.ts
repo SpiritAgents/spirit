@@ -46,9 +46,11 @@ export function models(session: AcpSession): ModelProfile[] {
       name: value,
       displayName: name,
       ...(description ? { description } : {}),
-      capabilities: capabilities.promptCapabilities?.image
-        ? ["languageModel", "image"]
-        : ["languageModel"],
+      capabilities: [
+        "languageModel",
+        ...(capabilities.promptCapabilities?.image ? ["image" as const] : []),
+        ...(capabilities.promptCapabilities?.audio ? ["audio" as const] : []),
+      ],
       ...(efforts.length
         ? {
             effort: {

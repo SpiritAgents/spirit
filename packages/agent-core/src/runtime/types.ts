@@ -279,6 +279,10 @@ export type RuntimeEvent<ToolRequest> =
       chunk: string;
     }
   | {
+      kind: "plan-updated";
+      entries: { title: string; status: "pending" | "in_progress" | "completed" }[];
+    }
+  | {
       kind: "context-usage-updated";
       usage: LlmTokenUsage;
     }

@@ -224,6 +224,63 @@ describe("ACP session transport", () => {
     expect(events[1]).toMatchObject({ delta: expect.stringContaining("missing events") });
     expect(events).not.toContainEqual({ type: "text-delta", delta: "replay" });
   });
+  it.each(["fresh", "resume", "missing"] as const)(
+    "reserves UTF-8 space for the live request on %s",
+    async (mode) => {
+      const { request, events } = setup();
+      const record = (text: string) =>
+        JSON.stringify({ role: "assistant", content: [{ type: "text", text }] });
+      const recent = [record("Review 🌳\nCurrent request:"), record("最新一条")].join("\n");
+      const history = record("archive".repeat(60000)) + "\n" + recent;
+      request.prompt = "Read the last reply. 继续🌳";
+      const expected =
+        "Previous conversation (historical context only):\n\n[Earlier conversation omitted.]\n" +
+        recent +
+        "\n\nCurrent request:\n\n" +
+        request.prompt;
+      const maxPromptBytes = Buffer.byteLength(expected);
+      if (mode === "fresh") delete request.resume;
+      else request.resume = { sessionId: mode, delta: mode === "resume" ? history : "unrelated" };
+      request.getHistory = () => {
+        if (mode === "resume") throw Error("Unexpected full replay");
+        return history;
+      };
+      const run = async (limit: number) => {
+        events.length = 0;
+        await runAcpTurn(peer, request, descriptor, { maxPromptBytes: limit });
+        const { text } = JSON.parse((events[1] as { delta: string }).delta).request[0];
+        expect(Buffer.byteLength(text)).toBeLessThanOrEqual(limit);
+        return text;
+      };
+      expect(await run(maxPromptBytes)).toBe(expected);
+      expect(await run(maxPromptBytes - 1)).toBe(
+        expected.replace(record("Review 🌳\nCurrent request:") + "\n", ""),
+      );
+    },
+  );
+
+  it("accepts the exact byte limit and keeps the live worker after rejecting an oversized request", async () => {
+    const pool = new AcpConnectionPool({ liveResume: true });
+    const { request, events } = setup();
+    const text = "🌳".repeat(50);
+    const maxPromptBytes = Buffer.byteLength(text);
+    const run = async (prompt: string) => {
+      events.length = 0;
+      await runAcpTurn(peer, { ...request, prompt }, descriptor, { pool, maxPromptBytes });
+      return JSON.parse((events[1] as { delta: string }).delta);
+    };
+    try {
+      const first = await run(text);
+      expect(first.request[0].text).toBe(text);
+      expect(first.pid).toBeTypeOf("number");
+      await expect(run(text + "x")).rejects.toThrow(/200-byte/);
+      expect(events).toHaveLength(0);
+      expect((await run("next")).pid).toBe(first.pid);
+    } finally {
+      await pool.dispose();
+    }
+  });
+
   it("unblocks an unanswered approval and drains terminal updates before completing cancellation", async () => {
     const { request, events, controller } = setup();
     request.requestPermission = () => {
@@ -263,4 +320,127 @@ describe("ACP session transport", () => {
     });
     expect(reply.outcome.outcome).toBe("cancelled");
   });
+});
+
+it("resumes a live session without repeating initial metadata and refreshes grants", async () => {
+  const pool = new AcpConnectionPool({ liveResume: true });
+  const { request, events } = setup();
+  delete request.resume;
+  const turn = async () => {
+    events.length = 0;
+    const result = await runAcpTurn(
+      { ...peer, args: [...peer.args, "--drop-close"] },
+      request,
+      descriptor,
+      { pool, initialMetaOnly: true, sessionMeta: () => ({ append: request.systemPrompt }) },
+    );
+    expect(result.sessionId).toBe("fresh");
+    return JSON.parse((events[1] as { delta: string }).delta);
+  };
+  try {
+    const first = await turn();
+    expect(first.meta).toEqual({ append: "instruction" });
+    request.resume = { sessionId: "fresh", delta: "" };
+    request.mcpServers = [];
+    const second = await turn();
+    expect(second.pid).toBe(first.pid);
+    expect(second.meta).toBeUndefined();
+    expect(second.servers).toEqual([]);
+  } finally {
+    await pool.dispose();
+  }
+});
+
+it("updates a running tool in place and ignores duplicate snapshots", () => {
+  const { request, events } = setup();
+  const tools = new AcpTools(request, descriptor);
+  const call = { toolCallId: "work", status: "in_progress" as const, title: "work" };
+  tools.update(call);
+  const snapshot = {
+    ...call,
+    title: "step 2",
+    content: [{ type: "content" as const, content: { type: "text" as const, text: "progress" } }],
+  };
+  tools.update(snapshot);
+  tools.update(snapshot);
+  tools.update({ toolCallId: "work", status: "completed", rawOutput: "finished" });
+  tools.update(snapshot);
+  expect(events).toMatchObject([
+    { phase: "start" },
+    { phase: "update", output: "progress", tool: { operation: { title: "step 2" } } },
+    { phase: "done", output: "finished" },
+  ]);
+});
+
+it("keeps intermediate usage on failure without retrying a submitted prompt", async () => {
+  const { request, events } = setup();
+  await expect(
+    runAcpTurn({ ...peer, args: [...peer.args, "--interrupt-usage"] }, request, descriptor),
+  ).rejects.toThrow();
+  expect(events).toContainEqual({
+    type: "usage",
+    usage: { inputTokens: 0, outputTokens: 0, contextWindow: { used: 11, size: 100 } },
+  });
+});
+
+it("honors an explicit one-time variant without escalating a permanent grant", async () => {
+  const { request } = setup();
+  const calls = new AcpTools(request, descriptor);
+  const toolCall = { toolCallId: "choice", title: "Inspect" };
+  const options = [
+    { optionId: "full", name: "Always", kind: "allow_always" as const },
+    { optionId: "one", name: "Read", kind: "allow_once" as const },
+    { optionId: "two", name: "Inspect", kind: "allow_once" as const },
+  ];
+  let shown: string[] = [];
+  request.askQuestions = async ({ questions }) => {
+    shown = questions[0]!.options!.map((option) => option.id);
+    return {
+      status: "answered",
+      answers: [{ questionId: "permission", selectedOptionIds: ["two"] }],
+    };
+  };
+  expect(await calls.permission({ sessionId: "a", toolCall, options })).toEqual({
+    outcome: { outcome: "selected", optionId: "two" },
+  });
+  expect(shown).toEqual(["one", "two"]);
+  expect(
+    await calls.permission({ sessionId: "a", toolCall, options: options.slice(0, 1) }),
+  ).toEqual({ outcome: { outcome: "cancelled" } });
+});
+
+it("forwards audio and projects active-session metadata, plans, resources and managed images", async () => {
+  const { request, events } = setup();
+  request.audio = ["data:audio/wav;base64,AQID"];
+  await runAcpTurn({ ...peer, args: [...peer.args, "--rich"] }, request, descriptor, {
+    usageFromMeta: (meta) => ({
+      inputTokens: Number(meta.tokens),
+      outputTokens: 2,
+      totalTokens: 10,
+    }),
+    saveImage: async (data, mime) => {
+      expect(mime).toBe("image/png");
+      expect([...data]).toEqual([1, 2, 3]);
+      return "managed.png";
+    },
+  });
+  const body = JSON.parse((events[1] as { delta: string }).delta);
+  expect(body.request.at(-1)).toEqual({ type: "audio", mimeType: "audio/wav", data: "AQID" });
+  expect(events).toEqual(
+    expect.arrayContaining([
+      { type: "session-title", title: "Draft" },
+      { type: "plan", entries: [{ title: "Review", status: "in_progress" }] },
+      {
+        type: "usage",
+        usage: {
+          inputTokens: 8,
+          outputTokens: 2,
+          totalTokens: 10,
+          contextWindow: { used: 10, size: 100 },
+        },
+      },
+      { type: "text-delta", delta: expect.stringContaining("docs://guide") },
+      { type: "text-delta", delta: expect.stringContaining("managed.png") },
+    ]),
+  );
 });

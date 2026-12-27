@@ -24,6 +24,7 @@ function createTestHarness(
     pendingAssistantText?: string;
     pendingApproval?: RuntimePendingApproval<DesktopToolRequest>;
     isBusy?: boolean;
+    onTodoStoreMutated?: () => void;
   } = {},
 ) {
   let nextId = 1;
@@ -45,6 +46,7 @@ function createTestHarness(
     setLastRuntimeError: () => {},
     syncChildArchives: () => {},
     dispatchExtensionEvent: () => {},
+    ...(initial.onTodoStoreMutated ? { onTodoStoreMutated: initial.onTodoStoreMutated } : {}),
   });
 
   return { timeline, history, orchestrator };
@@ -151,6 +153,21 @@ describe("DesktopRuntimeEventOrchestrator", () => {
     },
   );
 
+  it("refreshes the plan before the native turn finishes without adding a tool row", () => {
+    let updates = 0;
+    const { timeline, orchestrator } = createTestHarness({
+      isBusy: true,
+      onTodoStoreMutated: () => {
+        updates++;
+      },
+    });
+    orchestrator.applyRuntimeHostEvents([
+      { kind: "plan-updated", entries: [{ title: "Read", status: "in_progress" }] },
+    ]);
+    expect(updates).toBe(1);
+    expect(timeline.toMessages()).toHaveLength(0);
+  });
+
   it("renders a localized native card and updates late details in place", () => {
     const { timeline, orchestrator } = createTestHarness({ isBusy: true });
     timeline.beginUserTurn("Inspect");
@@ -172,6 +189,22 @@ describe("DesktopRuntimeEventOrchestrator", () => {
     expect(timeline.toMessages().at(-1)?.tool).toMatchObject({
       phase: "running",
       toolCardHeadlines: headlines,
+    });
+    for (const output of ["partial", "partial result"]) {
+      orchestrator.applyRuntimeHostEvents([
+        {
+          kind: "tool-execution-ui-updated",
+          toolName: call.toolName,
+          toolCallId: call.toolCallId,
+          argumentsJson: JSON.stringify(call.request),
+          hostUi: { providerTool: { headlines, detail: "docs" }, nativeProgress: { output } },
+        },
+      ]);
+    }
+    expect(timeline.toMessages().at(-1)?.tool).toMatchObject({
+      phase: "running",
+      headlineDetail: "docs",
+      outputExcerpt: "partial result",
     });
     orchestrator.applyRuntimeHostEvents([
       {

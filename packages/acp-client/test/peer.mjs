@@ -51,6 +51,7 @@ for await (const line of createInterface({ input: process.stdin })) {
         protocolVersion: 1,
         agentCapabilities: {
           loadSession: true,
+          promptCapabilities: { audio: true },
           mcpCapabilities: { http: true },
           sessionCapabilities: { resume: {}, close: {} },
         },
@@ -115,6 +116,34 @@ for await (const line of createInterface({ input: process.stdin })) {
           servers: prepared.mcpServers,
         }),
       );
+      if (process.argv.includes("--rich")) {
+        update(sessionId, { sessionUpdate: "session_info_update", title: "Draft" });
+        update(sessionId, {
+          sessionUpdate: "plan",
+          entries: [{ content: "Review", status: "in_progress", priority: "high" }],
+        });
+        update(sessionId, {
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "image", mimeType: "image/png", data: "AQID" },
+        });
+        update(sessionId, {
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "resource_link", uri: "docs://guide", name: "Guide" },
+        });
+        update(sessionId, {
+          sessionUpdate: "usage_update",
+          used: 10,
+          size: 100,
+          _meta: { tokens: 8 },
+        });
+        reply(id, { stopReason: "end_turn" });
+        break;
+      }
+      if (process.argv.includes("--interrupt-usage")) {
+        update(sessionId, { sessionUpdate: "usage_update", used: 11, size: 100 });
+        send({ id, error: { code: -32603, message: "Interrupted" } });
+        break;
+      }
       const toolCall = {
         toolCallId: "operation",
         title: "Open file",
