@@ -52,6 +52,7 @@ async function setup(preToolUse?: HookRunner["runPreToolUse"]) {
   const run = vi.spyOn(registry, "runHarnessTurn");
   const events: string[] = [];
   const usage: unknown[] = [];
+  const toolEvents: unknown[] = [];
   const options: ServerRuntimeOptions = {
     workspaceRoot,
     spiritDataDir,
@@ -64,6 +65,8 @@ async function setup(preToolUse?: HookRunner["runPreToolUse"]) {
     modelRef: { providerId: "fixture", name: "fixture-model" },
     onEvent: (e) => {
       events.push(e.kind);
+      if (e.kind === "tool-call-started") toolEvents.push(e);
+      if (e.kind === "tool-execution-finished") toolEvents.push(e.execution);
       if (e.kind === "context-usage-updated") usage.push(e.usage);
     },
   };
@@ -78,6 +81,7 @@ async function setup(preToolUse?: HookRunner["runPreToolUse"]) {
     requests,
     events,
     usage,
+    toolEvents,
     toolExecutor: env.toolExecutor,
     rules: env.enabledRules,
     get runtime() {
@@ -138,6 +142,46 @@ it("preserves usage details and suggestions without requiring a native session",
       contextWindow,
     },
   ]);
+});
+
+it("keeps harness card metadata on the host across live events and model handoff", async () => {
+  const f = await setup();
+  f.run.mockImplementation(async (_config, _id, request) => {
+    const tool = {
+      id: "a",
+      name: "other",
+      operation: { kind: "external" as const, title: "Inspect", builtinTool: "lookup" },
+      input: { query: "project files" },
+    };
+    const presentation = {
+      detail: "project files",
+      headlines: { "en-US": { default: "Look up", running: "Looking up", succeeded: "Looked up" } },
+    };
+    request.emit({ type: "tool", phase: "start", tool }, presentation);
+    request.emit({ type: "tool", phase: "done", tool, output: "workspace" }, presentation);
+    request.emit({ type: "text-delta", delta: "Done" });
+    return { stopReason: "end_turn" };
+  });
+  await f.runtime.startUserTurnStreaming("Inspect files.");
+  await f.complete();
+  expect(f.toolEvents).toHaveLength(2);
+  for (const event of f.toolEvents)
+    expect(event).toMatchObject({
+      toolName: "external",
+      request: { title: "Inspect", method: "other", input: { query: "project files" } },
+      hostUi: {
+        providerTool: {
+          detail: "project files",
+          headlines: { "en-US": { running: "Looking up", succeeded: "Looked up" } },
+        },
+      },
+    });
+  await f.switchTo(false);
+  await f.runtime.startUserTurnStreaming("Continue.");
+  await f.complete();
+  const wire = JSON.stringify(JSON.parse(f.requests[0]!).messages);
+  expect(wire).toContain("project files");
+  expect(wire).not.toMatch(/Looking up|Looked up|builtinTool/);
 });
 
 it("preserves native tool evidence across providers and resumes with only the unseen suffix", async () => {

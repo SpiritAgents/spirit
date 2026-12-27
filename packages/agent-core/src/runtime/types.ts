@@ -216,6 +216,7 @@ export type RuntimeEvent<ToolRequest> =
     }
   | {
       kind: "tool-call-started";
+      hostUi?: ToolExecutionHostUi;
       toolCallId: string;
       toolName: string;
       request: ToolRequest;
@@ -290,6 +291,7 @@ export type RuntimeEvent<ToolRequest> =
     };
 
 export interface RuntimePendingApproval<ToolRequest> {
+  hostUi?: ToolExecutionHostUi;
   requestId?: string;
   prompt: ToolApprovalPrompt;
   request: ToolRequest;

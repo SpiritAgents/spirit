@@ -11,10 +11,10 @@ use crate::{
         BridgeRuntimeSnapshot,
     },
     host_runtime::{
-        RuntimeEvent, ToolUiRequest, approval_prompt_text, build_tool_preview_block,
-        build_tool_result_block, build_tool_running_block, extract_provider_tool_host_ui,
-        format_tool_failed_message, format_tool_ui_message, tool_approval_block, tool_failed_block,
-        tool_output_for_message,
+        RuntimeEvent, ToolUiRequest, apply_provider_tool_host_ui, approval_prompt_text,
+        build_tool_preview_block, build_tool_result_block, build_tool_running_block,
+        format_tool_failed_message, format_tool_ui_message, merge_existing_tool_metadata,
+        tool_approval_block, tool_failed_block, tool_output_for_message,
     },
     ports::SubagentSessionSummary,
     session::SessionModel,
@@ -196,16 +196,18 @@ impl RuntimeSyncState {
                 BridgeRuntimeEvent::ApprovalRequested { approval } => {
                     let (_, approval_body) =
                         approval_prompt_text(&approval.prompt, &approval.tool_name);
+                    let mut block = tool_approval_block(
+                        &approval.tool_name,
+                        approval.tool_call_id.as_deref(),
+                        &approval.prompt,
+                        approval.remember_target.is_some(),
+                    );
+                    apply_provider_tool_host_ui(&mut block, approval.host_ui.as_ref());
                     self.events.push_back(RuntimeEvent::UpsertToolMessage {
                         message: ThreadMessage::with_tool_block(
                             MessageRole::Agent,
                             approval_body,
-                            tool_approval_block(
-                                &approval.tool_name,
-                                approval.tool_call_id.as_deref(),
-                                &approval.prompt,
-                                approval.remember_target.is_some(),
-                            ),
+                            block,
                         ),
                         insert: true,
                     });
@@ -219,6 +221,7 @@ impl RuntimeSyncState {
                     });
                 }
                 BridgeRuntimeEvent::ToolCallStarted {
+                    host_ui,
                     tool_call_id,
                     tool_name,
                     request,
@@ -230,12 +233,13 @@ impl RuntimeSyncState {
                     }
                     let parsed_request = tool_request_from_host_value(request)
                         .unwrap_or_else(|_| ToolUiRequest::new(tool_name.clone(), Value::Null));
-                    let block = build_tool_running_block(
+                    let mut block = build_tool_running_block(
                         &tool_name,
                         &tool_call_id,
                         parent_tool_call_id,
                         &parsed_request,
                     );
+                    apply_provider_tool_host_ui(&mut block, host_ui.as_ref());
                     self.events.push_back(RuntimeEvent::UpsertToolMessage {
                         message: ThreadMessage::with_tool_block(
                             MessageRole::Agent,
@@ -457,8 +461,6 @@ impl RuntimeSyncState {
                     if should_hide_tool_card(&execution.tool_name) {
                         continue;
                     }
-                    let (tool_card_headlines, provider_suppress_expand) =
-                        extract_provider_tool_host_ui(execution.host_ui.as_ref());
                     match tool_request_from_host_value(execution.request) {
                         Ok(request) => {
                             let mut block = if execution.failed {
@@ -504,12 +506,7 @@ impl RuntimeSyncState {
                                         .push_back(RuntimeEvent::DirectModelTurnFinished(result));
                                 }
                             }
-                            if tool_card_headlines.is_some() {
-                                block.tool_card_headlines = tool_card_headlines;
-                            }
-                            if provider_suppress_expand.is_some() && !execution.failed {
-                                block.suppress_expand = provider_suppress_expand;
-                            }
+                            apply_provider_tool_host_ui(&mut block, execution.host_ui.as_ref());
                             self.events.push_back(RuntimeEvent::UpsertToolMessage {
                                 message: ThreadMessage::with_tool_block(
                                     MessageRole::Agent,
@@ -548,12 +545,7 @@ impl RuntimeSyncState {
                                     &err.to_string(),
                                 )
                             };
-                            if tool_card_headlines.is_some() {
-                                block.tool_card_headlines = tool_card_headlines;
-                            }
-                            if provider_suppress_expand.is_some() && !execution.failed {
-                                block.suppress_expand = provider_suppress_expand;
-                            }
+                            apply_provider_tool_host_ui(&mut block, execution.host_ui.as_ref());
                             self.events.push_back(RuntimeEvent::UpsertToolMessage {
                                 message: ThreadMessage::with_tool_block(
                                     MessageRole::Agent,
@@ -850,21 +842,7 @@ fn push_or_coalesce_tool_upsert(
             .and_then(|block| block.tool_call_id.as_deref())
             == Some(target_id)
     {
-        if let (Some(prev), Some(next_block)) = (
-            prev_message.tool_block.as_ref(),
-            message.tool_block.as_mut(),
-        ) {
-            if next_block.parent_tool_call_id.is_none() {
-                next_block.parent_tool_call_id = prev.parent_tool_call_id.clone();
-            }
-            next_block.artifact = next_block.artifact.or(prev.artifact);
-            if next_block.tool_card_headlines.is_none() {
-                next_block.tool_card_headlines = prev.tool_card_headlines.clone();
-            }
-            if next_block.suppress_expand.is_none() {
-                next_block.suppress_expand = prev.suppress_expand;
-            }
-        }
+        merge_existing_tool_metadata(prev_message, &mut message);
         *prev_message = message;
         *prev_insert |= insert;
         return;
@@ -1064,6 +1042,7 @@ mod tests {
         );
 
         sync.apply_bridge_events(vec![BridgeRuntimeEvent::ToolCallStarted {
+            host_ui: None,
             tool_call_id: "call-1".to_string(),
             tool_name: "execute".to_string(),
             request: request.clone(),
@@ -1115,6 +1094,7 @@ mod tests {
                 }
             });
             sync.apply_bridge_events(vec![BridgeRuntimeEvent::ToolCallStarted {
+                host_ui: None,
                 tool_call_id: "call".into(),
                 tool_name: "tool_call".into(),
                 request: request.clone(),
@@ -1215,12 +1195,14 @@ mod tests {
 
         sync.apply_bridge_events(vec![
             BridgeRuntimeEvent::ToolCallStarted {
+                host_ui: None,
                 tool_call_id: "exec-1".to_string(),
                 tool_name: "execute".to_string(),
                 request: exec_req,
                 parent_tool_call_id: None,
             },
             BridgeRuntimeEvent::ToolCallStarted {
+                host_ui: None,
                 tool_call_id: "exec-1#cm1".to_string(),
                 tool_name: "delete_file".to_string(),
                 request: delete_req.clone(),
@@ -1228,6 +1210,7 @@ mod tests {
             },
             BridgeRuntimeEvent::ApprovalRequested {
                 approval: Box::new(BridgePendingApproval {
+                    host_ui: None,
                     request_id: Some("req-1".to_string()),
                     prompt: BridgeToolApprovalPrompt::Tool {
                         request: BridgeToolApprovalRequest::DeleteFile {
@@ -1320,6 +1303,119 @@ mod tests {
     }
 
     #[test]
+    fn native_approval_without_a_start_keeps_the_warning_and_localized_card() {
+        let mut sync = RuntimeSyncState::new();
+        let mut messages = Vec::new();
+        sync.apply_bridge_events(vec![
+            serde_json::from_value(json!({
+                "kind":"approval-requested","approval":{
+                    "toolCallId":"lookup","toolName":"external","request":{"name":"external"},
+                    "prompt":{"kind":"hook","message":"Review project access"},
+                    "hostUi":{"providerTool":{"headlines":{"en-US":{"default":"Inspect"}}}}
+                }
+            }))
+            .unwrap(),
+        ]);
+        drain_into_messages(&mut sync, &mut messages);
+        let block = messages[0].tool_block.as_ref().unwrap();
+        assert_eq!(block.phase, ToolUiPhase::PendingApproval);
+        assert!(
+            block
+                .tool_card_headlines
+                .as_ref()
+                .unwrap()
+                .contains_key("en-US")
+        );
+        assert!(
+            block
+                .detail_lines
+                .iter()
+                .any(|line| line.contains("Review project access"))
+        );
+    }
+
+    #[test]
+    fn native_tool_keeps_running_detail_through_streaming_and_updates_it_on_success() {
+        let mut sync = RuntimeSyncState::new();
+        let mut messages = Vec::new();
+        let request = json!({"name":"external","title":"Inspect","input":{"query":"docs"}});
+        let headlines =
+            json!({"en-US":{"default":"Inspect","running":"Inspecting","succeeded":"Inspected"}});
+        sync.apply_bridge_events(vec![
+            serde_json::from_value(json!({
+                "kind":"tool-call-started", "toolCallId":"lookup", "toolName":"external",
+                "request":request,
+                "hostUi":{"providerTool":{"headlines":headlines,"detail":"docs"}}
+            }))
+            .unwrap(),
+        ]);
+        sync.apply_bridge_events(vec![BridgeRuntimeEvent::ToolExecutionOutputChunk {
+            tool_call_id: "lookup".into(),
+            tool_name: "external".into(),
+            request: request.clone(),
+            chunk: "Reading".into(),
+        }]);
+        drain_into_messages(&mut sync, &mut messages);
+        let block = messages[0].tool_block.as_ref().unwrap();
+        assert_eq!(block.detail_lines, ["docs"]);
+        assert_eq!(block.output_excerpt.as_deref(), Some("Reading"));
+        assert_eq!(
+            block.tool_card_headlines.as_ref().unwrap()["en-US"]
+                .running
+                .as_deref(),
+            Some("Inspecting")
+        );
+
+        sync.apply_bridge_events(vec![BridgeRuntimeEvent::ToolExecutionFinished {
+            execution: BridgeToolExecution {
+                artifacts: Vec::new(),
+                host_ui: Some(
+                    json!({"providerTool":{"headlines":headlines,"detail":"docs/index.md"}}),
+                ),
+                tool_call_id: "lookup".into(),
+                tool_name: "external".into(),
+                request,
+                output: "Found".into(),
+                failed: false,
+            },
+        }]);
+        drain_into_messages(&mut sync, &mut messages);
+        assert_eq!(messages.len(), 1);
+        let block = messages[0].tool_block.as_ref().unwrap();
+        assert_eq!(block.phase, ToolUiPhase::Succeeded);
+        assert_eq!(block.detail_lines, ["docs/index.md"]);
+        assert_eq!(block.output_excerpt.as_deref(), Some("Found"));
+        assert!(block.args_excerpt.as_deref().unwrap().contains("query"));
+    }
+
+    #[test]
+    fn native_tool_shows_late_detail_alongside_expandable_failure() {
+        let mut sync = RuntimeSyncState::new();
+        let mut messages = Vec::new();
+        sync.apply_bridge_events(vec![BridgeRuntimeEvent::ToolExecutionFinished {
+            execution: BridgeToolExecution {
+                artifacts: Vec::new(),
+                host_ui: Some(json!({"providerTool":{
+                    "headlines":{"en-US":{"default":"Inspect"}},
+                    "detail":"docs/index.md",
+                    "suppressExpand":true
+                }})),
+                tool_call_id: "lookup".into(),
+                tool_name: "external".into(),
+                request: json!({"name":"external","title":"Inspect"}),
+                output: "Permission denied".into(),
+                failed: true,
+            },
+        }]);
+        drain_into_messages(&mut sync, &mut messages);
+        let block = messages[0].tool_block.as_ref().unwrap();
+        assert_eq!(block.phase, ToolUiPhase::Failed);
+        assert_eq!(block.detail_lines, ["docs/index.md"]);
+        assert_eq!(block.output_excerpt.as_deref(), Some("Permission denied"));
+        assert_eq!(block.suppress_expand, None);
+    }
+
+    #[test]
     fn failed_provider_tool_keeps_its_error_expandable() {
         let mut sync = RuntimeSyncState::new();
         let mut messages = Vec::new();
@@ -1361,12 +1457,14 @@ mod tests {
 
         sync.apply_bridge_events(vec![
             BridgeRuntimeEvent::ToolCallStarted {
+                    host_ui: None,
                 tool_call_id: "exec-1".to_string(),
                 tool_name: "execute".to_string(),
                 request: json!({ "name": "execute", "code": "await tools.web_search({ query: 'rust 2026' })" }),
                 parent_tool_call_id: None,
             },
             BridgeRuntimeEvent::ToolCallStarted {
+                    host_ui: None,
                 tool_call_id: "exec-1#cm1".to_string(),
                 tool_name: "web_search".to_string(),
                 request: req.clone(),
@@ -1555,6 +1653,7 @@ mod tests {
         let mut messages = Vec::new();
 
         sync.apply_bridge_events(vec![BridgeRuntimeEvent::ToolCallStarted {
+            host_ui: None,
             tool_call_id: "shell-1".to_string(),
             tool_name: "shell".to_string(),
             request: json!({ "name": "shell", "command": "cargo test" }),

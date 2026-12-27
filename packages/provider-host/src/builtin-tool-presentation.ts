@@ -1,9 +1,21 @@
 import {
   extractToolCardDetailFromArguments,
   resolveProviderBuiltinToolDeclaration,
+  type HarnessTool,
   type ProviderBuiltinToolDeclaration,
   type ProviderStreamEvent,
 } from "@spiritagent/provider";
+
+export function harnessToolPresentation(
+  tool: HarnessTool,
+  builtinTools: Readonly<Record<string, ProviderBuiltinToolDeclaration>> | undefined,
+) {
+  const key = tool.operation.kind === "external" && tool.operation.builtinTool;
+  const declaration = key && resolveProviderBuiltinToolDeclaration(builtinTools, key);
+  if (!declaration) return undefined;
+  const detail = extractToolCardDetailFromArguments(declaration.detailArguments, tool.input);
+  return { headlines: declaration.headlines, ...(detail ? { detail } : {}) };
+}
 
 interface ToolDetailCacheEntry {
   detail: string | undefined;

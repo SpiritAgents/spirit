@@ -800,6 +800,69 @@ test("an unclassified operation retains its input and cannot inherit a native pe
   });
 });
 
+test("a native card keeps its localized presentation through approval without changing the prompt", () => {
+  const request = {
+    name: "external",
+    title: "Inspect project",
+    method: "inspect",
+    input: { scope: "project" },
+  };
+  const call = {
+    toolCallId: "inspect",
+    toolName: "external",
+    request: request as unknown as DesktopToolRequest,
+  };
+  const headlines = { "en-US": { default: "Inspect", running: "Inspecting" } };
+  let pendingApproval: RuntimePendingApproval<DesktopToolRequest> | undefined;
+  const { timeline, orchestrator, tool } = createHarness({
+    runtime: {
+      currentPendingApproval: () => pendingApproval,
+      currentPendingQuestions: () => undefined,
+    },
+  });
+  timeline.beginUserTurn("Inspect the project");
+  orchestrator.applyRuntimeHostEvents([
+    {
+      kind: "tool-call-started",
+      ...call,
+      hostUi: { providerTool: { headlines, detail: "docs" } },
+    },
+  ]);
+  pendingApproval = {
+    requestId: "req",
+    ...call,
+    prompt: { kind: "hook", message: request.title },
+  };
+  orchestrator.syncPendingToolStates();
+  const pending = tool(call.toolCallId);
+  assert.equal(pending?.phase, "pending-approval");
+  assert.equal(pending?.headline, "Inspect");
+  assert.equal(pending?.headlineDetail, "docs");
+  assert.deepEqual(pending?.toolCardHeadlines, headlines);
+  assert.deepEqual(pending?.detailLines, [request.title]);
+  assert.deepEqual(JSON.parse(pending!.argsExcerpt!), request.input);
+  assert.equal(mapPendingToolApproval(pendingApproval).toolName, request.title);
+  const localized = mapPendingToolApproval({
+    ...pendingApproval,
+    hostUi: { providerTool: { headlines } },
+  });
+  assert.equal(localized.toolName, "Inspect");
+  assert.equal(localized.primaryText, request.title);
+  assert.equal(localized.oneTimeOnly, true);
+  assert.deepEqual(JSON.parse(localized.toolCallArgumentsJson!), request.input);
+
+  pendingApproval = undefined;
+  orchestrator.applyRuntimeHostEvents([
+    { kind: "approval-resolved", ...call, decisionKind: "allow" },
+  ]);
+  const running = tool(call.toolCallId);
+  assert.equal(running?.phase, "running");
+  assert.equal(running?.headline, "Inspecting");
+  assert.equal(running?.headlineDetail, "docs");
+  assert.deepEqual(running?.toolCardHeadlines, headlines);
+  assert.deepEqual(running?.detailLines, []);
+});
+
 test("Code Mode inner calls keep their execute parent link through approval and completion", () => {
   let pendingApproval: RuntimePendingApproval<DesktopToolRequest> | undefined;
   let pendingQuestions: RuntimePendingQuestions<DesktopToolRequest> | undefined;
