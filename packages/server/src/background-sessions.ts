@@ -81,6 +81,11 @@ export class BackgroundSessions implements SpiritHostBackground {
     return !!session && session.phase !== "interactive";
   }
 
+  /** Includes sessions whose runtime is still being built. */
+  ids(): string[] {
+    return [...this.active.keys()].filter((id) => this.has(id));
+  }
+
   /** A queued client prompt can start while detached work is still draining. */
   takeOver(sessionId: string): boolean {
     const session = this.active.get(sessionId);

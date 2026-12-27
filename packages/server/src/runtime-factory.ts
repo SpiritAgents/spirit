@@ -101,6 +101,8 @@ export interface ServerRuntimeOptions {
   spiritDataDir: string;
   /** Session to open; created when the store does not hold it yet. */
   sessionId: string;
+  /** The user-visible thread that owns this session's commands. Defaults to the session itself. */
+  threadId?: string;
   title?: string;
   /** Restore only from an existing persisted session; never create an empty replacement. */
   requireExisting?: boolean;
@@ -475,6 +477,7 @@ export async function createServerRuntime(
           const fresh = await prepareServerRuntime({
             ...next,
             ...(origin ? { origin } : {}),
+            ...(options.threadId ? { threadId: options.threadId } : {}),
             onEvent,
             sessionKind,
             ...(options.setThreadTitle ? { setThreadTitle: options.setThreadTitle } : {}),
@@ -693,6 +696,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       workspaceRoot,
       spiritDataDir,
       sessionId,
+      threadId: options.threadId ?? sessionId,
       isDreamCollector,
       approvalLevel: options.approvalLevel,
       ...(options.restrictFilesystemToWorkspace ? { restrictFilesystemToWorkspace: true } : {}),

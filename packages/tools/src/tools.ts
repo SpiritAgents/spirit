@@ -54,6 +54,8 @@ export { detectOperatingSystemInfo, detectShellForTools };
 export type { WebFetchDnsLookup };
 
 export interface NodeHostToolServiceOptions {
+  /** The user-visible thread that shell commands run for. */
+  threadId?: string;
   mcp?: HostMcpAdapter;
   fileChangeObserver?: HostFileChangeObserver;
   dreamScope?: HostDreamScope;
@@ -138,6 +140,7 @@ export class NodeHostToolService<
       context,
       workspaceRoot,
       spiritDataDir,
+      threadId: options.threadId,
       restrictFilesystemToWorkspace: options.restrictFilesystemToWorkspace === true,
       fileChangeObserver: options.fileChangeObserver,
       getModelCompatibilityProfile: options.getModelCompatibilityProfile,

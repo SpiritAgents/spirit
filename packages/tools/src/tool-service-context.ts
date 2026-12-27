@@ -19,6 +19,7 @@ export interface ToolServiceContext {
   readonly context: InstructionDiscoveryContext;
   readonly workspaceRoot: string;
   readonly spiritDataDir: string;
+  readonly threadId: string | undefined;
   readonly restrictFilesystemToWorkspace: boolean;
   readonly fileChangeObserver: HostFileChangeObserver | undefined;
   readonly getModelCompatibilityProfile:

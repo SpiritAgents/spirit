@@ -638,3 +638,70 @@ it("pins pending switches and follow-ups to the exact approved endpoint until de
   expect(manager.getSession(sessionId)?.providerId).toBe("primary");
   expect(calls).toHaveLength(1);
 });
+
+it("runs subagent commands for the visible thread and reports it active until all work ends", async () => {
+  const { dataDir, workspaceRoot } = await sessionFixture(undefined, { withSpirit: true });
+  const manager = sessionManager(dataDir);
+  const { sessionId } = await manager.createSession({
+    workspaceRoot,
+    hostKind: "desktop",
+    approvalLevel: "bypass-approval",
+  });
+  const outputs: string[] = [];
+  const release = path.join(workspaceRoot, "release");
+  const shell = (command: string) =>
+    execute(`return await tools.shell({command:${JSON.stringify(command)},reason:"Check"})`);
+  scriptedModel(({ messages }) => {
+    const last = messages.at(-1);
+    const child = JSON.stringify(messages).includes("<dispatched_from_thread_id>");
+    if (last?.role === "tool") {
+      if (child) outputs.push(JSON.stringify(last.content));
+      return response("Done.");
+    }
+    if (child)
+      return response(
+        "",
+        shell(
+          `while [ ! -f ${JSON.stringify(release)} ]; do sleep 0.05; done; echo owner=$SPIRIT_THREAD_ID`,
+        ),
+      );
+    if (JSON.stringify(last).includes("Start"))
+      return response(
+        "",
+        execute(
+          'return await tools.spirit.create_thread({kind:"subagent",title:"Worker",message:"Print the owner"})',
+        ),
+      );
+    return response("Done.");
+  });
+  expect(manager.activeThreadCount()).toBe(0);
+  await manager.submitUserTurn(sessionId, { text: "Start" });
+  await waitFor(() => manager.getSession(sessionId)?.isBusy === false);
+  expect(manager.activeThreadCount()).toBe(1);
+  await writeFile(release, "");
+  await waitFor(() => outputs.length === 1);
+  expect(outputs[0]).toContain(`owner=${sessionId}`);
+  await waitFor(() => manager.activeThreadCount() === 0);
+
+  const child = manager.snapshot(sessionId).childSessions![0]!;
+  await manager.replaceConfig(child.sessionId);
+  await manager.submitUserTurn(child.sessionId, { text: "Again" });
+  await waitFor(() => outputs.length === 2);
+  expect(outputs[1]).toContain(`owner=${sessionId}`);
+});
+
+it("reports a thread active from naming its worktree until its first prompt ends", async () => {
+  const { dataDir, workspaceRoot } = await sessionFixture();
+  const manager = sessionManager(dataDir);
+  const { sessionId } = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
+  const input = { task: "Check", baseBranch: "main", repoRoot: workspaceRoot };
+  let reply = () => response('{"branch":"fix/check","directory":"check"}');
+  scriptedModel(() => reply());
+  const naming = manager.generateWorktreeNames(sessionId, input);
+  expect(manager.activeThreadCount()).toBe(1);
+  await naming;
+  expect(manager.activeThreadCount()).toBe(1);
+  reply = () => response("Done.");
+  await manager.submitUserTurn(sessionId, { text: "Check" });
+  await waitFor(() => manager.activeThreadCount() === 0);
+});

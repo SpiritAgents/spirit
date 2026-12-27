@@ -14,7 +14,10 @@ export class ShellToolController {
   private readonly activeShellKills = new Map<string, () => void>();
 
   constructor(
-    private readonly ctx: Pick<ToolServiceContext, "workspaceRoot" | "toolDefinitionEnvironment">,
+    private readonly ctx: Pick<
+      ToolServiceContext,
+      "workspaceRoot" | "threadId" | "toolDefinitionEnvironment"
+    >,
   ) {}
 
   async executeShell(
@@ -25,6 +28,7 @@ export class ShellToolController {
     const handle = runShell({
       workspaceRoot: this.ctx.workspaceRoot,
       command,
+      ...(this.ctx.threadId ? { threadId: this.ctx.threadId } : {}),
       ...(options.onOutputChunk ? { onOutputChunk: options.onOutputChunk } : {}),
       ...(options.signal ? { signal: options.signal } : {}),
     });

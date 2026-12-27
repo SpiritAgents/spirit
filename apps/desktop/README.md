@@ -91,12 +91,22 @@ pnpm run test:host    # Shared web renderer and host tests (@spiritagent/web)
 
 ## Worktree previews on macOS
 
-Run `pnpm run preview:desktop` at the repository root. It builds the workspace, verifies the Electron version in the primary checkout's signed `apps/desktop/.dev-electron/Spirit.app`, then replaces this checkout's preview in the background. Each checkout loads its own dist files. A failed build or runtime check leaves the existing preview open.
+Run `pnpm run preview:desktop` at the repository root. It builds the workspace, verifies the Electron version in the primary checkout's signed `apps/desktop/.dev-electron/Spirit.app`, then replaces this checkout's preview in the background. A failed build or runtime check leaves the existing preview open.
 
-- `pnpm run preview:desktop:status` reports the window name, readiness and tracked process IDs.
-- `pnpm run preview:desktop:stop` closes this checkout's preview and stops its private daemon if present. Shared daemons stay running.
+Each preview runs from a snapshot in `~/.spirit-previews/<id>/builds/`, so later builds in the checkout never touch the files of a running app. Snapshots are APFS clones and share one copy of the third-party packages per lockfile. The launcher keeps the current and previous build.
 
-The primary Git checkout (Local) opens **Spirit** with the daily Electron profile, configured data directory, sessions, credentials and shared daemon. This applies on every branch. A regular Desktop instance using the same profile can hold the single-instance lock. The launch record and logs stay under `~/.spirit-previews/<id>/`.
+- `pnpm run preview:desktop:status` reports the window name, readiness, build, tracked process IDs and any pending or failed restart.
+- `pnpm run preview:desktop:stop` closes this checkout's preview, cancels a pending restart and stops its private daemon if present. Shared daemons stay running.
+
+### Restarting Spirit from Spirit
+
+`preview:desktop` also works from an agent or terminal inside the preview that it replaces. It builds and snapshots as usual, then hands the restart to a separate process and returns. That process waits until no thread has a turn, queued prompt or background task in progress. It then restarts Desktop, which reopens the threads that asked for the restart and sends each a message to continue. Requests from several threads share one restart of the newest build. Closing Spirit while it waits cancels the restart.
+
+If the new build does not start within 45 seconds, the previous build opens again and the threads are told where to find the log. This restores the app only. Changes that the new build made to stored data stay, so test storage changes in a linked worktree first.
+
+A preview from before this feature cannot restart itself. Restart it once from a terminal outside Spirit.
+
+The primary Git checkout (Local) opens **Spirit** with the daily Electron profile, configured data directory, sessions, credentials and shared daemon. This applies on every branch. A regular Desktop instance using the same profile can hold the single-instance lock. The launch record, snapshots and logs stay under `~/.spirit-previews/<id>/`.
 
 Linked worktrees have independent profiles under `~/.spirit-previews/<id>/`. The window title includes a branch label (Preview when detached) and a short checkout ID. Switching branches in place keeps the profile. On first launch the launcher snapshots providers, model selections, compatible model catalogs, locale, translucency and onboarding preferences. Existing previews keep their data. Later changes to the snapshot never write back to the original catalog. Sessions, workspace permissions, browser storage, automations and remote control stay separate.
 

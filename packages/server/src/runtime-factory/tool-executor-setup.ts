@@ -119,6 +119,7 @@ export interface SetupRuntimeToolExecutorInput {
   workspaceRoot: string;
   spiritDataDir: string;
   sessionId: string;
+  threadId: string;
   isDreamCollector: boolean;
   approvalLevel: ApprovalLevel;
   restrictFilesystemToWorkspace?: boolean;
@@ -167,6 +168,7 @@ export async function setupRuntimeToolExecutor(
   const service = new NodeHostToolService(
     { workspaceRoot, spiritDataDir },
     {
+      threadId: input.threadId,
       mcp: createNoopMcpAdapter(),
       stores: {
         createTodoStore: (scope) =>
