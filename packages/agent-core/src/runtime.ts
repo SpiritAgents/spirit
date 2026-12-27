@@ -2261,7 +2261,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
     driver: NonNullable<AgentRuntimeOptions<Config, State, ToolRequest>["harnessTurn"]>,
     continuation = false,
   ) {
-    const turn = new HarnessTurn<ToolRequest>(
+    const turn: HarnessTurn<ToolRequest> = new HarnessTurn<ToolRequest>(
       this.historyStore,
       (event) => {
         if (this.harness !== turn) return;
@@ -2274,6 +2274,12 @@ export class AgentRuntime<Config, State, ToolRequest> {
       {
         options: this.options,
       },
+      (input) =>
+        this.createCodeModeRuntimeHost().requestInteractiveQuestions({
+          ...input,
+          argumentsJson: JSON.stringify(input.request),
+          signal: turn.controller.signal,
+        }),
     );
     this.harness = turn;
     this.emitEvent({
@@ -2287,6 +2293,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
       try {
         if (this.harness !== turn) return;
         const cancelled = turn.controller.signal.aborted;
+        this.approvals.clearCodeModeQuestions();
         turn.finish(cancelled ? undefined : result?.checkpoint);
         delete this.harness;
         this.pendingUserTurnStore = undefined;
