@@ -232,7 +232,12 @@ function readFileToolSummaryParts(tool: ToolBlockSnapshot): ToolCallSummaryParts
 
   if (rawPath) {
     const argsRecord = parseReadFileRequestRecordFromArgsExcerpt(tool.argsExcerpt);
-    const lineRange = argsRecord ? lineRangeForReadFile(argsRecord.offset, argsRecord.limit) : "";
+    const lineRange =
+      typeof argsRecord?.rangeLabel === "string"
+        ? " · " + argsRecord.rangeLabel
+        : argsRecord
+          ? lineRangeForReadFile(argsRecord.offset, argsRecord.limit)
+          : "";
     const isSkillPath = isSkillMarkdownPath(rawPath);
     const skillMarkdownContent = isSkillPath ? tool.outputExcerpt : undefined;
     const computedDetail = readFileToolHeadlineDetail(rawPath, {
