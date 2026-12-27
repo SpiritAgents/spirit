@@ -98,7 +98,11 @@ import { useViewportWidth } from "@/hooks/useCompactViewport";
 import { useDarwinWindowFullscreen } from "@/hooks/useDarwinWindowFullscreen";
 import { useWorkspaceToolsShellHorizontalDivider } from "@spiritagent/ui/rendering/use-workspace-tools-shell-horizontal-divider";
 import { WORKSPACE_TOOL_TABS_SHELL_DIVIDER_ATTR } from "@spiritagent/ui/rendering/workspace-tools-panel-edge";
-import type { EditorFileTarget, WorkspaceEditorViewMode } from "@/lib/workspace-editor-navigation";
+import type {
+  EditorFileRevealLocation,
+  EditorFileTarget,
+  WorkspaceEditorViewMode,
+} from "@/lib/workspace-editor-navigation";
 import { resolveWorkspaceFilesTabIcon } from "@spiritagent/ui/rendering/workspace-explorer-icon";
 import {
   addWorkspaceToolTab,
@@ -204,19 +208,18 @@ export type WorkspaceToolsDockProps = {
   fileRevealScope?: EditorFileTarget["scope"];
   fileRevealViewMode?: WorkspaceEditorViewMode;
   fileRevealDirectoryOnly?: boolean;
-  fileRevealLine?: number | null;
-  fileRevealColumn?: number | null;
+  fileRevealLocation?: EditorFileRevealLocation | null;
   searchWorkspaceContent?: (
     request: import("@spiritagent/api/types").WorkspaceContentSearchRequest,
   ) => Promise<import("@spiritagent/api/types").WorkspaceContentSearchResult>;
 
   onOpenWorkspaceFile?: (
     relativePath: string,
-    options?: { viewMode?: WorkspaceEditorViewMode },
+    options?: { viewMode?: WorkspaceEditorViewMode; reveal?: EditorFileRevealLocation },
   ) => void;
   onOpenWorkspaceFileInNewTab?: (
     relativePath: string,
-    options?: { viewMode?: WorkspaceEditorViewMode },
+    options?: { viewMode?: WorkspaceEditorViewMode; reveal?: EditorFileRevealLocation },
   ) => void;
   tabs: WorkspaceToolTab[];
   activeTabId: string;
@@ -629,8 +632,7 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
   fileRevealScope = "workspace",
   fileRevealViewMode = "edit",
   fileRevealDirectoryOnly = false,
-  fileRevealLine = null,
-  fileRevealColumn = null,
+  fileRevealLocation = null,
   searchWorkspaceContent,
 
   onOpenWorkspaceFile,
@@ -1231,10 +1233,6 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
             isWorkspaceToolTabKind(item, "files") &&
             fileRevealTabId != null &&
             item.id === fileRevealTabId;
-          const restoredFileRevealEnabled =
-            isWorkspaceToolTabKind(item, "files") &&
-            !fileRevealEnabled &&
-            Boolean(item.filesWorkspacePath);
 
           return (
             <div
@@ -1265,19 +1263,16 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
                       readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
                       readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
                       readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
-                      autoRevealFileNonce={
-                        fileRevealEnabled ? autoRevealFileNonce : restoredFileRevealEnabled ? 1 : 0
-                      }
-                      fileRevealEnabled={fileRevealEnabled || restoredFileRevealEnabled}
-                      fileRevealPath={fileRevealEnabled ? fileRevealPath : item.filesWorkspacePath}
+                      initialWorkspacePath={item.filesWorkspacePath}
+                      initialViewMode={item.filesViewMode}
+                      autoRevealFileNonce={autoRevealFileNonce}
+                      fileRevealEnabled={fileRevealEnabled}
+                      fileRevealPath={fileRevealPath}
                       fileRevealAbsolutePath={fileRevealAbsolutePath}
                       fileRevealScope={fileRevealScope}
-                      fileRevealViewMode={
-                        fileRevealEnabled ? fileRevealViewMode : item.filesViewMode
-                      }
+                      fileRevealViewMode={fileRevealViewMode}
                       fileRevealDirectoryOnly={fileRevealDirectoryOnly}
-                      fileRevealLine={fileRevealEnabled ? fileRevealLine : null}
-                      fileRevealColumn={fileRevealEnabled ? fileRevealColumn : null}
+                      fileRevealLocation={fileRevealLocation}
                       searchWorkspaceContent={searchWorkspaceContent}
                       onTitleChange={(title) => handleTabTitleChange(item.id, title)}
                       onDirtyChange={(dirty) => handleTabDirtyChange(item.id, dirty)}

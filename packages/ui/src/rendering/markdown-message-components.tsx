@@ -1,3 +1,4 @@
+import { isMarkdownLocalPathUrl } from "./markdown-local-url.js";
 import {
   createContext,
   useContext,
@@ -112,17 +113,20 @@ export function createMarkdownMessageComponents(
     const rawStreaming = contextStreaming ?? linkStreaming;
     const effectiveStreaming = rawStreaming && !isCompletedMarkdownUrl(completedUrls, hrefValue);
     const isFragmentLink = isMarkdownFragmentHref(hrefValue);
+    // Middle clicks and context menus must never dispatch a local path to the browser.
+    const local = isMarkdownLocalPathUrl(hrefValue);
     const LinkComponent = linkComponent ?? TextLink;
     return (
       <LinkComponent
         className={cn("break-words", className)}
         muted={muted}
         {...(linkComponent ? { streaming: effectiveStreaming } : {})}
-        href={href}
-        target={isFragmentLink ? undefined : "_blank"}
+        href={local ? "#" : href}
+        target={local || isFragmentLink ? undefined : "_blank"}
         rel={isFragmentLink ? undefined : "noopener noreferrer"}
         onClick={(event: MouseEvent<HTMLAnchorElement>) => {
           onClick?.(event);
+          if (local) event.preventDefault();
           if (isFragmentLink) {
             event.preventDefault();
             scrollMarkdownFragmentIntoView(hrefValue, event.currentTarget);
