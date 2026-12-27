@@ -5,6 +5,7 @@ import { defaultRehypePlugins } from "streamdown";
 import type { Pluggable } from "unified";
 
 import {
+  normalizeMarkdownFileAnchors,
   preserveLocalMarkdownUrlsBeforeHarden,
   restoreLocalMarkdownUrlsAfterHarden,
 } from "./markdown-harden-local-urls.js";
@@ -38,6 +39,7 @@ export const streamdownSanitizeSchema: Schema = {
 
 export const streamdownRehypePlugins: Pluggable[] = [
   defaultRehypePlugins.raw,
+  normalizeMarkdownFileAnchors,
   [rehypeSanitize, streamdownSanitizeSchema],
   preserveLocalMarkdownUrlsBeforeHarden,
   defaultRehypePlugins.harden,

@@ -48,6 +48,8 @@ export type WorkspaceFilesTabProps = {
   readManagedImagePreviewDataUrl?: (reference: string) => Promise<string | null>;
   readLocalImagePreviewDataUrl?: ReadLocalImagePreview;
   readLocalVideoPreviewUrl?: ReadLocalVideoPreview;
+  initialWorkspacePath?: string;
+  initialViewMode?: WorkspaceEditorViewMode;
   autoRevealFileNonce?: number;
   /** When false, does not respond to external open-file requests (only the target tab is true when multiple files tabs exist) */
   fileRevealEnabled?: boolean;
@@ -56,8 +58,7 @@ export type WorkspaceFilesTabProps = {
   fileRevealScope?: EditorFileTarget["scope"];
   fileRevealViewMode?: WorkspaceEditorViewMode;
   fileRevealDirectoryOnly?: boolean;
-  fileRevealLine?: number | null;
-  fileRevealColumn?: number | null;
+  fileRevealLocation?: EditorFileRevealLocation | null;
   searchWorkspaceContent?: (
     request: WorkspaceContentSearchRequest,
   ) => Promise<WorkspaceContentSearchResult>;
@@ -92,6 +93,8 @@ export function WorkspaceFilesTab({
   readManagedImagePreviewDataUrl,
   readLocalImagePreviewDataUrl,
   readLocalVideoPreviewUrl,
+  initialWorkspacePath,
+  initialViewMode,
   autoRevealFileNonce = 0,
   fileRevealEnabled = false,
   fileRevealPath = "",
@@ -99,8 +102,7 @@ export function WorkspaceFilesTab({
   fileRevealScope = "workspace",
   fileRevealViewMode = "edit",
   fileRevealDirectoryOnly = false,
-  fileRevealLine = null,
-  fileRevealColumn = null,
+  fileRevealLocation = null,
   searchWorkspaceContent,
   onTitleChange,
   onDirtyChange,
@@ -149,6 +151,8 @@ export function WorkspaceFilesTab({
     selectWorkspaceEntry,
     prepareSearchMatchReveal,
   } = useWorkspaceFileNavigation({
+    initialWorkspacePath,
+    initialViewMode,
     autoRevealFileNonce,
     fileRevealEnabled,
     fileRevealPath,
@@ -156,8 +160,7 @@ export function WorkspaceFilesTab({
     fileRevealScope,
     fileRevealViewMode,
     fileRevealDirectoryOnly,
-    fileRevealLine,
-    fileRevealColumn,
+    fileRevealLocation,
   });
 
   const selectedPath = resolveSelectedPath(selectedEntry);

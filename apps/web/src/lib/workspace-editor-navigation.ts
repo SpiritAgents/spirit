@@ -12,6 +12,8 @@ export type WorkspaceEditorViewMode = "edit" | "preview";
 export type EditorFileRevealLocation = {
   line: number;
   column?: number;
+  /** Inclusive source lines. Omit for a caret location. */
+  endLine?: number;
 };
 
 export type EditorFileTarget =
