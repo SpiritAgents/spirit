@@ -29,7 +29,7 @@ import { resolveWorkspaceFilesTabIcon } from "@spiritagent/ui/rendering/workspac
 import { normalizeWorkspaceEntryRel } from "@/lib/workspace-entry-path-sync";
 import {
   groupWorkspaceSearchMatches,
-  ripgrepSubmatchToCodeUnitRange,
+  ripgrepUtf8ByteOffsetToCodeUnitIndex,
   truncateSearchLinePreview,
 } from "@/lib/workspace-files-search";
 import type { EditorFileRevealLocation } from "@/lib/workspace-editor-navigation";
@@ -272,7 +272,7 @@ export function WorkspaceFilesSearchPanel({
     (match: WorkspaceContentSearchMatch) => {
       const submatch = match.submatches[0];
       const column = submatch
-        ? ripgrepSubmatchToCodeUnitRange(match.lineText, submatch).start + 1
+        ? ripgrepUtf8ByteOffsetToCodeUnitIndex(match.lineText, submatch.start) + 1
         : 1;
       onOpenSearchMatch(match.relativePath, {
         line: match.lineNumber,
