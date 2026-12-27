@@ -34,6 +34,7 @@ import {
   findFilesTabWithWorkspacePath,
   resolveWorkspaceFilesTab,
   type EditorFileTarget,
+  type EditorFileRevealLocation,
   type WorkspaceEditorViewMode,
 } from "@/lib/workspace-editor-navigation";
 
@@ -103,8 +104,8 @@ export function useWorkspaceToolsController({
   const [workspaceFileRevealViewMode, setWorkspaceFileRevealViewMode] =
     useState<WorkspaceEditorViewMode>("edit");
   const [workspaceFileRevealDirectoryOnly, setWorkspaceFileRevealDirectoryOnly] = useState(false);
-  const [workspaceFileRevealLine, setWorkspaceFileRevealLine] = useState<number | null>(null);
-  const [workspaceFileRevealColumn, setWorkspaceFileRevealColumn] = useState<number | null>(null);
+  const [workspaceFileRevealLocation, setWorkspaceFileRevealLocation] =
+    useState<EditorFileRevealLocation | null>(null);
   const [workspaceToolsWidthRatio, setWorkspaceToolsWidthRatio] = useState(
     readWorkspaceToolsWidthRatio,
   );
@@ -126,8 +127,7 @@ export function useWorkspaceToolsController({
       setWorkspaceFileRevealScope(target.scope);
       setWorkspaceFileRevealViewMode(target.viewMode);
       setWorkspaceFileRevealDirectoryOnly(false);
-      setWorkspaceFileRevealLine(target.reveal?.line ?? null);
-      setWorkspaceFileRevealColumn(target.reveal?.column ?? null);
+      setWorkspaceFileRevealLocation(target.reveal ?? null);
       if (target.scope === "workspace") {
         setWorkspaceFileRevealPath(target.relativePath);
         setWorkspaceFileRevealAbsolutePath("");
@@ -158,7 +158,7 @@ export function useWorkspaceToolsController({
       relativePath: string,
       options?: {
         viewMode?: WorkspaceEditorViewMode;
-        reveal?: import("@/lib/workspace-editor-navigation").EditorFileRevealLocation;
+        reveal?: EditorFileRevealLocation;
       },
     ) => {
       const target: EditorFileTarget = {
@@ -188,7 +188,7 @@ export function useWorkspaceToolsController({
       relativePath: string,
       options?: {
         viewMode?: WorkspaceEditorViewMode;
-        reveal?: import("@/lib/workspace-editor-navigation").EditorFileRevealLocation;
+        reveal?: EditorFileRevealLocation;
       },
     ) => {
       revealEditorFile(
@@ -266,7 +266,7 @@ export function useWorkspaceToolsController({
       relativePath: string,
       options?: {
         viewMode?: WorkspaceEditorViewMode;
-        reveal?: import("@/lib/workspace-editor-navigation").EditorFileRevealLocation;
+        reveal?: EditorFileRevealLocation;
       },
     ) => {
       const tab = findWorkspaceToolTab(workspaceToolTabsRef.current, tabId);
@@ -565,8 +565,7 @@ export function useWorkspaceToolsController({
     workspaceFileRevealScope,
     workspaceFileRevealViewMode,
     workspaceFileRevealDirectoryOnly,
-    workspaceFileRevealLine,
-    workspaceFileRevealColumn,
+    workspaceFileRevealLocation,
     openEditorFile,
     openWorkspaceFile,
     openWorkspaceFileInNewTab,
