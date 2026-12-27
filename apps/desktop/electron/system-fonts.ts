@@ -224,7 +224,8 @@ function collectFontFamiliesFromSystemProfiler(value: unknown): string[] {
 }
 
 function normalizeFontFamilies(fonts: string[]): string[] {
-  return Array.from(new Set(fonts.map((font) => font.trim()).filter(Boolean))).sort((a, b) =>
-    a.localeCompare(b, undefined, { sensitivity: "base" }),
+  const collator = new Intl.Collator(undefined, { sensitivity: "base" });
+  return Array.from(new Set(fonts.map((font) => font.trim()).filter(Boolean))).sort(
+    collator.compare,
   );
 }
