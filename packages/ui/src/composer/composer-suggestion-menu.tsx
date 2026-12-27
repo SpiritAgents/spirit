@@ -16,6 +16,7 @@ import {
 import { DESKTOP_SUGGESTION_ITEM, DESKTOP_SUGGESTION_ITEM_PRIMARY } from "../chrome.js";
 import { cn } from "../cn.js";
 import { useVirtualList } from "../hooks/use-virtual-list.js";
+import { workspaceFileBasename, workspaceFileDirname } from "../rendering/file-picker-path.js";
 import { observeListWheelHover } from "../rendering/list-wheel-hover.js";
 import {
   StickyScrollArea,
@@ -27,7 +28,6 @@ import { useComposerLabels, type ComposerLabels } from "./labels.js";
 import {
   isWorkspaceReferenceDirectoryPath,
   normalizeWorkspaceReferenceDirectoryPath,
-  workspaceFileBasename,
 } from "./path-utils.js";
 import { SLASH_ACTION_ICONS } from "./slash-action-icons.js";
 import type { ComposerSuggestionMenuState } from "./suggestion-navigation.js";
@@ -135,7 +135,7 @@ function SuggestionContent({ item }: { item: Item }) {
         <Fallback strokeWidth={1.75} />
       );
       title = workspaceFileBasename(path);
-      detail = path !== title ? path : undefined;
+      detail = workspaceFileDirname(path);
       break;
     }
     case "back":

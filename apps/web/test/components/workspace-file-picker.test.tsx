@@ -16,6 +16,30 @@ function search(value: string) {
   fireEvent.change(screen.getByRole("combobox"), { target: { value } });
 }
 
+test.each([
+  ["/notes.md", "/"],
+  ["C:/notes.md", "C:/"],
+])("a recent file at %s stays distinct from the workspace root", (path, root) => {
+  const onOpenExternalFile = vi.fn();
+  render(picker({ recentFiles: [path, "notes.md"], onOpenExternalFile }));
+  screen.getByRole("option", { name: "notes.md" });
+  fireEvent.click(screen.getByText(root));
+  expect(onOpenExternalFile).toHaveBeenCalledExactlyOnceWith(path);
+});
+
+test("same-named files show their parent and still open by full path", () => {
+  const onOpenWorkspaceFile = vi.fn();
+  render(
+    picker({
+      searchWorkspaceFiles: () => ["notes.md", "docs/drafts/notes.md"],
+      onOpenWorkspaceFile,
+    }),
+  );
+  screen.getByRole("option", { name: "notes.md" });
+  fireEvent.click(screen.getByText("docs/drafts"));
+  expect(onOpenWorkspaceFile).toHaveBeenCalledExactlyOnceWith("docs/drafts/notes.md");
+});
+
 test("only project workspaces wait for indexing before reporting an empty search", async () => {
   const { rerender } = render(picker({ indexReady: false }));
   await screen.findByText(i18n.t("workspace.filePickerIndexing"));
