@@ -28,6 +28,8 @@ import {
 import { computeInstanceConfigHash } from "@spiritagent/provider-host";
 import { inferMimeType, type DaemonProviderRuntime } from "../provider-runtime.js";
 import type { ExtensionProviderSessionBinding } from "./provider-binding.js";
+import type { HostFileChangeObserver } from "@spiritagent/workspace/file-rewind";
+import { applyHarnessEdits, createHarnessFileChanges } from "./harness-file-changes.js";
 import { createHarnessMcp } from "./harness-mcp.js";
 
 import type { NodeHostToolService } from "@spiritagent/tools";
@@ -36,6 +38,7 @@ type ApprovalService = Pick<
   "authorize" | "describeApproval" | "rememberApproval"
 >;
 interface DriverOptions {
+  fileChangeObserver?: HostFileChangeObserver;
   service: ApprovalService;
   sessionId: string;
   workspaceRoot: string;
@@ -169,24 +172,8 @@ async function applyEditPreview(
   } catch {
     return undefined;
   }
-  const ranges: Array<{ start: number; end: number; modified: string }> = [];
-  for (const edit of edits) {
-    if (!edit.original) return undefined;
-    const first = original.indexOf(edit.original);
-    if (first < 0 || original.indexOf(edit.original, first + 1) !== -1) return undefined;
-    ranges.push({ start: first, end: first + edit.original.length, modified: edit.modified });
-  }
-  ranges.sort((a, b) => a.start - b.start);
-  let cursor = 0;
-  let modified = "";
-  for (const range of ranges) {
-    if (range.start < cursor) return undefined;
-    modified += original.slice(cursor, range.start) + range.modified;
-    cursor = range.end;
-  }
-  modified += original.slice(cursor);
-  if (Buffer.byteLength(modified, "utf8") > MAX_EDIT_PREVIEW_BYTES) return undefined;
-  return { original, modified };
+  const modified = applyHarnessEdits(original, edits);
+  return modified === undefined ? undefined : { original, modified };
 }
 
 async function preview(
@@ -476,6 +463,7 @@ export function createHarnessDriver(options: DriverOptions): HarnessDriver<JsonV
       return bridged;
     };
     let thought = "";
+    const changes = createHarnessFileChanges(workspaceRoot, options.fileChangeObserver);
     // Native requests can overlap. Preserve arrival order across asynchronous
     // hooks and let the next decision observe any rule saved by the previous one.
     let permissions: Promise<unknown> = Promise.resolve();
@@ -519,6 +507,7 @@ export function createHarnessDriver(options: DriverOptions): HarnessDriver<JsonV
               presentation,
             );
             if (typeof post !== "function") return post;
+            await changes.allowed(tool, id);
             if (signal.aborted) return "cancelled" as const;
             authorized.set(id, { post, startedAt: Date.now() });
             return "allow" as const;
@@ -562,6 +551,8 @@ export function createHarnessDriver(options: DriverOptions): HarnessDriver<JsonV
             case "tool": {
               thought = "";
               if (classify(event.tool, presentation)) return;
+              if (event.phase === "done") void changes.done(event.tool);
+              if (event.phase === "error") changes.failed(event.tool);
               const call = describeEvent(event.tool, presentation);
               if (event.phase === "start") {
                 const start = { kind: "tool-call-started" as const, ...call };
@@ -603,7 +594,7 @@ export function createHarnessDriver(options: DriverOptions): HarnessDriver<JsonV
       }
     } finally {
       authorized.clear();
-      await Promise.all([bridge.dispose(), postHooks]);
+      await Promise.all([bridge.dispose(), changes.flush(), postHooks]);
     }
     signal.throwIfAborted();
     if (postError) throw postError;

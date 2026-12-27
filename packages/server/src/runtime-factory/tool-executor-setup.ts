@@ -17,6 +17,7 @@ import { appendLspDiagnosticsAfterWriteIfNeeded, LspService } from "@spiritagent
 import type { ResolvedModelProfile } from "@spiritagent/provider";
 import { createSessionTodoStore } from "@spiritagent/sessions/store/todo-store";
 import { createNoopMcpAdapter, NodeHostToolService } from "@spiritagent/tools";
+import type { HostFileChangeObserver } from "@spiritagent/workspace/file-rewind";
 
 function isPlainJsonObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -134,6 +135,7 @@ export interface SetupRuntimeToolExecutorInput {
 
 export interface WiredToolExecutor {
   readonly service: NodeHostToolService;
+  readonly fileChangeObserver: HostFileChangeObserver | undefined;
   readonly setApprovalLevel: (level: ApprovalLevel) => void;
   readonly getApprovalLevel: () => ApprovalLevel;
 }
@@ -163,6 +165,17 @@ export async function setupRuntimeToolExecutor(
   }
 
   let currentApprovalLevel = input.approvalLevel;
+  const fileChangeObserver: HostFileChangeObserver | undefined = isDreamCollector
+    ? undefined
+    : {
+        async recordFileChange(change) {
+          try {
+            await toolExecutor.lspServiceSnapshot()?.syncFromRecordedChange(change);
+          } finally {
+            onFileChange?.(change);
+          }
+        },
+      };
   const service = new NodeHostToolService(
     { workspaceRoot, spiritDataDir },
     {
@@ -172,18 +185,13 @@ export async function setupRuntimeToolExecutor(
         createTodoStore: (scope) =>
           createSessionTodoStore({ spiritDataDir, sessionId: scope.sessionId }),
       },
-      ...(isDreamCollector
+      ...(!fileChangeObserver
         ? {
             dreamScope: input.dreamScope!,
             ...(input.dreamSourceSession ? { dreamSourceSession: input.dreamSourceSession } : {}),
           }
         : {
-            fileChangeObserver: {
-              async recordFileChange(change: unknown): Promise<void> {
-                await toolExecutor.lspServiceSnapshot()?.syncFromRecordedChange(change);
-                onFileChange?.(change);
-              },
-            },
+            fileChangeObserver,
             todoScope: { sessionId },
           }),
       getApprovalLevel: () => currentApprovalLevel,
@@ -212,6 +220,7 @@ export async function setupRuntimeToolExecutor(
 
   return {
     service,
+    fileChangeObserver,
     setApprovalLevel: (level: ApprovalLevel) => {
       currentApprovalLevel = level;
       toolExecutor.setApprovalLevel(level);
