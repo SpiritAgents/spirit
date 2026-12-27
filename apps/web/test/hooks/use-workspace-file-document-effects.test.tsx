@@ -287,8 +287,7 @@ describe("useWorkspaceFilesTabCallbacks & useFileTreeResize regressions", () => 
       fileRevealScope: "workspace",
       fileRevealViewMode: "edit",
       fileRevealDirectoryOnly: false,
-      fileRevealLine: null,
-      fileRevealColumn: null,
+      fileRevealLocation: null,
     };
 
     const { rerender } = render(

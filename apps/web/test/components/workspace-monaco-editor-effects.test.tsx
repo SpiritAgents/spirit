@@ -11,6 +11,8 @@ type FakeModel = {
   altVersionId: number;
   disposed: boolean;
   getValue: ReturnType<typeof vi.fn<() => string>>;
+  getLineCount: () => number;
+  getLineMaxColumn: (line: number) => number;
   getValueLength: ReturnType<typeof vi.fn<() => number>>;
   setValue: ReturnType<typeof vi.fn<(next: string) => void>>;
   getAlternativeVersionId: ReturnType<typeof vi.fn<() => number>>;
@@ -41,6 +43,8 @@ type FakeEditor = {
   getSelection: ReturnType<typeof vi.fn>;
   hasTextFocus: ReturnType<typeof vi.fn>;
   getContainerDomNode: ReturnType<typeof vi.fn>;
+  setSelection: ReturnType<typeof vi.fn>;
+  revealRangeInCenter: ReturnType<typeof vi.fn>;
   setPosition: ReturnType<typeof vi.fn>;
   revealLineInCenter: ReturnType<typeof vi.fn>;
   focus: ReturnType<typeof vi.fn>;
@@ -82,6 +86,8 @@ const {
       altVersionId: 1,
       disposed: false,
       getValue: vi.fn(() => model.value),
+      getLineCount: () => model.value.split("\n").length,
+      getLineMaxColumn: (line) => model.value.split("\n")[line - 1]!.length + 1,
       getValueLength: vi.fn(() => model.value.length),
       setValue: vi.fn((next: string) => {
         model.value = next;
@@ -151,6 +157,8 @@ const {
         getSelection: vi.fn(() => null),
         hasTextFocus: vi.fn(() => false),
         getContainerDomNode: vi.fn(() => container),
+        setSelection: vi.fn(),
+        revealRangeInCenter: vi.fn(),
         setPosition: vi.fn((pos: { lineNumber: number }) => {
           editor.viewState = { cursorLine: pos.lineNumber };
         }),
@@ -399,13 +407,35 @@ describe("WorkspaceMonacoEditor effect regressions", () => {
     expect(mdEditor.value).toBe("ab");
   });
 
+  test("selects complete source lines through the last available character", async () => {
+    const onRevealConsumed = vi.fn();
+    const { unmount } = render(
+      <WorkspaceMonacoEditor
+        relativePath="docs/guide.md"
+        initialText={"Title\nFirst\nLast"}
+        onSave={vi.fn(async () => undefined)}
+        revealLocation={{ line: 2, endLine: 300 }}
+        onRevealConsumed={onRevealConsumed}
+      />,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const editor = createdEditors[0]!;
+    const range = { startLineNumber: 2, startColumn: 1, endLineNumber: 3, endColumn: 5 };
+    expect(editor.setSelection).toHaveBeenCalledWith(range);
+    expect(editor.revealRangeInCenter).toHaveBeenCalledWith(range);
+    expect(onRevealConsumed).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
   test("applies search decorations and revealLocation once activeEditor mounts", async () => {
     const onRevealConsumed = vi.fn();
 
     const { rerender, unmount } = render(
       <WorkspaceMonacoEditor
         relativePath="src/index.ts"
-        initialText="line1\nline2"
+        initialText={"line1\nline2"}
         onSave={vi.fn(async () => undefined)}
         revealLocation={{ line: 2, column: 3 }}
         onRevealConsumed={onRevealConsumed}
@@ -429,7 +459,7 @@ describe("WorkspaceMonacoEditor effect regressions", () => {
     rerender(
       <WorkspaceMonacoEditor
         relativePath="src/index.ts"
-        initialText="line1\nline2"
+        initialText={"line1\nline2"}
         onSave={vi.fn(async () => undefined)}
         revealLocation={null}
         onRevealConsumed={onRevealConsumed}

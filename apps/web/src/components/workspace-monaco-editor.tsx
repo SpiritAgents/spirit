@@ -617,7 +617,6 @@ export function WorkspaceMonacoEditor({
       activeEditor !== editorRef.current ||
       mountedModelKey !== effectiveModelKey ||
       activeModelKeyRef.current !== effectiveModelKey ||
-      activeEditor.getModel() === null ||
       searchMatchRanges.length === 0
     ) {
       return;
@@ -645,15 +644,31 @@ export function WorkspaceMonacoEditor({
       activeEditor !== editorRef.current ||
       mountedModelKey !== effectiveModelKey ||
       activeModelKeyRef.current !== effectiveModelKey ||
-      activeEditor.getModel() === null ||
       !revealLocation ||
       revealLocation.line < 1
     ) {
       return;
     }
-    const column = Math.max(1, revealLocation.column ?? 1);
-    activeEditor.setPosition({ lineNumber: revealLocation.line, column });
-    activeEditor.revealLineInCenter(revealLocation.line);
+    const model = activeEditor.getModel();
+    if (!model) return;
+    const lineNumber = Math.min(revealLocation.line, model.getLineCount());
+    if (revealLocation.endLine !== undefined) {
+      const endLineNumber = Math.max(
+        lineNumber,
+        Math.min(revealLocation.endLine, model.getLineCount()),
+      );
+      const range = {
+        startLineNumber: lineNumber,
+        startColumn: 1,
+        endLineNumber,
+        endColumn: model.getLineMaxColumn(endLineNumber),
+      };
+      activeEditor.setSelection(range);
+      activeEditor.revealRangeInCenter(range);
+    } else {
+      activeEditor.setPosition({ lineNumber, column: Math.max(1, revealLocation.column ?? 1) });
+      activeEditor.revealLineInCenter(lineNumber);
+    }
     activeEditor.focus();
     handleRevealConsumed();
   }, [active, activeEditor, effectiveModelKey, mountedModelKey, revealLocation]);
