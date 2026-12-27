@@ -91,6 +91,11 @@
         "running": "Movendo",
         "succeeded": "Movido"
       }
+    },
+    "settings": {
+      "executable": "Caminho da CLI",
+      "sandbox": "Usar ambiente isolado",
+      "disableTelemetry": "Desativar telemetria"
     }
   }
 }

@@ -80,7 +80,7 @@ export async function* authorize(
   ctx: ProviderAuthorizationContext,
 ): AsyncGenerator<AuthorizationStep> {
   const signal = AbortSignal.any([ctx.signal, AbortSignal.timeout(600_000)]);
-  const command = await resolveCommand();
+  const command = await resolveCommand(ctx.config);
   if (!(await signedIn(command, signal))) {
     let remote = !ctx.loopbackAvailable;
     if (!remote) {
