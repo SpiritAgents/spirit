@@ -3,7 +3,7 @@ import type {
   PendingMcpResource,
   PendingToolApprovalSnapshot,
 } from "@spiritagent/api/types";
-import type { PermissionMemoryTarget, ToolApprovalPrompt } from "@spiritagent/agent-core";
+import type { RuntimePendingApproval } from "@spiritagent/agent-core";
 import type { DesktopToolRequest } from "@spiritagent/api/commands";
 import {
   fileContentPreviewForApprovalRequest,
@@ -11,7 +11,7 @@ import {
 } from "../lib/approval-file-previews.js";
 import { buildApprovalPromptView } from "@spiritagent/api/lib/approval-prompt";
 import i18n from "@spiritagent/i18n/host";
-import { reasonForShellTool } from "./message-ordering.js";
+import { reasonForShellTool, toolCardSummaryCopy } from "./message-ordering.js";
 
 export function mapPendingMcpResources(
   resources: readonly PendingMcpResource[],
@@ -39,21 +39,21 @@ export function mapPendingAuxState(
   };
 }
 
-export function mapPendingToolApproval(input: {
-  requestId?: string;
-  toolName: string;
-  request:
+export function mapPendingToolApproval(
+  input: RuntimePendingApproval<
     | DesktopToolRequest
-    | { name: "external"; title: string; method: string; input?: unknown; hookMessage?: string };
-  prompt: ToolApprovalPrompt;
-  rememberTarget?: PermissionMemoryTarget;
-  subagentSessionId?: string;
-}): PendingToolApprovalSnapshot {
+    | { name: "external"; title: string; method: string; input?: unknown; hookMessage?: string }
+  >,
+): PendingToolApprovalSnapshot {
   // An unclassified operation has no Spirit permission target or guidance channel.
   const request = input.request;
   if (request.name === "external") {
+    const raw = request.title.trim() || input.toolName;
+    const provider = input.hostUi?.providerTool;
+    const title = toolCardSummaryCopy(provider?.headlines, raw, "pending-approval").headline;
     return {
-      toolName: request.title.trim() || input.toolName,
+      toolName: title,
+      ...(title !== raw ? { primaryText: raw } : {}),
       prompt: "",
       oneTimeOnly: true,
       ...(request.hookMessage ? { hookMessage: request.hookMessage } : {}),

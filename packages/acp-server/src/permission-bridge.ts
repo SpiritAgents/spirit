@@ -5,6 +5,7 @@ import type {
 } from "@spiritagent/agent-core";
 import type { AgentSideConnection } from "@agentclientprotocol/sdk";
 import type * as schema from "@agentclientprotocol/sdk";
+import { resolveLocalizedToolCardHeadline } from "@spiritagent/provider/tool-card";
 import { mapToolNameToKind } from "./tool-call-mapper.js";
 import { buildApprovalPromptText } from "./approval-text.js";
 
@@ -46,7 +47,13 @@ export async function handleApprovalRequest(
       sessionId,
       toolCall: {
         toolCallId,
-        title,
+        title:
+          approval.toolName === "external"
+            ? (resolveLocalizedToolCardHeadline(
+                approval.hostUi?.providerTool?.headlines,
+                "en-US",
+              ) ?? title)
+            : title,
         kind: kind as schema.ToolKind,
         status: "pending",
         ...(operation?.kind === "shell"

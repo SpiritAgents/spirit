@@ -13,6 +13,8 @@ import type {
   HostInstalledExtension,
 } from "@spiritagent/extensions";
 import {
+  type HarnessEvent,
+  type HarnessTurnRequest,
   isProviderContractError,
   ProviderContractError,
   resolveEffectiveKnobs,
@@ -47,7 +49,10 @@ import {
   type ResolvedModelProfile,
 } from "@spiritagent/provider";
 
-import { decorateProviderBuiltinToolStream } from "./builtin-tool-presentation.js";
+import {
+  decorateProviderBuiltinToolStream,
+  harnessToolPresentation,
+} from "./builtin-tool-presentation.js";
 import {
   buildProviderContributionSummary,
   resolveProviderModelCapability,
@@ -1220,7 +1225,13 @@ export class ProviderHostRegistry {
   async runHarnessTurn(
     config: ExtensionSpiritConfigCore,
     instanceId: string,
-    request: import("@spiritagent/provider").HarnessTurnRequest,
+    request: Omit<HarnessTurnRequest, "emit" | "requestPermission"> & {
+      requestPermission(
+        tool: import("@spiritagent/provider").HarnessTool,
+        presentation?: ReturnType<typeof harnessToolPresentation>,
+      ): ReturnType<HarnessTurnRequest["requestPermission"]>;
+      emit(event: HarnessEvent, presentation?: ReturnType<typeof harnessToolPresentation>): void;
+    },
   ): Promise<import("@spiritagent/provider").HarnessTurnResult> {
     const handle = await this.getInstance(config, instanceId);
     if (!handle.instance.harness)
@@ -1233,6 +1244,20 @@ export class ProviderHostRegistry {
         ...request,
         signal,
         lifetime: combineSignals(handle.signal, request.lifetime),
+        requestPermission(tool) {
+          return request.requestPermission(
+            tool,
+            harnessToolPresentation(tool, handle.contribution.builtinTools),
+          );
+        },
+        emit(event) {
+          request.emit(
+            event,
+            event.type === "tool"
+              ? harnessToolPresentation(event.tool, handle.contribution.builtinTools)
+              : undefined,
+          );
+        },
       });
     } finally {
       release();
