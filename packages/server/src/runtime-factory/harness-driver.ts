@@ -131,6 +131,8 @@ function describe(tool: HarnessTool, id: string) {
     if (!tool.operation.reason?.trim()) delete request.reason;
     request.cwd = tool.operation.cwd;
   }
+  if (tool.operation.kind === "read_file" && tool.operation.rangeLabel)
+    request.rangeLabel = tool.operation.rangeLabel;
   if (tool.input !== undefined) request.input = tool.input;
   return { toolCallId: id, toolName: tool.operation.kind, request };
 }

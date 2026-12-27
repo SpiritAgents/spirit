@@ -14,6 +14,83 @@
     }
   },
   "provider": {
-    "displayName": "Antigravity"
+    "displayName": "Antigravity",
+    "builtinTools": {
+      "call_mcp_tool": {
+        "default": "Вызвать",
+        "running": "Вызов",
+        "succeeded": "Вызван"
+      },
+      "list_resources": {
+        "default": "Показать ресурсы MCP",
+        "running": "Получение списка ресурсов MCP",
+        "succeeded": "Список ресурсов MCP получен"
+      },
+      "read_resource": {
+        "default": "Прочитать ресурс MCP",
+        "running": "Чтение ресурса MCP",
+        "succeeded": "Ресурс MCP прочитан"
+      },
+      "search_web": {
+        "default": "Поиск",
+        "running": "Поиск",
+        "succeeded": "Поиск завершён"
+      },
+      "ask_question": {
+        "default": "Задать вопрос",
+        "running": "Отправка вопроса",
+        "succeeded": "Вопрос задан"
+      },
+      "update_steps": {
+        "default": "Обновить план",
+        "running": "Обновление плана",
+        "succeeded": "План обновлён"
+      },
+      "manage_task": {
+        "default": "Управлять задачей",
+        "running": "Управление задачей",
+        "succeeded": "Управление задачей завершено"
+      },
+      "schedule": {
+        "default": "Запланировать задачу",
+        "running": "Планирование задачи",
+        "succeeded": "Задача запланирована"
+      },
+      "define_subagent": {
+        "default": "Определить субагента",
+        "running": "Определение субагента",
+        "succeeded": "Субагент определён"
+      },
+      "invoke_subagent": {
+        "default": "Запустить субагента",
+        "running": "Запуск субагента",
+        "succeeded": "Субагент запущен"
+      },
+      "manage_subagents": {
+        "default": "Управлять субагентами",
+        "running": "Управление субагентами",
+        "succeeded": "Управление субагентами завершено"
+      },
+      "send_message": {
+        "default": "Отправить сообщение",
+        "running": "Отправка сообщения",
+        "succeeded": "Сообщение отправлено"
+      },
+      "run_workflow": {
+        "default": "Запустить рабочий процесс",
+        "running": "Запуск рабочего процесса",
+        "succeeded": "Рабочий процесс запущен"
+      },
+      "swarm": {
+        "default": "Управлять группой агентов",
+        "running": "Управление группой агентов",
+        "succeeded": "Управление группой завершено"
+      },
+      "move": {
+        "default": "Переместить",
+        "running": "Перемещение",
+        "succeeded": "Перемещено"
+      }
+    }
   }
 }

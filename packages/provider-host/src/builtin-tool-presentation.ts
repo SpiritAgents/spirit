@@ -10,10 +10,13 @@ export function harnessToolPresentation(
   tool: HarnessTool,
   builtinTools: Readonly<Record<string, ProviderBuiltinToolDeclaration>> | undefined,
 ) {
-  const key = tool.operation.kind === "external" && tool.operation.builtinTool;
-  const declaration = key && resolveProviderBuiltinToolDeclaration(builtinTools, key);
+  const { operation } = tool;
+  if (operation.kind !== "external" || !operation.builtinTool) return undefined;
+  const declaration = resolveProviderBuiltinToolDeclaration(builtinTools, operation.builtinTool);
   if (!declaration) return undefined;
-  const detail = extractToolCardDetailFromArguments(declaration.detailArguments, tool.input);
+  const detail =
+    extractToolCardDetailFromArguments(["detail"], operation) ??
+    extractToolCardDetailFromArguments(declaration.detailArguments, tool.input);
   return { headlines: declaration.headlines, ...(detail ? { detail } : {}) };
 }
 

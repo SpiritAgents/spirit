@@ -1,8 +1,10 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { extractToolCardDetailFromArguments } from "@spiritagent/provider";
 import { describe, expect, it } from "vitest";
+import { signInLink } from "./authorization.js";
 import { models, requireSystemPrompt } from "./catalog.js";
 import { bindMcp, describeTool, normalizeEvent } from "./tools.js";
-import { signInLink } from "./authorization.js";
-import path from "node:path";
 
 describe("Antigravity", () => {
   it("requires an explicit system append capability before connecting", () => {
@@ -11,6 +13,107 @@ describe("Antigravity", () => {
       requireSystemPrompt({ _meta: { antigravity: { systemPrompt: { append: false } } } }),
     ).toThrow();
     requireSystemPrompt({ _meta: { antigravity: { systemPrompt: { append: true } } } });
+  });
+
+  it.each([
+    [
+      "call_mcp_tool",
+      { ServerName: "local", ToolName: "inspect", Arguments: {} },
+      "local / inspect",
+    ],
+    ["list_resources", { ServerName: "local" }, "local"],
+    ["read_resource", { ServerName: "local", Uri: "docs://guide" }, "local / docs://guide"],
+    ["search_web", { query: "docs" }],
+    ["ask_question", { questions: [{ question: "Which file?" }] }],
+    ["update_steps", { steps: [{ title: "Read", status: "done" }] }],
+    ["manage_task", { Action: "status", TaskId: "1" }],
+    ["schedule", { Prompt: "Check", DurationSeconds: 20 }, "20s · Check"],
+    ["schedule", { Prompt: "Check", CronExpression: "0 9 * * *" }, "0 9 * * * · Check"],
+    ["define_subagent", { Name: "reader", SystemPrompt: "Inspect" }],
+    ["invoke_subagent", { TypeName: "reader", Prompt: "Inspect" }],
+    ["invoke_subagent", { Role: "Review", Prompt: "Inspect" }],
+    ["manage_subagents", { Action: "terminate", ConversationIds: ["one"] }],
+    ["manage_subagents", { Action: "kill_all" }],
+    ["send_message", { Recipient: "reader", Message: "Inspect" }],
+    ["run_workflow", { Script: "pass" }],
+    ["run_workflow", { ScriptPath: "runner.py" }],
+    ["swarm", { action: "create", name: "review" }],
+    ["swarm", { action: "create", title: "Review" }],
+    ["swarm", { action: "create", model: "base" }],
+    ["swarm", { action: "status" }],
+    ["swarm", { action: "models" }],
+  ] satisfies [string, import("@spiritagent/provider").JsonValue, string?][])(
+    "labels %s without routing it as a Spirit tool",
+    (id, rawInput, detail?: string) => {
+      const { describe, forwarded } = bindMcp([]);
+      const tool = describe({ toolCallId: "1", title: "Review", kind: "execute", rawInput }, ".");
+      expect(tool.operation).toEqual({
+        kind: "external",
+        title: "Review",
+        builtinTool: id,
+        detail,
+      });
+      expect(forwarded({ ...tool, id: "1", input: rawInput })).toBe(false);
+    },
+  );
+  it.each(["manage_task", "manage_subagents", "swarm"])(
+    "disambiguates a list action using the exact %s title",
+    (id) => {
+      const rawInput = id === "swarm" ? { action: "list" } : { Action: "list" };
+      for (const title of [id, `Run ${id}`]) {
+        const call = { toolCallId: "list", title, rawInput };
+        expect(describeTool(call, ".").operation).toEqual({
+          kind: "external",
+          title,
+          builtinTool: id,
+        });
+        const other = `${title} later`;
+        expect(describeTool({ ...call, title: other }, ".").operation).toEqual({
+          kind: "external",
+          title: other,
+        });
+      }
+    },
+  );
+
+  it("uses a native title to identify a prompt without scheduling or subagent fields", () => {
+    const call = { toolCallId: "task", rawInput: { Prompt: "Inspect" } };
+    expect(describeTool({ ...call, title: "Run schedule" }, ".").operation).toMatchObject({
+      builtinTool: "schedule",
+      detail: "Inspect",
+    });
+    expect(describeTool({ ...call, title: "Run invoke_subagent" }, ".").operation).toMatchObject({
+      builtinTool: "invoke_subagent",
+    });
+  });
+
+  it("prefers a subagent role over its type and falls back to the prompt", () => {
+    const manifest = JSON.parse(
+      readFileSync(new URL("../spirit-extension.json", import.meta.url), "utf8"),
+    );
+    const paths =
+      manifest.manifest.contributes.providers[0].builtinTools.invoke_subagent.detailArguments;
+    const base = { Prompt: "Inspect" };
+    const typed = { ...base, TypeName: "reader" };
+    expect(extractToolCardDetailFromArguments(paths, { ...typed, Role: "Review" })).toBe("Review");
+    expect(extractToolCardDetailFromArguments(paths, typed)).toBe("reader");
+    expect(extractToolCardDetailFromArguments(paths, base)).toBe("Inspect");
+  });
+
+  it("preserves the agent title on ambiguous calls", () => {
+    for (const rawInput of [
+      { Action: "list" },
+      { action: "list" },
+      { Prompt: "Inspect" },
+      { query: "docs", DirectoryPath: "." },
+      { action: "other" },
+      { query: 42 },
+      { ServerName: "local", Uri: false },
+    ])
+      expect(describeTool({ toolCallId: "1", title: "Inspect", rawInput }, ".").operation).toEqual({
+        kind: "external",
+        title: "Inspect",
+      });
   });
 
   it("only forwards calls to this turn's private gateway", () => {
@@ -26,7 +129,14 @@ describe("Antigravity", () => {
       };
     }
     const current = tool(a.mcpServers[0]!.name);
-    expect(current.operation).toMatchObject({ mcp: { server: "workspace", tool: "inspect" } });
+    expect(current.operation).toMatchObject({
+      mcp: { server: "workspace", tool: "inspect" },
+      detail: "workspace / inspect",
+    });
+    const rawInput = { ServerName: a.mcpServers[0]!.name };
+    expect(a.describe({ toolCallId: "list", rawInput }, ".").operation).toMatchObject({
+      detail: "workspace",
+    });
     expect(a.forwarded(current)).toBe(true);
     expect(b.forwarded(current)).toBe(false);
     expect(a.forwarded(tool("workspace"))).toBe(false);
@@ -193,6 +303,15 @@ describe("Antigravity", () => {
     const file = path.resolve("sample");
     const diff = { type: "diff" as const, path: file, newText: "created" };
     const call = { toolCallId: "tool", kind: "edit" as const, content: [diff] };
+    expect(
+      describeTool(
+        { toolCallId: "write", kind: "edit", rawInput: { Path: file, Content: "replacement" } },
+        ".",
+      ),
+    ).toEqual({
+      name: "edit_file",
+      operation: { kind: "edit_file", path: file, modified: "replacement" },
+    });
     expect(describeTool(call, ".").operation).toEqual({
       kind: "create_file",
       path: file,
@@ -258,4 +377,17 @@ it("reports a failed native command even when the transport completed successful
       output: { exit_code: 2, output: "details" },
     }),
   ).toMatchObject({ phase: "error", output: { exitCode: 2, output: "details" } });
+});
+
+it.each([
+  [{ DocumentOptions: { StartPage: 2, EndPage: 5 } }, "p. 2–5"],
+  [{ SpreadsheetOptions: { SheetIndex: 0, VisibleCells: "A1:B8" } }, "#0 · A1:B8"],
+  [{ AudioOptions: { StartTime: 0, EndTime: 12 } }, "0s–12s"],
+  [{ VideoOptions: { StartTime: "01:20", EndTime: "01:25" } }, "01:20–01:25"],
+] as const)("keeps media ranges separate from file line offsets", (args, rangeLabel) => {
+  const tool = describeTool(
+    { toolCallId: "media", kind: "read", rawInput: { Path: "asset", ...args } },
+    ".",
+  );
+  expect(tool.operation).toEqual({ kind: "read_file", path: path.resolve("asset"), rangeLabel });
 });

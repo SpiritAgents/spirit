@@ -14,6 +14,83 @@
     }
   },
   "provider": {
-    "displayName": "Antigravity"
+    "displayName": "Antigravity",
+    "builtinTools": {
+      "call_mcp_tool": {
+        "default": "呼び出し",
+        "running": "呼び出し中",
+        "succeeded": "呼び出しました"
+      },
+      "list_resources": {
+        "default": "MCP リソース一覧",
+        "running": "MCP リソース一覧中",
+        "succeeded": "MCP リソース一覧完了"
+      },
+      "read_resource": {
+        "default": "MCP リソースの読み取り",
+        "running": "MCP リソースの読み取り中",
+        "succeeded": "MCP リソースの読み取り完了"
+      },
+      "search_web": {
+        "default": "検索",
+        "running": "検索中",
+        "succeeded": "検索完了"
+      },
+      "ask_question": {
+        "default": "質問",
+        "running": "質問中",
+        "succeeded": "質問完了"
+      },
+      "update_steps": {
+        "default": "計画の更新",
+        "running": "計画の更新中",
+        "succeeded": "計画の更新完了"
+      },
+      "manage_task": {
+        "default": "タスクの管理",
+        "running": "タスクの管理中",
+        "succeeded": "タスクの管理完了"
+      },
+      "schedule": {
+        "default": "タスクの予約",
+        "running": "タスクの予約中",
+        "succeeded": "タスクの予約完了"
+      },
+      "define_subagent": {
+        "default": "サブエージェントの定義",
+        "running": "サブエージェントの定義中",
+        "succeeded": "サブエージェントの定義完了"
+      },
+      "invoke_subagent": {
+        "default": "サブエージェントの実行",
+        "running": "サブエージェントの実行中",
+        "succeeded": "サブエージェントの実行完了"
+      },
+      "manage_subagents": {
+        "default": "サブエージェントの管理",
+        "running": "サブエージェントの管理中",
+        "succeeded": "サブエージェントの管理完了"
+      },
+      "send_message": {
+        "default": "メッセージの送信",
+        "running": "メッセージの送信中",
+        "succeeded": "メッセージの送信完了"
+      },
+      "run_workflow": {
+        "default": "ワークフローの実行",
+        "running": "ワークフローの実行中",
+        "succeeded": "ワークフローの実行完了"
+      },
+      "swarm": {
+        "default": "エージェント群の管理",
+        "running": "エージェント群の管理中",
+        "succeeded": "エージェント群の管理完了"
+      },
+      "move": {
+        "default": "移動",
+        "running": "移動中",
+        "succeeded": "移動済み"
+      }
+    }
   }
 }

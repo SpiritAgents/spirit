@@ -804,7 +804,11 @@ fn preview_summary_for_tool(tool_name: &str, request: &ToolUiRequest) -> (String
                 .or_else(|| string_arg(request, "filePath"))
                 .map(str::to_string)
                 .unwrap_or_else(|| t!("tui.tool.fallback_file").into_owned());
-            (t!("tui.tool.preview.read").into_owned(), vec![path])
+            let mut details = vec![path];
+            if let Some(range) = string_arg(request, "rangeLabel") {
+                details.push(range.to_owned());
+            }
+            (t!("tui.tool.preview.read").into_owned(), details)
         }
         "ls" => (
             t!("tui.tool.preview.ls").into_owned(),
@@ -1263,7 +1267,9 @@ pub(crate) fn build_tool_result_block(
                 .or_else(|| string_arg(request, "filePath"))
                 .unwrap_or("<unknown>");
             let mut details = vec![t!("tui.tool.detail.path", path = path).into_owned()];
-            if u64_arg(request, "offset").is_some() || u64_arg(request, "limit").is_some() {
+            if let Some(range) = string_arg(request, "rangeLabel") {
+                details.push(range.to_owned());
+            } else if u64_arg(request, "offset").is_some() || u64_arg(request, "limit").is_some() {
                 let (offset, end) = read_file_range_display(request);
                 details
                     .push(t!("tui.tool.detail.line_range", start = offset, end = end).into_owned());
