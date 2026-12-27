@@ -12,10 +12,11 @@ Keep this workflow active in the current conversation until the user stops the p
 Run these commands from the current worktree root.
 
 1. Run `pnpm run preview:desktop`. It builds the full workspace before replacing this worktree's preview, opens the dist app without activating it and waits for bootstrap. If the build fails, leave the previous preview running.
+   - If the result has a `message` that the restart is scheduled, you are running inside this preview. Stop the background tasks you started, then end your turn. The preview restarts once every thread is idle, and a message in this thread tells you to continue. Do not poll, stop or restart it yourself.
 2. Report the returned window name and readiness. Keep the preview running and the user's foreground free. Never activate the window for verification.
 3. Use `pnpm run preview:desktop:status` to check it and `pnpm run preview:desktop:stop` when asked to stop it. Leave other worktrees, untracked app instances and shared daemons alone.
 
-Use the main Git worktree's signed development bundle to keep the macOS Keychain identity stable. The launcher checks the bundle and Electron version before stopping anything. It loads this checkout's absolute entry point and dist files. Never rebuild an existing shared bundle or substitute a checkout-local executable.
+Use the main Git worktree's signed development bundle to keep the macOS Keychain identity stable. The launcher checks the bundle and Electron version before stopping anything. It copies this checkout's dist files to a snapshot and loads the app from there, so building never disturbs a running preview. Never rebuild an existing shared bundle or substitute a checkout-local executable.
 
 If the bundle is missing, prepare it once in the main worktree using its `apps/desktop/scripts/gen-brand-assets.mjs` and `apps/desktop/scripts/ensure-dev-electron-bundle.mjs`, then retry. Report a version mismatch and keep the existing preview running. If macOS asks for Keychain permission, let the user respond and check status again. Never dismiss the prompt or change credential access.
 

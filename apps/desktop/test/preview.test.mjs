@@ -1,8 +1,18 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { onTestFinished, test, vi } from "vitest";
 
 import { SPIRIT_CONFIG_SCHEMA_VERSION } from "@spiritagent/config/schema";
@@ -19,9 +29,13 @@ import {
   acceptUpgrade,
   rejectUpgrade,
 } from "../../../packages/server/dist/src/ws/websocket-server.js";
+import { readRestart, waitForIdle, writeRestart } from "../scripts/preview-restart.mjs";
+import { createSnapshot, pruneSnapshots } from "../scripts/preview-snapshot.mjs";
 import {
-  matchesCommand,
+  desktopEnvironment,
+  handoff,
   preparePreviewRestart,
+  previewCodeRoot,
   previewIdentity,
   previewStatus,
   seedPreview,
@@ -113,8 +127,9 @@ test("first launch seeds model and language preferences once without granting wo
   if (process.platform !== "win32") assert.equal(statSync(target).mode & 0o777, 0o600);
 });
 
-function previewCommands(profile) {
-  const desktop = path.resolve(import.meta.dirname, "..");
+const checkout = path.resolve(import.meta.dirname, "../../..");
+
+function previewCommands(profile, root = checkout) {
   const main = execFileSync("git", ["worktree", "list", "--porcelain", "-z"], { encoding: "utf8" })
     .split("\0")[0]
     .slice("worktree ".length);
@@ -122,8 +137,8 @@ function previewCommands(profile) {
     main,
     "apps/desktop/.dev-electron/Spirit.app/Contents/MacOS/Electron",
   );
-  const entry = path.join(desktop, "dist-electron/electron/main.js");
-  const server = path.resolve(desktop, "../../packages/server/dist/src/entry.js");
+  const entry = path.join(root, "apps/desktop/dist-electron/electron/main.js");
+  const server = path.join(root, "packages/server/dist/src/entry.js");
   return {
     desktop: `${executable} ${entry} --spirit-preview=${profile.root}`,
     daemon: `${executable} ${server} serve`,
@@ -134,10 +149,26 @@ test("stale PID records cannot target another checkout or a normal Desktop proce
   const home = createTempDir();
   const profile = previewIdentity(home, "main", home);
   const { desktop } = previewCommands(profile);
-  assert.ok(matchesCommand(desktop, profile, "desktop"));
-  assert.ok(!matchesCommand(desktop.replace(profile.root, "/another/profile"), profile, "desktop"));
-  assert.ok(!matchesCommand(desktop.split(" --spirit-preview=")[0], profile, "desktop"));
+  const match = (command) => previewCodeRoot(command, profile, "desktop");
+  assert.equal(match(desktop), checkout);
+  assert.equal(match(desktop.replace(profile.root, "/another/profile")), undefined);
+  assert.equal(match(desktop.split(" --spirit-preview=")[0]), undefined);
+  const build = path.join(profile.root, "builds", "20260101000000000");
+  assert.equal(match(previewCommands(profile, build).desktop), build);
+  const elsewhere = path.join(profile.root, "elsewhere");
+  assert.equal(match(previewCommands(profile, elsewhere).desktop), undefined);
 });
+
+function mockProcesses(commands) {
+  spawnSync.mockImplementation((_, args) => ({
+    status: 0,
+    stdout: args.includes("-axww")
+      ? Object.entries(commands)
+          .map(([pid, command]) => `${pid} ${command}\n`)
+          .join("")
+      : (commands[args[2]] ?? "unrelated"),
+  }));
+}
 
 async function previewFixture({ respond = true } = {}) {
   const home = createTempDir();
@@ -168,19 +199,24 @@ async function previewFixture({ respond = true } = {}) {
   };
   await registerInstance(profile.data, record);
   writeFileSync(path.join(profile.data, "server.token"), "fixture");
-  writeFileSync(path.join(profile.root, "desktop.json"), JSON.stringify({ pid: 41 }));
+  writeFileSync(
+    path.join(profile.root, "desktop.json"),
+    JSON.stringify({ pid: 41, rendererPid: 44 }),
+  );
   const stopped = [];
-  spawnSync.mockImplementation((_, args) => ({
-    status: 0,
-    stdout: { 41: commands.desktop, 42: commands.daemon }[args[2]] ?? "unrelated",
-  }));
+  const running = { 41: commands.desktop, 42: commands.daemon };
+  mockProcesses(running);
+  const signals = [];
   const kill = vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
     if (stopped.includes(pid)) throw new Error("Process exited");
-    if (signal === "SIGTERM") stopped.push(pid);
+    if (signal) {
+      stopped.push(pid);
+      signals.push(signal);
+    }
     return true;
   });
   onTestFinished(() => kill.mockRestore());
-  return { profile, record, health, stopped };
+  return { profile, record, health, stopped, signals, running };
 }
 
 test("stop authenticates the preview daemon and skips unrelated live PIDs", async () => {
@@ -198,11 +234,7 @@ async function localPreviewFixture() {
     path.join(profile.root, "desktop.json"),
     JSON.stringify({ pid: 41, local: true, rendererPid: 44 }),
   );
-  const command = previewCommands(profile).desktop;
-  spawnSync.mockImplementation((_, args) => ({
-    status: 0,
-    stdout: args[2] === "41" ? command : "helper --type=renderer",
-  }));
+  mockProcesses({ 41: previewCommands(profile).desktop, 44: "helper --type=renderer" });
   return fixture;
 }
 
@@ -271,4 +303,129 @@ test("a stalled health handshake times out before closing the window", async () 
   const { profile, stopped } = await previewFixture({ respond: false });
   await assert.rejects(stop(profile), (error) => /timed out/.test(error.cause?.message));
   assert.deepEqual(stopped, []);
+});
+
+test("a Desktop that crashed while loading is replaced although it never published its status", async () => {
+  const { profile, stopped, signals, running } = await previewFixture();
+  mockProcesses({ 42: running[42], 45: running[41] });
+  assert.equal((await previewStatus(profile)).status, "starting");
+  await stop(profile);
+  assert.deepEqual(stopped, [45, 42]);
+  assert.deepEqual(signals, ["SIGKILL", "SIGTERM"]);
+});
+
+function checkoutFixture() {
+  const checkout = createTempDir();
+  const write = (file, text) => {
+    mkdirSync(path.dirname(path.join(checkout, file)), { recursive: true });
+    writeFileSync(path.join(checkout, file), text);
+  };
+  write("node_modules/.pnpm/lock.yaml", "lock");
+  write("node_modules/library/index.js", "export default 1;");
+  write("node_modules/hoisted/index.js", 'export { default } from "library";');
+  write("node_modules/hoisted/package.json", '{"type":"module","exports":"./index.js"}');
+  write("node_modules/library/package.json", '{"type":"module","exports":"./index.js"}');
+  write("packages/tool/package.json", '{"type":"module","exports":"./dist/index.js"}');
+  write("packages/tool/dist/index.js", 'export { default } from "hoisted";');
+  write("packages/tool/.cache/large", "cache");
+  write("apps/desktop/package.json", '{"type":"module"}');
+  write("apps/desktop/dist-electron/main.js", 'export { default } from "@spiritagent/tool";');
+  const scope = path.join(checkout, "apps/desktop/node_modules/@spiritagent");
+  mkdirSync(scope, { recursive: true });
+  // Junctions on Windows are always absolute, so only POSIX links stay inside the snapshot.
+  symlinkSync("../../../../packages/tool", path.join(scope, "tool"), "dir");
+  return { checkout, write };
+}
+
+test.skipIf(process.platform === "win32")(
+  "a snapshot keeps working after a build removes the checkout output",
+  async () => {
+    const { checkout } = checkoutFixture();
+    const profile = { root: createTempDir() };
+    const root = await createSnapshot(profile, checkout);
+    rmSync(path.join(checkout, "packages/tool/dist"), { recursive: true });
+    rmSync(path.join(checkout, "node_modules"), { recursive: true });
+    const entry = path.join(root, "apps/desktop/dist-electron/main.js");
+    assert.equal((await import(pathToFileURL(entry).href)).default, 1);
+    assert.equal(existsSync(path.join(root, "packages/tool/.cache")), false);
+  },
+);
+
+test.skipIf(process.platform === "win32")(
+  "pruning keeps the listed builds, builds in use and their dependencies",
+  async () => {
+    const { checkout, write } = checkoutFixture();
+    const profile = { root: createTempDir() };
+    const [unused, inUse] = [
+      await createSnapshot(profile, checkout, new Date(1)),
+      await createSnapshot(profile, checkout, new Date(2)),
+    ];
+    write("node_modules/.pnpm/lock.yaml", "changed");
+    const current = await createSnapshot(profile, checkout, new Date(3));
+    const modules = () => readdirSync(path.join(profile.root, "modules")).length;
+    mockProcesses({ 41: `node ${inUse}/packages/server/dist/src/entry.js serve` });
+    await pruneSnapshots(profile, [current]);
+    assert.deepEqual([unused, inUse, current].map(existsSync), [false, true, true]);
+    assert.equal(modules(), 2);
+    mockProcesses({});
+    await pruneSnapshots(profile, [current]);
+    assert.deepEqual([inUse, current].map(existsSync), [false, true]);
+    assert.equal(modules(), 1);
+  },
+);
+
+test("a restart waits through queued prompts and stops waiting when it is replaced or closed", async () => {
+  const wait = (samples, isCurrent = () => true) =>
+    waitForIdle({ isCurrent, activeThreads: async () => samples.shift(), intervalMs: 0 });
+  const samples = [1, 0, 2, 0, 0, 5];
+  assert.equal(await wait(samples), true);
+  assert.deepEqual(samples, [5]);
+  assert.equal(await wait([1, undefined]), false);
+  let checks = 0;
+  assert.equal(await wait([1, 1, 1], () => ++checks < 2), false);
+});
+
+test("Desktop starts without the variables that a Spirit shell adds", () => {
+  const PATH = ["/bundled/rg", "/usr/bin"].join(path.delimiter);
+  const env = desktopEnvironment({
+    ELECTRON_RUN_AS_NODE: "1",
+    SPIRIT_THREAD_ID: "thread",
+    SPIRIT_RG_PATH: "/bundled/rg/rg",
+    SPIRIT_RG_BIN_DIR: "/bundled/rg",
+    PATH,
+    PROVIDER_KEY: "kept",
+  });
+  assert.deepEqual(env, { PATH: "/usr/bin", PROVIDER_KEY: "kept" });
+});
+
+test("closing Spirit cancels its pending restart even while the daemon still runs", async () => {
+  const { profile, running, stopped } = await previewFixture();
+  mockProcesses({ 42: running[42] });
+  const request = { id: "build", status: "waiting", root: "/build", threads: ["thread"] };
+  await writeRestart(profile, { ...request, desktop: true });
+  await handoff(profile, "build");
+  assert.equal(readRestart(profile), undefined);
+  assert.deepEqual(stopped, []);
+});
+
+test("a restart whose process is gone is reported as failed and forgets its threads", async () => {
+  const { profile, running } = await previewFixture();
+  const request = { id: "build", status: "waiting", root: "/build", threads: ["thread"], pid: 46 };
+  await writeRestart(profile, request);
+  mockProcesses({ ...running, 46: "node preview.mjs handoff build" });
+  assert.deepEqual((await previewStatus(profile)).restart, request);
+  mockProcesses(running);
+  const { restart } = await previewStatus(profile);
+  assert.equal(restart.status, "failed");
+  assert.equal(restart.threads, undefined);
+});
+
+test("a daemon that hangs is stopped without an answer only if it runs from a snapshot", async () => {
+  const { profile, stopped, running } = await previewFixture({ respond: false });
+  await assert.rejects(stop(profile), /Cannot verify preview daemon/);
+  assert.deepEqual(stopped, []);
+  const build = path.join(profile.root, "builds", "20260101000000000");
+  mockProcesses({ ...running, 42: previewCommands(profile, build).daemon });
+  await stop(profile);
+  assert.deepEqual(stopped, [41, 42]);
 });

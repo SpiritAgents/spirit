@@ -64,7 +64,7 @@ import {
   resolveManagedGeneratedAssetPath,
   videoPreviewMimeType,
 } from "./media-preview-assets.js";
-import { preview, publishPreviewStatus } from "./preview.js";
+import { preview, publishPreviewStatus, resumePreviewThreads } from "./preview.js";
 import { configureElectronProductStorage } from "./product-storage.js";
 import {
   broadcastDesktopBootstrapFlagsUpdate,
@@ -755,6 +755,7 @@ async function invokeMainDesktopHostCommand(
   }
   if (preview && isBootstrapSnapshot) {
     publishPreviewStatus(BrowserWindow.getAllWindows()[0]);
+    void resumePreviewThreads(invokeMainDesktopHostCommand);
   }
   if (command === "syncLocale" || isBootstrapSnapshot) {
     if (process.platform !== "win32") {
