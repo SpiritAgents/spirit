@@ -91,6 +91,11 @@
         "running": "移动",
         "succeeded": "移动"
       }
+    },
+    "settings": {
+      "executable": "CLI 路径",
+      "sandbox": "启用沙箱",
+      "disableTelemetry": "禁用遥测"
     }
   }
 }
