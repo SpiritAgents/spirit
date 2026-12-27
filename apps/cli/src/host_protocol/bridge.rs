@@ -327,6 +327,7 @@ pub(crate) enum BridgeToolApprovalPrompt {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BridgePendingApproval {
+    pub(crate) host_ui: Option<Value>,
     pub(crate) request_id: Option<String>,
     pub(crate) prompt: BridgeToolApprovalPrompt,
     pub(crate) request: Value,
@@ -474,6 +475,8 @@ pub(crate) enum BridgeRuntimeEvent {
     QuestionsRequested { questions: BridgePendingQuestions },
     #[serde(rename = "tool-call-started")]
     ToolCallStarted {
+        #[serde(default, alias = "hostUi")]
+        host_ui: Option<Value>,
         #[serde(alias = "toolCallId")]
         tool_call_id: String,
         #[serde(alias = "toolName")]

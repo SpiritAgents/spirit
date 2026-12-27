@@ -29,10 +29,7 @@ import {
 } from "../lib/file-tool-diff-source.js";
 import i18n from "@spiritagent/i18n/host";
 import { buildApprovalPromptView } from "@spiritagent/api/lib/approval-prompt";
-import {
-  normalizeLocalizedToolCardHeadlines,
-  type LocalizedToolCardHeadlines,
-} from "@spiritagent/api/lib/tool-card-headlines";
+import { normalizeLocalizedToolCardHeadlines } from "@spiritagent/api/lib/tool-card-headlines";
 import {
   diagnosticsPathsHeadlineDetail,
   parseDiagnosticsPathsFromRequest,
@@ -107,17 +104,12 @@ export interface DesktopRuntimeEventOrchestratorOptions {
   mcpToolDisplayTitles?: ToolCallSummaryOptions["mcpToolDisplayTitles"];
 }
 
-type ProviderToolHostUi = {
-  headlines?: LocalizedToolCardHeadlines;
-  suppressExpand?: boolean;
-};
+type ProviderToolHostUi = NonNullable<ToolExecutionHostUi["providerTool"]>;
 
 function providerToolFromHostUi(
   hostUi: ToolExecutionHostUi | undefined,
 ): ProviderToolHostUi | undefined {
-  const providerTool = (
-    hostUi as (ToolExecutionHostUi & { providerTool?: ProviderToolHostUi }) | undefined
-  )?.providerTool;
+  const providerTool = hostUi?.providerTool;
   if (!providerTool || typeof providerTool !== "object") {
     return undefined;
   }
@@ -128,6 +120,7 @@ function providerToolFromHostUi(
   }
   return {
     ...(headlines ? { headlines } : {}),
+    ...(typeof providerTool.detail === "string" ? { detail: providerTool.detail } : {}),
     ...(suppressExpand ? { suppressExpand } : {}),
   };
 }
@@ -513,8 +506,15 @@ export class DesktopRuntimeEventOrchestrator {
         continue;
       }
       if (event.kind === "tool-call-started") {
-        const runningSummary =
-          event.toolName === "get_diagnostics"
+        const presentation = providerToolFromHostUi(event.hostUi);
+        const runningSummary = presentation?.headlines
+          ? toolCardSummaryCopy(
+              presentation.headlines,
+              event.toolName,
+              "running",
+              presentation.detail,
+            )
+          : event.toolName === "get_diagnostics"
             ? diagnosticsCheckingSummary(event.request)
             : toolCallSummaryForPhase(
                 "running",
@@ -762,6 +762,31 @@ export class DesktopRuntimeEventOrchestrator {
     }
   }
 
+  private approvalToolSummary(
+    phase: "pending-approval" | "running",
+    call: Pick<
+      RuntimePendingApproval<DesktopToolRequest>,
+      "toolCallId" | "toolName" | "request" | "hostUi"
+    >,
+  ): ToolCallSummaryCopy {
+    const { toolCallId, toolName, request } = call;
+    const summary = toolCallSummaryForPhase(phase, toolName, request, this.toolSummaryOptions());
+    if (toolName !== "external" || !toolCallId) return summary;
+    const declared = providerToolFromHostUi(call.hostUi);
+    if (declared?.headlines)
+      return {
+        ...summary,
+        ...toolCardSummaryCopy(declared.headlines, toolName, phase, declared.detail),
+      };
+    const existing = this.findExistingToolSnapshot(toolCallId);
+    if (existing?.toolName !== toolName || !existing.toolCardHeadlines) return summary;
+    // Resolution events can reuse the localized card from the matching start.
+    return {
+      ...summary,
+      ...toolCardSummaryCopy(existing.toolCardHeadlines, toolName, phase, existing.headlineDetail),
+    };
+  }
+
   syncPendingToolStates(): void {
     const runtime = this.options.runtime();
     const timeline = this.options.messageTimeline();
@@ -778,12 +803,7 @@ export class DesktopRuntimeEventOrchestrator {
         this.lastSyncedPendingApproval.language === language &&
         timeline.toolPhase(toolCallId) === "pending-approval";
       if (!approvalAlreadySynced) {
-        const approvalSummary = toolCallSummaryForPhase(
-          "pending-approval",
-          approval.toolName,
-          approval.request,
-          this.toolSummaryOptions(),
-        );
+        const approvalSummary = this.approvalToolSummary("pending-approval", approval);
         const fileToolDiffArgumentsJson = FILE_DIFF_TOOL_NAMES.has(approval.toolName)
           ? serializeFileToolDiffArgumentsJson(approval.request)
           : undefined;
@@ -895,7 +915,7 @@ export class DesktopRuntimeEventOrchestrator {
               toolCardHeadlines,
               execution.toolName,
               execution.failed ? "failed" : "succeeded",
-              existingSnapshot?.headlineDetail,
+              hostUiProviderTool?.detail ?? existingSnapshot?.headlineDetail,
             )
           : toolCallSummaryForPhase(
               execution.failed ? "failed" : "succeeded",
@@ -1037,12 +1057,7 @@ export class DesktopRuntimeEventOrchestrator {
       return;
     }
 
-    const runningSummary = toolCallSummaryForPhase(
-      "running",
-      event.toolName,
-      event.request,
-      this.toolSummaryOptions(),
-    );
+    const runningSummary = this.approvalToolSummary("running", event);
     const runningTool: ToolBlockSnapshot = this.attachLineDelta(
       applyToolCallSummaryCopy(
         {

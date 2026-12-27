@@ -36,6 +36,45 @@ describe("timeline-projection", () => {
     expect(projectedMessages.slice(storedMessageCount)).toMatchObject([{ content: "Follow up" }]);
   });
 
+  it("restores localized harness details from the tool result without changing the request", () => {
+    const headlines = { "en-US": { default: "Inspect", succeeded: "Inspected" } };
+    const projected = projectConversationMessagesFromSession({
+      llmHistory: [
+        {
+          role: "assistant",
+          content: [],
+          toolCalls: [
+            {
+              id: "id",
+              name: "external",
+              argumentsJson: JSON.stringify({
+                name: "external",
+                title: "Raw",
+                input: { query: "docs" },
+              }),
+            },
+          ],
+        },
+        {
+          role: "tool",
+          toolCallId: "id",
+          content: createLlmMessageContentFromText("OK"),
+          providerState: { harnessActivity: true, providerTool: { headlines, detail: "docs" } },
+        },
+      ],
+    });
+    for (const messages of [
+      projected,
+      projectConversationMessagesFromSession({ timeline: persistedTimelineTurns(projected) }),
+    ]) {
+      expect(messages[0]?.tool).toMatchObject({
+        phase: "succeeded",
+        toolCardHeadlines: headlines,
+        headlineDetail: "docs",
+      });
+    }
+  });
+
   it("preserves harness command, diff, external input and failures on archive replay", () => {
     const requests = [
       { name: "shell", command: "pnpm test", cwd: "/project" },
