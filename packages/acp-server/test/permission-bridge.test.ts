@@ -35,6 +35,21 @@ function shellApproval(
   };
 }
 
+test("native approval uses the declared headline and retains the original warning", async () => {
+  const captured: { request?: schema.RequestPermissionRequest } = {};
+  await handleApprovalRequest(
+    stubConnection({ outcome: { outcome: "cancelled" } }, captured),
+    "s",
+    {
+      toolName: "external",
+      request: { name: "external" },
+      prompt: { kind: "hook", message: "Review project access" },
+      hostUi: { providerTool: { headlines: { "en-US": { default: "Inspect" } } } },
+    },
+  );
+  assert.equal(captured.request?.toolCall.title, "Inspect");
+  assert.match(JSON.stringify(captured.request?.toolCall.content), /Review project access/);
+});
 test("handleApprovalRequest: allow-always remembers for the session only", async () => {
   const decision = await handleApprovalRequest(
     stubConnection({ outcome: { outcome: "selected", optionId: "allow-always" } }),

@@ -176,7 +176,13 @@ export class HarnessTurn<T> {
         role: "tool",
         toolCallId,
         content: [{ type: "text", text: output }],
-        providerState: { harnessActivity: true, failed },
+        providerState: {
+          harnessActivity: true,
+          failed,
+          ...(execution.hostUi?.providerTool
+            ? { providerTool: execution.hostUi.providerTool }
+            : {}),
+        },
       },
     );
     this.executions.push(execution);
@@ -290,11 +296,12 @@ export class HarnessTurn<T> {
     this.flushThought("after-stream");
     for (const { start, deferred } of this.open.values()) {
       if (deferred) this.send(start);
-      const { toolCallId, toolName, request } = start;
+      const { toolCallId, toolName, request, hostUi } = start;
       this.finishTool({
         toolCallId,
         toolName,
         request,
+        ...(hostUi ? { hostUi } : {}),
         failed: true,
         output: "The agent stopped without reporting a result.",
       });
