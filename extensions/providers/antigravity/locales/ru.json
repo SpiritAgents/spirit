@@ -91,6 +91,11 @@
         "running": "Перемещение",
         "succeeded": "Перемещено"
       }
+    },
+    "settings": {
+      "executable": "Путь к CLI",
+      "sandbox": "Использовать песочницу",
+      "disableTelemetry": "Отключить телеметрию"
     }
   }
 }

@@ -91,6 +91,11 @@
         "running": "이동 중",
         "succeeded": "이동 완료"
       }
+    },
+    "settings": {
+      "executable": "CLI 경로",
+      "sandbox": "샌드박스 사용",
+      "disableTelemetry": "원격 분석 사용 안 함"
     }
   }
 }
