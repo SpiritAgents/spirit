@@ -1,4 +1,6 @@
 import type {
+  AskQuestionsRequest,
+  AskQuestionsResult,
   JsonValue,
   RuntimeApprovalDecision,
   RuntimePendingApproval,
@@ -89,38 +91,130 @@ export async function handleApprovalRequest(
   }
 }
 
-/** ACP offers binary approval, so a questionnaire becomes a continue or cancel prompt. */
+const skipped = { status: "skipped" } as const;
+
+async function askForm(
+  connection: AgentSideConnection,
+  sessionId: string,
+  request: AskQuestionsRequest,
+  toolCallId: string,
+): Promise<AskQuestionsResult> {
+  // Generate field keys so arbitrary question IDs cannot collide with companion fields.
+  const properties: Record<string, schema.ElicitationPropertySchema> = {};
+  const fields = request.questions.map((question, index) => {
+    const key = "q" + index;
+    const options = question.options?.map(({ id, label, summary }) => ({
+      const: id,
+      title: summary ? label + " — " + summary : label,
+    }));
+    const title = question.title;
+    const custom =
+      options?.length && question.allowCustomText !== false ? key + "_other" : undefined;
+    properties[key] = !options?.length
+      ? { type: "string", title }
+      : question.allowMultiple
+        ? { type: "array", title, items: { anyOf: options } }
+        : { type: "string", title, oneOf: options };
+    if (custom) properties[custom] = { type: "string", title: title + " (Additional Details)" };
+    return { question, key, custom };
+  });
+  const result = await connection.unstable_createElicitation({
+    mode: "form",
+    sessionId,
+    toolCallId,
+    message: request.title || "Agent needs input",
+    requestedSchema: { type: "object", properties },
+  });
+  if (result.action !== "accept" || !result.content) return skipped;
+  const content = result.content;
+  if (Object.keys(content).some((key) => !Object.hasOwn(properties, key))) return skipped;
+  const answers = [];
+  for (const { question, key, custom } of fields) {
+    const value = content[key];
+    const choices = question.options;
+    const text = custom ? content[custom] : !choices?.length ? value : undefined;
+    if (text !== undefined && typeof text !== "string") return skipped;
+    let selectedOptionIds: string[] = [];
+    if (choices?.length && value !== undefined) {
+      if (question.allowMultiple && Array.isArray(value)) selectedOptionIds = value;
+      else if (!question.allowMultiple && typeof value === "string") selectedOptionIds = [value];
+      else return skipped;
+      if (
+        selectedOptionIds.some((id) => !choices.some((o) => o.id === id)) ||
+        new Set(selectedOptionIds).size !== selectedOptionIds.length
+      )
+        return skipped;
+    }
+    answers.push({
+      questionId: question.id,
+      selectedOptionIds,
+      ...(text?.trim() ? { customText: text.trim() } : {}),
+    });
+  }
+  return answers.some((a) => a.selectedOptionIds.length || a.customText)
+    ? { status: "answered", answers }
+    : skipped;
+}
+
 export async function handleQuestionsRequest(
   connection: AgentSideConnection,
   sessionId: string,
-  questions: { prompt?: string; questions?: unknown[] },
-): Promise<boolean> {
+  request: AskQuestionsRequest,
+  toolCallId: string,
+  forms: boolean,
+): Promise<AskQuestionsResult> {
   try {
-    const description = questions.prompt ?? "The agent needs additional input.";
-    const response = await connection.requestPermission({
-      sessionId,
-      toolCall: {
-        toolCallId: `questions_${Date.now()}`,
-        title: "Agent needs input",
-        kind: "other",
-        status: "pending",
-        content: [
-          {
-            type: "content",
-            content: { type: "text", text: description },
+    if (!request.questions.length) return skipped;
+    if (forms) return await askForm(connection, sessionId, request, toolCallId);
+    // A permission-only client can convey one exact option per question.
+    if (request.questions.some((q) => !q.options?.length || q.allowMultiple)) {
+      await connection.sessionUpdate({
+        sessionId,
+        update: {
+          sessionUpdate: "agent_message_chunk",
+          content: {
+            type: "text",
+            text: "This question requires an editor with ACP form support.\n",
           },
-        ],
-      },
-      options: [
-        { optionId: "allow", name: "Continue", kind: "allow_once" },
-        { optionId: "reject", name: "Cancel", kind: "reject_once" },
-      ],
-    });
-
-    return response.outcome.outcome !== "cancelled" && response.outcome.optionId === "allow";
+        },
+      });
+      return skipped;
+    }
+    const answers = [];
+    for (const question of request.questions) {
+      const options = question.options!.map((option, index) => ({
+        optionId: "choice-" + index,
+        name: option.summary ? option.label + " — " + option.summary : option.label,
+        kind: "allow_once" as const,
+      }));
+      const { outcome } = await connection.requestPermission({
+        sessionId,
+        toolCall: {
+          toolCallId,
+          title: question.title,
+          kind: "other",
+          status: "pending",
+          content: [
+            {
+              type: "content",
+              content: {
+                type: "text",
+                text: [request.title, question.title].filter(Boolean).join("\n"),
+              },
+            },
+          ],
+        },
+        options: [...options, { optionId: "cancel", name: "Cancel", kind: "reject_once" }],
+      });
+      if (outcome.outcome !== "selected") return skipped;
+      const selected = question.options![options.findIndex((o) => o.optionId === outcome.optionId)];
+      if (!selected) return skipped;
+      answers.push({ questionId: question.id, selectedOptionIds: [selected.id] });
+    }
+    return { status: "answered", answers };
   } catch (error) {
     console.error("[acp-server] Questionnaire request failed:", error);
-    return false;
+    return skipped;
   }
 }
 

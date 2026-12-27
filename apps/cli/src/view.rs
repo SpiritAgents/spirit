@@ -189,6 +189,7 @@ pub struct AskQuestionsInputFieldView {
 pub struct AskQuestionsQuestionView {
     pub id: String,
     pub allow_multiple: bool,
+    pub allow_custom_text: bool,
     pub options: Vec<AskQuestionsOptionView>,
     pub selected_row: usize,
     pub custom_input: AskQuestionsInputFieldView,

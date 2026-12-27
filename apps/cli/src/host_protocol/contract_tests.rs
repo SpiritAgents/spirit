@@ -85,7 +85,17 @@ fn runtime_event_fixtures_deserialize_canonical_daemon_shapes() {
                 "failed": false
             }
         }),
-        json!({ "kind": "tool-execution-ui-updated" }),
+        json!({
+            "kind": "plan-updated",
+            "entries": [{ "title": "Run tests", "status": "in_progress" }]
+        }),
+        json!({
+            "kind": "tool-execution-ui-updated",
+            "toolCallId": "tc-3",
+            "toolName": "shell",
+            "argumentsJson": r#"{"name":"shell","command":"cargo test","cwd":"/workspace"}"#,
+            "hostUi": { "nativeProgress": { "output": "Running tests\n" } }
+        }),
         json!({
             "kind": "tool-execution-output-chunk",
             "toolCallId": "tc-1",

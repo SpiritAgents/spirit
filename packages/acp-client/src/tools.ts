@@ -75,7 +75,28 @@ export class AcpTools {
     const current = merge(previous, update);
     this.calls.set(id, current);
     if (!previous) this.request.emit({ type: "tool", tool: this.tool(current), phase: "start" });
-    if (current.status === "completed" || current.status === "failed") {
+    const terminal = current.status === "completed" || current.status === "failed";
+    if (
+      !terminal &&
+      ((previous && !isDeepStrictEqual(this.tool(previous), this.tool(current))) ||
+        (update.content != null && !isDeepStrictEqual(previous?.content, update.content)) ||
+        (update.rawOutput != null && !isDeepStrictEqual(previous?.rawOutput, update.rawOutput)))
+    ) {
+      // ACP content is a replacement snapshot, not a delta.
+      const text = current.content
+        ?.flatMap((block) =>
+          block.type === "content" && block.content.type === "text" ? [block.content.text] : [],
+        )
+        .join("\n");
+      const output = text || current.rawOutput;
+      this.request.emit({
+        type: "tool",
+        tool: this.tool(current),
+        phase: "update",
+        ...(output != null ? { output: output as JsonValue } : {}),
+      });
+    }
+    if (terminal) {
       const output = outputOf(current);
       this.request.emit({
         type: "tool",
@@ -102,7 +123,11 @@ export class AcpTools {
       return cancelled;
     const once = options.filter((o) => o.kind === "allow_once");
     const deny = options.filter((o) => o.kind === "reject_once");
-    if (once.length !== 1 || new Set(options.map((o) => o.optionId)).size !== options.length)
+    if (
+      !once.length ||
+      (once.length > 1 && !this.request.askQuestions) ||
+      new Set(options.map((o) => o.optionId)).size !== options.length
+    )
       return cancelled;
     this.update(toolCall);
     if (this.changed.has(id)) return cancelled;
@@ -113,6 +138,35 @@ export class AcpTools {
         this.request.requestPermission(requested),
         this.request.signal,
       );
+      let selected = once[0];
+      if (result === "allow" && once.length > 1) {
+        // Multiple one-time variants require the user's exact choice after the host gate.
+        const choice = await withSignal(
+          this.request.askQuestions!(
+            {
+              questions: [
+                {
+                  id: "permission",
+                  allowCustomText: false,
+                  title: toolCall.title || requested.name,
+                  options: once.map((o) => ({ id: o.optionId, label: o.name })),
+                },
+              ],
+            },
+            id,
+          ),
+          this.request.signal,
+        );
+        if (choice.status !== "answered" || choice.answers.length !== 1) return cancelled;
+        const answer = choice.answers[0]!;
+        if (
+          answer.questionId !== "permission" ||
+          answer.selectedOptionIds.length !== 1 ||
+          answer.customText?.trim()
+        )
+          return cancelled;
+        selected = once.find((o) => o.optionId === answer.selectedOptionIds[0]);
+      }
       const latest = this.calls.get(id);
       if (
         this.request.signal.aborted ||
@@ -125,7 +179,11 @@ export class AcpTools {
         return cancelled;
       // Remembering a decision is entirely up to the host. Never broaden it in the agent.
       const option =
-        result === "allow" ? once[0] : result === "deny" && deny.length === 1 ? deny[0] : undefined;
+        result === "allow"
+          ? selected
+          : result === "deny" && deny.length === 1
+            ? deny[0]
+            : undefined;
       return option ? { outcome: { outcome: "selected", optionId: option.optionId } } : cancelled;
     } catch {
       return cancelled;

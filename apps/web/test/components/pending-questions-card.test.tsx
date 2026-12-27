@@ -157,3 +157,18 @@ test("displays step progress between navigation buttons for multi-question flows
     multi: { selectedOptionIds: ["beta"], customText: "Extra detail" },
   });
 });
+
+test("closed choices submit the selected ID without offering unsupported free text", () => {
+  const onSubmit = vi.fn();
+  const snapshot = {
+    ...pendingQuestions,
+    request: { questions: [{ ...pendingQuestions.request.questions[0]!, allowCustomText: false }] },
+  };
+  render(<Harness snapshot={snapshot} onSubmit={onSubmit} onSkip={vi.fn()} />);
+  expect(screen.queryByRole("textbox")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /Alpha$/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  expect(onSubmit).toHaveBeenCalledWith({
+    single: { selectedOptionIds: ["alpha"], customText: "" },
+  });
+});

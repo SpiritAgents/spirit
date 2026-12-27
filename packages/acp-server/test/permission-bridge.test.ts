@@ -5,7 +5,11 @@ import type { AgentSideConnection } from "@agentclientprotocol/sdk";
 import type * as schema from "@agentclientprotocol/sdk";
 import type { JsonValue, RuntimePendingApproval } from "@spiritagent/agent-core";
 
-import { handleApprovalRequest, handleWorkspaceTrustRequest } from "../src/permission-bridge.js";
+import {
+  handleApprovalRequest,
+  handleQuestionsRequest,
+  handleWorkspaceTrustRequest,
+} from "../src/permission-bridge.js";
 
 function stubConnection(
   response: schema.RequestPermissionResponse,
@@ -240,4 +244,87 @@ test("forwards the authorized diff without the provider's opaque request", async
     newText: "b",
   });
   assert.equal(captured.request?.toolCall.rawInput, undefined);
+});
+
+const choice = {
+  id: "permission",
+  title: "Choose scope",
+  allowCustomText: false,
+  options: [
+    { id: "first", label: "Directory" },
+    { id: "second", label: "File" },
+  ],
+};
+
+test("permission-only editors return the exact one-time choice or skip", async () => {
+  const captured: { request?: schema.RequestPermissionRequest } = {};
+  const select = (optionId: string) =>
+    handleQuestionsRequest(
+      stubConnection({ outcome: { outcome: "selected", optionId } }, captured),
+      "session",
+      { questions: [choice] },
+      "call",
+      false,
+    );
+  assert.deepEqual(await select("choice-1"), {
+    status: "answered",
+    answers: [{ questionId: "permission", selectedOptionIds: ["second"] }],
+  });
+  assert.deepEqual(
+    captured.request?.options.map((o) => [o.name, o.kind]),
+    [
+      ["Directory", "allow_once"],
+      ["File", "allow_once"],
+      ["Cancel", "reject_once"],
+    ],
+  );
+  assert.deepEqual(await select("cancel"), { status: "skipped" });
+  assert.deepEqual(await select("unknown"), { status: "skipped" });
+});
+
+test("form-capable editors keep choice IDs, additional text and free responses distinct", async () => {
+  let form: schema.CreateElicitationRequest | undefined;
+  const content: Record<string, schema.ElicitationContentValue> = {
+    q0: "second",
+    q1: ["docs", "src"],
+    q1_other: "Public only",
+    q2: "Review",
+  };
+  const connection = {
+    unstable_createElicitation: async (input: schema.CreateElicitationRequest) => {
+      form = input;
+      return { action: "accept", content };
+    },
+  } as unknown as AgentSideConnection;
+  const request = {
+    questions: [
+      choice,
+      {
+        id: "paths",
+        title: "Paths",
+        allowMultiple: true,
+        options: [
+          { id: "docs", label: "Docs" },
+          { id: "src", label: "Source" },
+        ],
+      },
+      { id: "note", title: "Note" },
+    ],
+  };
+  const run = () => handleQuestionsRequest(connection, "session", request, "call", true);
+  assert.deepEqual(await run(), {
+    status: "answered",
+    answers: [
+      { questionId: "permission", selectedOptionIds: ["second"] },
+      { questionId: "paths", selectedOptionIds: ["docs", "src"], customText: "Public only" },
+      { questionId: "note", selectedOptionIds: [], customText: "Review" },
+    ],
+  });
+  assert.ok(form?.mode === "form");
+  assert.deepEqual(Object.keys(form.requestedSchema.properties!), ["q0", "q1", "q1_other", "q2"]);
+  content.q0 = "unlisted";
+  assert.deepEqual(await run(), { status: "skipped" });
+  content.q0 = "first";
+  content.q0_other = "Only if safe";
+  assert.deepEqual(await run(), { status: "skipped" });
 });

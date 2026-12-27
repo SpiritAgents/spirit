@@ -133,6 +133,7 @@ export function PendingQuestionsCard({
   }
 
   const draft = questionDrafts[question.id] ?? emptyQuestionDraft();
+  const allowCustomText = question.allowCustomText !== false || !question.options.length;
   const isLastQuestion = currentIndex >= questions.length - 1;
 
   const handleContinue = () => {
@@ -288,46 +289,50 @@ export function PendingQuestionsCard({
           </div>
         ) : null}
 
-        <div className={cn(questionInputRowClass, question.options.length > 0 && "mt-0")}>
-          <span className={questionRowIndexClass}>{question.options.length + 1}.</span>
-          <Input
-            id={`${question.id}-custom`}
-            value={draft.customText}
-            onChange={(event) =>
-              onUpdateDraft(question.id, (current) => ({
-                ...current,
-                customText: event.target.value,
-              }))
-            }
-            onKeyDown={(event) => {
-              if (
-                event.defaultPrevented ||
-                event.key !== "Enter" ||
-                event.nativeEvent.isComposing ||
-                event.keyCode === 229 ||
-                event.altKey ||
-                event.shiftKey
-              ) {
-                return;
-              }
-              if (question.allowMultiple) {
-                const modPressed = isMacDesktopPlatform()
-                  ? event.metaKey && !event.ctrlKey
-                  : event.metaKey || event.ctrlKey;
-                if (!modPressed) {
-                  return;
+        <div className={allowCustomText ? questionInputRowClass : "flex justify-end"}>
+          {allowCustomText ? (
+            <>
+              <span className={questionRowIndexClass}>{question.options.length + 1}.</span>
+              <Input
+                id={`${question.id}-custom`}
+                value={draft.customText}
+                onChange={(event) =>
+                  onUpdateDraft(question.id, (current) => ({
+                    ...current,
+                    customText: event.target.value,
+                  }))
                 }
-              } else if (event.metaKey || event.ctrlKey) {
-                return;
-              }
-              event.preventDefault();
-              handleContinue();
-            }}
-            aria-label={t("app.customAnswerPlaceholder")}
-            placeholder={t("app.customAnswerPlaceholder")}
-            className={questionInputInnerClass}
-            disabled={questionsBusy}
-          />
+                onKeyDown={(event) => {
+                  if (
+                    event.defaultPrevented ||
+                    event.key !== "Enter" ||
+                    event.nativeEvent.isComposing ||
+                    event.keyCode === 229 ||
+                    event.altKey ||
+                    event.shiftKey
+                  ) {
+                    return;
+                  }
+                  if (question.allowMultiple) {
+                    const modPressed = isMacDesktopPlatform()
+                      ? event.metaKey && !event.ctrlKey
+                      : event.metaKey || event.ctrlKey;
+                    if (!modPressed) {
+                      return;
+                    }
+                  } else if (event.metaKey || event.ctrlKey) {
+                    return;
+                  }
+                  event.preventDefault();
+                  handleContinue();
+                }}
+                aria-label={t("app.customAnswerPlaceholder")}
+                placeholder={t("app.customAnswerPlaceholder")}
+                className={questionInputInnerClass}
+                disabled={questionsBusy}
+              />
+            </>
+          ) : null}
           <Button
             type="button"
             size="sm"

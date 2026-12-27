@@ -2001,6 +2001,7 @@ export interface AskQuestionsQuestionSpec {
   id: string;
   title: string;
   allowMultiple: boolean;
+  allowCustomText?: boolean;
   options: AskQuestionsOptionSpec[];
 }
 

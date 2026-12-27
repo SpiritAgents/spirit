@@ -46,6 +46,7 @@ export class SpiritAcpAgent implements acp.Agent {
   /** Per-session prompt generation counter to prevent stale turn results */
   private readonly promptGenerations = new Map<string, number>();
   private readonly clientMcp = new Map<string, ClientMcp>();
+  private supportsForms = false;
   private readonly loadingSessions = new Set<string>();
 
   constructor(
@@ -76,7 +77,8 @@ export class SpiritAcpAgent implements acp.Agent {
     });
   }
 
-  async initialize(_params: schema.InitializeRequest): Promise<schema.InitializeResponse> {
+  async initialize(params: schema.InitializeRequest): Promise<schema.InitializeResponse> {
+    this.supportsForms = !!params.clientCapabilities?.elicitation?.form;
     const authMethods = buildAuthMethods();
 
     return {
@@ -517,17 +519,18 @@ export class SpiritAcpAgent implements acp.Agent {
       if (!requestId) {
         return;
       }
-      const description = event.questions.questions.title ?? event.questions.toolName;
       void this.updateCoalescer
         .flush(sessionId)
-        .then(() => handleQuestionsRequest(this.connection, sessionId, { prompt: description }))
-        .then((allowed) =>
-          this.sessionManager.replyPendingQuestions(
+        .then(() =>
+          handleQuestionsRequest(
+            this.connection,
             sessionId,
-            allowed ? { status: "answered", answers: [] } : { status: "skipped" },
-            requestId,
+            event.questions.questions,
+            event.questions.toolCallId,
+            this.supportsForms,
           ),
         )
+        .then((result) => this.sessionManager.replyPendingQuestions(sessionId, result, requestId))
         .catch((error: unknown) => {
           this.sessionManager.releaseInteractionRequest(sessionId, "questions", requestId);
           console.error("Failed to apply ACP questionnaire response:", error);

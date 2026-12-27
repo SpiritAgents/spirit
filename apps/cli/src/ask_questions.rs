@@ -16,6 +16,8 @@ pub struct AskQuestionsQuestionSpec {
     pub title: String,
     #[serde(default)]
     pub allow_multiple: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allow_custom_text: Option<bool>,
     #[serde(default)]
     pub options: Vec<AskQuestionsOptionSpec>,
 }

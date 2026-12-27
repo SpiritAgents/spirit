@@ -45,8 +45,15 @@ export interface HarnessTool {
 }
 
 export type HarnessEvent =
+  | { type: "session-title"; title: string }
+  | { type: "plan"; entries: { title: string; status: "pending" | "in_progress" | "completed" }[] }
   | { type: "text-delta" | "reasoning-delta"; delta: string }
-  | { type: "tool"; tool: HarnessTool; phase: "start" | "done" | "error"; output?: JsonValue }
+  | {
+      type: "tool";
+      tool: HarnessTool;
+      phase: "start" | "update" | "done" | "error";
+      output?: JsonValue;
+    }
   | {
       type: "usage";
       usage: ProviderUsage & {
@@ -54,6 +61,36 @@ export type HarnessEvent =
         contextWindow?: { used: number; size: number };
       };
     };
+
+export type AskQuestionsOption = {
+  id: string;
+  label: string;
+  summary?: string;
+};
+
+export type AskQuestionsQuestion = {
+  id: string;
+  title: string;
+  allowMultiple?: boolean;
+  /** False for closed choices that cannot carry an additional free-text answer. */
+  allowCustomText?: boolean;
+  options?: AskQuestionsOption[];
+};
+
+export type AskQuestionsRequest = {
+  title?: string;
+  questions: AskQuestionsQuestion[];
+};
+
+export type AskQuestionsAnswer = {
+  questionId: string;
+  selectedOptionIds: string[];
+  customText?: string;
+};
+
+export type AskQuestionsResult =
+  | { status: "skipped" }
+  | { status: "answered"; answers: AskQuestionsAnswer[] };
 
 export interface HarnessTurnRequest {
   threadId: string;
@@ -66,12 +103,14 @@ export interface HarnessTurnRequest {
   /** Current user request, always separate from quoted historical activity. */
   prompt: string;
   images: readonly string[];
+  audio?: readonly string[];
   systemPrompt: string;
   /** Ends when the host releases this runtime, including on model changes. */
   lifetime: AbortSignal;
   mcpServers: readonly HarnessMcpServer[];
   signal: AbortSignal;
   emit(event: HarnessEvent): void;
+  askQuestions?(questions: AskQuestionsRequest, toolCallId?: string): Promise<AskQuestionsResult>;
   requestPermission(tool: HarnessTool): Promise<"allow" | "deny" | "cancelled">;
 }
 

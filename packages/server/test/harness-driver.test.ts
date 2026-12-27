@@ -98,6 +98,7 @@ async function setup(
     events,
     usage,
     toolEvents,
+    generateTitle: (signal: AbortSignal) => env.generateSessionTitle(signal),
     toolExecutor: env.toolExecutor,
     rules: env.enabledRules,
     get runtime() {
@@ -667,7 +668,7 @@ it("previews one-sided diffs and falls back to a local preview for path-only del
   await f.complete();
 });
 
-it("refreshes enabled rules on native resume and keeps hook warnings separate from tool input", async () => {
+it("rebuilds native sessions after a rule change and keeps hook warnings separate from tool input", async () => {
   const f = await setup(async () => ({
     ...emptyHookRunResult(),
     permission: "ask",
@@ -676,7 +677,9 @@ it("refreshes enabled rules on native resume and keeps hook warnings separate fr
   const instructions: string[] = [];
   f.run.mockImplementation(async (_config, _id, req) => {
     instructions.push(req.systemPrompt);
-    if (req.resume) {
+    if (instructions.length === 2) {
+      expect(req.resume).toBeUndefined();
+      expect(req.getHistory()).toContain("Check formatting.");
       const tool = {
         id: "inspect",
         name: "inspect",
@@ -844,4 +847,57 @@ it("builds a unified diff preview for multi-hunk edit_file approvals and skips a
   ).toBeUndefined();
   await f.runtime.continuePendingApproval({ kind: "deny" });
   await f.complete();
+});
+
+it("routes native forms through Spirit and rejects stale answers", async () => {
+  const f = await setup();
+  f.run.mockImplementation(async (_config, _instance, request) => {
+    const result = await request.askQuestions!({
+      questions: [{ id: "a", title: "Which folder?", options: [{ id: "1", label: "docs" }] }],
+    });
+    expect(result).toEqual({
+      status: "answered",
+      answers: [{ questionId: "a", selectedOptionIds: ["1"] }],
+    });
+    request.emit({ type: "text-delta", delta: "docs" });
+    return { stopReason: "end_turn" };
+  });
+  await f.runtime.startUserTurnStreaming("Pick a folder.");
+  await vi.waitFor(() => expect(f.runtime.hasPendingQuestions()).toBe(true));
+  const q = f.runtime.currentPendingQuestions()!;
+  expect(q.questions.questions[0]?.id).toBe("a");
+  await expect(
+    f.runtime.continuePendingQuestions({ status: "skipped" }, "stale"),
+  ).rejects.toThrow();
+  await f.runtime.continuePendingQuestions(
+    { status: "answered", answers: [{ questionId: "a", selectedOptionIds: ["1"] }] },
+    q.requestId,
+  );
+  expect(await f.complete()).toBe("docs");
+  expect(f.runtime.hasPendingQuestions()).toBe(false);
+});
+
+it("uses a native title and localizes approval even before the first tool update", async () => {
+  const f = await setup(async () => ({ ...emptyHookRunResult(), permission: "ask" }));
+  const presentation = { headlines: { "en-US": { default: "Inspect" } }, detail: "docs" };
+  f.run.mockImplementation(async (_config, _instance, req) => {
+    req.emit({ type: "session-title", title: "Inspect docs" });
+    const tool = {
+      id: "lookup",
+      name: "lookup",
+      operation: { kind: "external" as const, title: "Raw", builtinTool: "lookup" },
+    };
+    expect(await req.requestPermission(tool, presentation)).toBe("allow");
+    req.emit({ type: "tool", tool, phase: "done" }, presentation);
+    return { stopReason: "end_turn" };
+  });
+  const title = f.generateTitle(new AbortController().signal);
+  await f.runtime.startUserTurnStreaming("Inspect.");
+  await vi.waitFor(() => expect(f.runtime.currentPendingApproval()).toBeDefined());
+  const approval = f.runtime.currentPendingApproval()!;
+  expect(approval).toMatchObject({ hostUi: { providerTool: presentation } });
+  await f.runtime.continuePendingApproval({ kind: "allow" }, approval.requestId);
+  await f.complete();
+  expect(await title).toBe("Inspect docs");
+  expect(f.requests).toHaveLength(0);
 });

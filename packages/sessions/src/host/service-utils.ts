@@ -153,6 +153,7 @@ export function mapPendingQuestions(
         id: question.id,
         title: question.title,
         allowMultiple: question.allowMultiple === true,
+        ...(question.allowCustomText === false ? { allowCustomText: false } : {}),
         options: (question.options ?? []).map((option) => ({
           id: option.id,
           label: option.label,

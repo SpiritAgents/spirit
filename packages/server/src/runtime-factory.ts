@@ -779,7 +779,15 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       getAttribution: () => attribution,
     };
     const stateFactories = createRuntimeStateFactories(promptContextDeps);
+    let publishTitle: ((title?: string) => void) | undefined;
+    const nativeTitle = extensionBinding?.harness
+      ? new Promise<string | undefined>((resolve) => {
+          publishTitle = resolve;
+          lifetime.signal.addEventListener("abort", () => resolve(undefined), { once: true });
+        })
+      : undefined;
     const requestForks = createRequestForks({
+      ...(nativeTitle ? { nativeTitle } : {}),
       sessionId,
       providerRuntime,
       providerSession,
@@ -802,6 +810,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       ...(extensionBinding?.harness
         ? {
             harnessTurn: createHarnessDriver({
+              onTitle: (title) => publishTitle?.(title),
               service: wiredExecutor.service,
               ...(wiredExecutor.fileChangeObserver
                 ? { fileChangeObserver: wiredExecutor.fileChangeObserver }

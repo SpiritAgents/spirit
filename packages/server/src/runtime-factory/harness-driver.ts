@@ -29,6 +29,10 @@ import { computeInstanceConfigHash } from "@spiritagent/provider-host";
 import { inferMimeType, type DaemonProviderRuntime } from "../provider-runtime.js";
 import type { ExtensionProviderSessionBinding } from "./provider-binding.js";
 import type { HostFileChangeObserver } from "@spiritagent/workspace/file-rewind";
+import {
+  createSessionTodoStore,
+  SESSION_TODO_MAX_ITEMS,
+} from "@spiritagent/sessions/store/todo-store";
 import { applyHarnessEdits, createHarnessFileChanges } from "./harness-file-changes.js";
 import { createHarnessMcp } from "./harness-mcp.js";
 
@@ -39,6 +43,7 @@ type ApprovalService = Pick<
 >;
 interface DriverOptions {
   fileChangeObserver?: HostFileChangeObserver;
+  onTitle?(title?: string): void;
   service: ApprovalService;
   sessionId: string;
   workspaceRoot: string;
@@ -342,6 +347,7 @@ async function takeCursor(
   file: string,
   history: readonly LlmMessage[],
   prefix: HistoryPrefix,
+  instructions: string,
   effort: EffectiveModelKnobs["effort"],
 ) {
   let content: string;
@@ -365,6 +371,8 @@ async function takeCursor(
     typeof data.marker !== "string" ||
     !("sessionId" in data) ||
     typeof data.sessionId !== "string" ||
+    !("instructions" in data) ||
+    data.instructions !== instructions ||
     // Omitting an override cannot reset a stateful agent. Only resume a known default.
     (effort === undefined && (!("effort" in data) || data.effort !== null)) ||
     !("prefix" in data)
@@ -400,29 +408,37 @@ export function createHarnessDriver(options: DriverOptions): HarnessDriver<JsonV
     const prompt = current
       ? current.content
           .map((part) =>
-            part.type === "text" ? part.text : part.type === "image" ? "" : JSON.stringify(part),
+            part.type === "text"
+              ? part.text
+              : part.type === "image" || part.type === "audio"
+                ? ""
+                : JSON.stringify(part),
           )
           .filter(Boolean)
           .join("\n")
       : "Continue the previous response.";
-    const images = await Promise.all(
-      (current?.content ?? []).flatMap((part) =>
-        part.type !== "image"
-          ? []
-          : [
-              (async () => {
-                const mime = inferMimeType(part.path);
-                if (!mime.startsWith("image/")) throw new Error("Unsupported image attachment.");
-                return (
-                  "data:" +
-                  mime +
-                  ";base64," +
-                  (await readFile(part.path, { signal })).toString("base64")
-                );
-              })(),
-            ],
-      ),
-    );
+    const attachments = async (kind: "image" | "audio") =>
+      Promise.all(
+        (current?.content ?? []).flatMap((part) =>
+          part.type !== kind
+            ? []
+            : [
+                (async () => {
+                  const mime = inferMimeType(part.path);
+                  if (!mime.startsWith(kind + "/"))
+                    throw new Error("Unsupported " + kind + " attachment.");
+                  return (
+                    "data:" +
+                    mime +
+                    ";base64," +
+                    (await readFile(part.path, { signal })).toString("base64")
+                  );
+                })(),
+              ],
+        ),
+      );
+    const [images, audio] = await Promise.all([attachments("image"), attachments("audio")]);
+    const changes = createHarnessFileChanges(workspaceRoot, options.fileChangeObserver);
     const bridge = await createHarnessMcp({
       toolExecutor,
       signal,
@@ -463,20 +479,26 @@ export function createHarnessDriver(options: DriverOptions): HarnessDriver<JsonV
       return bridged;
     };
     let thought = "";
-    const changes = createHarnessFileChanges(workspaceRoot, options.fileChangeObserver);
     // Native requests can overlap. Preserve arrival order across asynchronous
     // hooks and let the next decision observe any rule saved by the previous one.
     let permissions: Promise<unknown> = Promise.resolve();
     let result: HarnessTurnResult;
     let knobs: EffectiveModelKnobs;
+    let instructions: string;
+    let plans = Promise.resolve();
+    let planError: unknown;
     try {
+      // Appended instructions are part of the native transcript. Replaying a changed
+      // policy on top of the old one leaves both active in append-only agents.
+      const systemPrompt = options.resolveSystemPrompt();
+      instructions = hash(systemPrompt);
       const tokens = options.getLatestInputTokens();
       knobs = resolveEffectiveKnobs({
         profile: binding.profile,
         selection: binding.selection,
         ...(tokens !== undefined ? { lastInputTokens: tokens } : {}),
       });
-      const resume = await takeCursor(file, prior, prefix, knobs.effort);
+      const resume = await takeCursor(file, prior, prefix, instructions, knobs.effort);
       if (!resume) prefix.reset();
       signal.throwIfAborted();
       let fullHistory: string | undefined;
@@ -489,10 +511,20 @@ export function createHarnessDriver(options: DriverOptions): HarnessDriver<JsonV
         ...(resume ? { resume } : {}),
         prompt,
         images,
+        ...(audio.length ? { audio } : {}),
         signal,
-        systemPrompt: options.resolveSystemPrompt(),
+        systemPrompt,
         lifetime: options.lifetime,
         mcpServers: bridge.servers,
+        askQuestions: async (questions, nativeId) => {
+          if (!ctx.askQuestions || signal.aborted) return { status: "skipped" };
+          return ctx.askQuestions({
+            questions,
+            toolName: "ask_questions",
+            toolCallId: (nativeId && calls.get(nativeId)) || randomUUID(),
+            request: { name: "ask_questions", ...questions },
+          });
+        },
         requestPermission: (tool, presentation) => {
           classify(tool, presentation);
           const decision = permissions.then(async () => {
@@ -518,6 +550,31 @@ export function createHarnessDriver(options: DriverOptions): HarnessDriver<JsonV
         emit(event, presentation) {
           if (signal.aborted) return;
           switch (event.type) {
+            case "session-title":
+              options.onTitle?.(event.title);
+              break;
+            case "plan": {
+              if (
+                event.entries.length > SESSION_TODO_MAX_ITEMS ||
+                event.entries.some((e) => !e.title.trim())
+              )
+                break;
+              const items = event.entries.map((entry, index) => ({
+                ...entry,
+                id: "plan-" + (index + 1),
+              }));
+              plans = plans
+                .then(async () => {
+                  if (signal.aborted) return;
+                  const store = createSessionTodoStore({ spiritDataDir, sessionId });
+                  await store.write(items);
+                  if (!signal.aborted) emit({ kind: "plan-updated", entries: event.entries });
+                })
+                .catch((error: unknown) => {
+                  planError = error;
+                });
+              break;
+            }
             case "text-delta":
               thought = "";
               emit({ kind: "assistant-chunk", text: event.delta });
@@ -550,17 +607,49 @@ export function createHarnessDriver(options: DriverOptions): HarnessDriver<JsonV
             }
             case "tool": {
               thought = "";
+              if (
+                event.phase === "update" &&
+                provisional.has(event.tool.id) &&
+                event.tool.operation.kind === "external" &&
+                !event.tool.operation.mcp &&
+                !presentation
+              )
+                return;
               if (classify(event.tool, presentation)) return;
               if (event.phase === "done") void changes.done(event.tool);
               if (event.phase === "error") changes.failed(event.tool);
               const call = describeEvent(event.tool, presentation);
-              if (event.phase === "start") {
+              if (event.phase === "update") {
+                const op = event.tool.operation;
+                const raw = event.output;
+                const output =
+                  raw &&
+                  typeof raw === "object" &&
+                  !Array.isArray(raw) &&
+                  typeof raw.output === "string"
+                    ? raw.output
+                    : outputText(raw);
+                emit({
+                  kind: "tool-execution-ui-updated",
+                  toolCallId: call.toolCallId,
+                  toolName: call.toolName,
+                  argumentsJson: JSON.stringify(call.request),
+                  hostUi: {
+                    ...call.hostUi,
+                    nativeProgress: {
+                      ...(op.kind === "external" ? { title: op.title } : {}),
+                      ...(raw !== undefined ? { output: output.slice(-16384) } : {}),
+                    },
+                  },
+                });
+              } else if (event.phase === "start") {
                 const start = { kind: "tool-call-started" as const, ...call };
                 // Some agents send a title first, and identify the MCP server only in the final update.
                 if (
                   bridge.servers.length &&
                   event.tool.operation.kind === "external" &&
-                  !event.tool.operation.mcp
+                  !event.tool.operation.mcp &&
+                  !presentation
                 )
                   provisional.set(event.tool.id, ctx.deferToolStart(start));
                 else emit(start);
@@ -594,9 +683,11 @@ export function createHarnessDriver(options: DriverOptions): HarnessDriver<JsonV
       }
     } finally {
       authorized.clear();
-      await Promise.all([bridge.dispose(), changes.flush(), postHooks]);
+      options.onTitle?.();
+      await Promise.all([bridge.dispose(), changes.flush(), plans, postHooks]);
     }
     signal.throwIfAborted();
+    if (planError) throw planError;
     if (postError) throw postError;
     if (result.stopReason !== "end_turn") throw new Error("Agent stopped: " + result.stopReason);
     const suggestion = result.suggestion === undefined ? {} : { suggestion: result.suggestion };
@@ -608,6 +699,7 @@ export function createHarnessDriver(options: DriverOptions): HarnessDriver<JsonV
       file,
       JSON.stringify({
         marker,
+        instructions,
         effort: knobs.effort ?? null,
         sessionId: result.sessionId,
         prefix: prefix.extend(ctx.history),

@@ -2509,6 +2509,7 @@ mod tests {
                 id: format!("q{i}"),
                 title: format!("Topic {i}"),
                 allow_multiple: false,
+                allow_custom_text: None,
                 options: vec![AskQuestionsOptionSpec {
                     id: "opt".to_string(),
                     label: "Choice".to_string(),
@@ -2564,6 +2565,7 @@ mod tests {
                     id: "q1".to_string(),
                     title: long_title,
                     allow_multiple: false,
+                    allow_custom_text: None,
                     options: vec![AskQuestionsOptionSpec {
                         id: "opt1".to_string(),
                         label: "First Option".to_string(),
@@ -2882,12 +2884,14 @@ mod tests {
                         id: "q1".to_string(),
                         title: "TabOne".to_string(),
                         allow_multiple: false,
+                        allow_custom_text: None,
                         options: vec![],
                     },
                     crate::ask_questions::AskQuestionsQuestionSpec {
                         id: "q2".to_string(),
                         title: "TabTwo".to_string(),
                         allow_multiple: false,
+                        allow_custom_text: None,
                         options: vec![],
                     },
                 ],
@@ -3068,6 +3072,7 @@ mod tests {
         let base_question = AskQuestionsQuestionView {
             id: "q1".to_string(),
             allow_multiple: false,
+            allow_custom_text: true,
             options: (0..15)
                 .map(|i| AskQuestionsOptionView {
                     id: format!("o-{i}"),
