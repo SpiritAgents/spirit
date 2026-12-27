@@ -363,12 +363,20 @@ describe("Antigravity", () => {
   });
 });
 
-it("reports a failed native command even when the transport completed successfully", () => {
+it("only reports a failed native command when the transport finishes", () => {
   const tool = {
     id: "one",
     name: "shell",
     operation: { kind: "shell" as const, command: "node check.mjs", cwd: "." },
   };
+  expect(
+    normalizeEvent({
+      type: "tool",
+      phase: "update",
+      tool,
+      output: { exit_code: null, output: "running" },
+    }),
+  ).toMatchObject({ phase: "update", output: { output: "running" } });
   expect(
     normalizeEvent({
       type: "tool",

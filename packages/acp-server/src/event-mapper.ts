@@ -215,7 +215,12 @@ export function mapRuntimeEventToUpdate(
       if (!state.announcedToolCalls.has(event.toolCallId)) {
         trackAnnouncedToolCall(state, event.toolCallId);
         const kind = mapToolNameToKind(event.toolName);
-        const { title, locations } = describeToolCall(event.toolName, event.request);
+        const description = describeToolCall(event.toolName, event.request);
+        const headlines = readProviderToolHostUi(event.hostUi)?.headlines;
+        const title = headlines
+          ? resolveLocalizedToolCardHeadline(headlines, "en-US", "running")
+          : description.title;
+        const { locations } = description;
         return {
           sessionId,
           update: {
@@ -270,9 +275,54 @@ export function mapRuntimeEventToUpdate(
 
     case "background-compaction-completed":
       return undefined;
-    case "context-usage-updated":
-      // Without a context window size the client cannot compute utilization.
-      return undefined;
+    case "plan-updated":
+      return {
+        sessionId,
+        update: {
+          sessionUpdate: "plan",
+          entries: event.entries.map(({ title, status }) => ({
+            content: title,
+            priority: "medium" as const,
+            status,
+          })),
+        },
+      };
+    case "tool-execution-ui-updated": {
+      const progress = event.hostUi.nativeProgress;
+      if (!progress) return;
+      const headlines = readProviderToolHostUi(event.hostUi)?.headlines;
+      const title = headlines
+        ? resolveLocalizedToolCardHeadline(headlines, "en-US", "running")
+        : progress.title;
+      return {
+        sessionId,
+        update: {
+          sessionUpdate: "tool_call_update",
+          toolCallId: event.toolCallId,
+          status: "in_progress",
+          ...(title ? { title } : {}),
+          ...(progress.output !== undefined
+            ? {
+                content: [
+                  {
+                    type: "content" as const,
+                    content: { type: "text" as const, text: progress.output },
+                  },
+                ],
+              }
+            : {}),
+        },
+      };
+    }
+    case "context-usage-updated": {
+      const window = event.usage.contextWindow;
+      return window
+        ? {
+            sessionId,
+            update: { sessionUpdate: "usage_update", used: window.used, size: window.size },
+          }
+        : undefined;
+    }
 
     case "replace-pending-assistant":
       // ACP appends message chunks. Sending a replacement would duplicate text.
