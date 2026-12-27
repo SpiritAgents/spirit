@@ -14,6 +14,7 @@ import type {
   JsonValue,
   LlmMessage,
   ToolApprovalPrompt,
+  ToolExecutionHostUi,
 } from "@spiritagent/agent-core";
 import type { HostToolExecutorProxy } from "@spiritagent/agent-core/host-bridge";
 import { sessionBlobsDir } from "@spiritagent/config/data-paths";
@@ -272,6 +273,7 @@ async function authorizeHarnessTool(
   tool: HarnessTool,
   id: string,
   cwd: string,
+  presentation?: ToolExecutionHostUi["providerTool"],
 ): Promise<NativePostHook | "deny" | "cancelled"> {
   if (ctx.signal.aborted) return "cancelled";
   const op = tool.operation;
@@ -294,6 +296,7 @@ async function authorizeHarnessTool(
     // separately from the operation title and structured arguments.
     const reply = await ctx.approve({
       ...call,
+      ...(presentation ? { hostUi: { providerTool: presentation } } : {}),
       request: reason ? { ...call.request, hookMessage: reason } : call.request,
       prompt: { kind: "hook", message },
     });
@@ -452,13 +455,20 @@ export function createHarnessDriver(options: DriverOptions): HarnessDriver<JsonV
       }
       return id;
     };
-    const classify = (tool: HarnessTool) => {
+    const describeEvent = (
+      tool: HarnessTool,
+      providerTool?: ToolExecutionHostUi["providerTool"],
+    ) => ({
+      ...describe(tool, idFor(tool)),
+      ...(providerTool ? { hostUi: { providerTool } } : {}),
+    });
+    const classify = (tool: HarnessTool, presentation?: ToolExecutionHostUi["providerTool"]) => {
       const bridged = bridge.handles(tool);
       const resolve = provisional.get(tool.id);
       if (resolve) {
         provisional.delete(tool.id);
         resolve(
-          bridged ? undefined : { kind: "tool-call-started", ...describe(tool, idFor(tool)) },
+          bridged ? undefined : { kind: "tool-call-started", ...describeEvent(tool, presentation) },
         );
       }
       return bridged;
@@ -493,12 +503,19 @@ export function createHarnessDriver(options: DriverOptions): HarnessDriver<JsonV
         systemPrompt: options.resolveSystemPrompt(),
         lifetime: options.lifetime,
         mcpServers: bridge.servers,
-        requestPermission: (tool) => {
-          if (tool.operation.kind !== "external" || tool.operation.mcp) classify(tool);
+        requestPermission: (tool, presentation) => {
+          classify(tool, presentation);
           const decision = permissions.then(async () => {
             const id = idFor(tool);
             authorized.delete(id);
-            const post = await authorizeHarnessTool(ctx, options.service, tool, id, workspaceRoot);
+            const post = await authorizeHarnessTool(
+              ctx,
+              options.service,
+              tool,
+              id,
+              workspaceRoot,
+              presentation,
+            );
             if (typeof post !== "function") return post;
             if (signal.aborted) return "cancelled" as const;
             authorized.set(id, { post, startedAt: Date.now() });
@@ -507,7 +524,7 @@ export function createHarnessDriver(options: DriverOptions): HarnessDriver<JsonV
           permissions = decision.catch(() => undefined);
           return decision;
         },
-        emit(event) {
+        emit(event, presentation) {
           if (signal.aborted) return;
           switch (event.type) {
             case "text-delta":
@@ -542,8 +559,8 @@ export function createHarnessDriver(options: DriverOptions): HarnessDriver<JsonV
             }
             case "tool": {
               thought = "";
-              if (classify(event.tool)) return;
-              const call = describe(event.tool, idFor(event.tool));
+              if (classify(event.tool, presentation)) return;
+              const call = describeEvent(event.tool, presentation);
               if (event.phase === "start") {
                 const start = { kind: "tool-call-started" as const, ...call };
                 // Some agents send a title first, and identify the MCP server only in the final update.
