@@ -1,0 +1,5 @@
+// Identity of local builds (Debug) and TestFlight Dev builds (ReleaseDev).
+// It installs next to the Stable app and keeps its own pairings.
+PRODUCT_BUNDLE_IDENTIFIER = dev.spirit.ios.dev
+INFOPLIST_KEY_CFBundleDisplayName = Spirit Dev
+EXCLUDED_SOURCE_FILE_NAMES = */brand/assets/Spirit.icon

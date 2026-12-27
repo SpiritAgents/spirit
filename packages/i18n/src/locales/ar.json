@@ -1169,7 +1169,7 @@
   },
   "process": {
     "separator": "، ",
-    "andMore": "والمزيد",
+    "summaryWithMore": "{{summary}} والمزيد",
     "explored_zero": "تم استكشاف {{count}}",
     "explored_one": "تم استكشاف {{count}}",
     "explored_two": "تم استكشاف {{count}}",
