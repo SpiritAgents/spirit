@@ -1,7 +1,11 @@
 import type { Root } from "hast";
 import type { Plugin } from "unified";
 
-import { isMarkdownLocalPathUrl, prefixBareRelativeMarkdownUrl } from "./markdown-local-url.js";
+import {
+  localMarkdownFileHref,
+  isMarkdownLocalPathUrl,
+  prefixBareRelativeMarkdownUrl,
+} from "./markdown-local-url.js";
 
 type HastElement = {
   type?: string;
@@ -26,6 +30,15 @@ function walkHastElements(node: unknown, visit: (element: HastElement) => void):
     }
   }
 }
+
+/** Convert anchors before sanitization without allowing file: in any URL policy. */
+export const normalizeMarkdownFileAnchors: Plugin<[], Root> = () => (tree) => {
+  walkHastElements(tree, ({ tagName, properties }) => {
+    if (tagName !== "a" || typeof properties?.href !== "string") return;
+    const local = localMarkdownFileHref(properties.href);
+    if (local) properties.href = local;
+  });
+};
 
 function stashProperty(element: HastElement, key: "href" | "src"): void {
   const value = element.properties?.[key];
