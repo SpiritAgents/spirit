@@ -48,6 +48,7 @@ export function workspaceGitSnapshotsEqual(
   if (
     left.isRepository !== right.isRepository ||
     left.hasChanges !== right.hasChanges ||
+    left.statusFingerprint !== right.statusFingerprint ||
     left.branch !== right.branch ||
     left.selectedBranch !== right.selectedBranch ||
     left.upstreamRemote !== right.upstreamRemote ||
@@ -169,6 +170,7 @@ export async function readWorkspaceGitSnapshot(
   return {
     isRepository: snapshot.isRepository,
     hasChanges: snapshot.hasChanges,
+    ...(snapshot.statusFingerprint ? { statusFingerprint: snapshot.statusFingerprint } : {}),
     ...(snapshot.workingTreeLineDelta
       ? { workingTreeLineDelta: snapshot.workingTreeLineDelta }
       : {}),

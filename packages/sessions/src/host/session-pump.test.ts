@@ -200,3 +200,36 @@ test("pump stop cancels pending tick", async () => {
   assert.ok(runtime.pollCount <= countAtStop + 1);
   assert.equal(pump.isRunning(), false);
 });
+
+test("a refresh refused by the daemon stops the pump and is retried when a turn ends", async () => {
+  const runtime = createFakeRuntime({ pollsUntilIdle: 2 });
+  runtime.busy = false;
+  const bundle = createFakeBundle(runtime);
+  const ctx = createFakeOrchestratorContext(bundle, []);
+  let attempts = 0;
+  let refused = true;
+  ctx.flushDeferredRuntimeRefreshIfIdle = async () => {
+    if (!bundle.deferredRuntimeRefreshWhileBusy || runtime.isBusy()) return;
+    attempts += 1;
+    bundle.deferredRuntimeRefreshWhileBusy = refused
+      ? { kind: "full", refreshDaemonConfig: true, refusedByDaemon: true }
+      : undefined;
+  };
+  const pump = new SessionPump({
+    hasPumpWork: () => sessionBundleNeedsPumpTick(bundle),
+    runTick: () => pumpSessionsCommand(ctx),
+    intervalMs: 1,
+  });
+
+  bundle.deferredRuntimeRefreshWhileBusy = { kind: "full", refreshDaemonConfig: true };
+  pump.ensureRunning();
+  await waitUntil(() => !pump.isRunning());
+  assert.equal(attempts, 1);
+
+  refused = false;
+  runtime.busy = true;
+  pump.ensureRunning();
+  await waitUntil(() => !pump.isRunning());
+  assert.equal(attempts, 2);
+  assert.equal(bundle.deferredRuntimeRefreshWhileBusy, undefined);
+});

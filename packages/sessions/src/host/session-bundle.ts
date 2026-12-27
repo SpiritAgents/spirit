@@ -51,6 +51,11 @@ export interface DeferredRuntimeRefreshIntent {
   refreshDaemonConfig: boolean;
   /** A full refresh can also carry a pending preference edit for one model. */
   preferenceModel?: ModelRef;
+  /**
+   * The daemon refused the refresh because it still uses the session's configuration. The next
+   * attempt waits for a turn to end, a background run to be released, or the next user turn.
+   */
+  refusedByDaemon?: boolean;
 }
 
 export function mergeDeferredRuntimeRefresh(

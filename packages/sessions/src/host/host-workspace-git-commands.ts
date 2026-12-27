@@ -331,7 +331,9 @@ export async function readGitWorkingTreeCommand(
   ctx: HostWorkspaceGitCommandContext,
 ): Promise<GitWorkingTreeSnapshot> {
   return ctx.runSerialized(async () => {
-    await ctx.ensureInitialized();
+    await ctx.ensureInitialized(undefined, { fastPath: true });
+    // A folder can become a repository without a file change that the host records.
+    await ctx.refreshGitState();
     const state = ctx.requireState();
     return readWorkspaceGitWorkingTree(state.workspaceRoot);
   });
@@ -342,7 +344,7 @@ export async function readGitHistoryCommand(
   request: ReadGitHistoryRequest = {},
 ): Promise<GitHistorySnapshot> {
   return ctx.runSerialized(async () => {
-    await ctx.ensureInitialized();
+    await ctx.ensureInitialized(undefined, { fastPath: true });
     const state = ctx.requireState();
     return readWorkspaceGitHistory(state.workspaceRoot, request);
   });
@@ -353,7 +355,7 @@ export async function readGitCommitMessageCommand(
   request: ReadGitCommitMessageRequest,
 ): Promise<GitCommitMessageSnapshot> {
   return ctx.runSerialized(async () => {
-    await ctx.ensureInitialized();
+    await ctx.ensureInitialized(undefined, { fastPath: true });
     const state = ctx.requireState();
     return readWorkspaceGitCommitMessage(state.workspaceRoot, request);
   });

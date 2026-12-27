@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Dirent } from "node:fs";
 import { mkdir, open, readdir, readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
@@ -26,6 +27,8 @@ export interface GitCheckoutOptions {
 export interface GitWorkspaceSnapshot {
   isRepository: boolean;
   hasChanges: boolean;
+  /** Hash of the `git status` output. Differs when a path or its staged state changes. */
+  statusFingerprint?: string;
   workingTreeLineDelta?: GitWorkingTreeLineDelta;
   branch?: string;
   branches: string[];
@@ -1044,6 +1047,7 @@ export async function readGitWorkspaceSnapshot(
     return {
       isRepository: true,
       hasChanges,
+      statusFingerprint: createHash("sha256").update(statusOutput, "utf8").digest("base64url"),
       ...(workingTreeLineDelta ? { workingTreeLineDelta } : {}),
       branches,
       aheadCount,

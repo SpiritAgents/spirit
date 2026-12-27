@@ -4,6 +4,8 @@ export interface DesktopGitSnapshot {
   revision: number;
   isRepository: boolean;
   hasChanges: boolean;
+  /** Differs when a changed path or its staged state changes. */
+  statusFingerprint?: string;
   workingTreeLineDelta?: { added: number; removed: number };
   branch?: string;
   branches: string[];

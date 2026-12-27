@@ -200,6 +200,8 @@ export interface WorkbenchServiceContext {
     notifySessionListUpdated(): void;
     observeSessionActivity(): void;
     ensurePumpRunning(): void;
+    /** Tries refused refreshes again after the daemon released a background run. */
+    retryRefusedRuntimeRefreshes(): void;
     dreamUpdateListeners(): ReadonlySet<(snapshot: DesktopSnapshot) => void>;
     emitDreamUpdate(): void;
   };

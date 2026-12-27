@@ -239,6 +239,7 @@ export class GitWorkspaceController {
     if (typeof sessionId !== "string" || typeof running !== "boolean") return;
     this.ctx.runtime.notifySessionListUpdated();
     if (running) return;
+    this.ctx.runtime.retryRefusedRuntimeRefreshes();
     void this.ctx
       .runSerialized(async () => {
         if (!this.disposed) await this.ctx.sessions.reloadBackgroundSession(sessionId);

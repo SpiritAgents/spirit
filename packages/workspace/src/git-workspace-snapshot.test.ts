@@ -42,6 +42,7 @@ import {
   mergeWorktreeBranchToMain,
   pushWorkspaceGitBranch,
   readWorkspaceGitSnapshot,
+  workspaceGitSnapshotsEqual,
 } from "./git.js";
 
 const execFileAsync = promisify(execFile);
@@ -203,6 +204,25 @@ test("warm readWorkspaceGitSnapshot in a linked worktree spawns only 1 git subpr
       maxRetries: 5,
       retryDelay: 50,
     });
+    await rm(repoRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test("snapshots stay equal until a changed path or its staged state changes", async () => {
+  const repoRoot = await mkdtemp(join(tmpdir(), "spirit-git-status-fingerprint-"));
+  try {
+    await initRepo(repoRoot);
+    await writeFile(join(repoRoot, "new.txt"), "one\n");
+    const untracked = await readWorkspaceGitSnapshot(repoRoot);
+    assert.ok(workspaceGitSnapshotsEqual(untracked, await readWorkspaceGitSnapshot(repoRoot)));
+
+    // Neither change alters the line counts.
+    await writeFile(join(repoRoot, "empty.txt"), "");
+    const added = await readWorkspaceGitSnapshot(repoRoot);
+    assert.ok(!workspaceGitSnapshotsEqual(untracked, added));
+    await runSetupGit(repoRoot, ["add", "new.txt"]);
+    assert.ok(!workspaceGitSnapshotsEqual(added, await readWorkspaceGitSnapshot(repoRoot)));
+  } finally {
     await rm(repoRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

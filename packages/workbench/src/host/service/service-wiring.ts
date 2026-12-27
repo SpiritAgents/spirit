@@ -139,6 +139,7 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
       notifySessionListUpdated: () => controllers.runtime.notifySessionListUpdated(),
       observeSessionActivity: () => controllers.runtime.observeSessionActivity(),
       ensurePumpRunning: () => controllers.runtime.ensurePumpRunning(),
+      retryRefusedRuntimeRefreshes: () => controllers.runtime.retryRefusedRuntimeRefreshes(),
       dreamUpdateListeners: () => controllers.runtime.dreamUpdateListeners(),
       emitDreamUpdate: () => controllers.runtime.emitDreamUpdate(),
     },
