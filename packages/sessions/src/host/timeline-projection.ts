@@ -19,10 +19,7 @@ import type {
   ToolBlockSnapshot,
   MessageSender,
 } from "@spiritagent/api/types";
-import {
-  normalizeLocalizedToolCardHeadlines,
-  type LocalizedToolCardHeadlines,
-} from "@spiritagent/api/lib/tool-card-headlines";
+import { normalizeLocalizedToolCardHeadlines } from "@spiritagent/api/lib/tool-card-headlines";
 import {
   timelinePersistedSnapshotToMessages,
   type PersistedDesktopTimelineTurnSnapshot,
@@ -33,6 +30,7 @@ import {
   normalizeMessageAuxSnapshot,
   normalizeToolBlockSnapshot,
   toolCallSummaryForPhase,
+  toolCardSummaryCopy,
 } from "./message-ordering.js";
 
 export interface ProjectSessionConversationInput {
@@ -294,9 +292,11 @@ function buildToolSnapshotFromCall(input: {
   outputText?: string;
   artifacts?: unknown;
   failed?: boolean;
-  toolCardHeadlines?: LocalizedToolCardHeadlines;
+  providerTool?: unknown;
   suppressExpand?: boolean;
 }): ToolBlockSnapshot {
+  const providerTool = isRecord(input.providerTool) ? input.providerTool : undefined;
+  const headlines = normalizeLocalizedToolCardHeadlines(providerTool?.["headlines"]);
   const argsExcerpt = input.argumentsJson.trim() || undefined;
   const request = input.request ?? parseToolArguments(input.argumentsJson);
   const preview = input.outputText === undefined;
@@ -313,7 +313,6 @@ function buildToolSnapshotFromCall(input: {
     ...(input.toolCallId ? { toolCallId: input.toolCallId } : {}),
     ...(input.parentToolCallId ? { parentToolCallId: input.parentToolCallId } : {}),
     toolName: input.toolName,
-    ...(input.toolCardHeadlines ? { toolCardHeadlines: input.toolCardHeadlines } : {}),
     phase: preview ? "preview" : failed ? "failed" : "succeeded",
     headline: formatToolHeadline(input.toolName, request),
     detailLines: [],
@@ -325,7 +324,18 @@ function buildToolSnapshotFromCall(input: {
   };
   // Harness history serializes the complete, normalized request. Reuse the same
   // localized labels and details as the live turn, including tool-specific UI.
-  if (!input.toolCardHeadlines && isRecord(request) && request.name === input.toolName) {
+  if (headlines) {
+    return applyToolCallSummaryCopy(
+      snapshot,
+      toolCardSummaryCopy(
+        headlines,
+        input.toolName,
+        preview ? "running" : snapshot.phase,
+        readString(providerTool?.["detail"]),
+      ),
+    );
+  }
+  if (isRecord(request) && request.name === input.toolName) {
     const summary = toolCallSummaryForPhase(
       preview ? "running" : snapshot.phase,
       input.toolName,
@@ -564,6 +574,10 @@ function projectFromLlmHistory(
               toolName: call.name,
               argumentsJson: call.argumentsJson ?? "",
               outputText,
+              providerTool:
+                toolOut?.providerState?.harnessActivity === true
+                  ? toolOut.providerState.providerTool
+                  : undefined,
               failed:
                 toolOut?.providerState?.harnessActivity === true &&
                 toolOut.providerState.failed === true,
@@ -813,6 +827,7 @@ function replayPresentationEntries(
             toolName,
             argumentsJson: reqJson,
             request: event["request"],
+            providerTool: isRecord(event["hostUi"]) ? event["hostUi"]["providerTool"] : undefined,
           }),
           phase: "running",
         });
@@ -848,7 +863,7 @@ function replayPresentationEntries(
             mcpToolResultDetail: readNonEmptyString(hostUi?.["mcpToolResultDetail"]),
             outputText,
             failed,
-            toolCardHeadlines: normalizeLocalizedToolCardHeadlines(providerTool?.["headlines"]),
+            providerTool,
             suppressExpand: !failed && providerTool?.["suppressExpand"] === true ? true : undefined,
           }),
         );

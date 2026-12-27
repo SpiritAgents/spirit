@@ -30,6 +30,8 @@ export type HarnessOperation =
   | {
       kind: "external";
       title: string;
+      /** Key in this provider's builtinTools. Presentation only, never an authorization scope. */
+      builtinTool?: string;
       /** Match a host-bridged MCP call for display only. Never grants permission. */
       mcp?: { server: string; tool: string };
     };

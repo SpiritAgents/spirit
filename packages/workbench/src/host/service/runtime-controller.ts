@@ -1206,14 +1206,7 @@ export class RuntimeController {
       ...(pendingAux ? { pendingAuxState: mapPendingAuxState(pendingAux)! } : {}),
       ...(pendingApproval
         ? {
-            pendingToolApproval: mapPendingToolApproval({
-              requestId: pendingApproval.requestId,
-              toolName: pendingApproval.toolName,
-              request: pendingApproval.request as DesktopToolRequest,
-              prompt: pendingApproval.prompt,
-              rememberTarget: pendingApproval.rememberTarget,
-              subagentSessionId: pendingApproval.subagentSessionId,
-            }),
+            pendingToolApproval: mapPendingToolApproval(pendingApproval),
           }
         : {}),
       ...(pendingQuestions ? { pendingQuestions: mapPendingQuestions(pendingQuestions) } : {}),
