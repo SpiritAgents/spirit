@@ -23,6 +23,8 @@ import {
 import { computeInstanceConfigHash } from "@spiritagent/provider-host";
 import { inferMimeType, type DaemonProviderRuntime } from "../provider-runtime.js";
 import type { ExtensionProviderSessionBinding } from "./provider-binding.js";
+import type { HostFileChangeObserver } from "@spiritagent/workspace/file-rewind";
+import { applyHarnessEdits, createHarnessFileChanges } from "./harness-file-changes.js";
 import { createHarnessMcp } from "./harness-mcp.js";
 
 import type { NodeHostToolService } from "@spiritagent/tools";
@@ -31,6 +33,7 @@ type ApprovalService = Pick<
   "authorize" | "describeApproval" | "rememberApproval"
 >;
 interface DriverOptions {
+  fileChangeObserver?: HostFileChangeObserver;
   service: ApprovalService;
   sessionId: string;
   workspaceRoot: string;
@@ -157,24 +160,8 @@ async function applyEditPreview(
   } catch {
     return undefined;
   }
-  const ranges: Array<{ start: number; end: number; modified: string }> = [];
-  for (const edit of edits) {
-    if (!edit.original) return undefined;
-    const first = original.indexOf(edit.original);
-    if (first < 0 || original.indexOf(edit.original, first + 1) !== -1) return undefined;
-    ranges.push({ start: first, end: first + edit.original.length, modified: edit.modified });
-  }
-  ranges.sort((a, b) => a.start - b.start);
-  let cursor = 0;
-  let modified = "";
-  for (const range of ranges) {
-    if (range.start < cursor) return undefined;
-    modified += original.slice(cursor, range.start) + range.modified;
-    cursor = range.end;
-  }
-  modified += original.slice(cursor);
-  if (Buffer.byteLength(modified, "utf8") > MAX_EDIT_PREVIEW_BYTES) return undefined;
-  return { original, modified };
+  const modified = applyHarnessEdits(original, edits);
+  return modified === undefined ? undefined : { original, modified };
 }
 
 async function preview(
@@ -450,6 +437,7 @@ export function createHarnessDriver(options: DriverOptions): HarnessDriver<JsonV
       return bridged;
     };
     let thought = "";
+    const changes = createHarnessFileChanges(workspaceRoot, options.fileChangeObserver);
     // Native requests can overlap. Preserve arrival order across asynchronous
     // hooks and let the next decision observe any rule saved by the previous one.
     let permissions: Promise<unknown> = Promise.resolve();
@@ -479,16 +467,18 @@ export function createHarnessDriver(options: DriverOptions): HarnessDriver<JsonV
         mcpServers: bridge.servers,
         requestPermission: (tool, presentation) => {
           classify(tool, presentation);
-          const decision = permissions.then(() =>
-            authorizeHarnessTool(
+          const decision = permissions.then(async () => {
+            const action = await authorizeHarnessTool(
               ctx,
               options.service,
               tool,
               idFor(tool),
               workspaceRoot,
               presentation,
-            ),
-          );
+            );
+            if (action === "allow" && !signal.aborted) await changes.allowed(tool, idFor(tool));
+            return action;
+          });
           permissions = decision.catch(() => undefined);
           return decision;
         },
@@ -528,6 +518,8 @@ export function createHarnessDriver(options: DriverOptions): HarnessDriver<JsonV
             case "tool": {
               thought = "";
               if (classify(event.tool, presentation)) return;
+              if (event.phase === "done") void changes.done(event.tool);
+              if (event.phase === "error") changes.failed(event.tool);
               const call = describeEvent(event.tool, presentation);
               if (event.phase === "start") {
                 const start = { kind: "tool-call-started" as const, ...call };
@@ -558,7 +550,7 @@ export function createHarnessDriver(options: DriverOptions): HarnessDriver<JsonV
         prefix.extend(prior, prior.length, resume?.delta ?? fullHistory);
       }
     } finally {
-      await bridge.dispose();
+      await Promise.all([bridge.dispose(), changes.flush()]);
     }
     signal.throwIfAborted();
     if (result.stopReason !== "end_turn") throw new Error("Agent stopped: " + result.stopReason);
