@@ -91,6 +91,11 @@
         "running": "Moviendo",
         "succeeded": "Movido"
       }
+    },
+    "settings": {
+      "executable": "Ruta de la CLI",
+      "sandbox": "Usar entorno aislado",
+      "disableTelemetry": "Desactivar telemetría"
     }
   }
 }

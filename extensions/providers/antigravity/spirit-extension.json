@@ -65,11 +65,46 @@
           "credentialSlots": [],
           "configSchema": {
             "type": "object",
-            "properties": {},
+            "properties": {
+              "executable": {
+                "type": "string"
+              },
+              "sandbox": {
+                "type": "boolean"
+              },
+              "disableTelemetry": {
+                "type": "boolean"
+              }
+            },
             "additionalProperties": false
           },
           "connectForm": {
-            "fields": []
+            "fields": [
+              {
+                "key": "executable",
+                "kind": "string",
+                "target": "config",
+                "label": {
+                  "message": "provider.settings.executable"
+                }
+              },
+              {
+                "key": "sandbox",
+                "kind": "boolean",
+                "target": "config",
+                "label": {
+                  "message": "provider.settings.sandbox"
+                }
+              },
+              {
+                "key": "disableTelemetry",
+                "kind": "boolean",
+                "target": "config",
+                "label": {
+                  "message": "provider.settings.disableTelemetry"
+                }
+              }
+            ]
           },
           "builtinTools": {
             "call_mcp_tool": {

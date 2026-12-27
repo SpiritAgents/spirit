@@ -7,16 +7,16 @@ import { bindMcp, normalizeEvent } from "./tools.js";
 
 const antigravity: ProviderImplementation = {
   authorize,
-  createInstance() {
+  createInstance(ctx) {
     const pool = new AcpConnectionPool();
     async function list(signal: AbortSignal) {
-      return catalog(await resolveCommand(), signal);
+      return catalog(await resolveCommand(ctx.config), signal);
     }
     return {
       catalog: { list },
       dispose: () => pool.dispose(),
       async testConnection(signal) {
-        if (!(await signedIn(await resolveCommand(), signal)))
+        if (!(await signedIn(await resolveCommand(ctx.config), signal)))
           throw new Error("Antigravity CLI is not signed in.");
         await list(signal);
       },
@@ -26,7 +26,7 @@ const antigravity: ProviderImplementation = {
           // agy reports unreadable sessions as an internal error on resume. Only a subsequent
           // session/load can distinguish a missing session from a transient read failure.
           return runAcpTurn(
-            await resolveCommand(),
+            await resolveCommand(ctx.config),
             {
               ...request,
               mcpServers: bridge.mcpServers,
