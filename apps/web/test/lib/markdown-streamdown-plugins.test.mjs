@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 import { sanitize } from "hast-util-sanitize";
 
+import { normalizeMarkdownFileAnchors } from "@spiritagent/ui/rendering/markdown-harden-local-urls";
 import { streamdownSanitizeSchema } from "@spiritagent/ui/rendering/markdown-streamdown-plugins";
 
 test("streamdown sanitize schema keeps spirit img src", () => {
@@ -102,4 +103,23 @@ test("streamdown sanitize schema keeps sup footnotes and drops html comments", (
   const safe = sanitize(tree, streamdownSanitizeSchema);
   assert.equal(safe.children.length, 1);
   assert.equal(safe.children[0].tagName, "sup");
+});
+
+test("only local file anchors survive as paths, never media or file protocols", () => {
+  const file = "file:///work/a%20b.ts#L3-L6";
+  const tree = {
+    type: "root",
+    children: [
+      ["a", { href: file }],
+      ["a", { href: "file://host/work/a" }],
+      ["a", { href: "file:////host/work" }],
+      ["img", { src: file }],
+      ["video", { src: file }],
+      ["source", { srcset: file }],
+    ].map(([tagName, properties]) => ({ type: "element", tagName, properties, children: [] })),
+  };
+  normalizeMarkdownFileAnchors()(tree);
+  const [local, ...others] = sanitize(tree, streamdownSanitizeSchema).children;
+  assert.equal(local.properties.href, "/work/a%20b.ts#L3-L6");
+  for (const node of others) assert.deepEqual(node.properties, {});
 });

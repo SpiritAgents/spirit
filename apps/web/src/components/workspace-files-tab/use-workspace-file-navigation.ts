@@ -12,6 +12,8 @@ import {
 import type { MarkdownViewMode, SearchHighlightSession, SelectedEntry } from "./types";
 
 export type UseWorkspaceFileNavigationOptions = {
+  initialWorkspacePath?: string;
+  initialViewMode?: WorkspaceEditorViewMode;
   autoRevealFileNonce: number;
   fileRevealEnabled: boolean;
   fileRevealPath: string;
@@ -19,11 +21,12 @@ export type UseWorkspaceFileNavigationOptions = {
   fileRevealScope: EditorFileTarget["scope"];
   fileRevealViewMode: WorkspaceEditorViewMode;
   fileRevealDirectoryOnly: boolean;
-  fileRevealLine: number | null;
-  fileRevealColumn: number | null;
+  fileRevealLocation: EditorFileRevealLocation | null;
 };
 
 export function useWorkspaceFileNavigation({
+  initialWorkspacePath,
+  initialViewMode = "edit",
   autoRevealFileNonce,
   fileRevealEnabled,
   fileRevealPath,
@@ -31,11 +34,14 @@ export function useWorkspaceFileNavigation({
   fileRevealScope,
   fileRevealViewMode,
   fileRevealDirectoryOnly,
-  fileRevealLine,
-  fileRevealColumn,
+  fileRevealLocation,
 }: UseWorkspaceFileNavigationOptions) {
-  const [selectedEntry, setSelectedEntry] = useState<SelectedEntry>(null);
-  const [markdownViewMode, setMarkdownViewMode] = useState<MarkdownViewMode>("edit");
+  // Restored tab metadata seeds the initial state only. Updates may arrive before Monaco
+  // consumes a pending reveal and must not act as another navigation request.
+  const [selectedEntry, setSelectedEntry] = useState<SelectedEntry>(() =>
+    initialWorkspacePath ? { kind: "workspace", relativePath: initialWorkspacePath } : null,
+  );
+  const [markdownViewMode, setMarkdownViewMode] = useState<MarkdownViewMode>(initialViewMode);
   const [fileTreeOpen, setFileTreeOpen] = useState(true);
   const [fileSearchOpen, setFileSearchOpen] = useState(false);
   const [directoryRevealPath, setDirectoryRevealPath] = useState("");
@@ -46,23 +52,24 @@ export function useWorkspaceFileNavigation({
   const [searchHighlightSession, setSearchHighlightSession] =
     useState<SearchHighlightSession | null>(null);
 
-  const fileRevealRequestKey = JSON.stringify([
-    fileRevealEnabled,
-    autoRevealFileNonce,
-    fileRevealAbsolutePath,
-    fileRevealColumn,
-    fileRevealDirectoryOnly,
-    fileRevealLine,
-    fileRevealPath,
-    fileRevealScope,
-    fileRevealViewMode,
-  ]);
+  const fileRevealRequestKey =
+    fileRevealEnabled && autoRevealFileNonce > 0
+      ? JSON.stringify([
+          autoRevealFileNonce,
+          fileRevealAbsolutePath,
+          fileRevealDirectoryOnly,
+          fileRevealLocation,
+          fileRevealPath,
+          fileRevealScope,
+          fileRevealViewMode,
+        ])
+      : null;
   const [previousFileRevealRequestKey, setPreviousFileRevealRequestKey] = useState<string | null>(
-    fileRevealEnabled && autoRevealFileNonce > 0 ? null : fileRevealRequestKey,
+    null,
   );
   if (previousFileRevealRequestKey !== fileRevealRequestKey) {
     setPreviousFileRevealRequestKey(fileRevealRequestKey);
-    if (fileRevealEnabled && autoRevealFileNonce > 0) {
+    if (fileRevealRequestKey !== null) {
       if (fileRevealDirectoryOnly) {
         setFileTreeOpen(true);
         setFileSearchOpen(false);
@@ -70,20 +77,13 @@ export function useWorkspaceFileNavigation({
         setDirectoryRevealNonce((current) => current + 1);
       } else {
         setMarkdownViewMode(fileRevealViewMode);
+        setEditorRevealLocation(fileRevealLocation);
         if (fileRevealScope === "external") {
           if (fileRevealAbsolutePath) {
             setSelectedEntry({ kind: "external", absolutePath: fileRevealAbsolutePath });
           }
         } else if (fileRevealPath) {
           setSelectedEntry({ kind: "workspace", relativePath: fileRevealPath });
-          if (fileRevealLine != null && fileRevealLine > 0) {
-            setEditorRevealLocation({
-              line: fileRevealLine,
-              column: fileRevealColumn ?? undefined,
-            });
-          } else {
-            setEditorRevealLocation(null);
-          }
         }
       }
     }
