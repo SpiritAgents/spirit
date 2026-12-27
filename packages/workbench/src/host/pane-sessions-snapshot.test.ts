@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdir, rm, unlink } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, unlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, test, vi } from "vitest";
 import { RuntimeController } from "./service/runtime-controller.js";
@@ -358,10 +359,9 @@ describe("buildPaneSessionsSnapshot busy caching and invalidation", () => {
 
 describe("ensureInitializedCommand fastPath short-circuit", () => {
   test("returns immediately before reading config.json on initialized fastPath calls without overrides", async () => {
-    const baseDir = path.resolve(`tmp/test-fastpath-init-${process.pid}-${Date.now()}`);
+    const baseDir = await mkdtemp(path.join(tmpdir(), "spirit-fastpath-init-"));
     const dataDir = path.join(baseDir, "data");
     const wsDir = path.join(baseDir, "ws");
-    await rm(baseDir, { recursive: true, force: true });
     await mkdir(dataDir, { recursive: true });
     await mkdir(wsDir, { recursive: true });
 
@@ -408,8 +408,11 @@ describe("ensureInitializedCommand fastPath short-circuit", () => {
         assert.equal(existsSync(cfgPath), false);
 
         // Non-fastPath call still reads/recreates config.json as expected.
+        const { revision } = state.git;
         await ensureInitializedCommand(ctx, undefined, { fastPath: false });
         assert.equal(existsSync(cfgPath), true);
+        // Views reread Git data on a new revision, and their reads can initialize again.
+        assert.equal(state.git.revision, revision);
       });
     } finally {
       await rm(baseDir, { recursive: true, force: true });

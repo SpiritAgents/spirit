@@ -16,6 +16,7 @@ import {
   applyGitRevision,
   readPrimaryRepoRoot,
   readWorkspaceGitSnapshot,
+  workspaceGitSnapshotsEqual,
 } from "@spiritagent/workspace/git";
 import type { SessionRegistry } from "@spiritagent/sessions/host/session-registry";
 import type { DesktopToolExecutor } from "@spiritagent/sessions/host/tool-executor";
@@ -187,7 +188,10 @@ export async function ensureInitializedCommand(
     }
     currentState.config = config;
     currentState.availableWorkspaces = availableWorkspaces;
-    currentState.git = applyGitRevision(git, currentState.git.revision ?? 0);
+    // Open views reread when the revision changes, so only a real change may raise it.
+    if (!workspaceGitSnapshotsEqual(currentState.git, git)) {
+      currentState.git = applyGitRevision(git, currentState.git.revision ?? 0);
+    }
     currentState.workspaceBinding = workspaceBinding;
     await ctx.refreshLspSnapshot();
     return;

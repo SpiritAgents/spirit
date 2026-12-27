@@ -386,7 +386,13 @@ export async function tickSessionCommand(
     await ctx.persistSessionBundle(bundle);
     bundle.lastTickPersistAtMs = Date.now();
   }
-  await ctx.flushDeferredRuntimeRefreshIfIdle(bundle);
+  const deferredRefresh = bundle.deferredRuntimeRefreshWhileBusy;
+  if (deferredRefresh?.refusedByDaemon && (wasBusy || consumedTurnResult)) {
+    delete deferredRefresh.refusedByDaemon;
+  }
+  if (!deferredRefresh?.refusedByDaemon) {
+    await ctx.flushDeferredRuntimeRefreshIfIdle(bundle);
+  }
   await drainQueuedUserTurnIfIdle(ctx, bundle);
 }
 

@@ -3,7 +3,10 @@
 import "./setup";
 
 import { act, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+
+let gitTabMounts = 0;
 
 vi.mock("@/components/workspace-files-tab", () => ({
   WorkspaceFilesTab: () => <div data-testid="files-tab-body" />,
@@ -12,7 +15,10 @@ vi.mock("@/components/workspace-terminal-tab", () => ({
   WorkspaceTerminalTab: () => <div data-testid="terminal-tab-body" />,
 }));
 vi.mock("@/components/workspace-git-tab", () => ({
-  WorkspaceGitTab: () => <div data-testid="git-tab-body" />,
+  WorkspaceGitTab: () => {
+    const [mount] = useState(() => ++gitTabMounts);
+    return <div data-testid="git-tab-body">{mount}</div>;
+  },
 }));
 vi.mock("@/components/extension-tab-host", () => ({
   ExtensionTabHost: () => <div data-testid="extension-tab-body" />,
@@ -100,6 +106,44 @@ describe("WorkspaceToolsDock accessibility", () => {
     }
     expect(container.querySelector("#workspace-tools-panel [aria-live]")).toBeNull();
   });
+});
+
+test("the Git tab starts over in another workspace", async () => {
+  const renderDock = (workspaceRoot: string) => (
+    <UiTestProviders>
+      <TooltipProvider>
+        <ThreadSidebarChromeProvider>
+          <WorkspaceToolsChromeProvider>
+            <WorkspaceToolsDock
+              workspaceRoot={workspaceRoot}
+              sessionKey="session-1"
+              tabs={[{ id: "git-1", kind: "built-in", builtInKind: "git" }]}
+              activeTabId="git-1"
+              onTabsChange={() => {}}
+              onActiveTabIdChange={() => {}}
+              widthRatio={0.4}
+              onWidthRatioChange={() => {}}
+              listExplorerChildren={noopListExplorerChildren}
+              readWorkspaceTextFile={noopReadTextFile}
+              writeWorkspaceTextFile={noopWriteTextFile}
+              readHostTextFile={noopReadTextFile}
+              writeHostTextFile={noopWriteTextFile}
+              readGitWorkingTree={noopReadGitWorkingTree}
+              readGitHistory={noopReadGitHistory}
+              readGitCommitMessage={noopReadGitCommitMessage}
+              submitGitChip={noopSubmitGitChip}
+            />
+          </WorkspaceToolsChromeProvider>
+        </ThreadSidebarChromeProvider>
+      </TooltipProvider>
+    </UiTestProviders>
+  );
+  const { rerender } = render(renderDock("/first"));
+  const first = (await screen.findByTestId("git-tab-body")).textContent;
+  rerender(renderDock("/first"));
+  expect(screen.getByTestId("git-tab-body").textContent).toBe(first);
+  rerender(renderDock("/second"));
+  expect(screen.getByTestId("git-tab-body").textContent).not.toBe(first);
 });
 
 describe("WorkspaceToolsDock focus request nonce", () => {

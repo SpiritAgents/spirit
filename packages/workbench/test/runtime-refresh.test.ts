@@ -20,6 +20,7 @@ const daemon = vi.hoisted(() => ({
   failure: undefined as Error | undefined,
   archive: undefined as any,
   session: undefined as any,
+  configLocked: false,
 }));
 
 function idleSnapshot() {
@@ -51,6 +52,7 @@ vi.mock("@spiritagent/server/client", () => ({
           case "session.pushDesktopTimeline":
           case "session.submitUserTurn":
           case "session.detach":
+          case "session.replaceConfig":
           case "session.replaceFromArchive":
           case "session.discardDraft":
           case "session.updateStored":
@@ -63,6 +65,7 @@ vi.mock("@spiritagent/server/client", () => ({
               sessionId: params.sessionId,
               workspaceRoot: params.workspaceRoot,
               model: "test-model",
+              ...(daemon.configLocked ? { configLocked: true } : {}),
             };
             return daemon.session;
           case "session.poll":
@@ -125,6 +128,7 @@ afterEach(async () => {
   daemon.calls = [];
   daemon.listeners.clear();
   daemon.failure = undefined;
+  daemon.configLocked = false;
 });
 
 async function withHostService(
@@ -296,6 +300,29 @@ test("runtime replacement restores prediction interest until the last composer c
     assert.equal(interests().at(-1), true);
     await subscribe("pane", false);
     assert.equal(interests().at(-1), false);
+  });
+});
+
+test("a refresh refused by the daemon is applied when the background run is released", async () => {
+  await withHostService(async ({ service, bundle }) => {
+    const { runtime } = (service as any).controllers;
+    daemon.configLocked = true;
+    await runtime.refreshRuntimeForBundle(bundle, { refreshDaemonConfig: true });
+    assert.deepEqual(bundle.deferredRuntimeRefreshWhileBusy, {
+      kind: "full",
+      refreshDaemonConfig: true,
+      refusedByDaemon: true,
+    });
+
+    daemon.configLocked = false;
+    vi.spyOn((service as any).sessionRegistry, "all").mockReturnValue([bundle]);
+    (service as any).initialized = true;
+    (service as any).controllers.gitWorkspace.handleBackgroundSessionChange({
+      sessionId: bundle.id,
+      running: false,
+    });
+    await vi.waitFor(() => assert.equal(bundle.deferredRuntimeRefreshWhileBusy, undefined));
+    assert.ok(daemon.calls.some((call) => call.method === "session.replaceConfig"));
   });
 });
 

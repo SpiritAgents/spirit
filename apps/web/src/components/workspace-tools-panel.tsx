@@ -1327,7 +1327,9 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
               ) : (
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
                   <Suspense fallback={null}>
+                    {/* Git revisions restart per workspace, so one tab cannot follow a switch. */}
                     <WorkspaceGitTab
+                      key={workspaceRoot}
                       gitSnapshot={gitSnapshot}
                       isActive={selected}
                       gitChipBusy={gitChipBusy}

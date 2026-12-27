@@ -209,6 +209,13 @@ export class RuntimeController {
     this.sessionPump.ensureRunning();
   }
 
+  retryRefusedRuntimeRefreshes(): void {
+    for (const bundle of this.ctx.sessionRegistry.all()) {
+      delete bundle.deferredRuntimeRefreshWhileBusy?.refusedByDaemon;
+    }
+    this.sessionPump.ensureRunning();
+  }
+
   orchestrationFor(bundle: SessionBundle): BundleOrchestration {
     let existing = this.bundleOrchestrations.get(bundle);
     if (existing) {
@@ -627,7 +634,10 @@ export class RuntimeController {
         openRemoteDesktopRuntime({
           ...remoteRuntimeInput,
           reuseAttachment: hadRuntime,
-          onConfigDeferred,
+          onConfigDeferred: () => {
+            onConfigDeferred();
+            bundle.deferredRuntimeRefreshWhileBusy!.refusedByDaemon = true;
+          },
         }),
         isActiveBundle
           ? this.fetchActiveApiKeyReadiness(effectiveActiveModel)

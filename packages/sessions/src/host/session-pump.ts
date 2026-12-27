@@ -17,7 +17,11 @@ export function sessionBundleNeedsPumpTick(bundle: SessionBundle): boolean {
   return (
     bundle.runtime?.isBusy() === true ||
     shouldAdvanceWorktreeBootstrap(bundle) ||
-    Boolean(bundle.runtime && bundle.deferredRuntimeRefreshWhileBusy)
+    Boolean(
+      bundle.runtime &&
+      bundle.deferredRuntimeRefreshWhileBusy &&
+      !bundle.deferredRuntimeRefreshWhileBusy.refusedByDaemon,
+    )
   );
 }
 
