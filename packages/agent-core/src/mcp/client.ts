@@ -310,17 +310,24 @@ export class SdkMcpConnection {
     return this.clientStore.listPrompts(undefined, this.requestOptions());
   }
 
-  async readResource(uri: string): Promise<McpReadResourceResult> {
-    return this.clientStore.readResource({ uri }, this.requestOptions());
+  async readResource(uri: string, signal?: AbortSignal): Promise<McpReadResourceResult> {
+    return this.clientStore.readResource(
+      { uri },
+      signal ? { ...this.requestOptions(), signal } : this.requestOptions(),
+    );
   }
 
-  async getPrompt(name: string, args?: Record<string, string>): Promise<McpGetPromptResult> {
+  async getPrompt(
+    name: string,
+    args?: Record<string, string>,
+    signal?: AbortSignal,
+  ): Promise<McpGetPromptResult> {
     return this.clientStore.getPrompt(
       {
         name,
         ...(args === undefined ? {} : { arguments: args }),
       },
-      this.requestOptions(),
+      signal ? { ...this.requestOptions(), signal } : this.requestOptions(),
     );
   }
 
