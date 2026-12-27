@@ -356,7 +356,7 @@
   "tui.mcp.no_description": "<無描述>",
   "tui.mcp.tools_read_failed": "讀取 MCP tools 失敗: %{err}",
   "tui.mcp.resources_empty": "MCP server %{server} 目前沒有可見 resources。",
-  "tui.mcp.resources_read_failed": "讀取 MCP resources 失敗: %{err}",
+  "tui.mcp.resources_read_failed": "讀取 MCP 資源失敗：%{err}",
   "tui.mcp.prompts_empty": "MCP server %{server} 目前沒有可見 prompts。",
   "tui.mcp.prompts_read_failed": "讀取 MCP prompts 失敗: %{err}",
   "tui.mcp.prompt_args_read_failed": "讀取 MCP prompt 參數失敗: %{err}",

@@ -929,6 +929,7 @@ fn continue_pending_manual_tool_approval_clears_pending_and_emits_result() {
 
     runtime.sync.pending_approval_kind = Some(crate::runtime_sync::PendingApprovalKind::Manual);
     runtime.sync.current_pending_approval = Some(crate::host_protocol::BridgePendingApproval {
+        host_ui: None,
         request_id: Some("req-manual-1".to_string()),
         prompt: crate::host_protocol::BridgeToolApprovalPrompt::Hook {
             message: Some("Run echo hi?".to_string()),

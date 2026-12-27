@@ -151,6 +151,44 @@ describe("DesktopRuntimeEventOrchestrator", () => {
     },
   );
 
+  it("renders a localized native card and updates late details in place", () => {
+    const { timeline, orchestrator } = createTestHarness({ isBusy: true });
+    timeline.beginUserTurn("Inspect");
+    const headlines = {
+      "en-US": { default: "Inspect", running: "Inspecting", succeeded: "Inspected" },
+    };
+    const call = {
+      toolCallId: "id",
+      toolName: "external",
+      request: {
+        name: "external",
+        title: "Native title",
+        input: { query: "docs" },
+      } as unknown as DesktopToolRequest,
+    };
+    orchestrator.applyRuntimeHostEvents([
+      { kind: "tool-call-started", ...call, hostUi: { providerTool: { headlines } } },
+    ]);
+    expect(timeline.toMessages().at(-1)?.tool).toMatchObject({
+      phase: "running",
+      toolCardHeadlines: headlines,
+    });
+    orchestrator.applyRuntimeHostEvents([
+      {
+        kind: "tool-execution-finished",
+        execution: {
+          ...call,
+          hostUi: { providerTool: { headlines, detail: "docs" } },
+          failed: false,
+          output: "Found",
+        },
+      },
+    ]);
+    expect(timeline.toMessages().flatMap((m) => (m.tool ? [m.tool] : []))).toMatchObject([
+      { phase: "succeeded", toolCardHeadlines: headlines, headlineDetail: "docs" },
+    ]);
+  });
+
   it("syncs unsynced assistant prefix from current turn history before a tool row", () => {
     const { timeline, orchestrator } = createTestHarness({
       history: [
