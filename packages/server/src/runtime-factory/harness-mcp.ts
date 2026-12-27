@@ -13,6 +13,7 @@ import {
   TOOL_CALL_TOOL_NAME,
   type HarnessContext,
   type JsonValue,
+  type ToolExecutionOutput,
 } from "@spiritagent/agent-core";
 import {
   buildRuntimeToolExecution,
@@ -24,6 +25,9 @@ type Executor = Pick<
   HostToolExecutorProxy,
   | "discoverModelMcpTools"
   | "modelMcpTools"
+  | "modelMcpCatalog"
+  | "readModelMcpResource"
+  | "getModelMcpPrompt"
   | "requestFromMcpCall"
   | "attachRequestMetadata"
   | "authorize"
@@ -41,8 +45,11 @@ interface HarnessMcpOptions {
 }
 interface Route {
   name: string;
+  server: string;
   key: Buffer;
   tools: Map<string, Entry>;
+  resources: Set<string>;
+  prompts: Set<string>;
 }
 
 function describeTool(entry: Entry): Tool {
@@ -60,27 +67,35 @@ function describeTool(entry: Entry): Tool {
 }
 
 /** Never accept session, provider, call token or access metadata from the peer. */
-async function invoke(
+async function invoke<T>(
   { toolExecutor, preToolUse, approve, emit }: HarnessMcpOptions,
-  entry: Entry,
-  args: Record<string, unknown>,
   signal: AbortSignal,
+  operation: {
+    toolName: string;
+    available(): boolean;
+    execute(
+      request: JsonValue,
+    ): Promise<{ result: T; output: ToolExecutionOutput; failed?: boolean }>;
+  } & (
+    | { args: Record<string, unknown>; parse(input: Record<string, unknown>): Promise<JsonValue> }
+    | { args: Record<string, JsonValue>; parse?: never }
+  ),
 ) {
+  const { toolName, args } = operation;
   const assertAvailable = () => {
-    const active = toolExecutor.modelMcpTools();
     signal.throwIfAborted();
-    if (!active.includes(entry)) throw new Error("MCP tool changed. Retry on the next turn.");
+    if (!operation.available()) throw new Error("MCP item unavailable. Retry on the next turn.");
   };
   assertAvailable();
   const toolCallId = randomUUID();
-  const toolName = TOOL_CALL_TOOL_NAME;
-  // A hook can update arguments, but cannot change the endpoint's server or tool.
-  const parse = async (input: Record<string, unknown>) =>
-    toolExecutor.attachRequestMetadata(
-      await toolExecutor.requestFromMcpCall(entry.server, entry.toolName, input),
-      { toolCallId, toolName, signal },
-    );
-  const request = await parse(args);
+  const attach = (request: JsonValue) =>
+    toolExecutor.attachRequestMetadata(request, { toolCallId, toolName, signal });
+  const parse = async (input: Record<string, unknown>) => {
+    // Native reads are bound to the target and arguments requested by the client.
+    if (!operation.parse) throw new Error("Cannot apply updated input to an MCP read.");
+    return attach(await operation.parse(input));
+  };
+  const request = operation.parse ? await parse(args) : attach(operation.args);
   signal.throwIfAborted();
   // The ID on the card must also own any subagent created by this call.
   const call = { toolCallId, toolName, request };
@@ -112,24 +127,13 @@ async function invoke(
         await toolExecutor.rememberApproval(rememberTarget, reply.remember);
     }
     assertAvailable();
-    // The gateway serializes the validated MCP result as the tool's summary.
-    const output = await toolExecutor.execute(call.request);
-    const result: unknown = JSON.parse(output.summaryText);
-    if (!isCallToolResult(result)) throw new Error("Invalid MCP tool result.");
-    const visible = {
-      content: result.content,
-      ...(result.structuredContent ? { structuredContent: result.structuredContent } : {}),
-      ...(result.isError ? { isError: true } : {}),
-    };
+    const { result, output, failed = false } = await operation.execute(call.request);
+    if (!operation.parse) assertAvailable();
     emit({
       kind: "tool-execution-finished",
-      execution: buildRuntimeToolExecution({
-        ...call,
-        failed: !!result.isError,
-        output: { ...output, summaryText: JSON.stringify(visible) },
-      }),
+      execution: buildRuntimeToolExecution({ ...call, failed, output }),
     });
-    return visible;
+    return result;
   } catch (error) {
     const output = createToolExecutionTextOutput(
       error instanceof Error ? error.message : "MCP call failed.",
@@ -142,6 +146,22 @@ async function invoke(
   }
 }
 
+async function executeTool(executor: Executor, request: JsonValue) {
+  const output = await executor.execute(request);
+  const result: unknown = JSON.parse(output.summaryText);
+  if (!isCallToolResult(result)) throw new Error("Invalid MCP tool result.");
+  const visible = {
+    content: result.content,
+    ...(result.structuredContent ? { structuredContent: result.structuredContent } : {}),
+    ...(result.isError ? { isError: true } : {}),
+  };
+  return {
+    result: visible,
+    failed: !!result.isError,
+    output: { ...output, summaryText: JSON.stringify(visible) },
+  };
+}
+
 async function serve(
   request: IncomingMessage,
   response: ServerResponse,
@@ -152,35 +172,108 @@ async function serve(
   const lost = new AbortController();
   response.once("close", () => lost.abort());
   const signal = AbortSignal.any([options.signal, lost.signal]);
+  const executor = options.toolExecutor;
   const server = new Server(
     { name: route.name, version: "1.0.0" },
-    { capabilities: { tools: {} } },
+    {
+      capabilities: {
+        ...(route.tools.size ? { tools: {} } : {}),
+        ...(route.resources.size ? { resources: {} } : {}),
+        ...(route.prompts.size ? { prompts: {} } : {}),
+      },
+    },
   );
-  server.setRequestHandler("tools/list", async () => {
-    const active = new Set(options.toolExecutor.modelMcpTools());
-    return {
-      tools: Array.from(route.tools.values())
-        .filter((entry) => active.has(entry))
-        .map(describeTool),
-    };
-  });
-  server.setRequestHandler("tools/call", async ({ params }) => {
-    const entry = route.tools.get(params.name);
-    try {
-      if (!entry) throw new Error("Unknown MCP tool.");
-      return await invoke(options, entry, params.arguments ?? {}, signal);
-    } catch (error) {
-      return {
-        isError: true,
-        content: [
-          {
-            type: "text" as const,
-            text: error instanceof Error ? error.message : "MCP call failed.",
-          },
-        ],
+  if (route.resources.size) {
+    const resources = () =>
+      (executor.modelMcpCatalog().resources.get(route.server) ?? []).filter((entry) =>
+        route.resources.has(entry.uri),
+      );
+    server.setRequestHandler("resources/list", async () => ({
+      resources: resources().map(({ mimeTypes, ...resource }) => ({
+        ...resource,
+        ...(mimeTypes?.length === 1 ? { mimeType: mimeTypes[0]! } : {}),
+      })),
+    }));
+    server.setRequestHandler("resources/read", async ({ params: { uri } }) => {
+      const args = { kind: "fetchMcpResource", server: route.server, uri };
+      const available = () => resources().some((entry) => entry.uri === uri);
+      return invoke(options, signal, {
+        toolName: "fetch_mcp_resource",
+        args,
+        available,
+        async execute() {
+          const { contents } = await executor.readModelMcpResource(route.server, uri, signal);
+          return { result: { contents }, output: createToolExecutionTextOutput(uri) };
+        },
+      });
+    });
+  }
+  if (route.prompts.size) {
+    const prompts = () =>
+      (executor.modelMcpCatalog().prompts.get(route.server) ?? []).filter((entry) =>
+        route.prompts.has(entry.name),
+      );
+    server.setRequestHandler("prompts/list", async () => ({ prompts: prompts() }));
+    server.setRequestHandler("prompts/get", async ({ params: { name, arguments: values } }) => {
+      const args = {
+        kind: "getMcpPrompt",
+        server: route.server,
+        name,
+        ...(values ? { arguments: values } : {}),
       };
-    }
-  });
+      const available = () => prompts().some((entry) => entry.name === name);
+      return invoke(options, signal, {
+        toolName: "get_mcp_prompt",
+        args,
+        available,
+        async execute() {
+          const { description, messages } = await executor.getModelMcpPrompt(
+            route.server,
+            name,
+            values,
+            signal,
+          );
+          return {
+            result: { messages, ...(description !== undefined ? { description } : {}) },
+            output: createToolExecutionTextOutput(name),
+          };
+        },
+      });
+    });
+  }
+  if (route.tools.size) {
+    server.setRequestHandler("tools/list", async () => {
+      const active = new Set(executor.modelMcpTools());
+      return {
+        tools: Array.from(route.tools.values())
+          .filter((entry) => active.has(entry))
+          .map(describeTool),
+      };
+    });
+    server.setRequestHandler("tools/call", async ({ params }) => {
+      const entry = route.tools.get(params.name);
+      try {
+        if (!entry) throw new Error("Unknown MCP tool.");
+        return await invoke(options, signal, {
+          toolName: TOOL_CALL_TOOL_NAME,
+          args: params.arguments ?? {},
+          available: () => executor.modelMcpTools().includes(entry),
+          parse: (input) => executor.requestFromMcpCall(entry.server, entry.toolName, input),
+          execute: (request) => executeTool(executor, request),
+        });
+      } catch (error) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text" as const,
+              text: error instanceof Error ? error.message : "MCP call failed.",
+            },
+          ],
+        };
+      }
+    });
+  }
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
@@ -224,6 +317,10 @@ export async function createHarnessMcp(input: HarnessMcpOptions) {
     list.push(tool);
     groups.set(tool.server, list);
   }
+  const { resources, prompts } = input.toolExecutor.modelMcpCatalog();
+  for (const server of [...resources.keys(), ...prompts.keys()]) {
+    if (!groups.has(server)) groups.set(server, []);
+  }
   const names = new Set<string>();
   for (const [server, tools] of groups) {
     const base = server.replace(/[^a-zA-Z0-9_-]/g, "_");
@@ -232,8 +329,11 @@ export async function createHarnessMcp(input: HarnessMcpOptions) {
     names.add(name);
     routes.set(`/mcp/${encodeURIComponent(name)}`, {
       name,
+      server,
       key: Buffer.from(`Bearer ${randomBytes(32).toString("base64url")}`),
       tools: new Map(tools.map((entry) => [entry.toolName, entry])),
+      resources: new Set(resources.get(server)?.map((entry) => entry.uri)),
+      prompts: new Set(prompts.get(server)?.map((entry) => entry.name)),
     });
   }
   input.signal.throwIfAborted();
