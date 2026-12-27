@@ -61,7 +61,7 @@ export interface CodeModeRuntimeHost<ToolRequest> {
   runtimeOptions: ToolHookRuntime<ToolRequest>["options"] &
     Pick<
       AgentRuntimeOptions<unknown, unknown, ToolRequest>,
-      "persistToolOutputArchive" | "nestedAgentsTracker"
+      "persistToolOutputArchive" | "persistToolOutputImage" | "nestedAgentsTracker"
     >;
   recordContextMessage(role: "system" | "user" | "assistant", content: string): void;
   enqueueUserGuidance(userMessage: string): void;
@@ -296,25 +296,27 @@ export async function runCodeModeExecuteTool<ToolRequest>(
     },
   });
 
-  const contentParts: LlmContentPart[] = createLlmMessageContentFromText(
-    sandboxResult.formattedText,
+  const imagePaths = await Promise.all(
+    sandboxResult.images.map((image) => resolveImagePath(host, image)),
   );
-  for (const image of sandboxResult.images) {
-    if (image.kind === "local-path") {
-      contentParts.push({ type: "image", path: image.path });
-    } else if (image.kind === "base64") {
-      contentParts.push({
-        type: "image",
-        path: `data:${image.mimeType};base64,${image.data}`,
-      });
-    }
+  const omittedImages = imagePaths.filter((path) => path === undefined).length;
+  const withImageNote = (text: string): string =>
+    omittedImages > 0
+      ? `${text}\n\n[${omittedImages} image(s) omitted: unsupported format or storage failure]`
+      : text;
+  const summaryText = withImageNote(sandboxResult.formattedText);
+  const contentParts: LlmContentPart[] = createLlmMessageContentFromText(summaryText);
+  for (const path of imagePaths) {
+    if (path !== undefined) contentParts.push({ type: "image", path });
   }
 
   return {
     output: {
       content: contentParts,
-      summaryText: sandboxResult.formattedText,
-      ...(sandboxResult.truncated ? { fullSummaryText: sandboxResult.fullFormattedText } : {}),
+      summaryText,
+      ...(sandboxResult.truncated
+        ? { fullSummaryText: withImageNote(sandboxResult.fullFormattedText) }
+        : {}),
       execution: {
         failed: !sandboxResult.ok,
         outputBudgetManaged: true,
@@ -322,6 +324,20 @@ export async function runCodeModeExecuteTool<ToolRequest>(
     },
     failed: !sandboxResult.ok,
   };
+}
+
+/** History stores image parts by path, so inline bytes must become a file first. */
+async function resolveImagePath<ToolRequest>(
+  host: CodeModeRuntimeHost<ToolRequest>,
+  image: CodeModeImageAttachment,
+): Promise<string | undefined> {
+  if (image.kind === "local-path") return image.path;
+  try {
+    return await host.runtimeOptions.persistToolOutputImage?.(image.data);
+  } catch (error) {
+    console.warn(`[agent-core] Failed to store a tool result image: ${describeError(error)}`);
+    return undefined;
+  }
 }
 
 /** Host tool name an inner call reports under: lazy MCP tools use `tool_call`; built-in lazy tools report under their own name. */

@@ -18,6 +18,7 @@ import {
   isJsonObject as isProviderJsonObject,
 } from "@spiritagent/provider";
 
+import { describeError } from "./errors.js";
 import {
   includesCompactSummaryBlock,
   unwrapCompactSummaryBlock,
@@ -131,6 +132,29 @@ function parseArgumentsObject(argumentsJson: string): JsonObject {
   }
 }
 
+const MAX_ERROR_MESSAGE_CHARS = 2_000;
+
+/** Request failures are shown and saved in the thread, so they must not carry request payloads. */
+function boundedErrorMessage(message: string): string {
+  const omitted = message.length - MAX_ERROR_MESSAGE_CHARS;
+  return omitted > 0
+    ? `${message.slice(0, MAX_ERROR_MESSAGE_CHARS)}… [${omitted} characters omitted]`
+    : message;
+}
+
+const IMAGE_MIME_TYPES: ReadonlyMap<string, string> = new Map([
+  [".jpg", "image/jpeg"],
+  [".jpeg", "image/jpeg"],
+  [".gif", "image/gif"],
+  [".webp", "image/webp"],
+]);
+
+/** Providers reject an image whose declared type does not match its bytes. */
+function imageMimeTypeFromPath(localPath: string): string {
+  const extension = /\.[a-z]+$/iu.exec(localPath)?.[0].toLowerCase() ?? "";
+  return IMAGE_MIME_TYPES.get(extension) ?? "image/png";
+}
+
 function defaultAssetRef(
   localPath: string,
   kind: "image" | "audio" | "video" | "document",
@@ -139,7 +163,7 @@ function defaultAssetRef(
     id: localPath,
     mimeType:
       kind === "image"
-        ? "image/png"
+        ? imageMimeTypeFromPath(localPath)
         : kind === "audio"
           ? "audio/mpeg"
           : kind === "video"
@@ -469,7 +493,7 @@ export async function compactHistoryWithProviderChat(
       summaryText += event.delta;
       onProgress?.(event.delta);
     } else if (event.type === "error") {
-      throw new Error(event.error.message);
+      throw new Error(boundedErrorMessage(event.error.message));
     }
   }
 
@@ -711,7 +735,7 @@ export class ProviderContractLlmTransport implements LlmTransport<
             finished = true;
             resolveCompletion({
               kind: "failure",
-              error: ev.error.message,
+              error: boundedErrorMessage(ev.error.message),
               errorKind: ev.error.kind,
               retryable: ev.error.retryable,
               ...(ev.error.detail ? { providerError: ev.error.detail } : {}),
@@ -719,7 +743,7 @@ export class ProviderContractLlmTransport implements LlmTransport<
             });
             yield {
               kind: "error",
-              error: ev.error.message,
+              error: boundedErrorMessage(ev.error.message),
               errorKind: ev.error.kind,
               retryable: ev.error.retryable,
               ...(ev.error.detail ? { providerError: ev.error.detail } : {}),
@@ -734,7 +758,7 @@ export class ProviderContractLlmTransport implements LlmTransport<
       } catch (error) {
         if (!finished) {
           finished = true;
-          const message = error instanceof Error ? error.message : String(error);
+          const message = boundedErrorMessage(describeError(error));
           resolveCompletion({
             kind: "failure",
             error: message,

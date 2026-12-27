@@ -463,6 +463,56 @@ describe("ProviderContractLlmTransport and neutral history", () => {
     ).toBe(true);
   });
 
+  it("keeps request payloads out of failure messages", async () => {
+    const failure = `Cannot read ${"A".repeat(30_000)}`;
+    const chats: ProviderChatCapability[] = [
+      {
+        async *streamTurn() {
+          yield { type: "error", error: { kind: "unknown", retryable: false, message: failure } };
+        },
+      },
+      {
+        async *streamTurn() {
+          yield* [];
+          throw new Error(failure);
+        },
+      },
+    ];
+    for (const chat of chats) {
+      const started = await new ProviderContractLlmTransport().startToolAgentRoundStreaming(
+        {
+          instanceId: "inst-1",
+          model: "demo-1",
+          providerDisplayName: "Demo Provider",
+          profile: undefined,
+          resolveKnobs: () => ({}),
+          chat,
+        },
+        { messages: [{ role: "user", content: "hi" }], steps: 0 },
+        [],
+      );
+      for await (const event of started.eventStream) void event;
+      const completion = await started.completion;
+      expect(completion.kind).toBe("failure");
+      if (completion.kind !== "failure") continue;
+      expect(completion.error).toMatch(/^Cannot read A+… \[\d+ characters omitted\]$/u);
+      expect(completion.error.length).toBeLessThan(2_100);
+    }
+  });
+
+  it("declares image types from the file extension", () => {
+    const paths = ["/a/shot.JPG", "/a/shot.webp", "/a/shot.png"];
+    const [message] = llmMessagesToProviderMessages(
+      [{ role: "user", content: paths.map((path) => ({ type: "image", path })) }],
+      { currentInstanceId: "inst-1" },
+    );
+    expect(message?.role === "user" ? message.content : []).toMatchObject([
+      { mimeType: "image/jpeg" },
+      { mimeType: "image/webp" },
+      { mimeType: "image/png" },
+    ]);
+  });
+
   it("forwards the done flag on tool-call-preview stream events", async () => {
     const previewChat: ProviderChatCapability = {
       async *streamTurn() {

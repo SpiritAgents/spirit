@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, it } from "vitest";
@@ -18,6 +18,7 @@ import {
   resolveRuntimeAttribution,
 } from "../src/runtime-factory/instructions-assembly.js";
 import { allowMessageAssets } from "../src/runtime-factory/provider-binding.js";
+import { saveToolOutputImage } from "../src/runtime-factory/tool-output-images.js";
 
 const tempCleanups: Array<() => Promise<void> | void> = [];
 
@@ -85,6 +86,21 @@ describe("runtime-factory extracted helpers", () => {
     assert.equal(released, 0);
     bound.release();
     assert.equal(released, 2);
+  });
+
+  it("stores tool images by signature and refuses formats models reject", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "spirit-tool-image-"));
+    tempCleanups.push(() => rm(root, { recursive: true, force: true }));
+    const assets = createHostProviderAssetsAccessor(root);
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+    const saved = await saveToolOutputImage(assets, jpeg.toString("base64"));
+    assert.ok(saved);
+    assert.equal(path.extname(saved), ".jpg");
+    assert.deepEqual(await readFile(saved), jpeg);
+    assert.equal(
+      await saveToolOutputImage(assets, Buffer.from("<svg/>").toString("base64")),
+      undefined,
+    );
   });
 
   it("allowMessageAssets uses copy-on-write and returns original references on text-only turns", () => {
