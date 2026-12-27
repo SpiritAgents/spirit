@@ -287,6 +287,7 @@ export class RuntimeController {
         void this.ctx.extensions.dispatchExtensionEvent(event);
       },
       onTodoStoreMutated: () => {
+        cancelTodoClearingFromService(this.sessionTodosContext(), bundle.id);
         void this.ctx.runSerialized(async () => {
           await this.refreshTodoSnapshotForBundle(bundle);
           this.requestThrottledLiveSnapshotEmit();

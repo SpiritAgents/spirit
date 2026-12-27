@@ -49,6 +49,8 @@ export interface HarnessContext<T> {
           | "assistant-chunk"
           | "update-pending-assistant-thinking"
           | "tool-call-started"
+          | "tool-execution-ui-updated"
+          | "plan-updated"
           | "tool-execution-finished"
           | "context-usage-updated";
       }
@@ -59,6 +61,9 @@ export interface HarnessContext<T> {
     request: T,
     parseUpdatedRequest?: (input: JsonObject) => Promise<T>,
   ): Promise<PreToolUseGateResult<T>>;
+  askQuestions?(
+    input: import("./types.js").RuntimePendingQuestions<T>,
+  ): Promise<import("../ports.js").AskQuestionsResult>;
   approve(input: RuntimePendingApproval<T>, signal?: AbortSignal): Promise<RuntimeApprovalDecision>;
 }
 
@@ -93,6 +98,7 @@ export class HarnessTurn<T> {
     private readonly history: LlmMessage[],
     private readonly send: (event: RuntimeEvent<T>) => void,
     private readonly hookRuntime: ToolHookRuntime<T>,
+    private readonly askQuestions: NonNullable<HarnessContext<T>["askQuestions"]>,
   ) {}
 
   get pending() {
@@ -214,6 +220,7 @@ export class HarnessTurn<T> {
       history: this.history,
       signal,
       flushOutput: () => this.flushOutput(),
+      askQuestions: this.askQuestions,
       deferToolStart: (start) => {
         const slot = this.reserveTool(start);
         slot.deferred = true;

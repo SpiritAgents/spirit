@@ -321,6 +321,10 @@ export class DesktopRuntimeEventOrchestrator {
     const batchId =
       events.length > 0 ? (this.lastApplyEventBatchId += 1) : this.lastApplyEventBatchId;
     for (const event of events) {
+      if (event.kind === "plan-updated") {
+        this.options.onTodoStoreMutated?.();
+        continue;
+      }
       if (event.kind === "tool-execution-ui-updated") {
         const existing = this.findExistingToolSnapshot(event.toolCallId);
         const providerTool = providerToolFromHostUi(event.hostUi);
@@ -333,16 +337,21 @@ export class DesktopRuntimeEventOrchestrator {
                 toolCardHeadlines,
                 event.toolName,
                 phase,
-                existing?.headlineDetail,
+                providerTool?.detail ?? existing?.headlineDetail,
               )
             : undefined;
+        const progress = event.hostUi.nativeProgress;
         const tool: ToolBlockSnapshot = applyToolCallSummaryCopy(
           {
             ...existing,
             toolCallId: event.toolCallId,
             toolName: event.toolName,
             phase,
-            headline: providerSummary?.headline ?? existing?.headline ?? event.toolName,
+            headline:
+              providerSummary?.headline ?? progress?.title ?? existing?.headline ?? event.toolName,
+            ...(progress?.output !== undefined
+              ? { outputExcerpt: boundToolOutputExcerpt(progress.output) }
+              : {}),
             detailLines: existing?.detailLines ?? [],
             argsExcerpt: event.argumentsJson,
             ...(event.hostUi.delay ? { delay: event.hostUi.delay } : {}),
@@ -350,7 +359,7 @@ export class DesktopRuntimeEventOrchestrator {
             ...(suppressExpand ? { suppressExpand: true } : {}),
           },
           providerSummary ?? {
-            headline: existing?.headline ?? event.toolName,
+            headline: progress?.title ?? existing?.headline ?? event.toolName,
             ...(existing?.headlineDetail ? { headlineDetail: existing.headlineDetail } : {}),
           },
         );

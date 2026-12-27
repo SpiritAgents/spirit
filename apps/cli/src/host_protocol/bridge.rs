@@ -539,8 +539,19 @@ pub(crate) enum BridgeRuntimeEvent {
     BackgroundTaskError { error: String },
     #[serde(rename = "tool-execution-finished")]
     ToolExecutionFinished { execution: BridgeToolExecution },
+    #[serde(rename = "plan-updated")]
+    PlanUpdated {},
     #[serde(rename = "tool-execution-ui-updated")]
-    ToolExecutionUiUpdated {},
+    ToolExecutionUiUpdated {
+        #[serde(rename = "toolCallId")]
+        tool_call_id: String,
+        #[serde(rename = "toolName")]
+        tool_name: String,
+        #[serde(rename = "argumentsJson")]
+        arguments_json: String,
+        #[serde(rename = "hostUi")]
+        host_ui: Value,
+    },
     /// Incremental shell stdout/stderr while `shell` runs.
     #[serde(rename = "tool-execution-output-chunk")]
     ToolExecutionOutputChunk {

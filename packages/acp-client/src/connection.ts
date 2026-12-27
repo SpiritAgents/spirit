@@ -29,6 +29,7 @@ interface ConnectionOptions {
   cwd: string;
   signal: AbortSignal;
   client?: Client;
+  forms?: boolean | undefined;
 }
 
 export function withSignal<T>(result: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -64,6 +65,8 @@ async function withTransport<T>(
   const transport = await connect(command, options);
   try {
     return await run(transport);
+  } catch (error) {
+    throw transport.explain(error);
   } finally {
     await transport.close(options.signal.aborted);
   }
@@ -78,8 +81,23 @@ async function connect(command: AcpCommand, options: ConnectionOptions) {
     env: command.env,
     detached: isolatedGroup,
     windowsHide: true,
-    stdio: ["pipe", "pipe", "ignore"],
+    stdio: ["pipe", "pipe", "pipe"],
   });
+  // Stderr may contain credentials, request bodies or workspace text. Only
+  // expose fixed diagnostic categories, never provider-controlled bytes.
+  let diagnostic: string | undefined;
+  child.stderr.setEncoding("utf8").on("data", (text: string) => {
+    if (/unauthenticated|not signed in|login required|invalid_grant/i.test(text))
+      diagnostic = "Check CLI sign-in.";
+    else if (/rate limit|quota exceeded|resource_exhausted/i.test(text))
+      diagnostic = "Check provider quota.";
+    else if (/unknown (?:flag|option|command)|unsupported protocol/i.test(text))
+      diagnostic = "Check the installed CLI version.";
+  });
+  const explain = (error: unknown) => {
+    if (!diagnostic || signal.aborted || error instanceof RequestError) return error;
+    return new Error("ACP connection failed. " + diagnostic, { cause: error });
+  };
   let closed = false;
   const closing = new Promise<void>((resolve) => {
     child.once("close", () => {
@@ -104,6 +122,7 @@ async function connect(command: AcpCommand, options: ConnectionOptions) {
   const fail = (error: Error) => broken.abort(error);
   child.on("error", fail);
   child.stdin.on("error", fail);
+  child.stderr.on("error", fail);
   const close = async (cancelled: boolean) => {
     child.stdin.end();
     if (!closed && (running() || cancelled)) {
@@ -115,6 +134,7 @@ async function connect(command: AcpCommand, options: ConnectionOptions) {
       // A descendant can retain the CLI's stdio even after the CLI exits.
       child.stdin.destroy();
       child.stdout.destroy();
+      child.stderr.destroy();
       await Promise.race([closing, delay(250, undefined, { ref: false })]);
     }
   };
@@ -130,6 +150,9 @@ async function connect(command: AcpCommand, options: ConnectionOptions) {
           async requestPermission(params) {
             return client?.requestPermission(params) ?? cancelled;
           },
+          async unstable_createElicitation(params) {
+            return client?.unstable_createElicitation?.(params) ?? { action: "cancel" as const };
+          },
           async sessionUpdate(params) {
             await client?.sessionUpdate(params);
           },
@@ -139,7 +162,7 @@ async function connect(command: AcpCommand, options: ConnectionOptions) {
     const init = await withSignal(
       conn.initialize({
         protocolVersion: PROTOCOL_VERSION,
-        clientCapabilities: {},
+        clientCapabilities: options.forms ? { elicitation: { form: {} } } : {},
         clientInfo: { name: "spirit", version: "1.0.0" },
       }),
       AbortSignal.any([signal, broken.signal, AbortSignal.timeout(30_000)]),
@@ -158,18 +181,21 @@ async function connect(command: AcpCommand, options: ConnectionOptions) {
       },
       child,
       close,
+      explain,
       setClient(next?: Client) {
         client = next;
       },
     };
   } catch (error) {
     await close(signal.aborted);
-    throw error;
+    throw explain(error);
   }
 }
 
 export interface SessionOptions extends ConnectionOptions {
   resumeId?: string;
+  /** Some agents persist the initial instructions in their native transcript. */
+  initialMetaOnly?: boolean;
   sessionMeta?: (capabilities: AgentCapabilities) => Record<string, unknown>;
   servers?: readonly HarnessMcpServer[];
   canLoadOnResumeError?: (error: RequestError, sessionId: string) => boolean;
@@ -192,12 +218,15 @@ async function open(
   const base = {
     cwd: options.cwd,
     mcpServers,
+  };
+  const initial = {
+    ...base,
     ...(options.sessionMeta ? { _meta: options.sessionMeta(capabilities) } : {}),
   };
   const sessionId = options.resumeId;
   if (sessionId && (capabilities.sessionCapabilities?.resume || capabilities.loadSession)) {
     try {
-      const params = { ...base, sessionId };
+      const params = { ...(options.initialMetaOnly ? base : initial), sessionId };
       // A load replays history. The client ignores those notifications until prompt starts.
       const resumed = capabilities.sessionCapabilities?.resume
         ? await conn.resumeSession(params).catch((error: unknown) => {
@@ -224,7 +253,7 @@ async function open(
       options.signal.throwIfAborted();
     }
   }
-  return { ...(await conn.newSession(base)), resumed: false, capabilities };
+  return { ...(await conn.newSession(initial)), resumed: false, capabilities };
 }
 
 interface Lease {
@@ -235,7 +264,7 @@ interface Lease {
 
 type SessionRunner<T> = (conn: ClientSideConnection, session: AcpSession) => Promise<T>;
 
-/** Each turn opens a new session binding, including fresh MCP grants and host instructions. */
+/** Each turn binds fresh MCP grants. Append-only providers send instructions at creation. */
 export function withAcpSession<T>(
   command: AcpCommand,
   options: SessionOptions,
@@ -254,6 +283,7 @@ async function runSession<T>(
   { conn, init, broken }: Transport,
   options: SessionOptions,
   run: SessionRunner<T>,
+  keepOpen = false,
 ) {
   const session = await withSignal(
     open(conn, init.agentCapabilities ?? {}, options),
@@ -261,13 +291,15 @@ async function runSession<T>(
   );
   options.signal.throwIfAborted();
   let result: T;
-  let closedSessionId: string | undefined;
+  let reusableSessionId: string | undefined;
   try {
     result = await withSignal(run(conn, session), broken);
   } finally {
     // A failed close prevents reuse, but cannot change the outcome of a completed prompt.
-    if (session.capabilities.sessionCapabilities?.close && !broken.aborted) {
-      closedSessionId = await withSignal(
+    if (keepOpen && session.capabilities.sessionCapabilities?.resume)
+      reusableSessionId = session.sessionId;
+    else if (session.capabilities.sessionCapabilities?.close && !broken.aborted) {
+      reusableSessionId = await withSignal(
         conn.closeSession({ sessionId: session.sessionId }),
         AbortSignal.any([broken, AbortSignal.timeout(1500)]),
       ).then(
@@ -276,7 +308,7 @@ async function runSession<T>(
       );
     }
   }
-  return { result, closedSessionId };
+  return { result, reusableSessionId };
 }
 
 type Transport = Awaited<ReturnType<typeof connect>>;
@@ -285,14 +317,17 @@ interface IdleTransport {
   cwd: string;
   command: AcpCommand;
   sessionId: string;
+  forms?: boolean | undefined;
   detach(): void;
 }
 
-/** One process never serves two threads. Only a clean session close permits reuse. */
+/** One process never serves two threads. Live resume is opt-in for agents that can rebind grants without closing. */
 export class AcpConnectionPool {
   private readonly idle = new Map<string, IdleTransport>();
   private readonly closing = new Set<Promise<void>>();
   private disposed = false;
+
+  constructor(private readonly policy: { liveResume?: boolean; idleMs?: number } = {}) {}
 
   private release(threadId: string) {
     const entry = this.idle.get(threadId);
@@ -317,11 +352,12 @@ export class AcpConnectionPool {
     cwd: string,
     command: AcpCommand,
     sessionId: string,
+    forms?: boolean,
   ) {
     this.evict(threadId);
     const expire = () => this.evict(threadId);
     // Keep a short burst of follow-ups warm. Idle workers still own a language server.
-    const timer = setTimeout(expire, 15_000);
+    const timer = setTimeout(expire, this.policy.idleMs ?? 15_000);
     timer.unref();
     lifetime.addEventListener("abort", expire, { once: true });
     transport.broken.addEventListener("abort", expire, { once: true });
@@ -331,6 +367,7 @@ export class AcpConnectionPool {
       cwd,
       command,
       sessionId,
+      forms,
       detach() {
         clearTimeout(timer);
         lifetime.removeEventListener("abort", expire);
@@ -355,19 +392,27 @@ export class AcpConnectionPool {
       entry &&
       (entry.sessionId !== options.resumeId ||
         entry.cwd !== options.cwd ||
+        entry.forms !== options.forms ||
         !isDeepStrictEqual(entry.command, command) ||
         !entry.transport.reusable)
     )
       this.evict(threadId);
     const transport =
       this.release(threadId)?.transport ??
-      (await connect(command, { cwd: options.cwd, signal: options.signal }));
+      (await connect(command, { cwd: options.cwd, signal: options.signal, forms: options.forms }));
     transport.setClient(options.client);
     let sessionId: string | undefined;
     try {
-      const { result, closedSessionId } = await runSession(transport, options, run);
-      sessionId = closedSessionId;
+      const { result, reusableSessionId } = await runSession(
+        transport,
+        options,
+        run,
+        this.policy.liveResume,
+      );
+      sessionId = reusableSessionId;
       return result;
+    } catch (error) {
+      throw transport.explain(error);
     } finally {
       transport.setClient();
       if (
@@ -377,7 +422,7 @@ export class AcpConnectionPool {
         !lifetime.aborted &&
         transport.reusable
       ) {
-        this.retain(threadId, lifetime, transport, options.cwd, command, sessionId);
+        this.retain(threadId, lifetime, transport, options.cwd, command, sessionId, options.forms);
       } else await transport.close(options.signal.aborted);
     }
   }
