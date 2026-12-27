@@ -91,6 +91,11 @@
         "running": "Déplacement",
         "succeeded": "Déplacé"
       }
+    },
+    "settings": {
+      "executable": "Chemin de la CLI",
+      "sandbox": "Utiliser le bac à sable",
+      "disableTelemetry": "Désactiver la télémétrie"
     }
   }
 }

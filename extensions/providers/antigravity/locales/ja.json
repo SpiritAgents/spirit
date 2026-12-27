@@ -91,6 +91,11 @@
         "running": "移動中",
         "succeeded": "移動済み"
       }
+    },
+    "settings": {
+      "executable": "CLI パス",
+      "sandbox": "サンドボックスを使用",
+      "disableTelemetry": "テレメトリを無効化"
     }
   }
 }

@@ -91,6 +91,11 @@
         "running": "جارٍ النقل",
         "succeeded": "تم النقل"
       }
+    },
+    "settings": {
+      "executable": "مسار CLI",
+      "sandbox": "استخدام بيئة معزولة",
+      "disableTelemetry": "تعطيل بيانات القياس"
     }
   }
 }

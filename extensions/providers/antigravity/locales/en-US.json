@@ -91,6 +91,11 @@
         "running": "Moving",
         "succeeded": "Moved"
       }
+    },
+    "settings": {
+      "executable": "CLI Path",
+      "sandbox": "Use Sandbox",
+      "disableTelemetry": "Disable Telemetry"
     }
   }
 }
