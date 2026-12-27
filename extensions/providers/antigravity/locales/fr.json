@@ -14,6 +14,83 @@
     }
   },
   "provider": {
-    "displayName": "Antigravity"
+    "displayName": "Antigravity",
+    "builtinTools": {
+      "call_mcp_tool": {
+        "default": "Appeler",
+        "running": "Appel",
+        "succeeded": "Appelé"
+      },
+      "list_resources": {
+        "default": "Lister les ressources MCP",
+        "running": "Liste des ressources MCP",
+        "succeeded": "Ressources MCP listées"
+      },
+      "read_resource": {
+        "default": "Lire une ressource MCP",
+        "running": "Lecture de la ressource MCP",
+        "succeeded": "Ressource MCP lue"
+      },
+      "search_web": {
+        "default": "Rechercher",
+        "running": "Recherche",
+        "succeeded": "Recherche"
+      },
+      "ask_question": {
+        "default": "Poser une question",
+        "running": "Envoi de la question",
+        "succeeded": "Question posée"
+      },
+      "update_steps": {
+        "default": "Mettre à jour le plan",
+        "running": "Mise à jour du plan",
+        "succeeded": "Plan mis à jour"
+      },
+      "manage_task": {
+        "default": "Gérer une tâche",
+        "running": "Gestion de la tâche",
+        "succeeded": "Tâche gérée"
+      },
+      "schedule": {
+        "default": "Planifier une tâche",
+        "running": "Planification de la tâche",
+        "succeeded": "Tâche planifiée"
+      },
+      "define_subagent": {
+        "default": "Définir un sous-agent",
+        "running": "Définition du sous-agent",
+        "succeeded": "Sous-agent défini"
+      },
+      "invoke_subagent": {
+        "default": "Exécuter un sous-agent",
+        "running": "Exécution du sous-agent",
+        "succeeded": "Sous-agent exécuté"
+      },
+      "manage_subagents": {
+        "default": "Gérer les sous-agents",
+        "running": "Gestion des sous-agents",
+        "succeeded": "Sous-agents gérés"
+      },
+      "send_message": {
+        "default": "Envoyer un message",
+        "running": "Envoi du message",
+        "succeeded": "Message envoyé"
+      },
+      "run_workflow": {
+        "default": "Exécuter un workflow",
+        "running": "Exécution du workflow",
+        "succeeded": "Workflow exécuté"
+      },
+      "swarm": {
+        "default": "Gérer un essaim",
+        "running": "Gestion de l’essaim",
+        "succeeded": "Essaim géré"
+      },
+      "move": {
+        "default": "Déplacer",
+        "running": "Déplacement",
+        "succeeded": "Déplacé"
+      }
+    }
   }
 }

@@ -43,6 +43,16 @@ describe("decorateProviderBuiltinToolStream", () => {
       headlines: builtinTools.web_search!.headlines,
       detail: "docs",
     });
+    const operation = { ...tool.operation, builtinTool: "web_search" };
+    const detail = `query\n  ${"x".repeat(160)}`;
+    expect(
+      harnessToolPresentation({ ...tool, operation: { ...operation, detail } }, builtinTools)
+        ?.detail,
+    ).toBe(`query ${"x".repeat(154)}…`);
+    expect(
+      harnessToolPresentation({ ...tool, operation: { ...operation, detail: " " } }, builtinTools)
+        ?.detail,
+    ).toBe("docs");
   });
 
   it("attaches declared headlines and streams live detail from partial argumentsJson across phases", async () => {

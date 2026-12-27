@@ -17,7 +17,7 @@ export type HarnessOperation =
       terminal?: string;
       unsandboxed?: boolean;
     }
-  | { kind: "read_file"; path: string; offset?: number; limit?: number }
+  | { kind: "read_file"; path: string; offset?: number; limit?: number; rangeLabel?: string }
   | { kind: "ls"; path: string }
   | {
       kind: "edit_file" | "create_file" | "delete_file";
@@ -32,6 +32,7 @@ export type HarnessOperation =
       title: string;
       /** Key in this provider's builtinTools. Presentation only, never an authorization scope. */
       builtinTool?: string;
+      detail?: string;
       /** Match a host-bridged MCP call for display only. Never grants permission. */
       mcp?: { server: string; tool: string };
     };
