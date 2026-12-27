@@ -18,11 +18,13 @@ const skills = [{ id: "review", name: "review", enabled: true, description: "Rev
 function Harness({
   query = "/",
   availableSkills = skills,
+  items = buildSlashActions(query, availableSkills),
   select,
   dismiss,
 }: {
   query?: string;
   availableSkills?: typeof skills;
+  items?: ComposerSuggestionMenuState["items"];
   select(index: number): void;
   dismiss(): void;
 }) {
@@ -30,7 +32,7 @@ function Harness({
   const [index, setIndex] = useState(0);
   const menu: ComposerSuggestionMenuState = {
     query,
-    items: buildSlashActions(query, availableSkills),
+    items,
     selectedIndex: index,
     onSelectedIndexChange: setIndex,
     onSelect: select,
@@ -46,6 +48,17 @@ function Harness({
     </UiTestProviders>
   );
 }
+
+test("mentions distinguish nested files and directories by their parent alone", () => {
+  const items = ["src/", "packages/ui/src/", "packages/ui/src/index.ts"].map((path) => ({
+    kind: "file" as const,
+    path,
+  }));
+  const view = render(<Harness query="@src" items={items} select={vi.fn()} dismiss={vi.fn()} />);
+  view.getByRole("option", { name: "src" });
+  view.getByRole("option", { name: /^src\s*packages\/ui$/ });
+  view.getByRole("option", { name: /^index\.ts\s*packages\/ui\/src$/ });
+});
 
 test("search flattens groups while preserving selectable results", () => {
   const select = vi.fn();
