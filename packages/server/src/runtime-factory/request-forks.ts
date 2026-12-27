@@ -48,6 +48,7 @@ function coveredHistoryStart(history: readonly LlmMessage[], request: ForkReques
 
 interface RequestForkOptions {
   sessionId: string;
+  nativeTitle?: Promise<string | undefined>;
   providerSession: ResolvedProviderSession;
   providerRuntime: DaemonProviderRuntime;
   stateFactories: RuntimeStateFactories;
@@ -171,6 +172,17 @@ export function createRequestForks(input: RequestForkOptions) {
       },
       cancelPendingRequestFork: providerSession.cancelPendingRequestFork,
       async generateSessionTitle(signal: AbortSignal) {
+        if (input.nativeTitle) {
+          if (signal.aborted) return;
+          return new Promise<string | undefined>((resolve) => {
+            const abort = () => resolve(undefined);
+            signal.addEventListener("abort", abort, { once: true });
+            void input.nativeTitle!.then((title) => {
+              signal.removeEventListener("abort", abort);
+              resolve(title);
+            });
+          });
+        }
         if (
           providerSession.extensionBinding?.directOperation ||
           providerSession.extensionBinding?.harness

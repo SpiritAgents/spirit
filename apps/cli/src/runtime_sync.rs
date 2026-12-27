@@ -382,7 +382,36 @@ impl RuntimeSyncState {
                         instance_id,
                     });
                 }
-                BridgeRuntimeEvent::ToolExecutionUiUpdated {} => {}
+                BridgeRuntimeEvent::PlanUpdated {} => self.todos_dirty = true,
+                BridgeRuntimeEvent::ToolExecutionUiUpdated {
+                    tool_call_id,
+                    tool_name,
+                    arguments_json,
+                    host_ui,
+                } => {
+                    let Some(progress) = host_ui.get("nativeProgress") else {
+                        continue;
+                    };
+                    if should_hide_tool_card(&tool_name) {
+                        continue;
+                    }
+                    let Ok(request) = serde_json::from_str::<Value>(&arguments_json) else {
+                        continue;
+                    };
+                    let parsed = tool_request_from_host_value(request)
+                        .unwrap_or_else(|_| ToolUiRequest::new(tool_name.clone(), Value::Null));
+                    let mut block =
+                        build_tool_running_block(&tool_name, &tool_call_id, None, &parsed);
+                    apply_provider_tool_host_ui(&mut block, Some(&host_ui));
+                    if let Some(text) = progress.get("output").and_then(Value::as_str) {
+                        block.output_excerpt = Some(text.to_owned());
+                    }
+                    push_or_coalesce_tool_upsert(
+                        &mut self.events,
+                        ThreadMessage::with_tool_block(MessageRole::Agent, String::new(), block),
+                        true,
+                    );
+                }
                 BridgeRuntimeEvent::ToolExecutionOutputChunk {
                     tool_call_id,
                     tool_name,

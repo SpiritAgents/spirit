@@ -1,3 +1,4 @@
+import type { AskQuestionsRequest } from "@spiritagent/provider";
 import type { ToolDefinition } from "./tool-definition.js";
 
 export type { ToolDefinition } from "./tool-definition.js";
@@ -134,6 +135,8 @@ export interface ToolExecutionOutput {
 }
 
 export interface ToolExecutionHostUi {
+  /** Replacement snapshot while a native tool is running. Never persisted as a result. */
+  nativeProgress?: { title?: string; output?: string };
   backgroundTask?: import("./background-tasks.js").BackgroundTaskRecord;
   backgroundTaskOutput?: import("./background-tasks.js").BackgroundTaskOutputPreview;
   delay?: {
@@ -518,33 +521,13 @@ export interface StartedToolAgentRound<State = JsonValue> {
   cancel?: () => void;
 }
 
-export interface AskQuestionsOption {
-  id: string;
-  label: string;
-  summary?: string;
-}
-
-export interface AskQuestionsQuestion {
-  id: string;
-  title: string;
-  allowMultiple?: boolean;
-  options?: AskQuestionsOption[];
-}
-
-export interface AskQuestionsRequest {
-  title?: string;
-  questions: AskQuestionsQuestion[];
-}
-
-export interface AskQuestionsAnswer {
-  questionId: string;
-  selectedOptionIds: string[];
-  customText?: string;
-}
-
-export type AskQuestionsResult =
-  | { status: "skipped" }
-  | { status: "answered"; answers: AskQuestionsAnswer[] };
+export type {
+  AskQuestionsOption,
+  AskQuestionsQuestion,
+  AskQuestionsRequest,
+  AskQuestionsAnswer,
+  AskQuestionsResult,
+} from "@spiritagent/provider";
 
 export interface SubagentSessionOrigin {
   parentSessionId: string;
