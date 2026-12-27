@@ -91,6 +91,11 @@
         "running": "Verschiebe",
         "succeeded": "Verschoben"
       }
+    },
+    "settings": {
+      "executable": "CLI-Pfad",
+      "sandbox": "Sandbox verwenden",
+      "disableTelemetry": "Telemetrie deaktivieren"
     }
   }
 }

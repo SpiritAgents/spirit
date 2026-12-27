@@ -91,6 +91,11 @@
         "running": "移動",
         "succeeded": "移動"
       }
+    },
+    "settings": {
+      "executable": "CLI 路徑",
+      "sandbox": "啟用沙箱",
+      "disableTelemetry": "停用遙測"
     }
   }
 }
