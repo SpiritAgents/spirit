@@ -803,6 +803,9 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
         ? {
             harnessTurn: createHarnessDriver({
               service: wiredExecutor.service,
+              ...(wiredExecutor.fileChangeObserver
+                ? { fileChangeObserver: wiredExecutor.fileChangeObserver }
+                : {}),
               sessionId,
               workspaceRoot,
               spiritDataDir,
