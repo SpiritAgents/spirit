@@ -12,7 +12,14 @@ test("Desktop links enter the generic extension-aware URL dispatcher", () => {
     true,
   );
   assert.deepEqual(opened, ["https://example.test/events/42"]);
-  for (const href of ["#heading", "file:///private/data", "javascript:alert(1)"]) {
+  for (const href of [
+    "#heading",
+    "docs/a.ts#L5",
+    "/work/a.ts",
+    "../docs",
+    "file:///private/data",
+    "javascript:alert(1)",
+  ]) {
     assert.equal(tryHandleDesktopWorkspaceLink(href, handlers, { hostKind: "electron" }), false);
   }
   assert.equal(
