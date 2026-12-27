@@ -21,14 +21,7 @@ export function buildPaneSessionSlice(input: {
   conversationSnapshotView?: DesktopConversationSnapshotView;
   livePendingAux?: PendingAssistantAux;
   isForegroundActive: boolean;
-  pendingApproval?: {
-    requestId?: string;
-    toolName: string;
-    request: DesktopToolRequest;
-    prompt: import("@spiritagent/agent-core").ToolApprovalPrompt;
-    rememberTarget?: import("@spiritagent/agent-core").PermissionMemoryTarget;
-    subagentSessionId?: string;
-  };
+  pendingApproval?: import("@spiritagent/agent-core").RuntimePendingApproval<DesktopToolRequest>;
   pendingQuestions?: import("@spiritagent/agent-core").RuntimePendingQuestions<DesktopToolRequest>;
   pendingImagePaths?: string[];
   pendingMcpResources?: import("@spiritagent/api/types").PendingMcpResource[];
@@ -67,18 +60,7 @@ export function buildPaneSessionSlice(input: {
     ...(input.livePendingAux ? { pendingAuxState: mapPendingAuxState(input.livePendingAux)! } : {}),
     ...(input.pendingApproval
       ? {
-          pendingToolApproval: mapPendingToolApproval({
-            requestId: input.pendingApproval.requestId,
-            toolName: input.pendingApproval.toolName,
-            request: input.pendingApproval.request,
-            prompt: input.pendingApproval.prompt,
-            ...(input.pendingApproval.rememberTarget
-              ? { rememberTarget: input.pendingApproval.rememberTarget }
-              : {}),
-            ...(input.pendingApproval.subagentSessionId
-              ? { subagentSessionId: input.pendingApproval.subagentSessionId }
-              : {}),
-          }),
+          pendingToolApproval: mapPendingToolApproval(input.pendingApproval),
         }
       : {}),
     ...(input.pendingQuestions

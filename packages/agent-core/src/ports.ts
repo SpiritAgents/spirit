@@ -163,6 +163,7 @@ export interface ToolExecutionHostUi {
    */
   providerTool?: {
     headlines?: import("@spiritagent/provider").LocalizedToolCardHeadlines;
+    detail?: string;
     suppressExpand?: boolean;
   };
 }

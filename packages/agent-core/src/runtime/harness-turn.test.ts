@@ -41,6 +41,38 @@ it("archives overlapping tool pairs in start order around intervening text", asy
   ).toEqual(["before", "a", "output a", "between", "b", "output b", "after"]);
 });
 
+it("retains the native card in the failed event and archive when stopped during approval", async () => {
+  const options = createScriptedRuntimeOptions({});
+  const providerTool = {
+    headlines: { "en-US": { default: "Inspect", running: "Inspecting" } },
+    detail: "docs",
+  };
+  options.harnessTurn = async ({ emit, approve }) => {
+    const call = {
+      toolCallId: "a",
+      toolName: "external",
+      request: { name: "external", argumentsJson: "{}" },
+    };
+    emit({ kind: "tool-call-started", ...call, hostUi: { providerTool } });
+    await approve({ ...call, prompt: { kind: "hook", message: "Inspect?" } });
+    return {};
+  };
+  const runtime = new AgentRuntime(options);
+  await runtime.startUserTurnStreaming("Inspect");
+  await vi.waitFor(() => expect(runtime.currentPendingApproval()).toBeDefined());
+  const stopped = runtime.waitForHarnessStop();
+  runtime.abort();
+  await stopped;
+  expect(
+    runtime.drainEvents().filter((event) => event.kind === "tool-execution-finished"),
+  ).toMatchObject([{ execution: { toolCallId: "a", failed: true, hostUi: { providerTool } } }]);
+  expect(runtime.history().at(-1)).toMatchObject({
+    role: "tool",
+    toolCallId: "a",
+    providerState: { failed: true, providerTool },
+  });
+});
+
 it("delivers approval guidance once even if the provider throws after rejection", async () => {
   const options = createScriptedRuntimeOptions({});
   const requests: unknown[] = [];
