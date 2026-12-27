@@ -249,6 +249,8 @@ export interface ServerHealthResult {
   startedAt: string;
   uptimeMs: number;
   connections: number;
+  /** Threads with a turn, queued prompt or background task in progress. */
+  activeThreads: number;
 }
 
 export type SessionApprovalLevel = "default" | "bypass-approval";

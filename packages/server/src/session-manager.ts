@@ -407,6 +407,7 @@ const TRUST_REQUEST_TIMEOUT_MS = 120_000;
 const MCP_TRUST_REFRESH_TIMEOUT_MS = 15_000;
 const ABANDONED_DRAFT_AGE_MS = 24 * 60 * 60 * 1000;
 const PUMP_INTERVAL_MS = 25;
+const WORKTREE_START_TIMEOUT_MS = 60_000;
 
 async function waitForBoundedToolingCache(
   mcpService: { ensureToolingCache(): Promise<void> },
@@ -455,6 +456,8 @@ export class SessionManager {
   private noClientsRemaining = false;
   private readonly backgroundSessions: BackgroundSessions;
   private readonly unattendedInputs = new Set<string>();
+  /** Threads whose client holds the first prompt while it creates a worktree, with an expiry time. */
+  private readonly worktreeStarts = new Map<string, number>();
   private readonly pendingTrustRequests = new Map<string, PendingTrustRequest>();
   private readonly titleService = new SessionTitleService();
   private readonly pendingExtensionUi = new Map<
@@ -874,6 +877,7 @@ export class SessionManager {
       workspaceRoot: params.workspaceRoot,
       spiritDataDir: this.spiritDataDir,
       sessionId,
+      threadId: this.owningThread(sessionId, params.origin?.subagentOrigin),
       ...(params.title?.trim() ? { title: params.title.trim() } : {}),
       setThreadTitle: (title) => this.rename(sessionId, title),
       ...(requireExisting ? { requireExisting: true } : {}),
@@ -1476,7 +1480,19 @@ export class SessionManager {
   ) {
     const session = this.requireSession(sessionId);
     if (session.turns.isBusy()) throw new Error("Cannot name a worktree during an active turn.");
-    return session.runtimeResult.generateWorktreeNames(input, session.runtimeResult.requestSource);
+    this.worktreeStarts.set(sessionId, Infinity);
+    try {
+      const names = await session.runtimeResult.generateWorktreeNames(
+        input,
+        session.runtimeResult.requestSource,
+      );
+      // The client submits the prompt next, unless creating the worktree fails.
+      this.worktreeStarts.set(sessionId, Date.now() + WORKTREE_START_TIMEOUT_MS);
+      return names;
+    } catch (error) {
+      this.worktreeStarts.delete(sessionId);
+      throw error;
+    }
   }
 
   async setSessionWorktree(
@@ -1967,10 +1983,23 @@ export class SessionManager {
       !!session &&
       (session.turns.isBusy() ||
         session.turns.queuedCount() > 0 ||
+        // A prompt can wait behind this change before it reaches the queue.
+        session.pendingConfigChanges > 0 ||
         this.hasActiveBackgroundTasks(sessionId) ||
         session.runtimeResult.runtime.hasPendingBackgroundTaskNotifications() ||
         this.backgroundChildren(sessionId).length > 0)
     );
+  }
+
+  /** Threads that would lose a turn, queued prompt or background task if the daemon stopped now. */
+  activeThreadCount(): number {
+    const now = Date.now();
+    const active = [
+      ...[...this.sessions.keys()].filter((id) => this.hasPendingWork(id)),
+      ...this.backgroundSessions.ids(),
+      ...[...this.worktreeStarts].filter(([, expiresAt]) => expiresAt > now).map(([id]) => id),
+    ];
+    return new Set(active.map((id) => this.owningThread(id))).size;
   }
 
   private backgroundChildren(sessionId: string): ServerSession[] {
@@ -2090,6 +2119,22 @@ export class SessionManager {
       if (parent && !parent.closing) yield parent;
       id = this.subagentOriginFor(id)?.parentSessionId;
     }
+  }
+
+  /** The thread a person can open. A subagent's commands belong to the thread that started it. */
+  private owningThread(
+    sessionId: string,
+    origin: SubagentSessionOrigin | undefined = this.subagentOriginFor(sessionId),
+  ): string {
+    const visited = new Set([sessionId]);
+    let id = sessionId;
+    let parent = origin?.parentSessionId;
+    while (parent && !visited.has(parent)) {
+      visited.add(parent);
+      id = parent;
+      parent = this.subagentOriginFor(id)?.parentSessionId;
+    }
+    return id;
   }
 
   private liveDescendants(parentSessionId: string): ServerSession[] {
@@ -2348,6 +2393,7 @@ export class SessionManager {
   ): Promise<SubmitUserTurnOutcome> {
     const session = this.requireSession(sessionId);
     const outcome = await session.turns.submitUserTurn(params);
+    this.worktreeStarts.delete(sessionId);
     this.syncPump(session);
     return outcome;
   }

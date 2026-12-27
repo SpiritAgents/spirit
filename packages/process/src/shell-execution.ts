@@ -14,6 +14,8 @@ const DEFAULT_MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 export interface RunShellOptions {
   workspaceRoot: string;
   command: string;
+  /** The thread that owns this command, exposed to it as SPIRIT_THREAD_ID. */
+  threadId?: string;
   onOutputChunk?: (chunk: string) => void | Promise<void>;
   maxOutputBytes?: number;
   signal?: AbortSignal;
@@ -47,6 +49,9 @@ export function runShell(options: RunShellOptions): RunShellHandle {
   const file = sandboxProfile ? "/usr/bin/sandbox-exec" : shellFile;
   const args = sandboxProfile ? ["-f", sandboxProfile, shellFile, ...shellArgs] : shellArgs;
   const env = buildAgentShellEnvironment(process.env);
+  // The host itself may have been started from another thread's command.
+  if (options.threadId) env.SPIRIT_THREAD_ID = options.threadId;
+  else delete env.SPIRIT_THREAD_ID;
   if (sandboxProfile) {
     delete env.SPIRIT_SHELL_SANDBOX_PROFILE;
     delete env.AI_GATEWAY_API_KEY;

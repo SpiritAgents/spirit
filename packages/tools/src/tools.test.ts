@@ -1463,6 +1463,7 @@ test("read_file exclusion predicate blocks symlink and dangling-symlink escapes 
       context: { workspaceRoot, spiritDataDir },
       workspaceRoot,
       spiritDataDir,
+      threadId: undefined,
       restrictFilesystemToWorkspace: true,
       fileChangeObserver: undefined,
       getModelCompatibilityProfile: undefined,

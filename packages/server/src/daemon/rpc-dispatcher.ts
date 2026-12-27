@@ -159,6 +159,7 @@ export function createRpcFrameHandler(deps: RpcDispatcherDeps) {
             startedAt,
             uptimeMs: Math.round(process.uptime() * 1000),
             connections: registry.size,
+            activeThreads: sessionManager.activeThreadCount(),
           };
           conn.send(JSON.stringify(successResponse(parsed.id, result)));
           return;
