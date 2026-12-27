@@ -32,7 +32,7 @@ export function bindMcp(servers: readonly HarnessMcpServer[]) {
     );
   }
   const describe: DescribeAcpTool = (call, cwd) => {
-    const tool = describeTool(call, cwd);
+    const tool = describeTool(call, cwd, routes);
     const operation = tool.operation;
     if (operation.kind === "external" && operation.mcp) {
       const server = routes.get(operation.mcp.server);
@@ -48,22 +48,145 @@ function positiveInteger(value: unknown): number | undefined {
   return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined;
 }
 
-export const describeTool: DescribeAcpTool = (call, cwd) => {
+// ACP supplies a broad kind and a human title, not a stable tool ID. These
+// signatures select card copy only. They cannot grant access or route an MCP call.
+function builtinTool(input: Record<string, unknown>, title: string): string | undefined {
+  if (typeof input.ServerName === "string") {
+    if (typeof input.ToolName === "string") return "call_mcp_tool";
+    if (typeof input.Uri === "string") return "read_resource";
+    return Object.keys(input).length === 1 ? "list_resources" : undefined;
+  }
+  if (
+    typeof input.query === "string" &&
+    input.query.trim() &&
+    !("DirectoryPath" in input || "Path" in input)
+  )
+    return "search_web";
+  if (Array.isArray(input.questions)) return "ask_question";
+  if (Array.isArray(input.steps)) return "update_steps";
+  const nativeTitle = title.replace(/^Run /, "");
+  if (typeof input.Action === "string") {
+    if (Array.isArray(input.ConversationIds) || input.Action === "kill_all")
+      return "manage_subagents";
+    if (typeof input.TaskId === "string" || typeof input.TaskId === "number") return "manage_task";
+    // Both list operations can omit their identifiers.
+    if (nativeTitle === "manage_subagents" || nativeTitle === "manage_task") return nativeTitle;
+  }
+  if (typeof input.Prompt === "string") {
+    if (
+      typeof input.TypeName === "string" ||
+      typeof input.Role === "string" ||
+      nativeTitle === "invoke_subagent"
+    )
+      return "invoke_subagent";
+    if (
+      typeof input.DurationSeconds === "number" ||
+      typeof input.CronExpression === "string" ||
+      nativeTitle === "schedule"
+    )
+      return "schedule";
+  }
+  if (typeof input.Name === "string" && typeof input.SystemPrompt === "string")
+    return "define_subagent";
+  if (typeof input.Recipient === "string" && typeof input.Message === "string")
+    return "send_message";
+  if (typeof input.Script === "string" || typeof input.ScriptPath === "string")
+    return "run_workflow";
+  if (
+    typeof input.action === "string" &&
+    (nativeTitle === "swarm" ||
+      input.action === "status" ||
+      input.action === "models" ||
+      ["title", "model", "name", "brief", "tasks", "n", "fork", "workspace", "all"].some((key) =>
+        Object.hasOwn(input, key),
+      ))
+  )
+    return "swarm";
+  return undefined;
+}
+
+function builtinDetail(
+  card: string | undefined,
+  input: Record<string, unknown>,
+  routes?: ReadonlyMap<string, string>,
+) {
+  if (typeof input.ServerName === "string") {
+    const server = routes?.get(input.ServerName) ?? input.ServerName;
+    if (card === "list_resources") return server;
+    if (card === "call_mcp_tool") return `${server} / ${input.ToolName}`;
+    if (card === "read_resource") return `${server} / ${input.Uri}`;
+  }
+  if (card === "schedule" && typeof input.Prompt === "string") {
+    const cron = typeof input.CronExpression === "string" && input.CronExpression.trim();
+    const duration = typeof input.DurationSeconds === "number" && `${input.DurationSeconds}s`;
+    return [cron || duration, input.Prompt.trim()].filter(Boolean).join(" · ");
+  }
+  return undefined;
+}
+
+function readRange(input: Record<string, unknown>): string | undefined {
+  function record(value: unknown) {
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : undefined;
+  }
+  const doc = record(input.DocumentOptions);
+  if (doc) {
+    const start = positiveInteger(doc.StartPage) ?? 1;
+    const end = positiveInteger(doc.EndPage);
+    if (end !== undefined && end >= start) return "p. " + start + (end !== start ? "–" + end : "");
+    if (doc.EndPage === undefined && positiveInteger(doc.StartPage)) return "p. " + start + "–";
+  }
+  const sheet = record(input.SpreadsheetOptions);
+  if (sheet) {
+    const cells = sheet.VisibleCells;
+    const index = sheet.SheetIndex;
+    const label =
+      typeof index === "number" && Number.isSafeInteger(index) && index >= 0 ? "#" + index : "";
+    const range = typeof cells === "string" && /^[A-Za-z0-9:$]{1,48}$/.test(cells) ? cells : "";
+    return [label, range].filter(Boolean).join(" · ") || undefined;
+  }
+  const media = record(input.VideoOptions) ?? record(input.AudioOptions);
+  if (media) {
+    const time = (v: unknown) =>
+      typeof v === "string" && /^\d{1,6}(?::[0-5]\d){0,2}(?:\.\d+)?$/.test(v)
+        ? v
+        : typeof v === "number" && Number.isFinite(v) && v >= 0
+          ? v + "s"
+          : undefined;
+    const start = time(media.StartTime),
+      end = time(media.EndTime);
+    if (start || end) return (start ?? "0") + "–" + (end ?? "");
+  }
+  return;
+}
+
+export function describeTool(
+  call: Parameters<DescribeAcpTool>[0],
+  cwd: string,
+  routes?: ReadonlyMap<string, string>,
+): ReturnType<DescribeAcpTool> {
   const raw = call.rawInput;
   const input =
     raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
   const title = call.title?.trim() || call.kind || "Tool";
+  const card =
+    builtinTool(input, title) ??
+    (call.kind === "move" || call.kind === "search" ? call.kind : undefined);
+  const detail = builtinDetail(card, input, routes);
   const external = {
     name: typeof input.ToolName === "string" ? input.ToolName : (call.kind ?? "external"),
     operation: {
       kind: "external" as const,
       title,
+      ...(card ? { builtinTool: card } : {}),
+      ...(detail ? { detail } : {}),
       ...(typeof input.ServerName === "string" && typeof input.ToolName === "string"
         ? { mcp: { server: input.ServerName, tool: input.ToolName } }
         : {}),
     },
   };
-  // ACP 'execute' also represents MCP calls and delegated work. Never parse the display title.
+  // ACP 'execute' also represents MCP calls and delegated work. Never authorize by display title.
   if ("ServerName" in input || "ToolName" in input) return external;
   if (
     call.kind === "execute" &&
@@ -100,6 +223,7 @@ export const describeTool: DescribeAcpTool = (call, cwd) => {
     return external;
   if (call.kind === "read") {
     if (input.DirectoryPath) return { name: "ls", operation: { kind: "ls", path: file } };
+    const rangeLabel = readRange(input);
     const start = positiveInteger(input.StartLine);
     const end = positiveInteger(input.EndLine);
     const offset = start ?? (end !== undefined ? 1 : undefined);
@@ -110,6 +234,7 @@ export const describeTool: DescribeAcpTool = (call, cwd) => {
       operation: {
         kind: "read_file",
         path: file,
+        ...(rangeLabel ? { rangeLabel } : {}),
         ...(offset !== undefined ? { offset } : {}),
         ...(limit !== undefined ? { limit } : {}),
       },
@@ -163,11 +288,11 @@ export const describeTool: DescribeAcpTool = (call, cwd) => {
         },
       };
     }
-    // ACP omits oldText for creation. An existing empty file has oldText: "".
+    // A full write can overwrite an existing file. Only a diff without oldText
+    // proves creation, and an existing empty file has oldText: "".
     const original = diff ? diff.oldText : input.Target;
     const modified = diff?.newText ?? input.Replacement ?? input.Content;
-    const kind =
-      original == null && (diff || typeof input.Content === "string") ? "create_file" : "edit_file";
+    const kind = diff && diff.oldText == null ? "create_file" : "edit_file";
     return {
       name: kind,
       operation: {
@@ -183,11 +308,15 @@ export const describeTool: DescribeAcpTool = (call, cwd) => {
     };
   }
   return external;
-};
+}
 
 /** Preserve the command output and normalize the CLI exit status for Spirit's shell card. */
 export function normalizeEvent(event: import("@spiritagent/provider").HarnessEvent) {
-  if (event.type !== "tool" || event.tool.operation.kind !== "shell" || event.phase === "start")
+  if (
+    event.type !== "tool" ||
+    event.tool.operation.kind !== "shell" ||
+    (event.phase !== "done" && event.phase !== "error")
+  )
     return event;
   const raw = event.output;
   if (
