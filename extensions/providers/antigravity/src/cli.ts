@@ -26,7 +26,7 @@ export async function resolveCommand(): Promise<AcpCommand> {
     }
     return {
       executable,
-      args: ["acp"],
+      args: ["acp", "--include-default-customizations=false", "--disable-telemetry"],
       env: { ...process.env, AGY_CLI_DISABLE_AUTO_UPDATE: "true" },
     };
   }
