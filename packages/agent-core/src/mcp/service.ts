@@ -42,7 +42,7 @@ import {
   type McpToolUiMeta,
 } from "./apps.js";
 import { buildMcpToolCatalogSnapshot, findResourceIndexEntry } from "./catalog-snapshot.js";
-import type { SdkMcpConnection } from "./client.js";
+import type { McpGetPromptResult, McpReadResourceResult, SdkMcpConnection } from "./client.js";
 import { mergeMcpConfigFiles, mcpServerScopesFromFiles, type McpConfigScope } from "./config.js";
 import { McpConnectionPool } from "./connection-pool.js";
 import { McpAppToolApprovalRequiredError, McpConfigError } from "./errors.js";
@@ -333,6 +333,24 @@ export class McpService {
     return this.toolIndexStore.filter((entry) =>
       matchesMcpProviderScope(entry.providerScope, filter.activeProvider),
     );
+  }
+
+  /** A tool can override its server's scope. Prompts always inherit the server scope. */
+  modelPromptCatalog(
+    filter: McpProviderFilter,
+  ): ReadonlyMap<string, readonly McpPromptCatalogEntry[]> {
+    const visible = new Map<string, readonly McpPromptCatalogEntry[]>();
+    for (const [name, prompts] of this.promptCatalogStore) {
+      const server = this.loadedConfigStore.resolved[name];
+      if (
+        prompts.length &&
+        server?.enabled &&
+        server.capabilities.prompts &&
+        matchesMcpProviderScope(this.serverProviderScopeStore.get(name), filter.activeProvider)
+      )
+        visible.set(name, prompts);
+    }
+    return visible;
   }
 
   isToolAllowedForProvider(
@@ -1462,8 +1480,9 @@ export class McpService {
       allowMcpAppUi?: boolean;
       activeProvider?: ActiveMcpProviderContext | undefined;
       enforceProviderScope?: boolean;
+      signal?: AbortSignal;
     },
-  ): Promise<JsonValue> {
+  ): Promise<JsonValue & McpReadResourceResult> {
     const server = await this.requireConnectableServer(name);
 
     if (options?.enforceProviderScope) {
@@ -1489,16 +1508,15 @@ export class McpService {
         if (options?.enforceProviderScope) {
           const ownerExtensionId = this.extensionServerOwnershipStore[server.name]?.extensionId;
           const liveServerScope = parseMcpServerProviderScope(capabilities, ownerExtensionId);
-          const indexed = findResourceIndexEntry(this.resourceIndexStore, server.name, uri);
-          const effectiveScope = indexed?.providerScope ?? liveServerScope;
-          if (!matchesMcpProviderScope(effectiveScope, options.activeProvider)) {
+          if (!matchesMcpProviderScope(liveServerScope, options.activeProvider)) {
             throw new McpConfigError(
               `MCP resource ${server.name}/${uri} is not available for the active provider`,
             );
           }
         }
         assertResourceCapability(server, capabilities);
-        const result = await connection.readResource(uri);
+        options?.signal?.throwIfAborted();
+        const result = await connection.readResource(uri, options?.signal);
         if (
           options?.allowMcpAppUi !== true &&
           Array.isArray(result.contents) &&
@@ -1517,7 +1535,7 @@ export class McpService {
         }
         this.statusStore.clearServerError(server.name);
         this.statusStore.setServerState(server.name, "ready");
-        return result as JsonValue;
+        return result as JsonValue & McpReadResourceResult;
       },
       { retryOnTransportFailure: true },
     );
@@ -1576,18 +1594,39 @@ export class McpService {
     }));
   }
 
-  async getPrompt(name: string, prompt: string, argsJson?: string): Promise<JsonValue> {
+  async getPrompt(
+    name: string,
+    prompt: string,
+    argsJson?: string,
+    filter?: McpProviderFilter & { signal?: AbortSignal },
+  ): Promise<JsonValue & McpGetPromptResult> {
     const server = await this.requireConnectableServer(name);
     const args = parsePromptArguments(argsJson);
+    if (
+      filter &&
+      !this.modelPromptCatalog(filter)
+        .get(name)
+        ?.some((entry) => entry.name === prompt)
+    ) {
+      throw new McpConfigError("Unknown or unavailable MCP prompt.");
+    }
 
     return this.pool.withConnection(
       server,
       async (connection) => {
         const capabilities = connection.serverCapabilities;
         assertPromptCapability(server, capabilities);
-        const result = await connection.getPrompt(prompt, args);
+        if (filter) {
+          const owner = this.extensionServerOwnershipStore[name]?.extensionId;
+          const scope = parseMcpServerProviderScope(capabilities, owner);
+          if (!matchesMcpProviderScope(scope, filter.activeProvider)) {
+            throw new McpConfigError("MCP prompt is not available for the active provider.");
+          }
+          filter.signal?.throwIfAborted();
+        }
+        const result = await connection.getPrompt(prompt, args, filter?.signal);
         this.statusStore.setServerState(server.name, "ready");
-        return result as JsonValue;
+        return result as JsonValue & McpGetPromptResult;
       },
       { retryOnTransportFailure: true },
     );
@@ -1642,6 +1681,7 @@ export class McpService {
           this.pool.resolvedServerPoolDigest(prev) !== this.pool.resolvedServerPoolDigest(next))
       ) {
         this.serverProviderScopeStore.delete(serverName);
+        this.promptCatalogStore.delete(serverName);
       }
     }
   }

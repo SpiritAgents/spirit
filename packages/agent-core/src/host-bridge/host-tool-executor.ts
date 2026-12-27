@@ -41,7 +41,9 @@ import type { LspHostBindings, LspHostServiceInstance } from "./lsp-host-binding
 import { McpAccessGrants, type McpAccessCallContext } from "../mcp/access.js";
 import type { ActiveMcpProviderContext } from "../mcp/provider.js";
 import type { ActiveMcpSessionContext } from "../mcp/session.js";
-import type { McpToolIndexEntry } from "../mcp/types.js";
+import type { McpToolIndexEntry, ToolAgentMcpResourceCatalogEntry } from "../mcp/types.js";
+import type { McpPromptCatalogEntry } from "../mcp/tooling-cache.js";
+import type { McpGetPromptResult, McpReadResourceResult } from "../mcp/client.js";
 import { McpService, type McpCallToolOptions, type McpToolRequest } from "../mcp/service.js";
 import { parseLazyToolGatewayArguments } from "../tool-gateway/parse.js";
 import type { McpUiOpener } from "../mcp/spirit-ui.js";
@@ -417,9 +419,64 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     });
   }
 
+  modelMcpCatalog(): {
+    resources: ReadonlyMap<string, readonly ToolAgentMcpResourceCatalogEntry[]>;
+    prompts: ReadonlyMap<string, readonly McpPromptCatalogEntry[]>;
+  } {
+    if (this.dreamOnlyToolSurface) return { resources: new Map(), prompts: new Map() };
+    const filter = { activeProvider: this.activeProvider };
+    const resources = new Map<string, readonly ToolAgentMcpResourceCatalogEntry[]>();
+    for (const server of this.mcp.catalogSnapshot(filter).servers) {
+      if (server.resources.length) resources.set(server.name, server.resources);
+    }
+    return { resources, prompts: this.mcp.modelPromptCatalog(filter) };
+  }
+
+  /** MCP peers need the original contents, including blobs omitted from Code Mode summaries. */
+  async readModelMcpResource(
+    server: string,
+    uri: string,
+    signal: AbortSignal,
+  ): Promise<McpReadResourceResult> {
+    if (this.dreamOnlyToolSurface) throw new Error("MCP resources are unavailable.");
+    await this.mcp.assertResourceReadable(server, uri, { activeProvider: this.activeProvider });
+    signal.throwIfAborted();
+    return this.mcp.readResource(server, uri, {
+      activeProvider: this.activeProvider,
+      enforceProviderScope: true,
+      signal,
+    });
+  }
+
+  async getModelMcpPrompt(
+    server: string,
+    name: string,
+    args: Record<string, string> | undefined,
+    signal: AbortSignal,
+  ): Promise<McpGetPromptResult> {
+    if (this.dreamOnlyToolSurface) throw new Error("MCP prompts are unavailable.");
+    await this.mcp.ensureToolingCache(server);
+    signal.throwIfAborted();
+    return this.mcp.getPrompt(server, name, JSON.stringify(args), {
+      activeProvider: this.activeProvider,
+      signal,
+    });
+  }
+
   async authorize(request: JsonValue): Promise<AuthorizationDecision> {
     if (isExecuteToolRequest(request)) {
       return { kind: "allowed" };
+    }
+    if (
+      isJsonObject(request) &&
+      request.kind === "getMcpPrompt" &&
+      typeof request.server === "string"
+    ) {
+      await this.mcp.ensureToolingCache(request.server);
+      const prompts = this.modelMcpCatalog().prompts.get(request.server);
+      return prompts?.some((entry) => entry.name === request.name)
+        ? { kind: "allowed" }
+        : { kind: "denied", reason: "Unknown or unavailable MCP prompt." };
     }
     if (this.mcp.isFetchMcpResourceToolRequest(request)) {
       await this.mcp.ensureToolingCache(request.server);
@@ -492,6 +549,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     if (isExecuteToolRequest(request)) {
       return undefined;
     }
+    if (isJsonObject(request) && request.kind === "getMcpPrompt") return undefined;
     if (this.mcp.isFetchMcpResourceToolRequest(request)) {
       return undefined;
     }
