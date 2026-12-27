@@ -549,6 +549,11 @@ export interface AgentRuntimeOptions<Config, State, ToolRequest> {
     content: string;
     messageIndex?: number;
   }) => Promise<string | undefined>;
+  /**
+   * Stores an inline base64 image returned by a tool and resolves to its path. Resolves to
+   * undefined when the bytes are not an image that models accept.
+   */
+  persistToolOutputImage?: (base64: string) => Promise<string | undefined>;
   resolveWorkspaceFilesFromInput?: (
     userInput: string,
   ) => Promise<PendingWorkspaceFile[]> | PendingWorkspaceFile[];

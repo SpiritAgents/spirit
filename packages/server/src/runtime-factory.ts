@@ -84,6 +84,7 @@ import {
   type RuntimePromptContextDeps,
 } from "./runtime-factory/state-export.js";
 import { setupRuntimeToolExecutor } from "./runtime-factory/tool-executor-setup.js";
+import { saveToolOutputImage } from "./runtime-factory/tool-output-images.js";
 
 export type ServerRuntimeTransportConfig = ProviderRuntimeConfig;
 export type ServerHostRuntime = AgentRuntime<
@@ -813,6 +814,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
         transcriptWriter.appendSession({ messages, sessionId }),
       persistToolOutputArchive: async (input) =>
         persistToolOutputArchive(spiritDataDir, { ...input, sessionId }),
+      persistToolOutputImage: (base64) => saveToolOutputImage(providerRuntime.assets, base64),
       config: transportConfig,
       llmTransport: new ProviderContractLlmTransport(),
       onEvent: (event) => {

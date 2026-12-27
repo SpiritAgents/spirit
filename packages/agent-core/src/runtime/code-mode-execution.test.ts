@@ -631,6 +631,48 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
     }
   });
 
+  it("stores inline MCP images as files and omits those it cannot store", async () => {
+    const transport = createScriptedTransport([
+      { kind: "execute", id: "shot", code: "await tools.tracker.create_task({}); return 1;" },
+      { kind: "final", text: "Reviewed." },
+    ]);
+    const toolExecutor = createBaseToolExecutor({
+      codeModeToolDescriptors: () => [mcpTool],
+      execute: async () =>
+        createToolExecutionTextOutput(
+          JSON.stringify({
+            content: ["good", "unsupported", "broken"].map((data) => ({
+              type: "image",
+              data,
+              mimeType: "image/png",
+            })),
+          }),
+        ),
+    });
+    const { options } = createRuntimeOptions({ transport, toolExecutor });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const runtime = new AgentRuntime({
+      ...options,
+      persistToolOutputImage: async (base64) => {
+        if (base64 === "broken") throw new Error("disk full");
+        return base64 === "good" ? "/data/shot.png" : undefined;
+      },
+    });
+    try {
+      expect((await runtime.submitUserTurn("Capture")).kind).toBe("completed");
+      const images = runtime
+        .history()
+        .flatMap((message) => message.content)
+        .filter((part) => part.type === "image");
+      expect(images).toEqual([{ type: "image", path: "/data/shot.png" }]);
+      const output = runtime.history().find((message) => message.toolCallId === "shot");
+      expect(llmMessageTextContent(output?.content ?? [])).toContain("2 image(s) omitted");
+    } finally {
+      warn.mockRestore();
+      await runtime.shutdown();
+    }
+  });
+
   it("discovers nested AGENTS.md from executed inner calls", async () => {
     const discoveredInputs: Array<{ toolName: string; request: unknown }> = [];
     const tracker: NestedAgentsTrackerPort = {
