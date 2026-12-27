@@ -24,6 +24,7 @@ import {
 import type { HostToolExecutorProxy } from "@spiritagent/agent-core/host-bridge";
 
 export interface RuntimePromptContextDeps {
+  sessionId: string;
   workspaceRoot: string;
   transportConfig: ProviderRuntimeConfig;
   toolExecutor: HostToolExecutorProxy;
@@ -102,7 +103,11 @@ function harnessSections(deps: RuntimePromptContextDeps) {
   const basicInfo = { ...deps.basicInfo };
   delete basicInfo.sessionTranscript;
   return {
-    tool_agent: buildHarnessHostPrompt(deps.transportConfig.model, deps.hostPromptProviderId),
+    tool_agent: buildHarnessHostPrompt(
+      deps.transportConfig.model,
+      deps.sessionId,
+      deps.hostPromptProviderId,
+    ),
     hostUi: deps.hostUiPromptSection,
     rules: buildRulesSystemMessage(deps.enabledRules),
     skillsCatalog: buildSkillsCatalogSystemMessage(deps.enabledSkillCatalog),

@@ -159,10 +159,11 @@ function spiritHostGuidance(webFetchEnabled?: boolean) {
   ];
 }
 
-export function buildHarnessHostPrompt(model: string, agent?: string): string {
+export function buildHarnessHostPrompt(model: string, threadId: string, agent?: string): string {
   return [
     `You are ${agent?.trim() || "an AI agent"} running inside the ${product.name} app. Your model is ${hostModelIdentityLabel(model)}.`,
     `When asked who you are, identify both yourself and ${product.name} as your host. Users can switch agents in the same conversation. ${product.name} manages approvals for this conversation.`,
+    `${product.name} Thread ID: ${threadId}`,
     "",
     replyTypography,
     "",

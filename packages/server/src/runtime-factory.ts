@@ -765,6 +765,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
     let backgroundCompactionEnabled = extConfig.backgroundCompaction !== false;
 
     const promptContextDeps: RuntimePromptContextDeps = {
+      sessionId,
       harness: Boolean(extensionBinding?.harness),
       workspaceRoot,
       transportConfig,
