@@ -180,6 +180,11 @@ it("preserves native tool evidence across providers and resumes with only the un
   await f.runtime.startUserTurnStreaming("Third request.");
   await f.complete();
   const last = calls[1]!;
+  for (const request of calls) {
+    expect(request.systemPrompt).toContain(`Spirit Thread ID: ${request.threadId}`);
+    expect(request.systemPrompt).not.toContain("private-session");
+    expect(request.threadId).toBe(calls[0]!.threadId);
+  }
   expect(last.getHistory()).toContain("verified-42");
   expect(last.resume?.sessionId).toBe("private-session");
   expect(last.resume?.delta).toContain("A second answer.");
