@@ -488,3 +488,34 @@ test("background task completion and errors prune mapper tracking state and dedu
   assert.equal(state.tasks.has(errTask.id), false);
   assert.equal(state.outputs.has(errTask.id), false);
 });
+
+test("forwards live context and replacement tool output snapshots to editors", () => {
+  assert.deepEqual(
+    map({
+      kind: "context-usage-updated",
+      usage: {
+        inputTokens: 450,
+        outputTokens: 30,
+        totalTokens: 480,
+        contextWindow: { used: 400, size: 8192 },
+      },
+    })?.update,
+    { sessionUpdate: "usage_update", used: 400, size: 8192 },
+  );
+  assert.deepEqual(
+    map({
+      kind: "tool-execution-ui-updated",
+      toolName: "external",
+      toolCallId: "live",
+      argumentsJson: "{}",
+      hostUi: { nativeProgress: { title: "Step 2", output: "two lines" } },
+    })?.update,
+    {
+      sessionUpdate: "tool_call_update",
+      toolCallId: "live",
+      status: "in_progress",
+      title: "Step 2",
+      content: [{ type: "content", content: { type: "text", text: "two lines" } }],
+    },
+  );
+});
