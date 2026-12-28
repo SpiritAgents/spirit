@@ -429,7 +429,7 @@ function ThreadSidebarInner({
     }),
     [t],
   );
-  const loadMoreLabel = t("threadSidebar.loadMoreThreads");
+  const loadMoreLabel = t("common.seeMore");
   const previewSettingsTabs = useMemo(
     () =>
       [

@@ -71,7 +71,7 @@ export const SessionListLoadMore = memo(function SessionListLoadMore({
           disabled && "pointer-events-none opacity-50",
         )}
       >
-        {t("threadSidebar.loadMoreThreads")}
+        {t("common.seeMore")}
       </button>
     </RovingFocusItem>
   );

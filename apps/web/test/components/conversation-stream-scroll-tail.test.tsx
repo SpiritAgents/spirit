@@ -320,3 +320,30 @@ test("releaseTailFollow keeps a stable callback reference across rerenders", () 
   expect(seenRefs.length).toBeGreaterThanOrEqual(2);
   expect(seenRefs[seenRefs.length - 1]).toBe(seenRefs[0]);
 });
+
+test("a pause lets a block grow past the fold during streaming and then ends following", () => {
+  let latestApi!: UseConversationStreamScrollTailResult;
+  let viewport!: HTMLDivElement;
+  render(
+    <Harness
+      isBusy
+      onReady={(api, vp) => {
+        latestApi = api;
+        viewport = vp;
+      }}
+    />,
+  );
+  const grow = (scrollHeight: number) => {
+    setViewportMetrics(viewport, { scrollTop: 0, scrollHeight, clientHeight: 700 });
+    act(triggerResizeObservers);
+  };
+  grow(700);
+  act(() => latestApi.pauseTailFollow(500));
+
+  // The block still fits, so nothing changes for the reader.
+  grow(700);
+  expect(latestApi.followingTail).toBe(true);
+  grow(1100);
+  expect(viewport.scrollTop).toBe(0);
+  expect(latestApi.followingTail).toBe(false);
+});

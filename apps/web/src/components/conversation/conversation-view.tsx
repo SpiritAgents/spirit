@@ -505,6 +505,7 @@ export function ConversationView({
     pinScrollToTail,
     showScrollToBottom,
     releaseTailFollow,
+    pauseTailFollow,
     enterSendTopTurn,
     syncScrollToBottomVisibility,
   } = useConversationStreamScrollTail({
@@ -1005,6 +1006,7 @@ export function ConversationView({
                               executeChildTools={list.executeChildTools}
                               pinScrollToTail={pinScrollToTail}
                               releaseTailFollow={releaseTailFollow}
+                              pauseTailFollow={pauseTailFollow}
                               registerSendTopAnchorResolver={registerSendTopAnchorResolver}
                               syncSendTopLayout={syncSendTopLayout}
                               cancelSendTop={cancelSendTop}

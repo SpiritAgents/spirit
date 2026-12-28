@@ -78,6 +78,7 @@ import { cn } from "@spiritagent/ui/cn";
 import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 import { NavigableChipShell } from "@/contexts/composer-chip-navigate-context";
 import { ChipLabel } from "@spiritagent/ui/composer";
+import { UserMessageCollapse } from "@/components/user-message-collapse";
 
 function sourceTabIdFields(
   meta: ComposerChipNavigateMeta | undefined,
@@ -387,6 +388,8 @@ type SaveLocalImageAs = (filePath: string) => Promise<boolean>;
 
 type UserMessageBubbleProps = {
   message: ConversationMessageSnapshot;
+  /** Unique across threads. Message ids are not. */
+  collapseKey: string;
   userBubbleClassName: string;
   canStartRewind: boolean;
   queued?: boolean;
@@ -397,6 +400,7 @@ type UserMessageBubbleProps = {
 
 export function UserMessageBubble({
   message,
+  collapseKey,
   userBubbleClassName,
   canStartRewind,
   queued = false,
@@ -553,49 +557,56 @@ export function UserMessageBubble({
           onClick={canStartRewind ? handleRewindClick : undefined}
           onKeyDown={canStartRewind ? handleRewindKeyDown : undefined}
         >
-          <pre
-            dir="auto"
-            className="m-0 max-w-full min-w-0 whitespace-pre-wrap font-sans text-sm leading-relaxed text-foreground [overflow-wrap:anywhere]"
-          >
-            {partsWithMeta.map(({ part, meta }, i) => {
-              if (part.kind === "element") {
-                return (
-                  <ElementCard key={i} tagName={part.tagName} url={part.url} navigateMeta={meta} />
-                );
-              }
-              if (part.kind === "workspaceFile") {
-                return <WorkspaceFileCard key={i} path={part.path} navigateMeta={meta} />;
-              }
-              if (part.kind === "sessionReference") {
-                return <SessionReferenceCard key={i} path={part.path} title={part.title} />;
-              }
-              if (part.kind === "skill") {
-                return <SkillChip key={i} alias={part.alias} variant="message" />;
-              }
-              if (part.kind === "prDiff") {
-                return <PrDiffCard key={i} part={part} navigateMeta={meta} />;
-              }
-              if (part.kind === "gitCommit") {
-                return <GitCommitCard key={i} part={part} navigateMeta={meta} />;
-              }
-              if (part.kind === "terminalSnippet") {
-                return <TerminalCard key={i} part={part} navigateMeta={meta} />;
-              }
-              if (part.kind === "fileSnippet") {
-                return <FileSnippetCard key={i} part={part} navigateMeta={meta} />;
-              }
-              if (part.kind === "messageQuote") {
-                return <MessageQuoteCard key={i} part={part} navigateMeta={meta} />;
-              }
-              const prev = i > 0 ? contentParts[i - 1] : null;
-              const next = i < contentParts.length - 1 ? contentParts[i + 1] : null;
-              const display = trimMessageTextAroundElements(part.value, {
-                afterElement: isInlineChipPart(prev),
-                beforeElement: isInlineChipPart(next),
-              });
-              return display;
-            })}
-          </pre>
+          <UserMessageCollapse key={collapseKey} stateKey={collapseKey} text={message.content}>
+            <pre
+              dir="auto"
+              className="m-0 max-w-full min-w-0 whitespace-pre-wrap font-sans text-sm leading-relaxed text-foreground [overflow-wrap:anywhere]"
+            >
+              {partsWithMeta.map(({ part, meta }, i) => {
+                if (part.kind === "element") {
+                  return (
+                    <ElementCard
+                      key={i}
+                      tagName={part.tagName}
+                      url={part.url}
+                      navigateMeta={meta}
+                    />
+                  );
+                }
+                if (part.kind === "workspaceFile") {
+                  return <WorkspaceFileCard key={i} path={part.path} navigateMeta={meta} />;
+                }
+                if (part.kind === "sessionReference") {
+                  return <SessionReferenceCard key={i} path={part.path} title={part.title} />;
+                }
+                if (part.kind === "skill") {
+                  return <SkillChip key={i} alias={part.alias} variant="message" />;
+                }
+                if (part.kind === "prDiff") {
+                  return <PrDiffCard key={i} part={part} navigateMeta={meta} />;
+                }
+                if (part.kind === "gitCommit") {
+                  return <GitCommitCard key={i} part={part} navigateMeta={meta} />;
+                }
+                if (part.kind === "terminalSnippet") {
+                  return <TerminalCard key={i} part={part} navigateMeta={meta} />;
+                }
+                if (part.kind === "fileSnippet") {
+                  return <FileSnippetCard key={i} part={part} navigateMeta={meta} />;
+                }
+                if (part.kind === "messageQuote") {
+                  return <MessageQuoteCard key={i} part={part} navigateMeta={meta} />;
+                }
+                const prev = i > 0 ? contentParts[i - 1] : null;
+                const next = i < contentParts.length - 1 ? contentParts[i + 1] : null;
+                const display = trimMessageTextAroundElements(part.value, {
+                  afterElement: isInlineChipPart(prev),
+                  beforeElement: isInlineChipPart(next),
+                });
+                return display;
+              })}
+            </pre>
+          </UserMessageCollapse>
         </div>
       ) : null}
     </div>

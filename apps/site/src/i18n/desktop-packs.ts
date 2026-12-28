@@ -33,7 +33,7 @@ const PLURAL_SUFFIXES = ["_zero", "_one", "_two", "_few", "_many", "_other"] as 
  * covered by `MESSAGE_PATHS` in `desktop-i18n-map.ts`).
  */
 const DESKTOP_PREVIEW_EXACT_KEYS = [
-  "threadSidebar.loadMoreThreads",
+  "common.seeMore",
   "threadSidebar.threadBlocked",
   "threadSidebar.threadCompleted",
   "threadSidebar.threadActions",
