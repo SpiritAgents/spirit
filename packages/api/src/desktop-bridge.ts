@@ -78,7 +78,9 @@ import type {
   ProviderListInstancesResponse,
   ProviderManualModelsAddRequest,
   ProviderManualModelsAddResponse,
+  ProviderManualModelsReplaceRequest,
   ProviderManualModelsRemoveRequest,
+  ProviderManualModelsReplaceResponse,
   ProviderManualModelsRemoveResponse,
   ProviderModelsRefreshRequest,
   ProviderModelsRefreshResponse,
@@ -320,6 +322,9 @@ export interface SpiritDesktopApi extends DesktopShellBridge {
   providerManualModelsAdd(
     request: ProviderManualModelsAddRequest,
   ): Promise<ProviderManualModelsAddResponse>;
+  providerManualModelsReplace(
+    request: ProviderManualModelsReplaceRequest,
+  ): Promise<ProviderManualModelsReplaceResponse>;
   providerManualModelsRemove(
     request: ProviderManualModelsRemoveRequest,
   ): Promise<ProviderManualModelsRemoveResponse>;

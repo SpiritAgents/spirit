@@ -1112,6 +1112,14 @@ export function parseUpdateProviderInstanceRequest(
     ...(credentials !== undefined ? { credentials } : {}),
     ...(credentialChannels !== undefined ? { credentialChannels } : {}),
     ...(manualModels !== undefined ? { manualModels } : {}),
+    ...(params["expectedManualModels"] !== undefined
+      ? {
+          expectedManualModels: parseProviderManualModelEntries(
+            params["expectedManualModels"],
+            "expectedManualModels",
+          ),
+        }
+      : {}),
   };
 }
 

@@ -24,6 +24,9 @@ export interface HostCommandDelegate {
   providerManualModelsAdd(
     request: CommandPayloads["providerManualModelsAdd"]["request"],
   ): Promise<unknown>;
+  providerManualModelsReplace(
+    request: CommandPayloads["providerManualModelsReplace"]["request"],
+  ): Promise<unknown>;
   providerManualModelsRemove(
     request: CommandPayloads["providerManualModelsRemove"]["request"],
   ): Promise<unknown>;
@@ -231,6 +234,7 @@ const hostCommandDispatch = {
   providerDisconnect: (host, payload) => host.providerDisconnect(payload.request),
   providerModelsRefresh: (host, payload) => host.providerModelsRefresh(payload.request),
   providerManualModelsAdd: (host, payload) => host.providerManualModelsAdd(payload.request),
+  providerManualModelsReplace: (host, payload) => host.providerManualModelsReplace(payload.request),
   providerManualModelsRemove: (host, payload) => host.providerManualModelsRemove(payload.request),
   providerModelsUpdatePreferences: (host, payload) =>
     host.providerModelsUpdatePreferences(payload.request),

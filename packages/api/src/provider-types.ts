@@ -177,6 +177,18 @@ export interface ProviderManualModelsAddResponse {
   added: string[];
 }
 
+export interface ProviderManualModelsReplaceRequest {
+  instanceId: string;
+  /** Entries seen when the editor opened, checked under the config lock. */
+  expectedModels: ProviderManualModelEntry[];
+  models: ProviderManualModelEntry[];
+}
+
+export interface ProviderManualModelsReplaceResponse {
+  instance: ProviderInstanceSummaryDto;
+  activeModelCleared: boolean;
+}
+
 export interface ProviderManualModelsRemoveRequest {
   instanceId: string;
   modelName: string;

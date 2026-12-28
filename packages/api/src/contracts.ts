@@ -15,6 +15,7 @@ export type HostCommandName =
   | "providerDisconnect"
   | "providerModelsRefresh"
   | "providerManualModelsAdd"
+  | "providerManualModelsReplace"
   | "providerManualModelsRemove"
   | "providerModelsUpdatePreferences"
   | "providerAuthBegin"

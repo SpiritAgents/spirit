@@ -47,6 +47,7 @@ import { ProviderLoopbackUnavailableError, ProviderModelNotFoundError } from "./
 import {
   assertSafeInstanceId,
   canonicalJson,
+  deepEqualJson,
   computeInstanceConfigHash,
   pickDefaultActiveModelName,
   resolveEffectiveProviderModel,
@@ -690,6 +691,7 @@ export interface UpdateProviderInstanceRequest {
   credentialChannels?: Record<string, ProviderCredentialChannel> | null;
   /** Replaces explicit `manualModels`; `null` or `[]` clears all manual models. */
   manualModels?: ProviderManualModelEntry[] | null;
+  expectedManualModels?: ProviderManualModelEntry[];
 }
 
 export interface UpdateProviderInstanceResult {
@@ -811,6 +813,14 @@ export async function updateProviderInstance(
         throw new Error(`Provider instance "${request.instanceId}" does not exist.`);
       }
       const prev = current.providers[idx]!;
+      if (
+        request.expectedManualModels !== undefined &&
+        !deepEqualJson(prev.manualModels ?? [], request.expectedManualModels)
+      ) {
+        throw new Error(
+          "The model list has changed. Reopen the model configuration and try again.",
+        );
+      }
       const nextEntry: ProviderInstanceConfigEntry = {
         ...prev,
         ...(request.enabled !== undefined ? { enabled: request.enabled } : {}),

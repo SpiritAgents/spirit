@@ -120,6 +120,9 @@ export interface HostApi {
   providerManualModelsAdd(
     request: import("./provider-types.js").ProviderManualModelsAddRequest,
   ): Promise<import("./provider-types.js").ProviderManualModelsAddResponse>;
+  providerManualModelsReplace(
+    request: import("./provider-types.js").ProviderManualModelsReplaceRequest,
+  ): Promise<import("./provider-types.js").ProviderManualModelsReplaceResponse>;
   providerManualModelsRemove(
     request: import("./provider-types.js").ProviderManualModelsRemoveRequest,
   ): Promise<import("./provider-types.js").ProviderManualModelsRemoveResponse>;

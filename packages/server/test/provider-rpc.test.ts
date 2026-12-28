@@ -28,6 +28,7 @@ import {
   PROVIDER_MODELS_LIST,
   PROVIDER_MODELS_REFRESH,
   PROVIDER_MODELS_UPDATE_PREFERENCES,
+  PROVIDER_UPDATE_INSTANCE,
   SERVER_INITIALIZE,
   SESSION_GENERATE_WORKTREE_NAMES,
   SESSION_ATTACH,
@@ -770,6 +771,31 @@ describe("daemon provider.* RPC suite", () => {
     assert.deepEqual(added.added, ["studio-mini"]);
     const saved = JSON.parse(await readFile(configPath, "utf8"));
     assert.deepEqual(saved.providers[0].manualModels, connected.suggestedModels);
+
+    const revised = [
+      {
+        ...saved.providers[0].manualModels[0],
+        profile: {
+          displayName: "Studio Mini",
+          capabilities: ["languageModel"],
+          contextLength: 16384,
+          effort: { values: ["low", "high"] },
+        },
+      },
+    ];
+    const edit = {
+      instanceId: "studio",
+      expectedManualModels: connected.suggestedModels,
+      manualModels: revised,
+    };
+    await client.call(PROVIDER_UPDATE_INSTANCE, edit);
+    await assert.rejects(
+      client.call(PROVIDER_UPDATE_INSTANCE, { ...edit, manualModels: [] }),
+      /model list has changed/,
+    );
+    const afterEdit = JSON.parse(await readFile(configPath, "utf8"));
+    assert.deepEqual(afterEdit.providers[0].manualModels, revised);
+    assert.deepEqual(afterEdit.providers[0].config, saved.providers[0].config);
 
     const updatedPreferences = await client.call<{
       modelName: string;
