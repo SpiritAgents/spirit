@@ -2653,11 +2653,12 @@ export class SessionManager {
 
   async compactHistory(sessionId: string): Promise<void> {
     const session = this.requireSession(sessionId);
-    await this.serializeSession(session, () =>
-      session.turns.startForegroundAction(() =>
+    await this.serializeSession(session, async () => {
+      await session.turns.startForegroundAction(() =>
         session.runtimeResult.runtime.startManualForegroundCompaction(),
-      ),
-    );
+      );
+      this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
+    });
     this.syncPump(session);
   }
 

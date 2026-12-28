@@ -452,6 +452,7 @@ export class DesktopRuntimeEventOrchestrator {
       }
       if (event.kind === "update-pending-assistant-compaction") {
         timeline.updatePendingAssistantAux("compacting", event.text);
+        if (event.finalized) timeline.finalizeCompactionSegment(event.text);
         continue;
       }
       if (event.kind === "assistant-chunk") {

@@ -333,9 +333,10 @@ export async function pollPendingForegroundCompaction<Config, State, ToolRequest
     if (result.droppedMessages > 0) {
       runtime.options.nestedAgentsTracker?.resetForCompaction();
     }
-    if (result.summary?.trim() && runtime.compactionTextStore !== result.summary) {
+    if (result.summary?.trim()) {
       runtime.compactionTextStore = result.summary;
       runtime.emitEvent({
+        finalized: true,
         kind: "update-pending-assistant-compaction",
         text: runtime.compactionTextStore,
       });
@@ -396,9 +397,10 @@ export async function pollPendingForegroundCompaction<Config, State, ToolRequest
     return;
   }
 
-  if (result.summary?.trim() && runtime.compactionTextStore !== result.summary) {
+  if (result.summary?.trim()) {
     runtime.compactionTextStore = result.summary;
     runtime.emitEvent({
+      finalized: true,
       kind: "update-pending-assistant-compaction",
       text: runtime.compactionTextStore,
     });

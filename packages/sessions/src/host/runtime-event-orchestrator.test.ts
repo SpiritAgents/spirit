@@ -2,13 +2,17 @@ import { describe, expect, it } from "vitest";
 import {
   createLlmTextContentPart,
   type LlmMessage,
+  type RuntimeEvent,
   type RuntimePendingApproval,
 } from "@spiritagent/agent-core";
 import type { DesktopToolRequest } from "@spiritagent/api/commands";
 
+import { syncLivePendingAuxSnapshot } from "./live-snapshot-sync.js";
 import { DesktopMessageTimeline } from "./message-timeline.js";
-import type { RemoteDesktopRuntime } from "./remote-runtime.js";
+import { RemoteDesktopRuntime } from "./remote-runtime.js";
 import { DesktopRuntimeEventOrchestrator } from "./runtime-event-orchestrator.js";
+import type { ServerNotificationListener, ServerRpcClient } from "./server-connector.js";
+import { createEmptySessionBundle } from "./session-bundle.js";
 
 function textMsg(role: "user" | "assistant", text: string): LlmMessage {
   return { role, content: [createLlmTextContentPart(text)] };
@@ -47,6 +51,90 @@ function createTestHarness(
 }
 
 describe("DesktopRuntimeEventOrchestrator", () => {
+  it.each([true, false])(
+    "keeps only the finalized summary after reconnect (automatic: %s)",
+    async (automatic) => {
+      let notify!: ServerNotificationListener;
+      const archive = {
+        messages: [],
+        llmHistory: [],
+        assistantAux: [],
+        presentation: {
+          sequence: 3,
+          entries: [
+            {
+              sequence: 1,
+              kind: "runtime",
+              event: { kind: "update-pending-assistant-compaction", finalized: true, text: "Old" },
+            },
+            { sequence: 2, kind: "runtime", event: { kind: "assistant-response-completed" } },
+            {
+              sequence: 3,
+              kind: "runtime",
+              event: { kind: "begin-assistant-response", auxKind: "compacting" },
+            },
+          ],
+        },
+      };
+      const client: ServerRpcClient = {
+        onNotification(listener: ServerNotificationListener) {
+          notify = listener;
+          return () => {};
+        },
+        call: async <Result>() => archive as Result,
+        onDisconnect: () => () => {},
+        close: () => {},
+      };
+      const runtime = new RemoteDesktopRuntime(client, "session", archive);
+      await runtime.initializeFromSnapshot(
+        {
+          pendingImagePaths: [],
+          pendingMcpResources: [],
+          hasPendingApproval: false,
+          hasPendingManualApproval: false,
+          hasPendingQuestions: false,
+          childSessions: [],
+          isBusy: true,
+          approvalLevel: "default",
+          ...(automatic ? { pendingUserTurn: "Continue" } : {}),
+          pendingAuxState: { kind: "compacting", statusText: "", detailText: "Partial" },
+        },
+        true,
+      );
+      runtime.takeRestoredPresentation();
+      expect(runtime.pendingAuxState()?.detailText).toBe("Partial");
+
+      const { timeline, orchestrator } = createTestHarness();
+      const activeBundle = createEmptySessionBundle("/workspace");
+      activeBundle.messageTimeline = timeline;
+      timeline.beginUserTurn(automatic ? "Continue" : "/compact");
+      timeline.beginAssistantSegment();
+      const sync = () =>
+        syncLivePendingAuxSnapshot({ activeBundle, pendingAux: runtime.pendingAuxState() });
+      sync();
+      const emit = (event: RuntimeEvent<DesktopToolRequest>) => {
+        notify({ method: "runtime.event", params: { sessionId: "session", event } });
+        orchestrator.applyRuntimeHostEvents(runtime.drainEvents());
+        sync();
+      };
+      emit({ kind: "update-pending-assistant-compaction", finalized: true, text: "Summary" });
+      expect(runtime.pendingAuxState()?.kind).toBe(automatic ? "thinking" : undefined);
+      emit(
+        automatic
+          ? { kind: "assistant-chunk", text: "Answer" }
+          : { kind: "replace-pending-assistant", text: "Completed" },
+      );
+      emit({ kind: "assistant-response-completed" });
+
+      const restored = DesktopMessageTimeline.fromSnapshot(timeline.snapshot(), {
+        allocateMessageId: () => 100,
+      });
+      expect(restored.toMessages().flatMap((row) => row.aux?.compaction ?? [])).toEqual([
+        "Summary",
+      ]);
+    },
+  );
+
   it("syncs unsynced assistant prefix from current turn history before a tool row", () => {
     const { timeline, orchestrator } = createTestHarness({
       history: [

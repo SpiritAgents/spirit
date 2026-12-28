@@ -1199,7 +1199,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
     }
 
     this.completedManualForegroundCompactionResultStore = undefined;
-    this.emitEvent({ kind: "begin-assistant-response" });
+    this.emitEvent({ kind: "begin-assistant-response", auxKind: "compacting" });
     this.foregroundInputTokens = undefined;
     this.startManualForegroundCompactionAsync();
   }

@@ -158,6 +158,7 @@ export type RuntimeEvent<ToolRequest> =
     }
   | {
       kind: "begin-assistant-response";
+      auxKind?: AssistantAuxKind;
     }
   | {
       kind: "update-pending-assistant-thinking";
@@ -176,6 +177,7 @@ export type RuntimeEvent<ToolRequest> =
   | {
       kind: "update-pending-assistant-compaction";
       text: string;
+      finalized?: true;
     }
   | {
       kind: "assistant-chunk";

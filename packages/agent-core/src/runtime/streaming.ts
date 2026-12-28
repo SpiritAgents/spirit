@@ -556,7 +556,8 @@ export async function startStreamingRound<Config, State, ToolRequest>(
   runtime.pendingLastEventAtStore = Date.now();
 
   if (!turn.emptyAssistantRetry && runtime.takeForegroundCompactionDue()) {
-    if (emitBeginResponse) runtime.emitEvent({ kind: "begin-assistant-response" });
+    if (emitBeginResponse)
+      runtime.emitEvent({ kind: "begin-assistant-response", auxKind: "compacting" });
     runtime.startForegroundCompactionAsync({
       retryState: state,
       pendingUserInput,

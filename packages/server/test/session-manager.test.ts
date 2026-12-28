@@ -57,6 +57,23 @@ function writeServiceTierConfig(dir: string, serviceTier: string): void {
 }
 
 describe("SessionManager", () => {
+  it("broadcasts the busy snapshot when manual compaction starts", async () => {
+    const { dataDir, workspaceRoot } = await sessionFixture();
+    setLlmFetchTransportOverrideForTests(async () => response("Summary"));
+    const broadcastSnapshot = vi.fn();
+    const manager = sessionManager(dataDir, { broadcastSnapshot });
+    const { sessionId } = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
+
+    await manager.compactHistory(sessionId);
+    expect(broadcastSnapshot).toHaveBeenCalledWith(
+      sessionId,
+      expect.objectContaining({
+        isBusy: true,
+        pendingAuxState: expect.objectContaining({ kind: "compacting" }),
+      }),
+    );
+  });
+
   it.each(["startExtensions", "refreshExtensions"] as const)(
     "aborts and drains %s before disposing the extension host",
     async (operation) => {

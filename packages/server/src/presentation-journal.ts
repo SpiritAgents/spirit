@@ -23,7 +23,6 @@ const TRANSIENT_EVENTS = new Set([
   "tool-execution-output-chunk",
   "streaming-tool-preview",
   "update-pending-assistant-thinking",
-  "update-pending-assistant-compaction",
   "context-usage-updated",
 ]);
 
@@ -71,7 +70,10 @@ export class PresentationJournal {
     if (
       this.maxEntries === 0 ||
       this.isTruncated ||
-      (payload.kind === "runtime" && TRANSIENT_EVENTS.has(payload.event.kind))
+      (payload.kind === "runtime" &&
+        (TRANSIENT_EVENTS.has(payload.event.kind) ||
+          (payload.event.kind === "update-pending-assistant-compaction" &&
+            !payload.event.finalized)))
     ) {
       return sequence;
     }
@@ -179,6 +181,7 @@ function estimateEntryBytes(entry: RuntimePresentationEntry): number {
   if (entry.kind === "runtime") {
     const event = entry.event;
     switch (event.kind) {
+      case "update-pending-assistant-compaction":
       case "assistant-chunk":
       case "replace-pending-assistant":
       case "assistant-thinking-segment-finalized":
@@ -220,6 +223,7 @@ function journaledPayload(payload: RuntimePresentationPayload): RuntimePresentat
   const { event } = payload;
   switch (event.kind) {
     case "begin-assistant-response":
+      return { kind: "runtime", event: { ...event } };
     case "assistant-response-completed":
     case "remove-pending-assistant":
     case "turn-error-retry-cleared":

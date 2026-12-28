@@ -19,10 +19,21 @@ use crate::{
     ports::SubagentSessionSummary,
     session::SessionModel,
     tool_ui::{tool_request_from_host_value, tool_request_from_streaming_preview},
-    view::{ContextUsageView, MessageRole, MessageSender, PendingAssistantAux, ThreadMessage},
+    view::{
+        AssistantAuxKind, ContextUsageView, MessageRole, MessageSender, PendingAssistantAux,
+        ThreadMessage,
+    },
 };
 
 const STREAMING_TOOL_OUTPUT_TAIL_LINES: usize = 20;
+
+fn pending_aux(kind: AssistantAuxKind, detail_text: Option<String>) -> PendingAssistantAux {
+    PendingAssistantAux {
+        kind,
+        status_text: String::new(),
+        detail_text,
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PendingApprovalKind {
@@ -68,6 +79,7 @@ pub(crate) enum TodoCacheState {
 pub(crate) struct RuntimeSyncState {
     pub(crate) session: SessionModel,
     pub(crate) pending_aux_state: Option<PendingAssistantAux>,
+    has_pending_user_turn: bool,
     pub(crate) pending_approval_kind: Option<PendingApprovalKind>,
     pub(crate) current_pending_approval: Option<BridgePendingApproval>,
     pub(crate) pending_questions_active: bool,
@@ -100,6 +112,7 @@ impl RuntimeSyncState {
         Self {
             session: SessionModel::new(),
             pending_aux_state: None,
+            has_pending_user_turn: false,
             pending_approval_kind: None,
             current_pending_approval: None,
             pending_questions_active: false,
@@ -121,7 +134,10 @@ impl RuntimeSyncState {
     pub(crate) fn apply_bridge_events(&mut self, events: Vec<BridgeRuntimeEvent>) {
         for event in events {
             match event {
-                BridgeRuntimeEvent::BeginAssistantResponse => {
+                BridgeRuntimeEvent::BeginAssistantResponse { aux_kind } => {
+                    if let Some(kind) = aux_kind {
+                        self.pending_aux_state = Some(pending_aux(kind, None));
+                    }
                     self.pending_assistant_has_output = false;
                     self.events.push_back(RuntimeEvent::BeginAssistantResponse);
                 }
@@ -133,7 +149,15 @@ impl RuntimeSyncState {
                     self.events
                         .push_back(RuntimeEvent::AssistantThinkingSegmentFinalized(text));
                 }
-                BridgeRuntimeEvent::UpdatePendingAssistantCompaction { text } => {
+                BridgeRuntimeEvent::UpdatePendingAssistantCompaction { text, finalized } => {
+                    // Automatic compaction resumes the same response without another begin event.
+                    self.pending_aux_state = if finalized {
+                        self.has_pending_user_turn
+                            .then(|| pending_aux(AssistantAuxKind::Thinking, None))
+                    } else {
+                        (!text.is_empty())
+                            .then(|| pending_aux(AssistantAuxKind::Compacting, Some(text.clone())))
+                    };
                     self.events
                         .push_back(RuntimeEvent::UpdatePendingAssistantCompaction(text));
                 }
@@ -146,15 +170,24 @@ impl RuntimeSyncState {
                     self.events
                         .push_back(RuntimeEvent::ReplacePendingAssistant(text));
                 }
-                BridgeRuntimeEvent::AssistantResponseCompleted => {
+                BridgeRuntimeEvent::AssistantResponseCompleted
+                | BridgeRuntimeEvent::RemovePendingAssistant => {
                     self.pending_assistant_has_output = false;
-                    self.todos_dirty = true;
-                    self.events
-                        .push_back(RuntimeEvent::AssistantResponseCompleted);
-                }
-                BridgeRuntimeEvent::RemovePendingAssistant => {
-                    self.pending_assistant_has_output = false;
-                    self.events.push_back(RuntimeEvent::RemovePendingAssistant);
+                    // A failed or skipped compaction may complete without a final summary.
+                    if self
+                        .pending_aux_state
+                        .as_ref()
+                        .is_some_and(|aux| aux.kind == AssistantAuxKind::Compacting)
+                    {
+                        self.pending_aux_state = None;
+                    }
+                    if matches!(event, BridgeRuntimeEvent::AssistantResponseCompleted) {
+                        self.todos_dirty = true;
+                        self.events
+                            .push_back(RuntimeEvent::AssistantResponseCompleted);
+                    } else {
+                        self.events.push_back(RuntimeEvent::RemovePendingAssistant);
+                    }
                 }
                 BridgeRuntimeEvent::ApprovalRequested { approval } => {
                     let (_, approval_body) =
@@ -571,7 +604,7 @@ impl RuntimeSyncState {
             .or_default();
         for event in events {
             match event {
-                BridgeRuntimeEvent::BeginAssistantResponse => {
+                BridgeRuntimeEvent::BeginAssistantResponse { .. } => {
                     cache.push(ThreadMessage::new(MessageRole::Agent, String::new()));
                 }
                 BridgeRuntimeEvent::AssistantChunk { text } => {
@@ -618,6 +651,7 @@ impl RuntimeSyncState {
         }
 
         self.pending_aux_state = snapshot.pending_aux_state;
+        self.has_pending_user_turn = snapshot.pending_user_turn.is_some();
         self.current_pending_approval = snapshot.current_pending_approval;
         self.pending_approval_kind = if snapshot.has_pending_approval {
             Some(if snapshot.has_pending_manual_approval {
@@ -929,6 +963,59 @@ mod tests {
             }
         }
         other
+    }
+
+    #[test]
+    fn manual_compaction_streams_into_the_pending_row_and_keeps_the_final_summary() {
+        let mut sync = RuntimeSyncState::new();
+        let apply = |sync: &mut RuntimeSyncState, event| {
+            sync.apply_bridge_events(vec![serde_json::from_value(event).unwrap()]);
+        };
+        apply(
+            &mut sync,
+            json!({"kind": "begin-assistant-response", "auxKind": "compacting"}),
+        );
+        let aux = sync.pending_aux_state.as_ref().unwrap();
+        assert_eq!(aux.kind, AssistantAuxKind::Compacting);
+        assert!(aux.detail_text.is_none());
+        apply(
+            &mut sync,
+            json!({"kind": "update-pending-assistant-compaction", "text": "Partial"}),
+        );
+        let aux = sync.pending_aux_state.as_ref().unwrap();
+        assert_eq!(aux.detail_text.as_deref(), Some("Partial"));
+        apply(
+            &mut sync,
+            json!({"kind": "update-pending-assistant-compaction", "text": "Done", "finalized": true}),
+        );
+        assert!(sync.pending_aux_state.is_none());
+        assert!(matches!(
+            sync.events.back(),
+            Some(RuntimeEvent::UpdatePendingAssistantCompaction(text)) if text == "Done"
+        ));
+    }
+
+    #[test]
+    fn automatic_compaction_resumes_thinking_after_a_partial_snapshot() {
+        let mut sync = RuntimeSyncState::new();
+        let snapshot = json!({
+            "pendingUserTurn": "Continue",
+            "pendingImagePaths": [],
+            "pendingMcpResources": [],
+            "pendingAuxState": {"kind": "compacting", "statusText": "", "detailText": "Partial"},
+            "isBusy": true,
+            "hasPendingApproval": false,
+            "hasPendingManualApproval": false,
+            "hasPendingQuestions": false,
+        });
+        sync.apply_snapshot(serde_json::from_value(snapshot).unwrap());
+        sync.apply_bridge_events(vec![BridgeRuntimeEvent::UpdatePendingAssistantCompaction {
+            text: "Final summary".to_string(),
+            finalized: true,
+        }]);
+        let aux = sync.pending_aux_state.as_ref().unwrap();
+        assert_eq!(aux.kind, AssistantAuxKind::Thinking);
+        assert!(aux.detail_text.is_none());
     }
 
     #[test]
@@ -1540,7 +1627,7 @@ mod tests {
         assert!(!sync.todos_dirty);
 
         sync.apply_bridge_events(vec![
-            BridgeRuntimeEvent::BeginAssistantResponse,
+            BridgeRuntimeEvent::BeginAssistantResponse { aux_kind: None },
             BridgeRuntimeEvent::UpdatePendingAssistantThinking {
                 text: "thinking".to_string(),
             },
