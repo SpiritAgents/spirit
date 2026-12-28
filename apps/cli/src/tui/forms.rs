@@ -388,6 +388,7 @@ impl TuiShell {
                             self.messages.push(ThreadMessage {
                                 role: MessageRole::Agent,
                                 content: err,
+                                sender: None,
                                 tool_block: None,
                             });
                         }
@@ -560,6 +561,7 @@ impl TuiShell {
                         self.messages.push(ThreadMessage {
                             role: MessageRole::Agent,
                             content: t!("tui.hooks.add_saved").into_owned(),
+                            sender: None,
                             tool_block: None,
                         });
                         self.forms.active = None;
@@ -630,6 +632,7 @@ impl TuiShell {
                                 path = path.display()
                             )
                             .into_owned(),
+                            sender: None,
                             tool_block: None,
                         });
                         self.forms.active = None;
@@ -668,6 +671,7 @@ impl TuiShell {
                     self.messages.push(ThreadMessage {
                         role: MessageRole::Agent,
                         content: t!("tui.rules.saved", path = path.display()).into_owned(),
+                        sender: None,
                         tool_block: None,
                     });
                 }
@@ -675,6 +679,7 @@ impl TuiShell {
                     self.messages.push(ThreadMessage {
                         role: MessageRole::Agent,
                         content: t!("tui.rules.refresh_failed", err = err).into_owned(),
+                        sender: None,
                         tool_block: None,
                     });
                 }
@@ -683,6 +688,7 @@ impl TuiShell {
                 self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.rules.save_failed", err = err).into_owned(),
+                    sender: None,
                     tool_block: None,
                 });
             }
@@ -710,6 +716,7 @@ impl TuiShell {
                 self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.extensions.save_failed", err = err).into_owned(),
+                    sender: None,
                     tool_block: None,
                 });
                 return;
@@ -720,6 +727,7 @@ impl TuiShell {
             self.messages.push(ThreadMessage {
                 role: MessageRole::Agent,
                 content: t!("tui.extensions.refresh_failed", err = err).into_owned(),
+                sender: None,
                 tool_block: None,
             });
         }
@@ -741,6 +749,7 @@ impl TuiShell {
                     self.messages.push(ThreadMessage {
                         role: MessageRole::Agent,
                         content: t!("tui.skills.saved", path = path.display()).into_owned(),
+                        sender: None,
                         tool_block: None,
                     });
                 }
@@ -748,6 +757,7 @@ impl TuiShell {
                     self.messages.push(ThreadMessage {
                         role: MessageRole::Agent,
                         content: t!("tui.skills.refresh_failed", err = err).into_owned(),
+                        sender: None,
                         tool_block: None,
                     });
                 }
@@ -756,6 +766,7 @@ impl TuiShell {
                 self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.skills.save_failed", err = err).into_owned(),
+                    sender: None,
                     tool_block: None,
                 });
             }
@@ -1103,6 +1114,7 @@ impl TuiShell {
         self.messages.push(ThreadMessage {
             role: MessageRole::Agent,
             content: t!("tui.hooks.add_opened").into_owned(),
+            sender: None,
             tool_block: None,
         });
     }

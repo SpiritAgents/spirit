@@ -19,6 +19,7 @@ export type ComposerChipNavigateSkill = {
 export type ComposerChipNavigateSession = {
   sessionId: string;
   transcriptPath: string;
+  title: string;
 };
 
 export type ComposerChipNavigateEnv = {
@@ -174,6 +175,10 @@ export function resolveComposerChipNavigate(
         ? { navigable: true, action: { type: "open-session", sessionId } }
         : { navigable: false };
     }
+    case "thread":
+      return env.knownSessionIds?.has(target.sessionId)
+        ? { navigable: true, action: { type: "open-session", sessionId: target.sessionId } }
+        : { navigable: false };
     case "skill": {
       const skillPath = skillPathForAlias(env.skills, target.alias);
       if (!skillPath) {

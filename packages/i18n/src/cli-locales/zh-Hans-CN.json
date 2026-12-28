@@ -29,6 +29,7 @@
   "ui.pending.images.summary": "已选择 %{count} 张图片  |  /image clear",
   "ui.pending.mcp_resources.summary": "已附加 %{count} 项 MCP resource  |  /mcp resource clear",
   "ui.history.skipped_messages": "已折叠更早的 %{count} 条消息",
+  "ui.message.sent_from_thread": "发送自 %{title}",
   "ui.aux.thinking": "思考",
   "ui.aux.thinking_pending": "思考中…",
   "ui.aux.compacting": "压缩",

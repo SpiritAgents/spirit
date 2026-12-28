@@ -13,6 +13,7 @@ impl TuiShell {
             self.messages.push(ThreadMessage {
                 role: MessageRole::Agent,
                 content: t!("tui.rules.read_failed", err = err).into_owned(),
+                sender: None,
                 tool_block: None,
             });
             return;
@@ -22,6 +23,7 @@ impl TuiShell {
         self.messages.push(ThreadMessage {
             role: MessageRole::Agent,
             content: t!("tui.rules.opened").into_owned(),
+            sender: None,
             tool_block: None,
         });
     }
@@ -36,6 +38,7 @@ impl TuiShell {
             self.messages.push(ThreadMessage {
                 role: MessageRole::Agent,
                 content: t!("tui.skills.read_failed", err = err).into_owned(),
+                sender: None,
                 tool_block: None,
             });
             return;
@@ -45,6 +48,7 @@ impl TuiShell {
         self.messages.push(ThreadMessage {
             role: MessageRole::Agent,
             content: t!("tui.skills.opened").into_owned(),
+            sender: None,
             tool_block: None,
         });
     }
@@ -189,6 +193,7 @@ impl TuiShell {
             self.messages.push(ThreadMessage {
                 role: MessageRole::Agent,
                 content: t!("tui.busy.pending_reply").into_owned(),
+                sender: None,
                 tool_block: None,
             });
             return;

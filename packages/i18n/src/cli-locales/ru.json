@@ -29,6 +29,7 @@
   "ui.pending.images.summary": "Выбрано %{count} изображений | /image clear",
   "ui.pending.mcp_resources.summary": "Прикреплено %{count} MCP ресурсов | /mcp resource clear",
   "ui.history.skipped_messages": "Свёрнуто %{count} предыдущих сообщений",
+  "ui.message.sent_from_thread": "Отправлено из %{title}",
   "ui.aux.thinking": "Думает",
   "ui.aux.thinking_pending": "Думает…",
   "ui.aux.compacting": "Сводка уплотнения",

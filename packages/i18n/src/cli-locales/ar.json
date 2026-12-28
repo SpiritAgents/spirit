@@ -29,6 +29,7 @@
   "ui.pending.images.summary": "تم اختيار %{count} صورة  |  /image clear",
   "ui.pending.mcp_resources.summary": "تم إرفاق %{count} مورد MCP  |  /mcp resource clear",
   "ui.history.skipped_messages": "تم طيّ %{count} رسالة سابقة",
+  "ui.message.sent_from_thread": "أُرسلت من %{title}",
   "ui.aux.thinking": "التفكير",
   "ui.aux.thinking_pending": "جارٍ التفكير…",
   "ui.aux.compacting": "ملخّص الضغط",

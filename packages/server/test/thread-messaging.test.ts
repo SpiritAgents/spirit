@@ -2,8 +2,10 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { it, expect } from "vitest";
 import { setLlmFetchTransportOverrideForTests } from "@spiritagent/agent-core";
+import type { ConversationMessageSnapshot, MessageSender } from "@spiritagent/api/types";
 import { computeInstanceConfigHash } from "@spiritagent/provider-host";
 import { openSessionStore } from "@spiritagent/sessions/store/session-store";
+import { executeStoredSessionCommand } from "../src/stored-session-service.js";
 import { sessionFixture, sessionManager } from "./session-fixture.js";
 import { isTitleRequest, titleResponse, response } from "./model-responses.js";
 
@@ -86,6 +88,132 @@ it("exchanges explicit messages through the installed extension and pairs all to
   const history = JSON.stringify(openSessionStore(dataDir).readArchive(sessionId).llmHistory);
   expect(history).toContain("Finding");
   expect(history).not.toContain("Waiting for work.");
+});
+
+it("marks messages between a user thread and its subagents internal and names other user threads", async () => {
+  const { dataDir, workspaceRoot } = await sessionFixture();
+  const senders = new Map<string, MessageSender | undefined>();
+  const manager = sessionManager(dataDir, {
+    broadcastUserTurnSubmitted: (_id, turn, _sequence, sender) => senders.set(turn.text, sender),
+  });
+  scriptedModel(() => response("Done."));
+  const idle = () =>
+    waitFor(() =>
+      manager.listSessions({ includeSubagents: true }).every((s) => !s.isBusy && !s.queuedTurns),
+    );
+  const root = await manager.createSession({ workspaceRoot, hostKind: "cli" });
+  await manager.submitUserTurn(root.sessionId, { text: "Own prompt" });
+  await idle();
+  const child = await manager.createThread(root.sessionId, "a", {
+    kind: "subagent",
+    message: "Task",
+  });
+  const other = await manager.createThread(child.sessionId, "b", {
+    kind: "user",
+    message: "Separate task",
+    title: "Other",
+  });
+  await idle();
+  await manager.rename(root.sessionId, "Main");
+  await manager.sendMessage(child.sessionId, root.sessionId, "Finding");
+  // Messages that arrive together share one turn.
+  await waitFor(() => senders.has("Finding"));
+  await idle();
+  await manager.sendMessage(other.sessionId, root.sessionId, "Request");
+  await manager.sendMessage(child.sessionId, other.sessionId, "Follow-up");
+  await manager.sendMessage(other.sessionId, child.sessionId, "Direct request");
+  await manager.sendMessage(root.sessionId, child.sessionId, "Correction");
+  await waitFor(() => senders.size === 8);
+  await idle();
+
+  const internal = { kind: "internal" };
+  const fromOther = { kind: "thread", threadId: other.sessionId, title: "Other" };
+  expect(senders.get("Own prompt")).toBeUndefined();
+  // The task of a new subagent stays visible.
+  expect(senders.get("Task")).toBeUndefined();
+  expect(senders.get("Correction")).toEqual(internal);
+  expect(senders.get("Finding")).toEqual(internal);
+  expect(senders.get("Request")).toEqual(fromOther);
+  // A subagent writes on behalf of the user thread that owns it.
+  expect(senders.get("Separate task")).toMatchObject({ kind: "thread", threadId: root.sessionId });
+  expect(senders.get("Follow-up")).toEqual({
+    kind: "thread",
+    threadId: root.sessionId,
+    title: "Main",
+  });
+  expect(senders.get("Direct request")).toEqual(fromOther);
+
+  const archive = await manager.subagentSessionArchive(root.sessionId, child.sessionId);
+  expect(archive?.externalSenders).toEqual({
+    [other.sessionId]: { threadId: other.sessionId, title: "Other" },
+  });
+
+  // Without a stored timeline and journal the senders come from the model history, with current
+  // titles. The terminal leaves a long session in this state.
+  await manager.rename(other.sessionId, "Renamed");
+  await manager.closeSession(root.sessionId);
+  const store = openSessionStore(dataDir);
+  const dropTimeline = (sessionId: string) => {
+    store.clearTimeline(sessionId);
+    const { sequence } = store.readPresentation(sessionId);
+    store.savePresentation(sessionId, { sequence, entries: [] });
+  };
+  dropTimeline(root.sessionId);
+  const command = <T>(method: string, params: Record<string, unknown>) =>
+    executeStoredSessionCommand(method, params, {
+      spiritDataDir: dataDir,
+      sessions: manager,
+    }) as Promise<T>;
+  type Projection = { projectedMessages: ConversationMessageSnapshot[] };
+  const load = (sessionId: string) => command<Projection>("session.loadStored", { sessionId });
+  const prompts = ({ projectedMessages }: Projection) =>
+    projectedMessages.filter((m) => m.role === "user").map((m) => [m.content, m.sender]);
+  const expected = [
+    ["Own prompt", undefined],
+    ["Finding", internal],
+    ["Request", { ...fromOther, title: "Renamed" }],
+  ];
+  const source = await load(root.sessionId);
+  expect(prompts(source)).toEqual(expected);
+
+  // A fork has no subagents of its own, so it must keep what the source resolved.
+  const { projectedMessages } = source;
+  const reply = projectedMessages
+    .map((m) => m.role)
+    .lastIndexOf("assistant", projectedMessages.length - 2);
+  const forks = [
+    [undefined, expected],
+    [{ messageId: projectedMessages[reply]!.id, listIndex: reply }, expected.slice(0, 2)],
+  ] as const;
+  for (const [anchor, senders] of forks) {
+    const fork = await command<{ sessionId: string }>("session.fork", {
+      sessionId: root.sessionId,
+      ...(anchor ? { anchor } : {}),
+    });
+    expect(prompts(await load(fork.sessionId))).toEqual(senders);
+    await manager.resumeSession(fork.sessionId, workspaceRoot, "cli");
+    const copied = await manager.subagentSessionArchive(fork.sessionId, child.sessionId);
+    if (!anchor) {
+      expect(copied?.externalSenders).toEqual({
+        [other.sessionId]: { threadId: other.sessionId, title: "Renamed" },
+      });
+    }
+
+    // Losing the timeline later, or forking again, changes nothing.
+    await manager.closeSession(fork.sessionId);
+    dropTimeline(fork.sessionId);
+    expect(prompts(await load(fork.sessionId))).toEqual(senders);
+    const second = await command<{ sessionId: string }>("session.fork", {
+      sessionId: fork.sessionId,
+    });
+    expect(prompts(await load(second.sessionId))).toEqual(senders);
+    await manager.resumeSession(second.sessionId, workspaceRoot, "cli");
+    const again = await manager.subagentSessionArchive(second.sessionId, child.sessionId);
+    expect(again?.externalSenders).toEqual(copied?.externalSenders);
+  }
+
+  await manager.resumeSession(root.sessionId, workspaceRoot, "cli");
+  expect(prompts((await manager.exportArchive(root.sessionId)) as Projection)).toEqual(expected);
 });
 
 it("lets nested and visible threads address siblings after restart without changing the navigation parent", async () => {

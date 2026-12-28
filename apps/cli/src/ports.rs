@@ -116,6 +116,9 @@ pub struct SubagentSessionArchiveEntry {
     pub summary: SubagentSessionSummary,
     #[serde(default)]
     pub llm_history: Vec<ArchivedLlmMessage>,
+    /// Senders in this history that belong to another user thread, mapped to that thread.
+    #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty")]
+    pub external_senders: std::collections::HashMap<String, crate::view::SenderThread>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]

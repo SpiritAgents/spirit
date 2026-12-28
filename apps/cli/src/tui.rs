@@ -42,8 +42,8 @@ use crate::{
         AssistantAuxData, BottomFormKind, CliUiHookSlot, CliUiHookTokenRole, CliUiHookTokensView,
         CliUiHookVariant, CliUiHookView, InputSuggestion, InputSuggestionKind,
         MarketplaceDetailView, MarketplaceFlowStep, MarketplaceSourceTabView, MarketplaceViewModel,
-        MessageRole, PendingAssistantAux, PendingSubagentApprovalView, SlashFlowItemView,
-        SlashFlowView, SubagentApprovalInputView, SubagentSessionDetailView,
+        MessageRole, MessageSender, PendingAssistantAux, PendingSubagentApprovalView, SenderThread,
+        SlashFlowItemView, SlashFlowView, SubagentApprovalInputView, SubagentSessionDetailView,
         SubagentSessionSummaryView, ThreadMessage, TuiViewModel,
     },
 };
@@ -707,6 +707,7 @@ impl TuiShell {
         self.messages.push(ThreadMessage {
             role: MessageRole::Agent,
             content: content.into(),
+            sender: None,
             tool_block: None,
         });
         self.bump_conversation_revision();
@@ -903,6 +904,7 @@ impl TuiShell {
                     role: MessageRole::Agent,
                     content: t!("tui.language.switch_success", locale_name = locale_name)
                         .into_owned(),
+                    sender: None,
                     tool_block: None,
                 });
             }
@@ -915,6 +917,7 @@ impl TuiShell {
                         err = err
                     )
                     .into_owned(),
+                    sender: None,
                     tool_block: None,
                 });
             }
@@ -1180,6 +1183,7 @@ impl TuiShell {
         let notice = ThreadMessage {
             role: MessageRole::Agent,
             content,
+            sender: None,
             tool_block: None,
         };
         self.messages.push(notice.clone());
@@ -1363,6 +1367,7 @@ impl TuiShell {
         self.messages.push(ThreadMessage {
             role: MessageRole::User,
             content: trimmed.to_string(),
+            sender: None,
             tool_block: None,
         });
         self.bump_conversation_revision();
@@ -1479,7 +1484,8 @@ fn rewindable_user_rows(
         .enumerate()
         .filter_map(|(view_index, (message, row))| {
             let row = (*row)?;
-            (message.role == MessageRole::User && can_rewind(row.id)).then_some((view_index, row))
+            (message.role == MessageRole::User && !message.is_internal() && can_rewind(row.id))
+                .then_some((view_index, row))
         })
         .collect()
 }
@@ -1757,6 +1763,7 @@ mod tests {
             id,
             role,
             content: content.to_string(),
+            sender: None,
             tool: None,
             aux: None,
             pending: false,

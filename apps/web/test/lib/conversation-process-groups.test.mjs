@@ -1066,3 +1066,19 @@ test("multi-turn precomputed sealing keeps earlier turn lone thinking and final 
     [0, 1, 2, 3, 4, 5, 6, "group:7,8", 9],
   );
 });
+
+test("internal messages are not rendered but still separate turns", () => {
+  const user = (id, content, sender) => ({ id, role: "user", content, pending: false, sender });
+  const answer = (id, content) => ({ id, role: "assistant", content, pending: false });
+  const messages = [
+    user(1, "Prompt"),
+    answer(2, "Waiting."),
+    user(3, "Finding", { kind: "internal" }),
+    answer(4, "Done."),
+    user(5, "Request", { kind: "thread", threadId: "thread-2" }),
+  ];
+  assert.deepEqual(
+    buildConversationRenderItems(messages, scopeKey).map((item) => item.messageIndex),
+    [0, 1, 3, 4],
+  );
+});

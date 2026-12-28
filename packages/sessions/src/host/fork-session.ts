@@ -1,6 +1,6 @@
 import { llmMessageTextContent, type ChatArchive } from "@spiritagent/agent-core";
 import type { StoredSessionFork } from "@spiritagent/api/stored-sessions";
-import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
+import type { ConversationMessageSnapshot, MessageSender } from "@spiritagent/api/types";
 import {
   filterSubagentSessionsForTruncatedMessages,
   resolveForkAnchorIndex,
@@ -75,6 +75,7 @@ export function historicalForkSnapshot(
   current: ChatArchive,
   timeline: StoredTimeline | undefined,
   presentation: RuntimePresentationState,
+  resolveSender: (senderThreadId: string) => MessageSender,
 ) {
   const messages = projectConversationMessagesFromSession({
     timeline: timeline?.turns,
@@ -83,6 +84,7 @@ export function historicalForkSnapshot(
     ),
     llmHistory: current.llmHistory,
     taskNotifications: current.backgroundTaskNotifications,
+    resolveSender,
   });
   const index = resolveForkAnchorIndex(messages, anchor.messageId, anchor.listIndex);
   if (index === null) throw new Error("Invalid fork anchor.");

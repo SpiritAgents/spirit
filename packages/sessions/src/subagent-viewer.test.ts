@@ -49,14 +49,26 @@ test("buildSubagentConversationSnapshots hides only leading user metadata", () =
       },
       {
         role: "user",
+        content:
+          "<dispatched_from_thread_id>main</dispatched_from_thread_id>\n<user_message_at>2026-11-06T01:01:00.000+08:00</user_message_at>\nCheck the tests too",
+      },
+      {
+        role: "user",
         content: "Keep this inline <user_message_at>literal</user_message_at> text",
       },
     ],
     { sessionStatus: "completed" },
   );
   assert.deepEqual(
-    messages.map((message) => message.content),
-    ["Inspect the repo", "Keep this inline <user_message_at>literal</user_message_at> text"],
+    messages.map(({ content, sender }) => ({ content, sender })),
+    [
+      { content: "Inspect the repo", sender: undefined },
+      { content: "Check the tests too", sender: { kind: "internal" } },
+      {
+        content: "Keep this inline <user_message_at>literal</user_message_at> text",
+        sender: undefined,
+      },
+    ],
   );
 });
 

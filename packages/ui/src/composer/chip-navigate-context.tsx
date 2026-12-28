@@ -15,6 +15,7 @@ export type ComposerChipNavigateTarget =
       sourceTabId?: string;
     }
   | { kind: "sessionReference"; transcriptPath: string }
+  | { kind: "thread"; sessionId: string }
   | { kind: "element"; pageUrl: string; sourceTabId?: string }
   | { kind: "gitCommit"; sourceTabId?: string }
   | { kind: "terminalSnippet"; sourceTabId?: string }
@@ -29,12 +30,15 @@ export type ComposerChipNavigateTarget =
 export type ComposerChipNavigateContextValue = {
   isNavigable: (target: ComposerChipNavigateTarget) => boolean;
   navigate: (target: ComposerChipNavigateTarget) => void;
+  /** Current title of a listed thread. */
+  threadTitle: (sessionId: string) => string | undefined;
 };
 
 /** Default: nothing navigates (previews, tests). The host app provides real resolution. */
 export const ComposerChipNavigateContext = createContext<ComposerChipNavigateContextValue>({
   isNavigable: () => false,
   navigate: () => {},
+  threadTitle: () => undefined,
 });
 
 export function useComposerChipNavigate(): ComposerChipNavigateContextValue {

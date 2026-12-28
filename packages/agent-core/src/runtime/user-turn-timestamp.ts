@@ -87,12 +87,24 @@ function stripLeadingMetaBlock(
   return after.startsWith("\n") ? after.slice(1) : after;
 }
 
-export function bodyAfterUserMessageMeta(content: string): string | undefined {
+function afterContextMeta(content: string): string | undefined {
   const afterSkill = stripLeadingMetaBlock(content, ACTIVE_SKILL_OPEN, ACTIVE_SKILL_CLOSE);
-  if (afterSkill === undefined) {
-    return undefined;
-  }
-  const afterApp = stripLeadingMetaBlock(afterSkill, MCP_APP_CONTEXT_OPEN, MCP_APP_CONTEXT_CLOSE);
+  return afterSkill === undefined
+    ? undefined
+    : stripLeadingMetaBlock(afterSkill, MCP_APP_CONTEXT_OPEN, MCP_APP_CONTEXT_CLOSE);
+}
+
+/** The thread that sent a stored user message, or undefined when the user wrote it. */
+export function senderThreadIdOfUserMessage(content: string): string | undefined {
+  // Without the timestamp line this is not host metadata but text the user typed.
+  if (bodyAfterUserMessageMeta(content) === undefined) return undefined;
+  const meta = afterContextMeta(content);
+  if (!meta?.startsWith(DISPATCHED_FROM_OPEN)) return undefined;
+  return meta.slice(DISPATCHED_FROM_OPEN.length, meta.indexOf(DISPATCHED_FROM_CLOSE)) || undefined;
+}
+
+export function bodyAfterUserMessageMeta(content: string): string | undefined {
+  const afterApp = afterContextMeta(content);
   if (afterApp === undefined) return undefined;
   const remaining = stripLeadingMetaBlock(afterApp, DISPATCHED_FROM_OPEN, DISPATCHED_FROM_CLOSE);
   if (remaining === undefined) {

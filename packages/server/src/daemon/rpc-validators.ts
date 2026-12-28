@@ -693,6 +693,23 @@ function parseBackgroundTaskNotifications(
   });
 }
 
+function parseExternalSenders(
+  raw: unknown,
+  field: string,
+): NonNullable<SubagentSessionArchiveEntry["externalSenders"]> {
+  return Object.fromEntries(
+    Object.entries(requirePlainRecord(raw, field)).map(([senderId, value]) => {
+      const itemField = `${field}.${senderId}`;
+      const obj = requirePlainRecord(value, itemField);
+      const threadId = requireStringField(obj, "threadId", `${itemField}.threadId`, {
+        nonEmpty: true,
+      });
+      const title = optionalStringField(obj, "title", `${itemField}.title`);
+      return [senderId, { threadId, ...(title !== undefined ? { title } : {}) }];
+    }),
+  );
+}
+
 function parseSubagentSessionArchiveEntries(
   raw: unknown,
   field: string,
@@ -784,10 +801,15 @@ function parseSubagentSessionArchiveEntries(
             `${itemField}.backgroundTaskNotifications`,
           )
         : undefined;
+    const externalSenders =
+      obj["externalSenders"] !== undefined
+        ? parseExternalSenders(obj["externalSenders"], `${itemField}.externalSenders`)
+        : undefined;
     return {
       summary,
       llmHistory,
       ...(backgroundTaskNotifications !== undefined ? { backgroundTaskNotifications } : {}),
+      ...(externalSenders !== undefined ? { externalSenders } : {}),
     };
   });
 }

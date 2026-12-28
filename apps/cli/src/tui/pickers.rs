@@ -306,6 +306,7 @@ impl TuiShell {
             self.messages.push(ThreadMessage {
                 role: MessageRole::Agent,
                 content: t!("tui.model_picker.switch_saved_fail", err = err).into_owned(),
+                sender: None,
                 tool_block: None,
             });
         } else {
@@ -313,6 +314,7 @@ impl TuiShell {
             self.messages.push(ThreadMessage {
                 role: MessageRole::Agent,
                 content: t!("tui.model_picker.switch_success", model = selected.name).into_owned(),
+                sender: None,
                 tool_block: None,
             });
         }
@@ -444,6 +446,7 @@ impl TuiShell {
                 path = path_str
             )
             .into_owned(),
+            sender: None,
             tool_block: None,
         });
     }
@@ -472,6 +475,7 @@ impl TuiShell {
                 path = selected
             )
             .into_owned(),
+            sender: None,
             tool_block: None,
         });
     }
@@ -506,6 +510,7 @@ impl TuiShell {
             self.messages.push(ThreadMessage {
                 role: MessageRole::Agent,
                 content: t!("tui.model_picker.empty").into_owned(),
+                sender: None,
                 tool_block: None,
             });
             return;
@@ -579,6 +584,7 @@ impl TuiShell {
                     self.messages.push(ThreadMessage {
                         role: MessageRole::Agent,
                         content: t!("tui.session_picker.empty").into_owned(),
+                        sender: None,
                         tool_block: None,
                     });
                     return;
@@ -593,6 +599,7 @@ impl TuiShell {
                 self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.session_picker.read_failed", err = err).into_owned(),
+                    sender: None,
                     tool_block: None,
                 });
             }
@@ -606,6 +613,7 @@ impl TuiShell {
                     self.messages.push(ThreadMessage {
                         role: MessageRole::Agent,
                         content: t!("tui.image_picker.empty").into_owned(),
+                        sender: None,
                         tool_block: None,
                     });
                     return;
@@ -617,6 +625,7 @@ impl TuiShell {
                 self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.image_picker.read_failed", err = err).into_owned(),
+                    sender: None,
                     tool_block: None,
                 });
             }

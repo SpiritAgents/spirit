@@ -664,6 +664,7 @@ fn compute_message_block_base_key(
 
     (msg.role as u8).hash(&mut h);
     msg.content.hash(&mut h);
+    msg.sender.hash(&mut h);
 
     if let Some(tool) = &msg.tool_block {
         true.hash(&mut h);
@@ -789,7 +790,9 @@ pub(in crate::ui) fn build_wrapped_history_cached(
 
     for (idx, msg) in visible_messages.iter().enumerate() {
         let global_idx = start_index + idx;
-        if should_hide_pending_assistant_placeholder(app, msg, idx, visible_messages.len()) {
+        if msg.is_internal()
+            || should_hide_pending_assistant_placeholder(app, msg, idx, visible_messages.len())
+        {
             continue;
         }
         let is_pending_assistant =
@@ -1299,6 +1302,23 @@ pub(in crate::ui) fn user_message_prefix_text_for_dir(direction: TextDirection) 
     } else {
         "❯\u{00a0}"
     }
+}
+
+pub(in crate::ui) fn message_sender_line(
+    msg: &ThreadMessage,
+    direction: TextDirection,
+) -> Option<LogicalHistoryLine> {
+    let Some(MessageSender::Thread(thread)) = &msg.sender else {
+        return None;
+    };
+    let title = thread.title.as_ref().unwrap_or(&thread.thread_id);
+    let text = t!("ui.message.sent_from_thread", title = title).into_owned();
+    let line = Line::from(Span::styled(text, Style::default().fg(Color::DarkGray)));
+    Some(LogicalHistoryLine::plain(if direction.is_rtl() {
+        line.alignment(Alignment::Right)
+    } else {
+        line
+    }))
 }
 
 pub(in crate::ui) fn message_gutter_padding() -> &'static str {
@@ -1972,6 +1992,9 @@ fn render_message_history_lines_split_spinner(
 
     for entry in iter {
         push_aligned_line(&mut out, entry.line.spans, entry.line.alignment, entry.meta);
+    }
+    if let Some(line) = message_sender_line(msg, app.direction) {
+        out.insert(0, line);
     }
 
     (

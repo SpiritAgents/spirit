@@ -1,3 +1,5 @@
+import { spreadMessageSender } from "../message-sender.js";
+import type { MessageSender } from "@spiritagent/api/types";
 import { randomUUID } from "node:crypto";
 
 import {
@@ -58,7 +60,11 @@ type PresentationArchive = ChatArchive & {
 type PendingPresentationEvent =
   | { event: RuntimeEvent<DesktopToolRequest>; sequence: number }
   | {
-      userTurn: { text: string; explicitWorkspaceFiles: PendingWorkspaceFile[] };
+      userTurn: {
+        text: string;
+        sender?: MessageSender;
+        explicitWorkspaceFiles: PendingWorkspaceFile[];
+      };
       clientTurnId?: string;
       sequence: number;
     };
@@ -112,6 +118,7 @@ interface RemoteDesktopRuntimeInput {
   }) => void;
   onRemoteUserTurnSubmitted?: (input: {
     text: string;
+    sender?: MessageSender;
     explicitWorkspaceFiles: PendingWorkspaceFile[];
   }) => void;
   onFileChange?: (change: unknown) => void;
@@ -569,7 +576,7 @@ interface ChildEventDrain {
   sessionId: string;
   parentToolCallId: string;
   archive?: RuntimeSubagentSessionArchiveEntry;
-  userText?: string;
+  userTurn?: { text: string; sender?: MessageSender };
   events: RuntimeEvent<DesktopToolRequest>[];
 }
 
@@ -641,6 +648,7 @@ export class RemoteDesktopRuntime {
     }) => void,
     private readonly onRemoteUserTurnSubmitted?: (input: {
       text: string;
+      sender?: MessageSender;
       explicitWorkspaceFiles: PendingWorkspaceFile[];
     }) => void,
     private readonly onFileChange?: (change: unknown) => void,
@@ -1175,6 +1183,7 @@ export class RemoteDesktopRuntime {
           sequence:
             typeof params["presentationSequence"] === "number" ? params["presentationSequence"] : 0,
           text: params["text"],
+          ...spreadMessageSender(params["sender"]),
           clientTurnId,
           explicitWorkspaceFiles: Array.isArray(params["explicitWorkspaceFiles"])
             ? params["explicitWorkspaceFiles"]
@@ -1189,6 +1198,7 @@ export class RemoteDesktopRuntime {
       this.events.push({
         userTurn: {
           text: params["text"],
+          ...spreadMessageSender(params["sender"]),
           explicitWorkspaceFiles: Array.isArray(params["explicitWorkspaceFiles"])
             ? (params["explicitWorkspaceFiles"] as PendingWorkspaceFile[])
             : [],
@@ -1252,14 +1262,18 @@ export class RemoteDesktopRuntime {
         const events = Array.isArray(drain["events"])
           ? (drain["events"] as RuntimeEvent<DesktopToolRequest>[])
           : [];
-        const userText = typeof drain["userText"] === "string" ? drain["userText"] : undefined;
-        if (events.length > 0 || userText) {
+        const rawTurn = drain["userTurn"] as { text?: unknown; sender?: unknown } | undefined;
+        const userTurn =
+          typeof rawTurn?.text === "string" && rawTurn.text
+            ? { text: rawTurn.text, ...spreadMessageSender(rawTurn.sender) }
+            : undefined;
+        if (events.length > 0 || userTurn) {
           this.childEventDrains.push({
             sessionId: childSessionId,
             parentToolCallId,
             events,
             ...(archive ? { archive } : {}),
-            ...(userText ? { userText } : {}),
+            ...(userTurn ? { userTurn } : {}),
           });
         }
       }

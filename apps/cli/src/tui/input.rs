@@ -642,6 +642,7 @@ impl TuiShell {
                 self.messages.push(ThreadMessage {
                     role: MessageRole::User,
                     content: trimmed_message.to_string(),
+                    sender: None,
                     tool_block: None,
                 });
             }
@@ -659,6 +660,7 @@ impl TuiShell {
                 self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.busy.pending_reply").into_owned(),
+                    sender: None,
                     tool_block: None,
                 });
                 return;
@@ -675,6 +677,7 @@ impl TuiShell {
             self.messages.push(ThreadMessage {
                 role: MessageRole::User,
                 content: trimmed_message.to_string(),
+                sender: None,
                 tool_block: None,
             });
             self.handle_slash_command(trimmed_message);
@@ -720,6 +723,7 @@ impl TuiShell {
                 self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.busy.pending_reply").into_owned(),
+                    sender: None,
                     tool_block: None,
                 });
                 return;
@@ -754,6 +758,7 @@ impl TuiShell {
         self.messages.push(ThreadMessage {
             role: MessageRole::User,
             content: user_content,
+            sender: None,
             tool_block: None,
         });
 

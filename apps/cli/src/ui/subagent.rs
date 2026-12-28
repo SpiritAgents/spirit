@@ -464,6 +464,9 @@ pub(in crate::ui) fn render_subagent_message_lines(
     for line in iter {
         push_message_line(line);
     }
+    if let Some(line) = message_sender_line(msg, direction) {
+        out.insert(0, line);
+    }
 
     out
 }

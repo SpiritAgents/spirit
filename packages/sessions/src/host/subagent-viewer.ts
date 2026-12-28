@@ -174,6 +174,7 @@ function toConversationMessages(messages: SubagentViewerMessage[]): Conversation
     role: message.role,
     content: message.content,
     pending: message.pending,
+    ...(message.sender ? { sender: message.sender } : {}),
     ...(message.tool ? { tool: message.tool as ToolBlockSnapshot } : {}),
     ...(message.aux ? { aux: message.aux } : {}),
   }));
@@ -486,6 +487,7 @@ export function buildSubagentViewerSnapshot(
       messages: toConversationMessages(
         buildSubagentConversationSnapshots(llmHistory, {
           sessionStatus: session.summary.status,
+          externalSenders: session.externalSenders,
           enrichToolBlock: ({ toolName, phase, request, tool }) =>
             enrichSubagentToolBlock({
               toolName,

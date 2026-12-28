@@ -45,6 +45,23 @@ fn user_message_body(mut text: &str) -> Option<&str> {
     (!timestamp.is_empty()).then_some(body)
 }
 
+/// A subagent hears from its own user thread and that thread's subagents, unless mapped otherwise.
+/// The task it starts with is not an internal message.
+fn message_sender(
+    text: &str,
+    is_task: bool,
+    external_senders: &HashMap<String, SenderThread>,
+) -> Option<MessageSender> {
+    user_message_body(text)?;
+    let (meta, _) = text.split_once("<user_message_at>")?;
+    let (_, rest) = meta.rsplit_once("<dispatched_from_thread_id>")?;
+    let (sender_id, _) = rest.split_once("</dispatched_from_thread_id>")?;
+    match external_senders.get(sender_id) {
+        Some(thread) => Some(MessageSender::Thread(thread.clone())),
+        None => (!is_task).then_some(MessageSender::Internal),
+    }
+}
+
 fn merge_live_messages(messages: &mut Vec<ThreadMessage>, live: &[ThreadMessage]) {
     let live: Vec<_> = live
         .iter()
@@ -93,7 +110,11 @@ impl TuiShell {
         if !title.is_empty() && !archive.llm_history.iter().any(|entry| entry.role == "user") {
             messages.push(ThreadMessage::new(MessageRole::User, title));
         }
-        for entry in &archive.llm_history {
+        let task = archive
+            .llm_history
+            .iter()
+            .position(|entry| entry.role == "user");
+        for (index, entry) in archive.llm_history.iter().enumerate() {
             let text = entry.text_content();
             let (role, body) = match entry.role.as_str() {
                 "user" => (MessageRole::User, user_message_body(&text).unwrap_or(&text)),
@@ -101,10 +122,17 @@ impl TuiShell {
                 _ => continue,
             };
             if !body.trim().is_empty() {
-                messages.push(ThreadMessage::new(role, body));
+                let sender = (role == MessageRole::User)
+                    .then(|| message_sender(&text, task == Some(index), &archive.external_senders))
+                    .flatten();
+                messages.push(ThreadMessage {
+                    sender,
+                    ..ThreadMessage::new(role, body)
+                });
             }
         }
         merge_live_messages(&mut messages, live_messages);
+        messages.retain(|message| !message.is_internal());
         if let Some(output) = archive.summary.final_output.as_deref()
             && !output.trim().is_empty()
             && !messages.last().is_some_and(|message| {
@@ -332,6 +360,7 @@ impl TuiShell {
                         self.messages.push(ThreadMessage {
                             role: MessageRole::Agent,
                             content: t!("tui.subagents.status_read_failed", err = err).into_owned(),
+                            sender: None,
                             tool_block: None,
                         });
                         None
@@ -349,6 +378,7 @@ impl TuiShell {
                 self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.subagents.not_found", session_id = session_id).into_owned(),
+                    sender: None,
                     tool_block: None,
                 });
             }
@@ -356,6 +386,7 @@ impl TuiShell {
                 self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.subagents.read_failed", err = err).into_owned(),
+                    sender: None,
                     tool_block: None,
                 });
             }
@@ -382,6 +413,7 @@ impl TuiShell {
                             role: MessageRole::Agent,
                             content: t!("tui.subagents.status_refresh_failed", err = err)
                                 .into_owned(),
+                            sender: None,
                             tool_block: None,
                         });
                         None
@@ -401,6 +433,7 @@ impl TuiShell {
                 self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.subagents.refresh_failed", err = err).into_owned(),
+                    sender: None,
                     tool_block: None,
                 });
                 self.close_subagent_view();
@@ -543,7 +576,8 @@ mod tests {
             "llmHistory": [
                 {"role": "user", "content": [{"type": "text", "text": "<dispatched_from_thread_id>root</dispatched_from_thread_id>\n<user_message_at>1</user_message_at>\nFirst request"}]},
                 {"role": "assistant", "content": [{"type": "text", "text": "Done"}]}
-            ]
+            ],
+            "externalSenders": {"root": {"threadId": "other", "title": "Other thread"}}
         })).unwrap();
         let mut sync = RuntimeSyncState::new();
         sync.apply_subagent_bridge_events(
@@ -551,7 +585,7 @@ mod tests {
             vec![BridgeRuntimeEvent::AssistantChunk {
                 text: "Done".into(),
             }],
-            Some("Again"),
+            serde_json::from_value(json!({"text": "Again"})).ok(),
         );
         sync.apply_subagent_bridge_events(
             "child",
@@ -600,6 +634,46 @@ mod tests {
                 ThreadMessage::new(MessageRole::User, "Again"),
                 ThreadMessage::new(MessageRole::Agent, "Do"),
             ],
+        );
+        assert_eq!(
+            TuiShell::subagent_detail_view(&archive, live, None).messages[0].sender,
+            Some(MessageSender::Thread(SenderThread {
+                thread_id: "other".into(),
+                title: Some("Other thread".into()),
+            }))
+        );
+    }
+
+    #[test]
+    fn subagent_detail_keeps_the_task_and_hides_later_messages_from_its_own_user_thread() {
+        let archive: SubagentSessionArchiveEntry = serde_json::from_value(json!({
+            "summary": {
+                "sessionId": "child", "parentToolCallId": "call", "title": "Short title",
+                "status": "running", "startedAtUnixMs": 1, "updatedAtUnixMs": 2
+            },
+            "llmHistory": [
+                {"role": "user", "content": [{"type": "text", "text": "<dispatched_from_thread_id>root</dispatched_from_thread_id>\n<user_message_at>1</user_message_at>\nTask"}]},
+                {"role": "user", "content": [{"type": "text", "text": "<dispatched_from_thread_id>root</dispatched_from_thread_id>\n<user_message_at>2</user_message_at>\nCorrection"}]},
+                {"role": "assistant", "content": [{"type": "text", "text": "Done"}]}
+            ]
+        }))
+        .unwrap();
+        let mut sync = RuntimeSyncState::new();
+        sync.apply_subagent_bridge_events(
+            "child",
+            vec![BridgeRuntimeEvent::AssistantChunk {
+                text: "Done".into(),
+            }],
+            serde_json::from_value(json!({"text": "More", "sender": {"kind": "internal"}})).ok(),
+        );
+        let view =
+            TuiShell::subagent_detail_view(&archive, &sync.subagent_message_cache["child"], None);
+        assert_eq!(
+            view.messages
+                .iter()
+                .map(|message| message.content.as_str())
+                .collect::<Vec<_>>(),
+            ["Task", "Done"]
         );
     }
 }

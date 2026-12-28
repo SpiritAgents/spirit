@@ -15,6 +15,7 @@ impl TuiShell {
         self.messages.push(ThreadMessage {
             role: MessageRole::Agent,
             content: t!("tui.session.usage").into_owned(),
+            sender: None,
             tool_block: None,
         });
     }
@@ -40,6 +41,7 @@ impl TuiShell {
         self.messages.push(ThreadMessage {
             role: MessageRole::Agent,
             content: t!("tui.subagents.usage").into_owned(),
+            sender: None,
             tool_block: None,
         });
     }
@@ -52,6 +54,7 @@ impl TuiShell {
             self.messages.push(ThreadMessage {
                 role: MessageRole::Agent,
                 content: t!("tui.image_queue.cleared", count = cleared).into_owned(),
+                sender: None,
                 tool_block: None,
             });
             return;
@@ -61,6 +64,7 @@ impl TuiShell {
             self.messages.push(ThreadMessage {
                 role: MessageRole::Agent,
                 content: t!("tui.image.usage").into_owned(),
+                sender: None,
                 tool_block: None,
             });
             return;
@@ -76,6 +80,7 @@ impl TuiShell {
             self.messages.push(ThreadMessage {
                 role: MessageRole::Agent,
                 content: t!("tui.image.path_usage").into_owned(),
+                sender: None,
                 tool_block: None,
             });
             return;
@@ -84,6 +89,7 @@ impl TuiShell {
             self.messages.push(ThreadMessage {
                 role: MessageRole::Agent,
                 content: t!("tui.image.unsupported_type").into_owned(),
+                sender: None,
                 tool_block: None,
             });
             return;
@@ -92,6 +98,7 @@ impl TuiShell {
             self.messages.push(ThreadMessage {
                 role: MessageRole::Agent,
                 content: t!("tui.image.not_found", path = raw_path).into_owned(),
+                sender: None,
                 tool_block: None,
             });
             return;
@@ -102,6 +109,7 @@ impl TuiShell {
                 self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.busy.pending_reply").into_owned(),
+                    sender: None,
                     tool_block: None,
                 });
                 return;
@@ -111,6 +119,7 @@ impl TuiShell {
                 role: MessageRole::User,
                 content: t!("tui.user.attached_image", prompt = prompt, path = raw_path)
                     .into_owned(),
+                sender: None,
                 tool_block: None,
             });
             let _ =
@@ -126,6 +135,7 @@ impl TuiShell {
                 count = self.runtime.session().pending_image_paths().len()
             )
             .into_owned(),
+            sender: None,
             tool_block: None,
         });
     }
@@ -140,6 +150,7 @@ impl TuiShell {
             self.messages.push(ThreadMessage {
                 role: MessageRole::Agent,
                 content: t!("tui.busy.pending_reply").into_owned(),
+                sender: None,
                 tool_block: None,
             });
             return;

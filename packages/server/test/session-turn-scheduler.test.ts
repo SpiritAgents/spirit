@@ -79,6 +79,7 @@ function createHarness(): FakeRuntimeHarness {
       persists += 1;
     },
     runtime: {
+      history: () => [],
       isBusy: () => runtimeBusy,
       hasPendingApproval: () => pendingApproval,
       hasPendingQuestions: () => false,
@@ -132,6 +133,7 @@ function createHarness(): FakeRuntimeHarness {
       }
       return { activeSkills: turn.activeSkills };
     },
+    messageSender: () => ({ kind: "internal" }),
     onUserTurnBroadcast: () => {},
     onUserTurnStarted: () => {},
     onActiveTurnFinished: (stopReason, result, clientTurnId) => {

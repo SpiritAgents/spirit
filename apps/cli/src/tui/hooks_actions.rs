@@ -5,6 +5,7 @@ impl TuiShell {
         self.messages.push(ThreadMessage {
             role: MessageRole::Agent,
             content: t!("tui.hooks.usage").into_owned(),
+            sender: None,
             tool_block: None,
         });
     }
@@ -15,6 +16,7 @@ impl TuiShell {
                 self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.hooks.empty").into_owned(),
+                    sender: None,
                     tool_block: None,
                 });
             }
@@ -35,6 +37,7 @@ impl TuiShell {
                 self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.hooks.overview", summary = summary).into_owned(),
+                    sender: None,
                     tool_block: None,
                 });
             }
@@ -42,6 +45,7 @@ impl TuiShell {
                 self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.hooks.list_failed", err = err).into_owned(),
+                    sender: None,
                     tool_block: None,
                 });
             }

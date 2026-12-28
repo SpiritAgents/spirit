@@ -1767,10 +1767,25 @@ export interface ConversationLocalFileAttachmentSnapshot {
   isImage: boolean;
 }
 
+/**
+ * Origin of a user-role message that another thread sent. The daemon resolves it, because only
+ * the daemon knows which user thread owns a subagent thread.
+ */
+export type MessageSender =
+  /**
+   * Sent on behalf of a different user thread. Clients link to that thread. `title` is the last
+   * one the daemon knew; clients that list threads show the current title instead.
+   */
+  | { kind: "thread"; threadId: string; title?: string }
+  /** Traffic between a user thread and its own subagents. Clients keep the row but do not show it. */
+  | { kind: "internal" };
+
 export interface ConversationMessageSnapshot {
   id: number;
   role: "user" | "assistant";
   content: string;
+  /** Omitted for messages the user wrote in this thread. */
+  sender?: MessageSender;
   localFileAttachments?: ConversationLocalFileAttachmentSnapshot[];
   /** Host-only chip navigation sidecar aligned to navigable chips in document order. */
   chipNavigateMeta?: ComposerChipNavigateMeta[];

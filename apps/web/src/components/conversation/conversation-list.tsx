@@ -794,7 +794,7 @@ export function ConversationList({
     [pauseTailFollow, rowKeyOf],
   );
 
-  const showSubagentEmptyNotice = subagentViewActive && messages.length === 0;
+  const showSubagentEmptyNotice = subagentViewActive && conversationRenderItems.length === 0;
 
   // scrollMargin = offset of the list start relative to the scroll viewport top (including shell
   // pt-6/7), otherwise translateY and scrollToIndex would be offset as a whole. Observe only the

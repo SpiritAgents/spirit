@@ -20,6 +20,8 @@ import {
   type SubagentSessionOrigin,
   McpAccessGrants,
   McpAppToolApprovalRequiredError,
+  llmMessageTextContent,
+  senderThreadIdOfUserMessage,
 } from "@spiritagent/agent-core";
 import type { BridgeRuntimeSnapshot } from "@spiritagent/agent-core/host-bridge";
 import { nestedThreadCallId, deriveSessionTitleFallbackSeed } from "@spiritagent/sessions";
@@ -39,7 +41,7 @@ import type {
   StoredSessionTitleSource,
   TimelineTurnsUpdate,
 } from "@spiritagent/api/stored-sessions";
-import type { SessionAbortResponse } from "@spiritagent/api/types";
+import type { MessageSender, SessionAbortResponse } from "@spiritagent/api/types";
 import { DomainError } from "@spiritagent/api/errors";
 import { prepareThreadWorktree } from "@spiritagent/workspace";
 import {
@@ -261,7 +263,7 @@ export interface SessionManagerCallbacks {
       events: RuntimeEvent<JsonValue>[];
       pendingAux: unknown;
       archive?: unknown;
-      userText?: string;
+      userTurn?: { text: string; sender?: MessageSender };
     }>,
   ) => void;
   /** Send before starting the runtime so attached clients open the same turn boundary. */
@@ -269,6 +271,7 @@ export interface SessionManagerCallbacks {
     sessionId: string,
     turn: QueuedUserTurn,
     presentationSequence?: number,
+    sender?: MessageSender,
   ) => void;
   broadcastTurnFinished: (
     sessionId: string,
@@ -1110,19 +1113,19 @@ export class SessionManager {
         }
         return { activeSkills };
       },
-      onUserTurnBroadcast: (turn, presentationSequence) => {
-        this.callbacks.broadcastUserTurnSubmitted?.(sessionId, turn, presentationSequence);
+      messageSender: (senderThreadId) => this.messageSender(senderThreadId, sessionId),
+      onUserTurnBroadcast: (turn, presentationSequence, sender) => {
+        this.callbacks.broadcastUserTurnSubmitted?.(sessionId, turn, presentationSequence, sender);
         const session = getSession();
         if (
           session.info.subagentOrigin &&
           session.runtimeResult.runtime.history().some((m) => m.role === "user")
         ) {
           // Preserve the boundary between the preceding function outputs and this user row.
-          this.broadcastNativeSubagentEvents(
-            session,
-            session.runtimeResult.runtime.drainEvents(),
-            turn.text,
-          );
+          this.broadcastNativeSubagentEvents(session, session.runtimeResult.runtime.drainEvents(), {
+            text: turn.text,
+            ...(sender ? { sender } : {}),
+          });
         }
       },
       onUserTurnStarted: (turn) => {
@@ -1240,11 +1243,54 @@ export class SessionManager {
     });
   }
 
+  messageSender(senderId: string, recipientId: string): MessageSender {
+    // A user thread made by `create_thread` shares its creator's root but is its own owner.
+    const threadId = this.owningThread(senderId);
+    if (threadId === this.owningThread(recipientId)) return { kind: "internal" };
+    const title = this.threadTitle(threadId);
+    return { kind: "thread", threadId, ...(title ? { title } : {}) };
+  }
+
+  /**
+   * Resolves a sender found in model history. A fork inherits messages from the source's subagents,
+   * which it does not own, so the fork records them.
+   */
+  historySender(senderId: string, recipientId: string): MessageSender {
+    const inherited = this.originFor(recipientId)?.internalSenders?.includes(senderId);
+    return inherited ? { kind: "internal" } : this.messageSender(senderId, recipientId);
+  }
+
+  /** Threads of other owners that wrote to `recipientId`. A missing sender is internal. */
+  externalSenders(
+    history: RuntimeSubagentSessionArchiveEntry["llmHistory"],
+    recipientId: string,
+  ): Pick<RuntimeSubagentSessionArchiveEntry, "externalSenders"> {
+    const externalSenders: NonNullable<RuntimeSubagentSessionArchiveEntry["externalSenders"]> = {};
+    for (const message of history) {
+      if (message.role !== "user") continue;
+      const senderId = senderThreadIdOfUserMessage(llmMessageTextContent(message.content));
+      const sender = senderId && this.messageSender(senderId, recipientId);
+      if (sender && sender.kind === "thread") {
+        const { kind: _kind, ...thread } = sender;
+        externalSenders[senderId] = thread;
+      }
+    }
+    return Object.keys(externalSenders).length ? { externalSenders } : {};
+  }
+
+  threadTitle(threadId: string): string | undefined {
+    const session = this.sessions.get(threadId);
+    return (session?.info.title ?? this.store.getSession(threadId)?.title)?.trim() || undefined;
+  }
+
   private threadRoot(sessionId: string): string {
-    const origin =
-      this.sessions.get(sessionId)?.runtimeResult.origin ??
-      this.store.getSession(sessionId)?.origin;
-    return origin?.threadRootId ?? sessionId;
+    return this.originFor(sessionId)?.threadRootId ?? sessionId;
+  }
+
+  private originFor(sessionId: string) {
+    return (
+      this.sessions.get(sessionId)?.runtimeResult.origin ?? this.store.getSession(sessionId)?.origin
+    );
   }
 
   private recipient(senderId: string, targetId: string) {
@@ -2504,6 +2550,8 @@ export class SessionManager {
           timeline: restored.timeline.turns,
           llmHistory: restored.archive.llmHistory,
           taskNotifications: restored.archive.backgroundTaskNotifications,
+          resolveSender: (senderId) => this.historySender(senderId, sessionId),
+          threadTitle: (threadId) => this.threadTitle(threadId),
         }),
         todos: restored.todos,
         rewindableMessageIds: restored.checkpoints.map((entry) => entry.messageId),
@@ -2718,6 +2766,8 @@ export class SessionManager {
       llmHistory: rawArchive.llmHistory,
       taskNotifications: (rawArchive as { backgroundTaskNotifications?: unknown[] })
         .backgroundTaskNotifications,
+      resolveSender: (senderId) => this.historySender(senderId, sessionId),
+      threadTitle: (threadId) => this.threadTitle(threadId),
     });
     const archive = {
       ...rawArchive,
@@ -2842,7 +2892,10 @@ export class SessionManager {
     return {
       revision: stored.revision,
       timeline: stored.turns,
-      projectedMessages: projectConversationMessagesFromSession({ timeline: stored.turns }),
+      projectedMessages: projectConversationMessagesFromSession({
+        timeline: stored.turns,
+        threadTitle: (threadId) => this.threadTitle(threadId),
+      }),
     };
   }
 
@@ -3358,26 +3411,28 @@ export class SessionManager {
     target: ServerSession,
     link: NativeSubagentLink,
   ): RuntimeSubagentSessionArchiveEntry {
+    const llmHistory = [...target.runtimeResult.runtime.history()];
     return {
       summary: this.nativeSubagentSummary(link.stored, link.parentToolCallId),
-      llmHistory: [...target.runtimeResult.runtime.history()],
+      llmHistory,
+      ...this.externalSenders(llmHistory, target.info.sessionId),
     };
   }
 
   private broadcastNativeSubagentEvents(
     target: ServerSession,
     events: RuntimeEvent<JsonValue>[],
-    userText?: string,
+    userTurn?: { text: string; sender?: MessageSender },
     options?: { includeArchive?: boolean },
   ): void {
     const includeArchiveRequested = options?.includeArchive === true;
-    if (!target.info.subagentOrigin || (!events.length && !userText && !includeArchiveRequested)) {
+    if (!target.info.subagentOrigin || (!events.length && !userTurn && !includeArchiveRequested)) {
       return;
     }
     for (const link of this.nativeSubagentLinksForTarget(target.info.sessionId)) {
       let announced = this.announcedSubagentArchives.get(link.parentSessionId);
       const firstForParent = !announced?.has(target.info.sessionId);
-      const includeArchive = includeArchiveRequested || Boolean(userText) || firstForParent;
+      const includeArchive = includeArchiveRequested || Boolean(userTurn) || firstForParent;
       if (includeArchive) {
         if (!announced) {
           announced = new Set();
@@ -3392,7 +3447,7 @@ export class SessionManager {
           events,
           pendingAux: target.runtimeResult.runtime.pendingAuxState(),
           ...(includeArchive ? { archive: this.nativeSubagentArchive(target, link) } : {}),
-          ...(userText ? { userText } : {}),
+          ...(userTurn ? { userTurn } : {}),
         },
       ]);
     }

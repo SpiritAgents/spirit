@@ -1,4 +1,8 @@
-import { deriveSessionPromptCacheKey } from "@spiritagent/agent-core";
+import {
+  deriveSessionPromptCacheKey,
+  llmMessageTextContent,
+  senderThreadIdOfUserMessage,
+} from "@spiritagent/agent-core";
 import type { StoredSessionFork } from "@spiritagent/api/stored-sessions";
 import { createSessionId, isSessionId } from "@spiritagent/sessions";
 import {
@@ -7,6 +11,8 @@ import {
   historicalForkSnapshot,
 } from "@spiritagent/sessions/host/fork-session";
 import type { SessionStore, StoredSession } from "@spiritagent/sessions/store/session-store";
+
+import type { SessionManager } from "./session-manager.js";
 
 /**
  * Only data crosses a fork boundary. A branch never inherits live processes, provider
@@ -34,7 +40,11 @@ export function forkSession<T>(input: {
   };
 }
 
-export function forkStoredSession(store: SessionStore, request: StoredSessionFork): StoredSession {
+export function forkStoredSession(
+  store: SessionStore,
+  request: StoredSessionFork,
+  senders: Pick<SessionManager, "historySender" | "messageSender" | "externalSenders">,
+): StoredSession {
   return store.transaction(() => {
     const source = store.requireSession(request.sessionId);
     const fork = forkSession({
@@ -46,19 +56,42 @@ export function forkStoredSession(store: SessionStore, request: StoredSessionFor
         const timeline = store.readTimeline(source.id);
         const presentation = store.readPresentation(source.id);
         const archive = store.readForkArchive(source.id);
+        // The fork has no subagents of its own, so senders are resolved against the source here.
+        const resolveSender = (senderId: string) => senders.historySender(senderId, source.id);
         const historical =
           request.anchor &&
-          historicalForkSnapshot(store, source.id, request.anchor, archive, timeline, presentation);
-        return (
-          historical ?? {
+          historicalForkSnapshot(
+            store,
+            source.id,
+            request.anchor,
             archive,
-            timeline: timeline?.turns ?? [],
+            timeline,
             presentation,
-            cursor: timeline?.presentationSequence ?? 0,
-            todos: store.readTodos(source.id),
-            through: undefined,
+            resolveSender,
+          );
+        const snapshot = historical ?? {
+          archive,
+          timeline: timeline?.turns ?? [],
+          presentation,
+          cursor: timeline?.presentationSequence ?? 0,
+          todos: store.readTodos(source.id),
+          through: undefined,
+        };
+        const internalSenders = new Set<string>();
+        for (const message of snapshot.archive.llmHistory) {
+          if (message.role !== "user") continue;
+          const senderId = senderThreadIdOfUserMessage(llmMessageTextContent(message.content));
+          if (senderId && resolveSender(senderId).kind === "internal") {
+            internalSenders.add(senderId);
           }
-        );
+        }
+        for (const child of snapshot.archive.subagentSessions ?? []) {
+          // An entry the source inherited from its own fork was resolved back then.
+          if (senders.messageSender(child.summary.sessionId, source.id).kind === "internal") {
+            Object.assign(child, senders.externalSenders(child.llmHistory, source.id));
+          }
+        }
+        return { ...snapshot, internalSenders: [...internalSenders] };
       },
     });
     const { sessionId, snapshot } = fork;
@@ -79,7 +112,11 @@ export function forkStoredSession(store: SessionStore, request: StoredSessionFor
         snapshot.through === undefined ? source.clientState : undefined,
         request.sideChat?.paneId,
       ),
-      origin: { sourceSessionId: source.id, promptCacheKey: fork.promptCacheKey },
+      origin: {
+        sourceSessionId: source.id,
+        promptCacheKey: fork.promptCacheKey,
+        ...(snapshot.internalSenders.length ? { internalSenders: snapshot.internalSenders } : {}),
+      },
     });
     store.copyForkPoints(source.id, sessionId, snapshot.through);
     store.saveArchive(sessionId, snapshot.archive);

@@ -8,6 +8,7 @@ impl TuiShell {
                     self.messages.push(ThreadMessage {
                         role: MessageRole::Agent,
                         content: t!("tui.log.opened", path = path.display()).into_owned(),
+                        sender: None,
                         tool_block: None,
                     });
                 }
@@ -15,6 +16,7 @@ impl TuiShell {
                     self.messages.push(ThreadMessage {
                         role: MessageRole::Agent,
                         content: t!("tui.log.open_failed", err = err).into_owned(),
+                        sender: None,
                         tool_block: None,
                     });
                 }
@@ -24,6 +26,7 @@ impl TuiShell {
                     self.messages.push(ThreadMessage {
                         role: MessageRole::Agent,
                         content: t!("tui.log.exported", path = path.display()).into_owned(),
+                        sender: None,
                         tool_block: None,
                     });
                 }
@@ -31,6 +34,7 @@ impl TuiShell {
                     self.messages.push(ThreadMessage {
                         role: MessageRole::Agent,
                         content: t!("tui.log.export_failed", err = err).into_owned(),
+                        sender: None,
                         tool_block: None,
                     });
                 }
@@ -40,6 +44,7 @@ impl TuiShell {
                     self.messages.push(ThreadMessage {
                         role: MessageRole::Agent,
                         content: t!("tui.log.session_exported", path = path.display()).into_owned(),
+                        sender: None,
                         tool_block: None,
                     });
                 }
@@ -47,6 +52,7 @@ impl TuiShell {
                     self.messages.push(ThreadMessage {
                         role: MessageRole::Agent,
                         content: t!("tui.log.session_export_failed", err = err).into_owned(),
+                        sender: None,
                         tool_block: None,
                     });
                 }
@@ -55,6 +61,7 @@ impl TuiShell {
                 self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.log.usage").into_owned(),
+                    sender: None,
                     tool_block: None,
                 });
             }
@@ -196,6 +203,7 @@ impl TuiShell {
                             available = locale::supported_ui_locales().join(", ")
                         )
                         .into_owned(),
+                        sender: None,
                         tool_block: None,
                     });
                     return;

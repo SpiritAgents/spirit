@@ -4,7 +4,7 @@ import type {
   PendingWorkspaceFile,
   ToolAgentActiveSkill,
 } from "@spiritagent/agent-core";
-import type { SessionAbortResponse } from "@spiritagent/api/types";
+import type { MessageSender, SessionAbortResponse } from "@spiritagent/api/types";
 
 import type { StoredSessionModel } from "@spiritagent/sessions/store/session-store";
 import { assertRecipientModel, type ThreadModelChange } from "./thread-model.js";
@@ -76,7 +76,12 @@ export interface SessionTurnSchedulerHost {
   ): Promise<{
     activeSkills: ToolAgentActiveSkill[];
   } | null>;
-  onUserTurnBroadcast(turn: QueuedUserTurn, presentationSequence: number): void;
+  messageSender(senderThreadId: string): MessageSender;
+  onUserTurnBroadcast(
+    turn: QueuedUserTurn,
+    presentationSequence: number,
+    sender?: MessageSender,
+  ): void;
   onUserTurnStarted(turn: QueuedUserTurn): void;
   onActiveTurnFinished(
     stopReason: TurnStopReason,
@@ -198,12 +203,14 @@ export class SessionTurnScheduler {
     const stale = this.inbox.findIndex(({ expected }) => !isDeepStrictEqual(expected, modelRef));
     const accepted = this.inbox.splice(0, stale === -1 ? this.inbox.length : stale);
     return accepted.map(({ message }) => {
+      const sender = this.host.messageSender(message.senderThreadId);
       const sequence = presentation.append({
         kind: "user",
         text: message.text,
+        sender,
         explicitWorkspaceFiles: [],
       });
-      this.host.onUserTurnBroadcast(this.threadTurn(message), sequence);
+      this.host.onUserTurnBroadcast(this.threadTurn(message), sequence, sender);
       return message;
     });
   }
@@ -370,10 +377,13 @@ export class SessionTurnScheduler {
         return;
       }
       // Session-start hooks can append system context before the first user turn.
+      const isFirstTurn = !runtimeResult.runtime
+        .history()
+        .some((message) => message.role === "user");
       const startsConversation =
         runtimeResult.restoredFromDisk === false &&
         !runtimeResult.presentation.truncated &&
-        !runtimeResult.runtime.history().some((message) => message.role === "user");
+        isFirstTurn;
       const prepared = await this.host.prepareUserTurnStart(
         turn,
         () => !signal?.aborted && isStillCurrent(),
@@ -383,14 +393,20 @@ export class SessionTurnScheduler {
         return;
       }
 
+      const threadSender = turn.threadMessage
+        ? this.host.messageSender(turn.threadMessage.senderThreadId)
+        : undefined;
+      // The task a subagent starts with is not an internal message.
+      const sender = isFirstTurn && threadSender?.kind === "internal" ? undefined : threadSender;
       const presentationSequence = runtimeResult.presentation.append({
         kind: "user",
         text: turn.displayText ?? turn.text,
+        ...(sender ? { sender } : {}),
         ...(startsConversation ? { startsConversation: true as const } : {}),
         explicitWorkspaceFiles: turn.explicitWorkspaceFiles,
         ...(turn.clientTurnId ? { clientTurnId: turn.clientTurnId } : {}),
       });
-      this.host.onUserTurnBroadcast(turn, presentationSequence);
+      this.host.onUserTurnBroadcast(turn, presentationSequence, sender);
 
       signal?.throwIfAborted();
       await runtimeResult.runtime.startUserTurnStreaming(

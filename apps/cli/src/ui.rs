@@ -53,9 +53,9 @@ use crate::{
         AskQuestionsOptionView, AskQuestionsQuestionView, AssistantAuxKind,
         BottomFormFieldEditorView, BottomFormFieldView, BottomFormKind, BottomFormView,
         CliUiHookSlot, ConversationPanelHit, InputSuggestion, InputSuggestionKind,
-        MarketplaceViewModel, MessageRole, PendingAssistantAux, PendingSubagentApprovalView,
-        SubagentApprovalInputView, SubagentSessionDetailView, ThreadMessage, ToolUiBlock,
-        ToolUiPhase, TuiViewModel,
+        MarketplaceViewModel, MessageRole, MessageSender, PendingAssistantAux,
+        PendingSubagentApprovalView, SubagentApprovalInputView, SubagentSessionDetailView,
+        ThreadMessage, ToolUiBlock, ToolUiPhase, TuiViewModel,
     },
 };
 

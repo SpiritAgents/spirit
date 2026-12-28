@@ -55,6 +55,7 @@ impl TuiShell {
                             list = list
                         )
                         .into_owned(),
+                        sender: None,
                         tool_block: None,
                     });
                     if !active.is_empty()
@@ -75,6 +76,7 @@ impl TuiShell {
                 self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.model.use_usage").into_owned(),
+                    sender: None,
                     tool_block: None,
                 });
             }
@@ -93,6 +95,7 @@ impl TuiShell {
                             self.messages.push(ThreadMessage {
                                 role: MessageRole::Agent,
                                 content: message,
+                                sender: None,
                                 tool_block: None,
                             });
                             return;
@@ -122,6 +125,7 @@ impl TuiShell {
                             role: MessageRole::Agent,
                             content: t!("tui.model_picker.switch_success", model = model)
                                 .into_owned(),
+                            sender: None,
                             tool_block: None,
                         });
                     }
@@ -129,6 +133,7 @@ impl TuiShell {
                         self.messages.push(ThreadMessage {
                             role: MessageRole::Agent,
                             content: err.to_string(),
+                            sender: None,
                             tool_block: None,
                         });
                     }
@@ -139,6 +144,7 @@ impl TuiShell {
                     self.messages.push(ThreadMessage {
                         role: MessageRole::Agent,
                         content: t!("tui.model_add.opened").into_owned(),
+                        sender: None,
                         tool_block: None,
                     });
                 }
@@ -196,6 +202,7 @@ impl TuiShell {
                 self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.model.remove_usage").into_owned(),
+                    sender: None,
                     tool_block: None,
                 });
             }
@@ -214,6 +221,7 @@ impl TuiShell {
                             self.messages.push(ThreadMessage {
                                 role: MessageRole::Agent,
                                 content: message,
+                                sender: None,
                                 tool_block: None,
                             });
                             return;
@@ -240,6 +248,7 @@ impl TuiShell {
                         self.messages.push(ThreadMessage {
                             role: MessageRole::Agent,
                             content,
+                            sender: None,
                             tool_block: None,
                         });
                     }
@@ -247,6 +256,7 @@ impl TuiShell {
                         self.messages.push(ThreadMessage {
                             role: MessageRole::Agent,
                             content: err.to_string(),
+                            sender: None,
                             tool_block: None,
                         });
                     }
@@ -256,6 +266,7 @@ impl TuiShell {
                 self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.model.usage").into_owned(),
+                    sender: None,
                     tool_block: None,
                 });
             }
