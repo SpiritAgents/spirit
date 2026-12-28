@@ -32,7 +32,7 @@ type UseProviderSetupViewParams = {
   onOpenChange: (open: boolean) => void;
   onProviderConnect: (request: ProviderConnectRequest) => Promise<ProviderConnectResponse>;
   completeAfterConnect: (
-    instanceId: string,
+    connected: ProviderConnectResponse,
     isCancelled: () => boolean,
     options?: { hadManualModels?: boolean },
   ) => Promise<void>;
@@ -112,7 +112,7 @@ export function useProviderSetupView({
           return;
         }
         connectedInSessionRef.current = connected.instance.id;
-        await completeAfterConnect(connected.instance.id, () => signal.cancelled, {
+        await completeAfterConnect(connected, () => signal.cancelled, {
           hadManualModels: Boolean(manualModels?.length),
         });
       } catch (error) {

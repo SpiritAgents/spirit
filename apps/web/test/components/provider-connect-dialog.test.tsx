@@ -7,6 +7,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import i18n from "@/lib/i18n";
+import { TooltipProvider } from "@spiritagent/ui/tooltip";
 
 const { openExtensionViewMock } = vi.hoisted(() => ({
   openExtensionViewMock: vi.fn(),
@@ -95,7 +96,7 @@ function renderDialog(
     onConnected: vi.fn(),
     ...overrides,
   };
-  render(<ProviderConnectDialog {...props} />);
+  render(<ProviderConnectDialog {...props} />, { wrapper: TooltipProvider });
   return props;
 }
 
@@ -407,8 +408,13 @@ test("manual-only provider supports entering a model with optional context lengt
   expect(props.onProviderModelsRefresh).not.toHaveBeenCalled();
 
   expect(screen.queryByLabelText("Max Output Tokens")).toBeNull();
-  fireEvent.change(screen.getByLabelText("Model Name"), { target: { value: "local-7b" } });
-  fireEvent.change(screen.getByLabelText("Context length"), { target: { value: "32768" } });
+  const name = screen.getByLabelText("Name");
+  const title = screen.getByLabelText<HTMLInputElement>("Display Name");
+  fireEvent.change(name, { target: { value: "local-7" } });
+  expect(title.value).toBe("Local 7");
+  fireEvent.change(name, { target: { value: "local-7b" } });
+  expect(title.value).toBe("Local 7b");
+  fireEvent.change(screen.getByLabelText("Context Length"), { target: { value: "32768" } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
   await waitFor(() => expect(props.onProviderManualModelsAdd).toHaveBeenCalledTimes(1));
@@ -418,7 +424,9 @@ test("manual-only provider supports entering a model with optional context lengt
       {
         name: "local-7b",
         profile: {
-          capabilities: ["languageModel", "image"],
+          displayName: "Local 7b",
+          effort: { values: [] },
+          capabilities: ["languageModel"],
           contextLength: 32768,
         },
       },
@@ -427,10 +435,339 @@ test("manual-only provider supports entering a model with optional context lengt
   });
 });
 
-test("saves a provider operation by its ID when it is the only output capability", async () => {
+test("suggested titles follow ID edits until overridden and resume after clearing", async () => {
+  const metadata = { object: "model", createdAtUnixSeconds: 123, ownedBy: "team" };
+  const props = renderDialog(makeContribution({ models: { catalog: false, manual: true } }), {
+    onProviderConnect: vi.fn().mockResolvedValue({
+      instance: { id: "connected" },
+      suggestedModels: [
+        { name: "atlas-2-5", metadata },
+        { name: "local-code", metadata },
+        { name: "team/vision", metadata },
+      ],
+    }),
+  });
+  fireEvent.change(screen.getByLabelText("API Key"), { target: { value: "key" } });
+  fireEvent.click(screen.getByRole("button", { name: "Connect Provider" }));
+  const names = await screen.findAllByLabelText<HTMLInputElement>("Name");
+  expect(names.map((field) => field.value)).toEqual(["atlas-2-5", "local-code", "team/vision"]);
+  const titles = screen.getAllByLabelText<HTMLInputElement>("Display Name");
+  expect(titles.map((field) => field.value)).toEqual(["Atlas 2.5", "Local Code", "Team Vision"]);
+  expect(props.onProviderModelsRefresh).not.toHaveBeenCalled();
+  expect(props.onProviderManualModelsAdd).not.toHaveBeenCalled();
+  fireEvent.change(titles[0]!, { target: { value: "My Atlas" } });
+  fireEvent.change(names[0]!, { target: { value: "atlas-2-6" } });
+  expect(titles[0]!.value).toBe("My Atlas");
+  fireEvent.change(names[0]!, { target: { value: "atlas-2-5" } });
+  fireEvent.change(names[2]!, { target: { value: "team/vision-mini" } });
+  expect(titles[2]!.value).toBe("Team Vision Mini");
+  fireEvent.change(titles[2]!, { target: { value: "Custom" } });
+  fireEvent.change(titles[2]!, { target: { value: "" } });
+  expect(titles[2]!.value).toBe("");
+  fireEvent.change(names[2]!, { target: { value: "team/vision-pro" } });
+  expect(titles[2]!.value).toBe("Team Vision Pro");
+  fireEvent.click(screen.getAllByRole("button", { name: "Remove Manual Model" })[1]!);
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(props.onProviderManualModelsAdd).toHaveBeenCalledExactlyOnceWith({
+    instanceId: "connected",
+    models: [
+      {
+        name: "atlas-2-5",
+        metadata,
+        profile: {
+          displayName: "My Atlas",
+          effort: { values: [] },
+          capabilities: ["languageModel"],
+        },
+      },
+      {
+        name: "team/vision-pro",
+        profile: {
+          displayName: "Team Vision Pro",
+          effort: { values: [] },
+          capabilities: ["languageModel"],
+        },
+      },
+    ],
+    setActiveModel: true,
+  });
+  await waitFor(() => expect(props.onConnected).toHaveBeenCalledWith("connected"));
+});
+
+test.each([true, false])(
+  "manual rows inherit the selected protocol and edit effort independently (discovery: %s)",
+  async (discovered) => {
+    const contribution = makeContribution({
+      models: { catalog: false, manual: true },
+      connectForm: {
+        modelProtocolField: "transport",
+        fields: [
+          {
+            key: "transport",
+            kind: "select",
+            target: "config",
+            label: "Protocol",
+            default: "first",
+            options: [
+              { value: "first", label: "First", modelControls: { thinking: "effort" } },
+              {
+                value: "second",
+                label: "Second",
+                modelControls: {
+                  thinking: "switch",
+                  efforts: ["low", "medium", "high", "xhigh", "max"],
+                },
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const props = renderDialog(contribution, {
+      onProviderConnect: vi.fn().mockResolvedValue({
+        instance: { id: "endpoint" },
+        suggestedModels: discovered ? [{ name: "one" }] : [],
+      }),
+    });
+    fireEvent.click(screen.getByRole("combobox", { name: "Protocol" }));
+    fireEvent.click(screen.getByRole("option", { name: "Second" }));
+    fireEvent.click(screen.getByRole("button", { name: "Connect Provider" }));
+    const name = await screen.findByLabelText("Name");
+    if (!discovered) fireEvent.change(name, { target: { value: "one" } });
+    const protocol = screen.getByRole("combobox", { name: "Protocol" });
+    expect(protocol.textContent).toContain("Second");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Thinking" }));
+    fireEvent.click(protocol);
+    fireEvent.click(screen.getByRole("option", { name: "First" }));
+    expect(screen.queryByRole("columnheader", { name: "Thinking" })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: "Thinking" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(screen.getByRole("columnheader", { name: "Thinking" })).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("button", { name: "Remove Manual Model" })[1]!);
+    expect(screen.queryByRole("columnheader", { name: "Thinking" })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: "Thinking" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    fireEvent.change(screen.getAllByLabelText("Name")[1]!, { target: { value: "two" } });
+    const efforts = screen.getAllByRole("combobox", { name: "Effort" });
+    const thinking = () => screen.getAllByRole<HTMLButtonElement>("checkbox", { name: "Thinking" });
+    expect(thinking()[0]!.disabled).toBe(true);
+    expect(thinking()[0]!.getAttribute("aria-checked")).toBe("false");
+    expect(thinking()[1]!.disabled).toBe(false);
+    fireEvent.keyDown(efforts[0]!, { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("option", { name: "Extra High" }));
+    fireEvent.click(screen.getByRole("option", { name: "None" }));
+    fireEvent.click(screen.getByRole("option", { name: "Minimal" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    const switchProtocol = (name: string) => {
+      fireEvent.click(screen.getAllByRole("combobox", { name: "Protocol" })[0]!);
+      fireEvent.click(screen.getByRole("option", { name }));
+    };
+    switchProtocol("Second");
+    fireEvent.keyDown(efforts[0]!, { key: "ArrowDown" });
+    expect((await screen.findAllByRole("option")).map((item) => item.textContent)).toEqual([
+      "Low",
+      "Medium",
+      "High",
+      "Extra High",
+      "Max",
+    ]);
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    switchProtocol("First");
+    fireEvent.click(thinking()[1]!);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(props.onProviderManualModelsAdd).toHaveBeenCalledWith({
+        instanceId: "endpoint",
+        setActiveModel: true,
+        models: [
+          {
+            name: "one",
+            protocol: "first",
+            profile: {
+              displayName: "One",
+              capabilities: ["languageModel"],
+              effort: { values: ["xhigh"] },
+            },
+          },
+          {
+            name: "two",
+            protocol: "second",
+            profile: {
+              displayName: "Two",
+              capabilities: ["languageModel"],
+              effort: { values: [] },
+              thinking: { switchable: true, defaultState: "on" },
+            },
+          },
+        ],
+      }),
+    );
+  },
+);
+
+async function connectManualProvider(
+  overrides: Partial<ProviderContributionSummaryDto> = {},
+  dialogProps: Partial<ProviderConnectDialogProps> = {},
+) {
   const contribution = makeContribution({
-    capabilities: [],
+    connectForm: { fields: [] },
     models: { catalog: false, manual: true },
+    ...overrides,
+  });
+  const props = renderDialog(contribution, dialogProps);
+  fireEvent.click(screen.getByRole("button", { name: "Connect Provider" }));
+  await screen.findByLabelText("Name");
+  return props;
+}
+
+test.each([
+  { suggestions: ["saved", "new"], initial: "new" },
+  { suggestions: ["saved"], initial: "" },
+])(
+  "reconnect offers only new models from $suggestions and blocks saved names",
+  async ({ suggestions, initial }) => {
+    const props = await connectManualProvider(
+      {},
+      {
+        existingInstanceId: "manual-inst",
+        onProviderConnect: vi.fn().mockResolvedValue({
+          instance: { id: "manual-inst", manualModels: [{ name: "saved" }] },
+          suggestedModels: suggestions.map((name) => ({ name })),
+        }),
+      },
+    );
+    const name = screen.getByLabelText<HTMLInputElement>("Name");
+    expect(name.value).toBe(initial);
+    const save = screen.getByRole("button", { name: "Save" });
+    fireEvent.change(name, { target: { value: " saved " } });
+    fireEvent.click(save);
+    expect(name.getAttribute("aria-invalid")).toBe("true");
+    expect(props.onProviderManualModelsAdd).not.toHaveBeenCalled();
+    expect(props.onOpenChange).not.toHaveBeenCalled();
+    fireEvent.change(name, { target: { value: "another" } });
+    fireEvent.click(save);
+    await waitFor(() => expect(props.onConnected).toHaveBeenCalledWith("manual-inst"));
+    expect(props.onProviderManualModelsAdd).toHaveBeenCalledExactlyOnceWith({
+      instanceId: "manual-inst",
+      models: [expect.objectContaining({ name: "another" })],
+      setActiveModel: true,
+    });
+  },
+);
+
+test("editing a sibling preserves saved thinking settings under an inherited effort protocol", async () => {
+  const contribution = makeContribution({
+    models: { catalog: false, manual: true },
+    connectForm: {
+      modelProtocolField: "transport",
+      fields: [
+        {
+          key: "transport",
+          kind: "select",
+          target: "config",
+          label: "Protocol",
+          default: "first",
+          options: [{ value: "first", label: "First", modelControls: { thinking: "effort" } }],
+        },
+      ],
+    },
+  });
+  const models = [
+    { name: "one", profile: { thinking: { always: true as const } } },
+    {
+      name: "two",
+      profile: { thinking: { switchable: true as const, defaultState: "off" as const } },
+    },
+    { name: "three" },
+  ];
+  const replace = vi.fn().mockResolvedValue({});
+  const props = renderDialog(contribution, {
+    existingInstanceId: "manual-inst",
+    configuration: { models, replace },
+  });
+  fireEvent.change(screen.getAllByLabelText("Display Name")[2]!, { target: { value: "Edited" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(props.onConnected).toHaveBeenCalledWith("manual-inst"));
+  expect(replace).toHaveBeenCalledExactlyOnceWith({
+    instanceId: "manual-inst",
+    expectedModels: models,
+    models: [models[0], models[1], { name: "three", profile: { displayName: "Edited" } }],
+  });
+  expect(props.onProviderManualModelsAdd).not.toHaveBeenCalled();
+});
+
+test("removing a middle row preserves independent model profiles in one ordered save", async () => {
+  const props = await connectManualProvider();
+  const add = screen.getByRole("button", { name: "Add" });
+  fireEvent.change(screen.getByLabelText("Display Name"), { target: { value: "   " } });
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: " text-model " } });
+  fireEvent.click(add);
+  fireEvent.click(add);
+  const lastName = screen.getAllByLabelText("Name")[2]!;
+  expect(document.activeElement).toBe(lastName);
+  fireEvent.change(screen.getAllByLabelText("Display Name")[2]!, {
+    target: { value: "  Vision Preview  " },
+  });
+  fireEvent.change(lastName, { target: { value: "vision-model" } });
+  fireEvent.keyDown(screen.getAllByRole("combobox", { name: "Input" })[2]!, {
+    key: "ArrowDown",
+  });
+  fireEvent.click(await screen.findByRole("option", { name: /^Image/ }));
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  fireEvent.change(screen.getAllByLabelText("Context Length")[2]!, { target: { value: "65536" } });
+  const removeButtons = screen.getAllByRole("button", { name: "Remove Manual Model" });
+  fireEvent.click(removeButtons[1]!);
+  expect(document.activeElement).toBe(removeButtons[2]);
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+  await waitFor(() => expect(props.onOpenChange).toHaveBeenCalledWith(false));
+  expect(props.onProviderManualModelsAdd).toHaveBeenCalledExactlyOnceWith({
+    instanceId: "test-provider",
+    models: [
+      {
+        name: "text-model",
+        profile: {
+          displayName: "Text Model",
+          effort: { values: [] },
+          capabilities: ["languageModel"],
+        },
+      },
+      {
+        name: "vision-model",
+        profile: {
+          displayName: "Vision Preview",
+          effort: { values: [] },
+          capabilities: ["languageModel", "image"],
+          contextLength: 65536,
+        },
+      },
+    ],
+    setActiveModel: true,
+  });
+});
+
+test("blocks the entire batch for a blank or duplicate name and lets the user fix it in place", async () => {
+  const props = await connectManualProvider();
+  const save = screen.getByRole("button", { name: "Save" });
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "alpha" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  const second = screen.getAllByLabelText("Name")[1]!;
+  fireEvent.click(save);
+  expect(second.getAttribute("aria-invalid")).toBe("true");
+  fireEvent.change(second, { target: { value: " alpha " } });
+  fireEvent.click(save);
+  expect(document.activeElement).toBe(second);
+  expect(second.getAttribute("aria-invalid")).toBe("true");
+  expect(props.onProviderManualModelsAdd).not.toHaveBeenCalled();
+  fireEvent.change(second, { target: { value: "beta" } });
+  fireEvent.click(save);
+  await waitFor(() => expect(props.onConnected).toHaveBeenCalledWith("test-provider"));
+  expect(props.onProviderManualModelsAdd).toHaveBeenCalledTimes(1);
+});
+
+test("saves a provider operation by its ID when it is the only output capability", async () => {
+  const props = await connectManualProvider({
+    capabilities: [],
     modelCapabilities: [
       {
         id: "illustration",
@@ -443,18 +780,85 @@ test("saves a provider operation by its ID when it is the only output capability
       },
     ],
   });
-  const props = renderDialog(contribution, {
-    existingInstanceId: "manual-inst",
-    initialPhase: "models",
-  });
-  fireEvent.change(screen.getByLabelText("Model Name"), { target: { value: "drawing-model" } });
-  expect(screen.getByRole("button", { name: "Remove Draw Illustration" })).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "drawing-model" } });
+  expect(screen.getByRole("combobox", { name: "Output" }).textContent).toBe("Image");
+  expect(screen.getByRole<HTMLButtonElement>("combobox", { name: "Input" }).disabled).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() =>
     expect(props.onProviderManualModelsAdd).toHaveBeenCalledWith({
-      instanceId: "manual-inst",
-      models: [{ name: "drawing-model", profile: { capabilities: ["illustration"] } }],
+      instanceId: "test-provider",
+      models: [
+        {
+          name: "drawing-model",
+          profile: { displayName: "Drawing Model", capabilities: ["illustration"] },
+        },
+      ],
       setActiveModel: true,
+    }),
+  );
+});
+
+test("output changes isolate the selected operation and only expose supported inputs", async () => {
+  const operation = {
+    id: "illustration",
+    extensionId: "local/illustrator",
+    displayName: "Illustrate",
+    description: "Illustrate from a prompt",
+    tool: { server: "illustrator", name: "draw" },
+    output: "image" as const,
+    headlines: { "en-US": { default: "Illustrate" } },
+  };
+  const contribution = makeContribution({
+    models: { catalog: false, manual: true },
+    modelCapabilities: [
+      { ...operation, referenceImages: { argument: "sources", maxItems: 1 } },
+      { ...operation, id: "animate", output: "video", description: "Animate a scene" },
+    ],
+  });
+  const models = [
+    {
+      name: "one",
+      protocol: "first",
+      profile: {
+        capabilities: ["languageModel", "audio"],
+        contextLength: 4096,
+        effort: { values: ["high" as const] },
+        thinking: { switchable: true as const },
+      },
+    },
+    { name: "two", profile: { capabilities: ["animate"] } },
+  ];
+  const replace = vi.fn().mockResolvedValue({});
+  renderDialog(contribution, {
+    existingInstanceId: "manual-inst",
+    configuration: { models, replace },
+  });
+  const outputs = screen.getAllByRole("combobox", { name: "Output" });
+  const inputs = screen.getAllByRole<HTMLButtonElement>("combobox", { name: "Input" });
+  expect(outputs.map((el) => el.textContent)).toEqual(["Language", "Video"]);
+  expect(inputs[1]!.disabled).toBe(true);
+  fireEvent.click(outputs[0]!);
+  fireEvent.click(await screen.findByRole("option", { name: /^Video/ }));
+  expect(inputs[0]!.disabled).toBe(true);
+  expect(inputs[0]!.textContent).toBe("");
+  expect(screen.getAllByLabelText<HTMLInputElement>("Context Length")[0]!.disabled).toBe(true);
+  expect(screen.getAllByRole<HTMLButtonElement>("combobox", { name: "Effort" })[0]!.disabled).toBe(
+    true,
+  );
+  fireEvent.click(outputs[1]!);
+  fireEvent.click(await screen.findByRole("option", { name: /^Image/ }));
+  fireEvent.keyDown(inputs[1]!, { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("option", { name: /^Image/ }));
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(replace).toHaveBeenCalledExactlyOnceWith({
+      instanceId: "manual-inst",
+      expectedModels: models,
+      models: [
+        { name: "one", profile: { capabilities: ["animate"] } },
+        { name: "two", profile: { capabilities: ["illustration", "image"] } },
+      ],
     }),
   );
 });
@@ -629,7 +1033,7 @@ test("hybrid catalog+manual provider falls back directly to manual model entry w
   fireEvent.change(screen.getByLabelText("API Key"), { target: { value: "sk-key" } });
   fireEvent.click(screen.getByRole("button", { name: "Connect Provider" }));
 
-  await waitFor(() => expect(screen.getByLabelText("Model Name")).toBeTruthy());
+  await waitFor(() => expect(screen.getByLabelText("Name")).toBeTruthy());
   expect(onProviderModelsRefresh).toHaveBeenCalledWith(
     { instanceId: "test-provider", force: false },
     { reportError: false },
@@ -650,7 +1054,7 @@ test("hybrid catalog+manual provider falls back cleanly to manual entry without 
   fireEvent.change(screen.getByLabelText("API Key"), { target: { value: "sk-key" } });
   fireEvent.click(screen.getByRole("button", { name: "Connect Provider" }));
 
-  await waitFor(() => expect(screen.getByLabelText("Model Name")).toBeTruthy());
+  await waitFor(() => expect(screen.getByLabelText("Name")).toBeTruthy());
   expect(onProviderModelsRefresh).toHaveBeenCalledWith(
     { instanceId: "test-provider", force: false },
     { reportError: false },
@@ -683,18 +1087,11 @@ test("connect failure after connectForm submit keeps the form open and allows re
 });
 
 test("manual model form validates Context length with a positive-integer error", async () => {
-  const contribution = makeContribution({
-    connectForm: { fields: [] },
-    models: { catalog: false, manual: true },
-  });
-  const props = renderDialog(contribution, {
-    existingInstanceId: "manual-inst",
-    initialPhase: "models",
-  });
+  const props = await connectManualProvider();
 
   expect(screen.queryByLabelText("Max Output Tokens")).toBeNull();
-  fireEvent.change(screen.getByLabelText("Model Name"), { target: { value: "custom-model" } });
-  fireEvent.change(screen.getByLabelText("Context length"), { target: { value: "0" } });
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "custom-model" } });
+  fireEvent.change(screen.getByLabelText("Context Length"), { target: { value: "0" } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
   expect(screen.getByRole("alert").textContent).toBe("Context length must be a positive integer.");

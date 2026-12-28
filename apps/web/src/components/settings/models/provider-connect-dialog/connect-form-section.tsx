@@ -23,6 +23,37 @@ type ConnectFormFieldProps = {
   onChange: (key: string, nextValue: string | boolean) => void;
 };
 
+export function ConnectFormSelect({
+  id,
+  field,
+  value,
+  disabled,
+  onValueChange,
+}: {
+  id: string;
+  field: ConnectFormFieldDto;
+  value: string;
+  disabled: boolean;
+  onValueChange: (value: string) => void;
+}) {
+  return (
+    <div className={DESKTOP_FORM_FIELD_TRIGGER_SHELL}>
+      <SelectField
+        id={id}
+        aria-label={resolveConnectFormText(field.label) || field.key}
+        value={value}
+        disabled={disabled}
+        onValueChange={onValueChange}
+        className={DESKTOP_FORM_FIELD_TRIGGER_INNER}
+        items={(field.options ?? []).map((option) => ({
+          value: option.value,
+          label: resolveConnectFormText(option.label) || option.value,
+        }))}
+      />
+    </div>
+  );
+}
+
 function ConnectFormField({ providerId, field, value, disabled, onChange }: ConnectFormFieldProps) {
   const fieldId = `connect-field-${providerId}-${field.key}`;
   const label = resolveConnectFormText(field.label) || field.key;
@@ -59,19 +90,13 @@ function ConnectFormField({ providerId, field, value, disabled, onChange }: Conn
     return (
       <div className="grid gap-1.5">
         {header}
-        <div className={DESKTOP_FORM_FIELD_TRIGGER_SHELL}>
-          <SelectField
-            value={stringValue}
-            disabled={disabled}
-            onValueChange={(next) => onChange(field.key, next)}
-            id={fieldId}
-            className={DESKTOP_FORM_FIELD_TRIGGER_INNER}
-            items={options.map((option) => ({
-              value: option.value,
-              label: resolveConnectFormText(option.label) || option.value,
-            }))}
-          />
-        </div>
+        <ConnectFormSelect
+          id={fieldId}
+          field={field}
+          value={stringValue}
+          disabled={disabled}
+          onValueChange={(next) => onChange(field.key, next)}
+        />
       </div>
     );
   }

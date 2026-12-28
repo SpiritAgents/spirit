@@ -98,7 +98,7 @@ test("reconnecting a 0-model provider pre-fills existingConfig and manual provid
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
   fireEvent.click(screen.getByRole("button", { name: "Add Model Manually" }));
-  fireEvent.change(screen.getByLabelText("Model Name"), { target: { value: "second-model" } });
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "second-model" } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
   await vi.waitFor(() => expect(onProviderManualModelsAdd).toHaveBeenCalledTimes(1));
@@ -109,7 +109,9 @@ test("reconnecting a 0-model provider pre-fills existingConfig and manual provid
       {
         name: "second-model",
         profile: {
-          capabilities: ["languageModel", "image"],
+          displayName: "Second Model",
+          effort: { values: [] },
+          capabilities: ["languageModel"],
         },
       },
     ],

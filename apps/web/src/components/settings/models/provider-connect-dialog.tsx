@@ -23,7 +23,10 @@ import type {
 
 import { ConnectFormSection } from "./provider-connect-dialog/connect-form-section";
 import { resolveConnectDialogError } from "./provider-connect-dialog/form-utils";
-import { ManualModelSection } from "./provider-connect-dialog/manual-model-section";
+import {
+  ManualModelSection,
+  type ManualModelConfiguration,
+} from "./provider-connect-dialog/manual-model-section";
 import { ProviderAuthSection } from "./provider-connect-dialog/provider-auth-section";
 import { SetupViewSection } from "./provider-connect-dialog/setup-view-section";
 import type { ConnectDialogError, ConnectPhase } from "./provider-connect-dialog/types";
@@ -39,6 +42,7 @@ export type ProviderConnectDialogProps = {
   existingLabel?: string;
   /** Optional initial phase (e.g. `"models"` to add models directly on an existing instance). */
   initialPhase?: "models";
+  configuration?: ManualModelConfiguration;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   busy?: boolean;
@@ -62,7 +66,8 @@ export function ProviderConnectDialog({
   existingInstanceId,
   existingConfig,
   existingLabel,
-  initialPhase: initialPhaseProp,
+  configuration,
+  initialPhase: initialPhaseProp = configuration ? "models" : undefined,
   open,
   onOpenChange,
   busy = false,
@@ -120,9 +125,7 @@ export function ProviderConnectDialog({
     [onOpenExternalUrl],
   );
 
-  const [connectedInstanceId, setConnectedInstanceId] = useState<string | null>(
-    existingInstanceId ?? null,
-  );
+  const [connection, setConnection] = useState<ProviderConnectResponse | null>(null);
   const [checkingModels, setCheckingModels] = useState(false);
   const connectedInSessionRef = useRef<string | null>(null);
   const dialogRunRef = useRef(0);
@@ -150,11 +153,12 @@ export function ProviderConnectDialog({
 
   const completeAfterConnect = useCallback(
     async (
-      instanceId: string,
+      connected: ProviderConnectResponse,
       isCancelled: () => boolean,
       options?: { hadManualModels?: boolean },
     ) => {
-      setConnectedInstanceId(instanceId);
+      const instanceId = connected.instance.id;
+      setConnection(connected);
       setErrorState(null);
 
       if (options?.hadManualModels) {
@@ -290,9 +294,14 @@ export function ProviderConnectDialog({
   };
 
   const isBusy = busy || submitting || checkingModels;
-  const dialogTitle = t("settings.connectNamedProviderTitle", {
-    provider: contribution.displayName,
-  });
+  const protocolField = visibleFields.find(
+    (field) => field.key === contribution.connectForm.modelProtocolField,
+  );
+  const protocol = protocolField && formValues[protocolField.key];
+  const dialogTitle =
+    phase === "models"
+      ? t(configuration ? "settings.providerConfigureModels" : "settings.providerAddModels")
+      : t("settings.connectNamedProviderTitle", { provider: contribution.displayName });
 
   // While the extension's custom setupView dialog is open in ExtensionViewHost, avoid stacking an
   // empty modal underneath it. Once setupView returns and connect is running or fails, show
@@ -317,9 +326,13 @@ export function ProviderConnectDialog({
         onOpenChange(nextOpen);
       }}
     >
-      <DialogContent className="sm:max-w-lg" showCloseButton aria-describedby={undefined}>
+      <DialogContent
+        className={phase === "models" ? "sm:max-w-[min(52rem,calc(100%-2rem))]" : "sm:max-w-lg"}
+        showCloseButtonTitle={phase !== "models"}
+        aria-describedby={undefined}
+      >
         <DialogHeader>
-          <DialogTitle>{dialogTitle}</DialogTitle>
+          <DialogTitle className="pe-6">{dialogTitle}</DialogTitle>
         </DialogHeader>
 
         {phase === "setup-view" ? (
@@ -367,7 +380,12 @@ export function ProviderConnectDialog({
         {phase === "models" ? (
           <ManualModelSection
             provider={contribution}
-            connectedInstanceId={connectedInstanceId}
+            configuration={configuration}
+            connectedInstanceId={connection?.instance.id ?? existingInstanceId ?? null}
+            existingModels={connection?.instance.manualModels}
+            suggestedModels={connection?.suggestedModels}
+            protocolField={protocolField}
+            defaultProtocol={typeof protocol === "string" ? protocol : undefined}
             isBusy={isBusy}
             errorMessage={errorMessage}
             setErrorState={setErrorState}

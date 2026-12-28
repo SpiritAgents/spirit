@@ -1,41 +1,27 @@
-import { useId, useRef } from "react";
-import { X } from "@spiritagent/icons/x";
 import { useTranslation } from "react-i18next";
-import { ChevronsUpDown } from "lucide-react";
 
 import {
   manualModelCapabilityChoices,
   type CoreModelCapability,
 } from "@spiritagent/api/provider-readiness";
-import { Select, SelectTrigger } from "@ui-sdk/react/select";
-import { SelectContent, SelectItem } from "@spiritagent/ui/select";
+import { Select, SelectTrigger } from "@spiritagent/ui/select";
 import {
   DESKTOP_FORM_FIELD_TRIGGER_INNER,
   DESKTOP_FORM_FIELD_TRIGGER_SHELL,
 } from "@/lib/desktop-chrome";
-import { cn } from "@spiritagent/ui/cn";
-import { defaultCustomModelCapabilities, type ManualModelProvider } from "./model-defaults";
+import { ModelMultiSelect, ModelSelectOptions } from "./model-multi-select";
+import type { ManualModelProvider } from "./model-defaults";
 
-export function ModelCapabilitiesCombobox({
-  id,
-  provider,
-  value,
-  disabled,
-  onChange,
-}: {
-  id: string;
-  provider: ManualModelProvider;
-  value: string[];
-  disabled?: boolean;
-  onChange: (value: string[]) => void;
-}) {
+function outputMenuDescription(text: string) {
+  return text.trimEnd().replace(/[.。．۔]$/u, "");
+}
+
+export function useModelCapabilityOptions(provider: ManualModelProvider) {
   const { t } = useTranslation();
-  const summaryId = useId();
-  const triggerRef = useRef<HTMLButtonElement>(null);
   const core: Record<CoreModelCapability, { label: string; description: string }> = {
     languageModel: {
-      label: t("settings.capabilityLanguageModelLabel"),
-      description: t("settings.capabilityLanguageModel"),
+      label: t("settings.modelLanguage"),
+      description: t("settings.capabilityText"),
     },
     image: {
       label: t("settings.capabilityImageLabel"),
@@ -50,73 +36,93 @@ export function ModelCapabilitiesCombobox({
       description: t("settings.capabilityVideo"),
     },
   };
-  const options = manualModelCapabilityChoices(provider).map((choice) =>
+  const inputs = manualModelCapabilityChoices(provider).flatMap((choice) =>
     "displayName" in choice
-      ? { value: choice.id, label: choice.displayName, description: choice.description }
-      : { value: choice.id, ...core[choice.id] },
+      ? []
+      : [{ value: choice.id, ...core[choice.id], fixed: choice.id === "languageModel" }],
   );
-  const selectedOptions = options.filter((option) => value.includes(option.value));
-  const commit = (next: string[]) =>
-    onChange(next.length ? next : defaultCustomModelCapabilities(provider));
+  const outputs = (provider.modelCapabilities ?? []).map((operation) => ({
+    value: operation.id,
+    label: core[operation.output].label,
+    description: outputMenuDescription(operation.description),
+    referenceImages: !!operation.referenceImages,
+  }));
+  if (provider.capabilities.includes("chat")) {
+    outputs.unshift({
+      value: "languageModel",
+      label: core.languageModel.label,
+      description: outputMenuDescription(t("settings.capabilityLanguageModel")),
+      referenceImages: false,
+    });
+  }
+  return { inputs, outputs };
+}
 
+type CapabilityProps = {
+  id: string;
+  disabled?: boolean;
+  options: ReturnType<typeof useModelCapabilityOptions>;
+  output: string;
+};
+
+export function ModelOutputSelect({
+  id,
+  options,
+  output,
+  disabled,
+  onChange,
+}: CapabilityProps & {
+  onChange: (value: string) => void;
+}) {
+  const { t } = useTranslation();
+  const selected = options.outputs.find(({ value }) => value === output);
   return (
-    <Select<string, true> multiple disabled={disabled} value={value} onValueChange={commit}>
-      <div className={cn(DESKTOP_FORM_FIELD_TRIGGER_SHELL, "relative", disabled && "opacity-50")}>
+    <div className={DESKTOP_FORM_FIELD_TRIGGER_SHELL}>
+      <Select
+        value={selected?.value ?? null}
+        disabled={disabled || !options.outputs.length}
+        onValueChange={onChange}
+      >
         <SelectTrigger
-          ref={triggerRef}
           id={id}
-          aria-describedby={summaryId}
-          className={cn(
-            DESKTOP_FORM_FIELD_TRIGGER_INNER,
-            "absolute inset-0 flex h-full items-center justify-end pe-2 outline-none disabled:cursor-default",
-          )}
+          aria-label={t("settings.modelOutput")}
+          className={DESKTOP_FORM_FIELD_TRIGGER_INNER}
         >
-          <span className="sr-only" id={summaryId}>
-            {selectedOptions.map((option) => option.label).join(", ")}
-          </span>
-          <ChevronsUpDown className="size-4 shrink-0 opacity-60" aria-hidden strokeWidth={1.75} />
+          <span>{selected?.label ?? (output || t("settings.selectCapability"))}</span>
         </SelectTrigger>
-        {/* Keep chip buttons outside the combobox. The rest of the field opens the list. */}
-        <div className="pointer-events-none relative flex min-h-8 min-w-0 flex-wrap items-center gap-1 py-1 pe-8 ps-1.5 text-sm">
-          {selectedOptions.map((option) => (
-            <span
-              key={option.value}
-              className="inline-flex max-w-full items-center gap-1 rounded-md border border-border/60 bg-muted/50 px-1.5 py-0.5 text-xs text-foreground"
-            >
-              <span className="truncate">{option.label}</span>
-              <button
-                type="button"
-                disabled={disabled}
-                aria-label={t("settings.removeCapability", { label: option.label })}
-                className="pointer-events-auto rounded-sm text-muted-foreground hover:text-chrome-emphasis"
-                onClick={() => {
-                  triggerRef.current?.focus({ preventScroll: true });
-                  commit(value.filter((item) => item !== option.value));
-                }}
-              >
-                <X className="size-3" aria-hidden strokeWidth={1.75} />
-              </button>
-            </span>
-          ))}
-        </div>
-      </div>
-      <SelectContent align="start" sideOffset={6} className="w-[var(--anchor-width)]">
-        {options.map((option) => (
-          <SelectItem
-            key={option.value}
-            label={option.label}
-            value={option.value}
-            className="items-start gap-2 py-[9px] [&>span:not(.absolute)]:block [&>span:not(.absolute)]:min-w-0"
-          >
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm">{option.label}</span>
-              <span className="block truncate text-xs text-muted-foreground">
-                {option.description}
-              </span>
-            </span>
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+        <ModelSelectOptions options={options.outputs} />
+      </Select>
+    </div>
+  );
+}
+
+export function ModelInputSelect({
+  id,
+  options,
+  output,
+  value,
+  disabled,
+  onChange,
+}: CapabilityProps & {
+  value: string[];
+  onChange: (value: string[]) => void;
+}) {
+  const { t } = useTranslation();
+  // The provider binding describes possible inputs. The resolved runtime operation only exposes enabled ones.
+  const referenceImages = options.outputs.find((item) => item.value === output)?.referenceImages;
+  const inputs =
+    output === "languageModel"
+      ? options.inputs
+      : options.inputs.filter(({ value }) => referenceImages && value === "image");
+  const selected = value.filter((id) => inputs.some((input) => input.value === id));
+  return (
+    <ModelMultiSelect
+      id={id}
+      label={t("settings.modelInput")}
+      options={inputs}
+      value={selected}
+      disabled={disabled || !inputs.length}
+      onChange={(next) => onChange([...value.filter((id) => !selected.includes(id)), ...next])}
+    />
   );
 }

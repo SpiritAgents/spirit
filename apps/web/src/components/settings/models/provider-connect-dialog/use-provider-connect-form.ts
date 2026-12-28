@@ -20,7 +20,10 @@ type UseProviderConnectFormParams = {
   setSubmitting: (submitting: boolean) => void;
   setErrorState: (error: ConnectDialogError | null) => void;
   setRawError: (message: string) => void;
-  completeAfterConnect: (instanceId: string, isCancelled: () => boolean) => Promise<void>;
+  completeAfterConnect: (
+    connected: ProviderConnectResponse,
+    isCancelled: () => boolean,
+  ) => Promise<void>;
   onProviderConnect: (request: ProviderConnectRequest) => Promise<ProviderConnectResponse>;
 };
 
@@ -96,7 +99,7 @@ export function useProviderConnectForm({
           return;
         }
         connectedInSessionRef.current = connected.instance.id;
-        await completeAfterConnect(connected.instance.id, isCancelled);
+        await completeAfterConnect(connected, isCancelled);
       } catch (error) {
         if (!isCancelled()) {
           setRawError(error instanceof Error ? error.message : String(error));

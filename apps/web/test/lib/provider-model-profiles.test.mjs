@@ -142,7 +142,10 @@ test("the composer accepts chat, manual chat endpoints and active operations whi
     modelCapabilities: [{ id: "draw", displayName: "Draw" }],
     models: [
       model("conversation", ["languageModel", "image"]),
-      model("manual", undefined, true),
+      {
+        ...model("manual", undefined, true),
+        manualProfile: { displayName: "My Model", contextLength: 8096 },
+      },
       model("illustrator", ["draw"]),
       model("other-operation", ["motion"]),
       model("image-input", ["image"]),
@@ -151,6 +154,9 @@ test("the composer accepts chat, manual chat endpoints and active operations whi
     ],
   };
   const names = (entry) => buildNeutralPickerModels([entry]).map(({ name }) => name);
+  const manual = buildNeutralPickerModels([instance])[1];
+  assert.equal(manual.displayName, "My Model");
+  assert.equal(manual.contextLength, 8096);
   assert.deepEqual(names(instance), ["conversation", "manual", "illustrator"]);
   assert.deepEqual(names({ ...instance, modelCapabilities: [] }), ["conversation", "manual"]);
   assert.deepEqual(names({ ...instance, credentialsConfigured: false }), []);

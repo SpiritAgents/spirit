@@ -83,6 +83,7 @@ export function DialogContent({
   children,
   animated = true,
   showCloseButton = true,
+  showCloseButtonTitle = true,
   closeLabel,
   overlayClassName,
   ...props
@@ -90,6 +91,7 @@ export function DialogContent({
   DialogContentProps & {
     animated?: boolean;
     showCloseButton?: boolean;
+    showCloseButtonTitle?: boolean;
     closeLabel?: string;
     overlayClassName?: string;
   }) {
@@ -110,7 +112,7 @@ export function DialogContent({
               variant="ghost"
               size="icon-sm"
               className="absolute top-2 end-2 text-muted-foreground"
-              title={resolvedCloseLabel}
+              title={showCloseButtonTitle ? resolvedCloseLabel : undefined}
             >
               <X className="size-3.5" aria-hidden strokeWidth={1.75} />
               <span className="sr-only">{resolvedCloseLabel}</span>
