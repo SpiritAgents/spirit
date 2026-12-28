@@ -516,6 +516,13 @@ export async function resolveProviderSessionBinding(
       if (!config || !next || computeInstanceConfigHash(next) !== targetRef.instanceHash)
         throw new Error("The selected provider changed. Select the model again.");
 
+      // The transport reads the protocol from its bound config, outside the resolved profile.
+      if (
+        instance.manualModels?.find((model) => model.name === targetRef.name)?.protocol !==
+        next.manualModels?.find((model) => model.name === targetRef.name)?.protocol
+      )
+        return true;
+
       // A catalog update can change the operation without changing the provider or model ID.
       // Inspect just the selected provider and leave unrelated updates off the rebind path.
       const [provider] = await providerRuntime.registry.inspectInstances(

@@ -115,6 +115,9 @@ test("validateExtensionProviderConfigShell rejects unknown fields, duplicate IDs
     { unknownField: "x" },
     { manualModels: [{ name: "m1" }, { name: "m1" }] },
     { manualModels: [{ name: "m1", effort: "high" }] },
+    { manualModels: [{ name: "m1", metadata: { contextLength: 123 } }] },
+    { manualModels: [{ name: "m1", metadata: { createdAtUnixSeconds: -1 } }] },
+    { manualModels: [{ name: "m1", metadata: { ownedBy: 42 } }] },
     { modelPreferences: { m1: { name: "m1", effort: "high" } } },
   ]) {
     assert.throws(

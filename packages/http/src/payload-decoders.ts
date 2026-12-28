@@ -1,4 +1,8 @@
-import { isModelCapability, parseModelPricingProfile } from "@spiritagent/provider";
+import {
+  isModelCapability,
+  parseModelListingMetadata,
+  parseModelPricingProfile,
+} from "@spiritagent/provider";
 import type {
   ApprovalLevel,
   AskQuestionsAnswer,
@@ -1039,7 +1043,12 @@ function decodeModelProfileOverride(value: unknown, fieldPath: string): ModelPro
   };
 }
 
-const PROVIDER_MANUAL_MODEL_ENTRY_KEYS: ReadonlySet<string> = new Set(["name", "profile"]);
+const PROVIDER_MANUAL_MODEL_ENTRY_KEYS: ReadonlySet<string> = new Set([
+  "name",
+  "protocol",
+  "metadata",
+  "profile",
+]);
 
 export function decodeProviderManualModelEntry(
   value: unknown,
@@ -1052,12 +1061,26 @@ export function decodeProviderManualModelEntry(
     }
   }
   const name = requireString(obj, "name", { nonEmpty: true, fieldPath: `${fieldPath}.name` });
+  const protocol = optionalString(obj, "protocol", {
+    nonEmpty: true,
+    fieldPath: `${fieldPath}.protocol`,
+  });
   const profile =
     obj.profile !== undefined
       ? decodeModelProfileOverride(obj.profile, `${fieldPath}.profile`)
       : undefined;
   return {
     name,
+    ...(protocol !== undefined ? { protocol } : {}),
+    ...(obj.metadata !== undefined
+      ? {
+          metadata: parseModelListingMetadata(
+            obj.metadata,
+            `${fieldPath}.metadata`,
+            BadRequestError,
+          ),
+        }
+      : {}),
     ...(profile !== undefined ? { profile } : {}),
   };
 }

@@ -24,6 +24,7 @@ import {
   type ModelKnobSelection,
   type ModelProfile,
   type ProviderAssetsAccessor,
+  type ProviderConnectionResult,
   type ProviderCredentialsAccessor,
   type ProviderError,
   isCoreModelCapability,
@@ -39,6 +40,7 @@ import {
   type ProviderJsonSchemaResult,
   type ProviderLogger,
   type ProviderMessage,
+  type ProviderRequestModel,
   type ProviderStreamEvent,
   type ProviderToolDefinition,
   type ProviderTurnPurpose,
@@ -159,6 +161,15 @@ export interface LiveProviderInstanceHandle {
   readonly configHash: string;
   readonly installedAtUnixMs: number;
   readonly signal: AbortSignal;
+}
+
+function requestModel(
+  entry: ProviderInstanceConfigEntry,
+  name: string,
+  profile: ResolvedModelProfile | undefined,
+): ProviderRequestModel {
+  const protocol = entry.manualModels?.find((model) => model.name === name)?.protocol;
+  return { name, profile, ...(protocol !== undefined ? { protocol } : {}) };
 }
 
 function requireLanguageModel(instanceId: string, profile: ResolvedModelProfile | undefined): void {
@@ -763,7 +774,8 @@ export class ProviderHostRegistry {
     const pendingKey = `${instanceId}\0${configHash}\0${ext.installedAtUnixMs}\0${startEpoch}`;
     const existingPending = this.pendingActivations.get(pendingKey);
     if (existingPending) {
-      return existingPending;
+      // Activation is shared by connection, but model protocols belong to the caller's snapshot.
+      return { ...(await existingPending), entry };
     }
 
     const activationTask = this.activateInstanceInner(
@@ -1225,7 +1237,7 @@ export class ProviderHostRegistry {
       try {
         const iterable = handle.instance.chat.streamTurn({
           purpose: request.purpose,
-          model: { name: request.modelName, profile },
+          model: requestModel(handle.entry, request.modelName, profile),
           knobs,
           system: request.system,
           messages,
@@ -1287,7 +1299,7 @@ export class ProviderHostRegistry {
       }
       const payload: ProviderJsonSchemaRequest = {
         purpose: request.purpose,
-        model: { name: request.modelName, profile },
+        model: requestModel(handle.entry, request.modelName, profile),
         knobs,
         ...(request.system !== undefined ? { system: request.system } : {}),
         messages: isolateHistoryProviderState(request.messages, request.instanceId),
@@ -1652,12 +1664,11 @@ export class ProviderHostRegistry {
     config: ExtensionSpiritConfigCore,
     instanceId: string,
     signal?: AbortSignal,
-  ): Promise<void> {
+  ): Promise<void | ProviderConnectionResult> {
     const handle = await this.getInstance(config, instanceId);
     const combined = combineSignals(handle.signal, signal);
     if (handle.instance.testConnection) {
-      await handle.instance.testConnection(combined);
-      return;
+      return handle.instance.testConnection(combined);
     }
     if (handle.instance.catalog) {
       await handle.instance.catalog.list(combined);

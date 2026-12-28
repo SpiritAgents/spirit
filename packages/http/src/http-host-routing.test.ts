@@ -198,7 +198,17 @@ describe("HTTP route dispatch and payload validation", () => {
       providerId: "demo",
       manualModels: [{ name: "manual-1" }],
     };
-    const add = { instanceId: "demo", models: [{ name: "manual-2" }] };
+    const add = {
+      instanceId: "demo",
+      models: [
+        {
+          name: "manual-2",
+          protocol: "second",
+          profile: { effort: { values: ["none", "medium", "max"] } },
+          metadata: { object: "model", ownedBy: "team", createdAtUnixSeconds: 123 },
+        },
+      ],
+    };
     const model = { instanceId: "demo", modelName: "manual-2" };
     const preferences = { ...model, patch: { effort: "high", serviceTier: null } };
     expect((await post("providers/connect", connect)).status).toBe(200);

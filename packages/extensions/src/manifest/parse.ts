@@ -25,6 +25,7 @@ import { isSpiritIconName } from "@spiritagent/icons/names";
 import { SPIRIT_DIR_NAME } from "@spiritagent/instructions/storage";
 import {
   CONNECT_FORM_FIELD_KINDS,
+  EFFORT_TOKENS,
   isModelCapability,
   isCoreModelCapability,
   type ModelCapabilityDefinition,
@@ -1345,6 +1346,20 @@ function parseProviderConfigSchema(value: unknown, field: string): ProviderConfi
   };
 }
 
+function parseModelControls(value: unknown, field: string) {
+  if (!isRecord(value)) throw new Error(`Extension field ${field} must be an object.`);
+  const thinking = enumField(value.thinking, `${field}.thinking`, ["effort", "switch"] as const);
+  if (value.efforts === undefined) return { thinking };
+  if (!Array.isArray(value.efforts)) {
+    throw new Error(`Extension field ${field}.efforts must be an array.`);
+  }
+  const levels = EFFORT_TOKENS.filter((token) => token !== "default");
+  const efforts = value.efforts.map((token, index) =>
+    enumField(token, `${field}.efforts[${index}]`, levels),
+  );
+  return { thinking, efforts };
+}
+
 function parseProviderConnectForm(
   value: unknown,
   fieldPrefix: string,
@@ -1388,6 +1403,11 @@ function parseProviderConnectForm(
         return {
           value: stringField(opt.value, `${optField}.value`),
           label: text(opt.label, `${optField}.label`),
+          ...(opt.modelControls === undefined
+            ? {}
+            : {
+                modelControls: parseModelControls(opt.modelControls, `${optField}.modelControls`),
+              }),
           ...(opt.description === undefined
             ? {}
             : { description: text(opt.description, `${optField}.description`) }),
@@ -1436,7 +1456,18 @@ function parseProviderConnectForm(
       ...(envHint ? { envHint } : {}),
     };
   });
-  return { fields };
+  if (value.modelProtocolField === undefined) return { fields };
+  const modelProtocolField = stringField(
+    value.modelProtocolField,
+    `${fieldPrefix}.modelProtocolField`,
+  );
+  const protocol = fields.find((field) => field.key === modelProtocolField);
+  if (protocol?.target !== "config" || protocol.kind !== "select" || !protocol.options?.length) {
+    throw new Error(
+      `Extension field ${fieldPrefix}.modelProtocolField must reference a config select with options.`,
+    );
+  }
+  return { fields, modelProtocolField };
 }
 
 function optionalDesktopContributionSetField(

@@ -236,6 +236,7 @@ export function activate() {
               if (!token) {
                 throw new Error("missing apiKey credential");
               }
+              return { suggestedModels: [{name: "studio-mini", metadata: {ownedBy: "team"}}] };
             },
             catalog: {
               async list() {
@@ -696,6 +697,7 @@ describe("daemon provider.* RPC suite", () => {
     const connected = await client.call<{
       instance: { id: string; extensionId: string; provider: string };
       activeModel?: { providerId: string; name: string };
+      suggestedModels: Array<{ name: string; metadata: { ownedBy: string } }>;
     }>(PROVIDER_CONNECT, {
       extensionId: "built-in/studio-provider",
       providerId: "studio",
@@ -704,6 +706,9 @@ describe("daemon provider.* RPC suite", () => {
       setActiveModel: true,
     });
     assert.equal(connected.instance.id, "studio");
+    assert.deepEqual(connected.suggestedModels, [
+      { name: "studio-mini", metadata: { ownedBy: "team" } },
+    ]);
     assert.deepEqual(connected.activeModel, { providerId: "studio", name: "studio-pro" });
 
     const mcpToolsOnline = await client.call<Array<{ name: string }>>("host.mcp", {
@@ -760,9 +765,11 @@ describe("daemon provider.* RPC suite", () => {
 
     const added = await client.call<{ added: string[] }>(PROVIDER_MANUAL_MODELS_ADD, {
       instanceId: "studio",
-      models: [{ name: "studio-mini" }],
+      models: connected.suggestedModels,
     });
     assert.deepEqual(added.added, ["studio-mini"]);
+    const saved = JSON.parse(await readFile(configPath, "utf8"));
+    assert.deepEqual(saved.providers[0].manualModels, connected.suggestedModels);
 
     const updatedPreferences = await client.call<{
       modelName: string;

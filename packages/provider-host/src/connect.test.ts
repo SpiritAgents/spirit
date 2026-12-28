@@ -212,6 +212,131 @@ export function activate() {
   assert.deepEqual(onDisk["webHost"], { enabled: true, port: 8899 });
 });
 
+test("manual protocol choices survive persistence and reach both request types on a shared instance", async () => {
+  const { srcDir, spiritDataDir, manager, createRegistry } = await providerWorkspace();
+  const extDir = path.join(srcDir, "multi");
+  await writePreparedProviderExtension(extDir, {
+    name: "multi",
+    messages: {
+      "en-US": {
+        metadata: { displayName: "Multi", description: "Demo", keyword: "provider" },
+        provider: { displayName: "Multi", protocol: "Transport", first: "First", second: "Second" },
+      },
+    },
+    providers: [
+      {
+        id: "multi",
+        capabilities: ["chat", "jsonSchema"],
+        models: { catalog: false, manual: true },
+        credentialSlots: [],
+        connectForm: {
+          modelProtocolField: "transport",
+          fields: [
+            {
+              target: "config",
+              kind: "select",
+              key: "transport",
+              label: { message: "provider.protocol" },
+              options: [
+                {
+                  value: "first",
+                  label: { message: "provider.first" },
+                  modelControls: { thinking: "effort" },
+                },
+                {
+                  value: "second",
+                  label: { message: "provider.second" },
+                  modelControls: { thinking: "switch", efforts: ["low", "high"] },
+                },
+              ],
+            },
+          ],
+        },
+      },
+    ],
+    entry: `export function activate(){return {providers:{multi:{createInstance(){
+    return {
+      describeModel(name){return {name,capabilities:["languageModel"],effort:{values:["high"]}}},
+      chat:{async *streamTurn({model,knobs}){yield {type:"text-delta",delta:model.protocol+"-"+(knobs.effort??"unset")+"-"+knobs.thinking}}},
+      jsonSchema:{async generate({model,knobs}){return {value:[model.protocol,knobs.effort]}}}
+    };
+  }}}}}`,
+  });
+  await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
+  const registry = createRegistry();
+  const { instance } = await connectProviderInstance(registry, {
+    extensionId: "built-in/multi",
+    providerId: "multi",
+    config: { transport: "first" },
+  });
+  const instanceId = instance.id;
+  await assert.rejects(
+    addManualModelsToInstance(registry, {
+      instanceId,
+      models: [{ name: "bad", protocol: "unknown" }],
+    }),
+    /Unsupported protocol/,
+  );
+  await assert.rejects(
+    addManualModelsToInstance(registry, {
+      instanceId,
+      models: [{ name: "bad", protocol: "second", profile: { effort: { values: ["minimal"] } } }],
+    }),
+    /Unsupported effort/,
+  );
+  await assert.rejects(
+    addManualModelsToInstance(registry, {
+      instanceId,
+      models: [{ name: "bad", protocol: "first", profile: { thinking: { switchable: true } } }],
+    }),
+    /controls thinking through effort/,
+  );
+  await addManualModelsToInstance(registry, {
+    instanceId,
+    models: [
+      {
+        name: "a",
+        protocol: "second",
+        profile: {
+          capabilities: ["languageModel"],
+          effort: { values: [] },
+          thinking: { switchable: true, defaultState: "on" },
+        },
+      },
+      {
+        name: "b",
+        protocol: "first",
+        profile: { capabilities: ["languageModel"], effort: { values: ["none", "low"] } },
+      },
+    ],
+  });
+  const config = await readExtensionSpiritConfig(spiritDataDir);
+  const events = [];
+  for await (const event of registry.streamChatTurn(config, {
+    instanceId,
+    modelName: "a",
+    purpose: "agent",
+    messages: [],
+    system: [],
+    tools: [],
+  })) {
+    events.push(event);
+  }
+  assert.deepEqual(events, [{ type: "text-delta", delta: "second-unset-true" }]);
+  const inspected = await registry.inspectInstance(config, instanceId, "en-US");
+  assert.deepEqual(inspected?.models[0]?.profile?.effort?.values, []);
+  const result = await registry.generateJsonSchema(config, {
+    instanceId,
+    modelName: "b",
+    purpose: "utility",
+    messages: [],
+    schemaName: "result",
+    schema: { type: "array" },
+    knobsOverride: { effort: "low" },
+  });
+  assert.deepEqual(result.value, ["first", "low"]);
+});
+
 test("ProviderAuthorizationOrchestrator enforces loopbackAvailable and persists credentials atomically on completion", async () => {
   const { srcDir, manager, createRegistry } = await providerWorkspace();
   const extDir = path.join(srcDir, "oauth-demo");

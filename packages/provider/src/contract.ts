@@ -1,3 +1,4 @@
+import type { ProviderModelSuggestion } from "./model-listing.js";
 import type { LocalizedToolCardHeadlines } from "./tool-card.js";
 import type { AuthorizationStep, ProviderConfigSchema } from "./connect-form.js";
 import type { EffectiveModelKnobs, ModelProfile, ResolvedModelProfile } from "./profile.js";
@@ -19,12 +20,16 @@ import type {
 export type ProviderForkPurpose = "composer-prediction" | "session-title" | "worktree-naming";
 export type ProviderTurnPurpose = "agent" | "utility" | "dream-collector" | ProviderForkPurpose;
 
+export interface ProviderRequestModel {
+  name: string;
+  profile: ResolvedModelProfile | undefined;
+  /** Opaque value from the provider's model protocol select. */
+  protocol?: string;
+}
+
 export interface ProviderTurnRequest {
   purpose: ProviderTurnPurpose;
-  model: {
-    name: string;
-    profile: ResolvedModelProfile | undefined;
-  };
+  model: ProviderRequestModel;
   /** Host-resolved effective semantic knob values. */
   knobs: EffectiveModelKnobs;
   system: string[];
@@ -65,10 +70,7 @@ export interface ProviderChatCapability {
 
 export interface ProviderJsonSchemaRequest {
   purpose: ProviderTurnPurpose;
-  model: {
-    name: string;
-    profile: ResolvedModelProfile | undefined;
-  };
+  model: ProviderRequestModel;
   knobs?: EffectiveModelKnobs;
   system?: string[];
   messages: ProviderMessage[];
@@ -185,13 +187,18 @@ export interface ProviderAuthorizationContext {
   signal: AbortSignal;
 }
 
+export interface ProviderConnectionResult {
+  /** Candidates for manual review. Only explicitly saved models become available. */
+  suggestedModels?: ProviderModelSuggestion[];
+}
+
 export interface ProviderInstance {
   chat?: ProviderChatCapability;
   jsonSchema?: ProviderJsonSchemaCapability;
   modelCapabilities?: Record<string, ProviderModelCapability>;
   catalog?: ProviderCatalogCapability;
-  describeModel?(name: string): ModelProfile | undefined;
-  testConnection?(signal: AbortSignal): Promise<void>;
+  describeModel?(name: string, protocol?: string): ModelProfile | undefined;
+  testConnection?(signal: AbortSignal): Promise<void | ProviderConnectionResult>;
   dispose?(): void | Promise<void>;
 }
 

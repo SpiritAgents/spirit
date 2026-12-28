@@ -150,6 +150,7 @@ export async function handleProviderRpc(
       await onProvidersChanged({ reason: "config", instanceId: result.instance.id });
       return {
         instance: sanitizeInstanceSummary(result.instance),
+        ...(result.suggestedModels ? { suggestedModels: result.suggestedModels } : {}),
         ...(result.config.activeModel ? { activeModel: result.config.activeModel } : {}),
       };
     }

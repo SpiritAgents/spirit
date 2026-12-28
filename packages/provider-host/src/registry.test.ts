@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { onTestFinished, test } from "vitest";
+import { onTestFinished, test, vi } from "vitest";
 
 import type { ExtensionSpiritConfigCore } from "@spiritagent/config/provider-config";
 import {
@@ -1444,7 +1444,19 @@ export function activate() {
       ],
     };
 
-    const h1 = await registry.getInstance(config, "fast-1");
+    // Resolve both lookups together so the callers share the pending activation.
+    const installed = await manager.get("built-in/fast-ext");
+    const lookup = vi.spyOn(manager, "get").mockResolvedValue(installed);
+    const alternate = structuredClone(config);
+    alternate.providers[0]!.manualModels = [{ name: "m1", protocol: "alternate" }];
+    const [h1, concurrent] = await Promise.all([
+      registry.getInstance(config, "fast-1"),
+      registry.getInstance(alternate, "fast-1"),
+    ]);
+    lookup.mockRestore();
+    assert.equal(concurrent.instance, h1.instance);
+    assert.equal(h1.entry.manualModels?.[0]?.protocol, undefined);
+    assert.equal(concurrent.entry.manualModels?.[0]?.protocol, "alternate");
     assert.equal(state.createCount, 1);
 
     // Hot cache hit reuses the live instance without re-activation

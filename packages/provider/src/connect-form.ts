@@ -1,3 +1,4 @@
+import type { ConcreteEffortToken } from "./profile.js";
 import type { JsonObject, JsonPrimitive, JsonValue } from "./types.js";
 
 export const PROVIDER_MANIFEST_CAPABILITIES = ["chat", "jsonSchema", "catalog"] as const;
@@ -27,6 +28,12 @@ export interface ConnectFormSelectOption {
   value: string;
   label: ConnectFormText;
   description?: ConnectFormText;
+  /** Controls available when this option is selected as a manual model's protocol. */
+  modelControls?: {
+    thinking: "effort" | "switch";
+    /** Omitting the list allows every concrete effort level. */
+    efforts?: readonly ConcreteEffortToken[];
+  };
 }
 
 /** Declarative visibility predicate evaluated against other connectForm field values. */
@@ -54,6 +61,8 @@ export interface ConnectFormField {
 
 /** Declarative connect form shared by Desktop, Web Host, Rust CLI/TUI, and ACP `--setup`. */
 export interface ConnectFormDefinition {
+  /** Config select whose choices may also be set on individual manual models. */
+  modelProtocolField?: string;
   fields: readonly ConnectFormField[];
 }
 

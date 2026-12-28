@@ -15,6 +15,7 @@ import type {
   ModelProfileOverride,
   ModelProfileSource,
   ProviderConfigSchema,
+  ProviderConnectionResult,
   ProviderCredentialSlotDeclaration,
   ProviderManifestCapability,
   ResolvedModelProfile,
@@ -128,7 +129,7 @@ export interface ProviderConnectRequest {
   primeCatalog?: boolean;
 }
 
-export interface ProviderConnectResponse {
+export interface ProviderConnectResponse extends ProviderConnectionResult {
   instance: ProviderInstanceSummaryDto;
   activeModel?: ModelRef;
 }
