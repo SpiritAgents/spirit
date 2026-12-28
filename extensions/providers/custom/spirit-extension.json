@@ -46,6 +46,16 @@
             "monochrome": false
           },
           "capabilities": ["chat", "jsonSchema"],
+          "modelCapabilities": {
+            "imageGeneration": {
+              "extensionId": "built-in/image-generate",
+              "options": ["size", "count", "output_format", "response_format"]
+            },
+            "videoGeneration": {
+              "extensionId": "built-in/video-generate",
+              "options": ["duration", "resolution"]
+            }
+          },
           "models": {
             "catalog": false,
             "manual": true
@@ -77,6 +87,7 @@
             "additionalProperties": false
           },
           "connectForm": {
+            "modelProtocolField": "protocol",
             "fields": [
               {
                 "key": "protocol",
@@ -93,18 +104,24 @@
                 "options": [
                   {
                     "value": "chat-completions",
+                    "modelControls": { "thinking": "effort" },
                     "label": {
                       "message": "provider.fields.protocol.options.chatCompletions"
                     }
                   },
                   {
                     "value": "responses",
+                    "modelControls": { "thinking": "effort" },
                     "label": {
                       "message": "provider.fields.protocol.options.responses"
                     }
                   },
                   {
                     "value": "messages",
+                    "modelControls": {
+                      "thinking": "switch",
+                      "efforts": ["low", "medium", "high", "xhigh", "max"]
+                    },
                     "label": {
                       "message": "provider.fields.protocol.options.messages"
                     }

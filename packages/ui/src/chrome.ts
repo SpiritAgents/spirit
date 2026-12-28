@@ -116,7 +116,7 @@ const DESKTOP_OVERLAY_LIST_LABEL_BASE =
 export const DESKTOP_OVERLAY_LIST_GROUP_LABEL = cn(DESKTOP_OVERLAY_LIST_LABEL_BASE, "pt-1.5 pb-1");
 
 export const DESKTOP_GHOST_SELECT_TRIGGER =
-  "min-h-0 w-auto rounded-full border-0 bg-transparent px-2 py-0 text-xs shadow-none hover:border-transparent [&_span]:justify-end [&_svg]:size-3";
+  "min-h-0 w-auto rounded-full border-0 bg-transparent px-2 py-0 text-xs shadow-none hover:border-transparent [&>span]:text-end [&_svg]:size-3";
 
 export const DESKTOP_OVERLAY_LIST_DETAIL_LABEL = cn(DESKTOP_OVERLAY_LIST_LABEL_BASE, "py-1.5");
 
@@ -165,7 +165,8 @@ export const DESKTOP_SELECT_TRIGGER = cn(
   DESKTOP_OUTLINE_FOCUSED,
   DESKTOP_OUTLINE_FOCUS_VISIBLE_SELECT,
   "disabled:cursor-default disabled:opacity-50",
-  "data-placeholder:text-foreground-subtle [&>span]:inline-flex [&>span]:items-center [&>span]:gap-1.5 [&>span]:truncate",
+  // The value needs inline text layout for text-overflow to paint the ellipsis.
+  "data-placeholder:text-foreground-subtle [&>span]:truncate",
 );
 
 export const DESKTOP_OVERLAY_LIST_ITEM_PRIMARY =

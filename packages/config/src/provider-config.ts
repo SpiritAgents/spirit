@@ -2,7 +2,9 @@ import {
   EFFORT_TOKENS,
   isJsonObject,
   isModelCapability,
+  parseModelListingMetadata,
   parseModelPricingProfile,
+  type ModelListingMetadata,
   type EffortToken,
   type JsonObject,
   type ModelProfileOverride,
@@ -24,6 +26,8 @@ export interface ProviderCredentialChannel {
 
 export interface ProviderManualModelEntry {
   name: string;
+  protocol?: string;
+  metadata?: ModelListingMetadata;
   profile?: ModelProfileOverride;
 }
 
@@ -83,7 +87,12 @@ const INSTANCE_ALLOWED_KEYS: ReadonlySet<string> = new Set([
 
 const CREDENTIAL_CHANNEL_ALLOWED_KEYS: ReadonlySet<string> = new Set(["value", "env", "keyring"]);
 const KEYRING_REF_ALLOWED_KEYS: ReadonlySet<string> = new Set(["service", "account"]);
-const MANUAL_MODEL_ALLOWED_KEYS: ReadonlySet<string> = new Set(["name", "profile"]);
+const MANUAL_MODEL_ALLOWED_KEYS: ReadonlySet<string> = new Set([
+  "name",
+  "protocol",
+  "metadata",
+  "profile",
+]);
 const MODEL_PREFERENCES_ALLOWED_KEYS: ReadonlySet<string> = new Set([
   "effort",
   "thinkingEnabled",
@@ -455,6 +464,18 @@ function validateManualModelEntry(
   }
   return {
     name,
+    ...(entry.protocol !== undefined
+      ? { protocol: assertRequiredNonBlankString(entry, "protocol", context) }
+      : {}),
+    ...(entry.metadata !== undefined
+      ? {
+          metadata: parseModelListingMetadata(
+            entry.metadata,
+            `${context}.metadata`,
+            SpiritConfigSchemaError,
+          ),
+        }
+      : {}),
     ...(profile !== undefined ? { profile } : {}),
   };
 }

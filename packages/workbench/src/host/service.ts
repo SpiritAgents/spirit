@@ -240,6 +240,11 @@ export class DesktopHostService {
   ): Promise<Api.ProviderManualModelsAddResponse> {
     return this.controllers.providers.providerManualModelsAdd(request);
   }
+  providerManualModelsReplace(
+    request: Api.ProviderManualModelsReplaceRequest,
+  ): Promise<Api.ProviderManualModelsReplaceResponse> {
+    return this.controllers.providers.providerManualModelsReplace(request);
+  }
   providerManualModelsRemove(
     request: Api.ProviderManualModelsRemoveRequest,
   ): Promise<Api.ProviderManualModelsRemoveResponse> {

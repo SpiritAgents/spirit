@@ -39,6 +39,7 @@ import {
   type AuthorizationStep,
   type JsonObject,
   type ProviderAuthorizationContext,
+  type ProviderConnectionResult,
 } from "@spiritagent/provider";
 
 import { findProviderContribution, resolveProviderContribution } from "./contribution.js";
@@ -46,6 +47,7 @@ import { ProviderLoopbackUnavailableError, ProviderModelNotFoundError } from "./
 import {
   assertSafeInstanceId,
   canonicalJson,
+  deepEqualJson,
   computeInstanceConfigHash,
   pickDefaultActiveModelName,
   resolveEffectiveProviderModel,
@@ -301,7 +303,7 @@ export interface ConnectProviderInstanceRequest {
   signal?: AbortSignal;
 }
 
-export interface ConnectProviderInstanceResult {
+export interface ConnectProviderInstanceResult extends ProviderConnectionResult {
   instance: ProviderInstanceConfigEntry;
   config: ExtensionSpiritConfigFile;
   archive?: ProviderModelArchiveRecord;
@@ -411,6 +413,8 @@ export async function connectProviderInstance(
       );
     }
 
+    validateManualModelProtocols(contribution, request.manualModels);
+
     const candidateEntry: ProviderInstanceConfigEntry = {
       id: instanceId,
       extensionId: request.extensionId,
@@ -448,9 +452,15 @@ export async function connectProviderInstance(
       ],
     };
 
+    let suggestedModels: ProviderConnectionResult["suggestedModels"];
     try {
       if (!request.skipTestConnection) {
-        await registry.testInstanceConnection(testCandidateConfig, instanceId, request.signal);
+        const result = await registry.testInstanceConnection(
+          testCandidateConfig,
+          instanceId,
+          request.signal,
+        );
+        if (contribution.models.manual) suggestedModels = result?.suggestedModels;
       }
     } catch (error) {
       await registry.disposeInstance(instanceId, { abortInFlight: false });
@@ -654,6 +664,7 @@ export async function connectProviderInstance(
     return {
       instance: persistedEntry,
       config: persistedConfig,
+      ...(suggestedModels?.length ? { suggestedModels } : {}),
       ...(archive !== undefined ? { archive } : {}),
     };
   } finally {
@@ -680,6 +691,7 @@ export interface UpdateProviderInstanceRequest {
   credentialChannels?: Record<string, ProviderCredentialChannel> | null;
   /** Replaces explicit `manualModels`; `null` or `[]` clears all manual models. */
   manualModels?: ProviderManualModelEntry[] | null;
+  expectedManualModels?: ProviderManualModelEntry[];
 }
 
 export interface UpdateProviderInstanceResult {
@@ -731,6 +743,7 @@ export async function updateProviderInstance(
         `Provider "${contribution.id}" does not support manual models; models are discovered from its catalog.`,
       );
     }
+    validateManualModelProtocols(contribution, request.manualModels);
     const slotKeys = [
       ...Object.keys(request.credentials ?? {}),
       ...Object.keys(request.credentialChannels ?? {}),
@@ -800,6 +813,14 @@ export async function updateProviderInstance(
         throw new Error(`Provider instance "${request.instanceId}" does not exist.`);
       }
       const prev = current.providers[idx]!;
+      if (
+        request.expectedManualModels !== undefined &&
+        !deepEqualJson(prev.manualModels ?? [], request.expectedManualModels)
+      ) {
+        throw new Error(
+          "The model list has changed. Reopen the model configuration and try again.",
+        );
+      }
       const nextEntry: ProviderInstanceConfigEntry = {
         ...prev,
         ...(request.enabled !== undefined ? { enabled: request.enabled } : {}),
@@ -891,6 +912,34 @@ export async function updateProviderInstance(
   };
 }
 
+function validateManualModelProtocols(
+  contribution: HostExtensionProviderContribution,
+  models: readonly ProviderManualModelEntry[] | null | undefined,
+) {
+  if (!models?.length) return;
+  const { fields, modelProtocolField } = contribution.connectForm;
+  const options = fields.find((field) => field.key === modelProtocolField)?.options;
+  for (const model of models) {
+    if (model.protocol === undefined) continue;
+    const option = options?.find((item) => item.value === model.protocol);
+    if (!option) {
+      throw new Error(`Unsupported protocol for manual model "${model.name}".`);
+    }
+    const { efforts, thinking } = option.modelControls ?? {};
+    if (
+      efforts &&
+      model.profile?.effort?.values.some((value) => value !== "default" && !efforts.includes(value))
+    ) {
+      throw new Error(
+        `Unsupported effort for manual model "${model.name}" on protocol "${model.protocol}".`,
+      );
+    }
+    if (thinking === "effort" && model.profile?.thinking !== undefined) {
+      throw new Error(`Protocol "${model.protocol}" controls thinking through effort.`);
+    }
+  }
+}
+
 export interface AddManualModelsToInstanceRequest {
   instanceId: string;
   models: ProviderManualModelEntry[];
@@ -924,6 +973,8 @@ export async function addManualModelsToInstance(
     );
   }
 
+  if (contribution) validateManualModelProtocols(contribution, request.models);
+
   const providerForSelection =
     request.setActiveModel === true && ext?.enabled
       ? (await registry.inspectInstance(currentBefore, request.instanceId, "en-US"))?.contribution
@@ -948,6 +999,8 @@ export async function addManualModelsToInstance(
         existingNames.add(name);
         nextManualModels.push({
           name,
+          ...(model.protocol !== undefined ? { protocol: model.protocol } : {}),
+          ...(model.metadata ? { metadata: structuredClone(model.metadata) } : {}),
           ...(model.profile !== undefined && Object.keys(model.profile).length > 0
             ? { profile: structuredClone(model.profile) }
             : {}),

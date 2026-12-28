@@ -26,6 +26,7 @@ const ELECTRON_PASSTHROUGH_METHODS = [
   "providerDisconnect",
   "providerModelsRefresh",
   "providerManualModelsAdd",
+  "providerManualModelsReplace",
   "providerManualModelsRemove",
   "providerModelsUpdatePreferences",
   "providerAuthBegin",

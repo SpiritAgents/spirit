@@ -131,6 +131,20 @@ export const providerRoutes: readonly StaticApiRoute[] = [
   },
   {
     method: "POST",
+    path: "/api/providers/manual-models/replace",
+    handler: ({ body, runHostCommand }) => {
+      const obj = requireObject(body);
+      return runHostCommand("providerManualModelsReplace", {
+        request: {
+          instanceId: requireString(obj, "instanceId", { nonEmpty: true }),
+          expectedModels: decodeProviderManualModelArray(obj.expectedModels, "expectedModels"),
+          models: decodeProviderManualModelArray(obj.models, "models"),
+        },
+      });
+    },
+  },
+  {
+    method: "POST",
     path: "/api/providers/manual-models/remove",
     handler: ({ body, runHostCommand }) => {
       const obj = requireObject(body);

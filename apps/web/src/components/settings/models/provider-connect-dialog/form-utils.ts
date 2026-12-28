@@ -55,7 +55,7 @@ export function parseOptionalPositiveInt(raw: string): number | undefined {
     return undefined;
   }
   const value = Number(trimmed);
-  if (!Number.isInteger(value) || value <= 0) {
+  if (!/^\d+$/u.test(trimmed) || !Number.isSafeInteger(value) || value <= 0) {
     return Number.NaN;
   }
   return value;

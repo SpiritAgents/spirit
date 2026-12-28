@@ -29,7 +29,10 @@ type UseProviderHeadlessAuthParams = {
   onInvalidateDialogRun: () => void;
   getInitialAuthConfig: () => Record<string, unknown>;
   openExternal: (url: string) => void;
-  completeAfterConnect: (instanceId: string, isCancelled: () => boolean) => Promise<void>;
+  completeAfterConnect: (
+    connected: ProviderConnectResponse,
+    isCancelled: () => boolean,
+  ) => Promise<void>;
   onProviderAuthBegin: (request: ProviderAuthBeginRequest) => Promise<ProviderAuthBeginResponse>;
   onProviderAuthPoll: (request: ProviderAuthPollRequest) => Promise<ProviderAuthPollResponse>;
   onProviderAuthCancel: (request: ProviderAuthCancelRequest) => Promise<{ ok: true }>;
@@ -177,10 +180,7 @@ export function useProviderHeadlessAuth({
             }
             setCheckingModels(false);
             connectedInSessionRef.current = connected.instance.id;
-            await completeAfterConnect(
-              connected.instance.id,
-              () => authAttemptRef.current !== attempt,
-            );
+            await completeAfterConnect(connected, () => authAttemptRef.current !== attempt);
             return;
           }
 

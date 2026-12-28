@@ -28,6 +28,7 @@ import {
   PROVIDER_MODELS_LIST,
   PROVIDER_MODELS_REFRESH,
   PROVIDER_MODELS_UPDATE_PREFERENCES,
+  PROVIDER_UPDATE_INSTANCE,
   SERVER_INITIALIZE,
   SESSION_GENERATE_WORKTREE_NAMES,
   SESSION_ATTACH,
@@ -236,6 +237,7 @@ export function activate() {
               if (!token) {
                 throw new Error("missing apiKey credential");
               }
+              return { suggestedModels: [{name: "studio-mini", metadata: {ownedBy: "team"}}] };
             },
             catalog: {
               async list() {
@@ -696,6 +698,7 @@ describe("daemon provider.* RPC suite", () => {
     const connected = await client.call<{
       instance: { id: string; extensionId: string; provider: string };
       activeModel?: { providerId: string; name: string };
+      suggestedModels: Array<{ name: string; metadata: { ownedBy: string } }>;
     }>(PROVIDER_CONNECT, {
       extensionId: "built-in/studio-provider",
       providerId: "studio",
@@ -704,6 +707,9 @@ describe("daemon provider.* RPC suite", () => {
       setActiveModel: true,
     });
     assert.equal(connected.instance.id, "studio");
+    assert.deepEqual(connected.suggestedModels, [
+      { name: "studio-mini", metadata: { ownedBy: "team" } },
+    ]);
     assert.deepEqual(connected.activeModel, { providerId: "studio", name: "studio-pro" });
 
     const mcpToolsOnline = await client.call<Array<{ name: string }>>("host.mcp", {
@@ -760,9 +766,36 @@ describe("daemon provider.* RPC suite", () => {
 
     const added = await client.call<{ added: string[] }>(PROVIDER_MANUAL_MODELS_ADD, {
       instanceId: "studio",
-      models: [{ name: "studio-mini" }],
+      models: connected.suggestedModels,
     });
     assert.deepEqual(added.added, ["studio-mini"]);
+    const saved = JSON.parse(await readFile(configPath, "utf8"));
+    assert.deepEqual(saved.providers[0].manualModels, connected.suggestedModels);
+
+    const revised = [
+      {
+        ...saved.providers[0].manualModels[0],
+        profile: {
+          displayName: "Studio Mini",
+          capabilities: ["languageModel"],
+          contextLength: 16384,
+          effort: { values: ["low", "high"] },
+        },
+      },
+    ];
+    const edit = {
+      instanceId: "studio",
+      expectedManualModels: connected.suggestedModels,
+      manualModels: revised,
+    };
+    await client.call(PROVIDER_UPDATE_INSTANCE, edit);
+    await assert.rejects(
+      client.call(PROVIDER_UPDATE_INSTANCE, { ...edit, manualModels: [] }),
+      /model list has changed/,
+    );
+    const afterEdit = JSON.parse(await readFile(configPath, "utf8"));
+    assert.deepEqual(afterEdit.providers[0].manualModels, revised);
+    assert.deepEqual(afterEdit.providers[0].config, saved.providers[0].config);
 
     const updatedPreferences = await client.call<{
       modelName: string;

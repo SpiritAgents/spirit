@@ -81,6 +81,9 @@ export type CommandPayloads = {
   providerManualModelsAdd: {
     request: import("./provider-types.js").ProviderManualModelsAddRequest;
   };
+  providerManualModelsReplace: {
+    request: import("./provider-types.js").ProviderManualModelsReplaceRequest;
+  };
   providerManualModelsRemove: {
     request: import("./provider-types.js").ProviderManualModelsRemoveRequest;
   };

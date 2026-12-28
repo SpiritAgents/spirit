@@ -15,6 +15,7 @@ import type {
   ModelProfileOverride,
   ModelProfileSource,
   ProviderConfigSchema,
+  ProviderConnectionResult,
   ProviderCredentialSlotDeclaration,
   ProviderManifestCapability,
   ResolvedModelProfile,
@@ -128,7 +129,7 @@ export interface ProviderConnectRequest {
   primeCatalog?: boolean;
 }
 
-export interface ProviderConnectResponse {
+export interface ProviderConnectResponse extends ProviderConnectionResult {
   instance: ProviderInstanceSummaryDto;
   activeModel?: ModelRef;
 }
@@ -174,6 +175,18 @@ export interface ProviderManualModelsAddRequest {
 export interface ProviderManualModelsAddResponse {
   instance: ProviderInstanceSummaryDto;
   added: string[];
+}
+
+export interface ProviderManualModelsReplaceRequest {
+  instanceId: string;
+  /** Entries seen when the editor opened, checked under the config lock. */
+  expectedModels: ProviderManualModelEntry[];
+  models: ProviderManualModelEntry[];
+}
+
+export interface ProviderManualModelsReplaceResponse {
+  instance: ProviderInstanceSummaryDto;
+  activeModelCleared: boolean;
 }
 
 export interface ProviderManualModelsRemoveRequest {

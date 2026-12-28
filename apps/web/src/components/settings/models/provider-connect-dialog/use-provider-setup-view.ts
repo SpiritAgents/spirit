@@ -22,7 +22,6 @@ type UseProviderSetupViewParams = {
   hasManualModels: boolean;
   existingInstanceId?: string;
   existingConfig?: Record<string, unknown>;
-  initialPhaseProp?: "models";
   open: boolean;
   phase: ConnectPhase;
   connectedInSessionRef: RefObject<string | null>;
@@ -32,7 +31,7 @@ type UseProviderSetupViewParams = {
   onOpenChange: (open: boolean) => void;
   onProviderConnect: (request: ProviderConnectRequest) => Promise<ProviderConnectResponse>;
   completeAfterConnect: (
-    instanceId: string,
+    connected: ProviderConnectResponse,
     isCancelled: () => boolean,
     options?: { hadManualModels?: boolean },
   ) => Promise<void>;
@@ -51,7 +50,6 @@ export function useProviderSetupView({
   hasManualModels,
   existingInstanceId,
   existingConfig,
-  initialPhaseProp,
   open,
   phase,
   connectedInSessionRef,
@@ -112,7 +110,7 @@ export function useProviderSetupView({
           return;
         }
         connectedInSessionRef.current = connected.instance.id;
-        await completeAfterConnect(connected.instance.id, () => signal.cancelled, {
+        await completeAfterConnect(connected, () => signal.cancelled, {
           hadManualModels: Boolean(manualModels?.length),
         });
       } catch (error) {
@@ -147,7 +145,7 @@ export function useProviderSetupView({
   });
 
   useEffect(() => {
-    if (!open || !setupView || initialPhaseProp === "models" || phase !== "setup-view") {
+    if (!open || !setupView || phase !== "setup-view") {
       return;
     }
     const signal = { cancelled: false };
@@ -155,7 +153,7 @@ export function useProviderSetupView({
     return () => {
       signal.cancelled = true;
     };
-  }, [initialPhaseProp, open, phase, setupView]);
+  }, [open, phase, setupView]);
 
   useEffect(() => {
     if (!open) {

@@ -12,6 +12,7 @@ import { EXTENSION_RULE_FILE_NAME } from "@spiritagent/extension-toolkit";
 import { SKILLS_DIR_NAME } from "@spiritagent/instructions/skill-paths";
 import type {
   ConnectFormFieldKind,
+  ConnectFormSelectOption,
   ConnectFormVisibleWhen,
   JsonPrimitive,
   ModelCapabilityDefinition,
@@ -112,6 +113,7 @@ export interface HostExtensionConnectFormSelectOption {
   value: string;
   label: string;
   description?: string;
+  modelControls?: ConnectFormSelectOption["modelControls"];
 }
 
 export interface HostExtensionConnectFormField {
@@ -130,6 +132,7 @@ export interface HostExtensionConnectFormField {
 }
 
 export interface HostExtensionConnectForm {
+  modelProtocolField?: string;
   fields: HostExtensionConnectFormField[];
 }
 

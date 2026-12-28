@@ -156,6 +156,8 @@ function inspectedModelToPickerProfile(
   const operations = instance.modelCapabilities
     ?.filter(({ id }) => model.profile?.capabilities.includes(id))
     .map(({ id, displayName, description }) => ({ id, displayName, description }));
+  // A manual entry without declared capabilities may not have a resolved profile.
+  const { displayName, contextLength } = model.profile ?? model.manualProfile ?? {};
   const resolved: ModelPickerProfile | undefined = model.profile
     ? {
         name: model.profile.name,
@@ -187,7 +189,7 @@ function inspectedModelToPickerProfile(
     providerId: instance.id,
     ref: { providerId: instance.id, name: model.name },
     name: model.name,
-    ...(model.profile?.displayName ? { displayName: model.profile.displayName } : {}),
+    ...(displayName ? { displayName } : {}),
     ...(resolved !== undefined ? { profile: resolved } : {}),
     ...(operations?.length ? { modelCapabilities: operations } : {}),
     profileSource: model.profileSource,
@@ -204,7 +206,7 @@ function inspectedModelToPickerProfile(
       : {}),
     ...(model.preferences?.mode !== undefined ? { mode: model.preferences.mode } : {}),
     ...(resolved?.capabilities ? { capabilities: resolved.capabilities } : {}),
-    ...(resolved?.contextLength !== undefined ? { contextLength: resolved.contextLength } : {}),
+    ...(contextLength !== undefined ? { contextLength } : {}),
     ...(resolved?.outputLimit !== undefined ? { outputLimit: resolved.outputLimit } : {}),
   };
 }

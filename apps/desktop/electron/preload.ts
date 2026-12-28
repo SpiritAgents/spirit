@@ -365,6 +365,7 @@ const REQUEST_WRAPPED_COMMANDS = [
   "providerDisconnect",
   "providerModelsRefresh",
   "providerManualModelsAdd",
+  "providerManualModelsReplace",
   "providerManualModelsRemove",
   "providerModelsUpdatePreferences",
   "providerAuthBegin",

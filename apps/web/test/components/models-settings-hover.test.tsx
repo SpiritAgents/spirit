@@ -67,7 +67,7 @@ test("reconnecting a 0-model provider pre-fills existingConfig and manual provid
     },
   } as unknown as DesktopSnapshot;
 
-  const onProviderManualModelsAdd = vi.fn().mockResolvedValue({ added: [] });
+  const onProviderManualModelsReplace = vi.fn().mockResolvedValue({ activeModelCleared: false });
   render(
     <UiTestProviders>
       <TooltipProvider>
@@ -81,8 +81,8 @@ test("reconnecting a 0-model provider pre-fills existingConfig and manual provid
           onProviderConnect={vi.fn()}
           onProviderDisconnect={vi.fn()}
           onProviderModelsRefresh={vi.fn()}
-          onProviderManualModelsAdd={onProviderManualModelsAdd}
-          onProviderManualModelsRemove={vi.fn()}
+          onProviderManualModelsAdd={vi.fn()}
+          onProviderManualModelsReplace={onProviderManualModelsReplace}
           onProviderAuthBegin={vi.fn()}
           onProviderAuthPoll={vi.fn()}
           onProviderAuthCancel={vi.fn()}
@@ -97,23 +97,27 @@ test("reconnecting a 0-model provider pre-fills existingConfig and manual provid
   expect(urlInput.value).toBe("https://existing.example/v1");
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
-  fireEvent.click(screen.getByRole("button", { name: "Add Model Manually" }));
-  fireEvent.change(screen.getByLabelText("Model Name"), { target: { value: "second-model" } });
+  fireEvent.pointerDown(screen.getByRole("button", { name: "More Actions" }), { button: 0 });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Configure Models" }));
+  await screen.findByRole("dialog", { name: "Configure Models" });
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "second-model" } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
-  await vi.waitFor(() => expect(onProviderManualModelsAdd).toHaveBeenCalledTimes(1));
+  await vi.waitFor(() => expect(onProviderManualModelsReplace).toHaveBeenCalledTimes(1));
   await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(onProviderManualModelsAdd).toHaveBeenCalledWith({
+  expect(onProviderManualModelsReplace).toHaveBeenCalledWith({
     instanceId: "custom",
     models: [
       {
         name: "second-model",
         profile: {
-          capabilities: ["languageModel", "image"],
+          displayName: "Second Model",
+          effort: { values: [] },
+          capabilities: ["languageModel"],
         },
       },
     ],
-    setActiveModel: true,
+    expectedModels: [],
   });
 
   fireEvent.click(screen.getByRole("button", { name: "Connect Provider" }));
@@ -229,7 +233,7 @@ test("updates the capabilities tooltip when hovering a different model", async (
           onProviderDisconnect={vi.fn()}
           onProviderModelsRefresh={vi.fn()}
           onProviderManualModelsAdd={vi.fn()}
-          onProviderManualModelsRemove={vi.fn()}
+          onProviderManualModelsReplace={vi.fn()}
           onProviderAuthBegin={vi.fn()}
           onProviderAuthPoll={vi.fn()}
           onProviderAuthCancel={vi.fn()}
@@ -296,7 +300,7 @@ test("empty providerInstances renders the empty state instead of resurrecting st
           onProviderDisconnect={vi.fn()}
           onProviderModelsRefresh={vi.fn()}
           onProviderManualModelsAdd={vi.fn()}
-          onProviderManualModelsRemove={vi.fn()}
+          onProviderManualModelsReplace={vi.fn()}
           onProviderAuthBegin={vi.fn()}
           onProviderAuthPoll={vi.fn()}
           onProviderAuthCancel={vi.fn()}

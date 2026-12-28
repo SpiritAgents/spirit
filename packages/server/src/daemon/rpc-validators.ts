@@ -38,7 +38,12 @@ import {
   type HostExtensionWebViewEvent,
 } from "@spiritagent/extensions";
 import type { SaveHookEntryRequest } from "@spiritagent/hooks";
-import { EFFORT_TOKENS, type JsonObject, type JsonValue } from "@spiritagent/provider";
+import {
+  EFFORT_TOKENS,
+  parseModelListingMetadata,
+  type JsonObject,
+  type JsonValue,
+} from "@spiritagent/provider";
 import type {
   AddManualModelsToInstanceRequest,
   ConnectProviderInstanceRequest,
@@ -946,11 +951,14 @@ function parseProviderManualModelEntries(raw: unknown, field: string): ProviderM
     const itemField = `${field}[${index}]`;
     const obj = requirePlainRecord(entry, itemField);
     for (const key of Object.keys(obj)) {
-      if (key !== "name" && key !== "profile") {
+      if (key !== "name" && key !== "protocol" && key !== "metadata" && key !== "profile") {
         throw new JsonRpcInvalidParamsError(`unknown key ${itemField}.${key}`);
       }
     }
     const name = requireStringField(obj, "name", `${itemField}.name`, { nonEmpty: true });
+    const protocol = optionalStringField(obj, "protocol", `${itemField}.protocol`, {
+      nonEmpty: true,
+    });
     let profile: ProviderManualModelEntry["profile"];
     if (obj["profile"] !== undefined) {
       try {
@@ -964,6 +972,16 @@ function parseProviderManualModelEntries(raw: unknown, field: string): ProviderM
     }
     return {
       name,
+      ...(protocol !== undefined ? { protocol } : {}),
+      ...(obj.metadata !== undefined
+        ? {
+            metadata: parseModelListingMetadata(
+              obj.metadata,
+              `${itemField}.metadata`,
+              JsonRpcInvalidParamsError,
+            ),
+          }
+        : {}),
       ...(profile !== undefined ? { profile } : {}),
     };
   });
@@ -1094,6 +1112,14 @@ export function parseUpdateProviderInstanceRequest(
     ...(credentials !== undefined ? { credentials } : {}),
     ...(credentialChannels !== undefined ? { credentialChannels } : {}),
     ...(manualModels !== undefined ? { manualModels } : {}),
+    ...(params["expectedManualModels"] !== undefined
+      ? {
+          expectedManualModels: parseProviderManualModelEntries(
+            params["expectedManualModels"],
+            "expectedManualModels",
+          ),
+        }
+      : {}),
   };
 }
 

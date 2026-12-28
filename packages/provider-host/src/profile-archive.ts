@@ -19,6 +19,7 @@ import {
   type ModelProfile,
   type ModelProfileOverride,
   type ModelProfileSource,
+  type ProviderInstance,
   type ResolvedModelProfile,
 } from "@spiritagent/provider";
 
@@ -389,10 +390,11 @@ export class ProviderModelArchive {
 
 export interface ResolveModelProfileInput {
   modelName: string;
+  protocol?: string;
   catalogProfile?: ModelProfile;
   manualProfile?: ModelProfileOverride;
   userOverride?: ModelProfileOverride;
-  describeModel?: (name: string) => ModelProfile | undefined;
+  describeModel?: ProviderInstance["describeModel"];
 }
 
 export interface ResolveModelProfileResult {
@@ -451,7 +453,7 @@ export function resolveModelProfile(input: ResolveModelProfileInput): ResolveMod
     };
   }
 
-  const described = describeModel?.(modelName);
+  const described = describeModel?.(modelName, input.protocol);
   const combinedOverride = combineProfileOverrides(manualProfile, userOverride);
   const merged = mergeModelProfileOverride(described, modelName, combinedOverride);
   if (!merged) {
@@ -474,7 +476,7 @@ export function resolveModelProfile(input: ResolveModelProfileInput): ResolveMod
 export interface ResolveEffectiveModelsInput {
   entry: Pick<ProviderInstanceConfigEntry, "manualModels" | "modelPreferences">;
   archiveRecord?: ProviderModelArchiveRecord;
-  describeModel?: (name: string) => ModelProfile | undefined;
+  describeModel?: ProviderInstance["describeModel"];
   /** Whether the provider contribution declares catalog discovery (defaults to `true`). */
   supportsCatalog?: boolean;
 }
@@ -496,11 +498,12 @@ function buildEffectiveProviderModel(params: {
   catalogProfile: ModelProfile | undefined;
   manualEntry: ProviderManualModelEntry | undefined;
   preferences: ProviderModelPreferences | undefined;
-  describeModel?: (name: string) => ModelProfile | undefined;
+  describeModel?: ProviderInstance["describeModel"];
 }): EffectiveProviderModel {
   const { name, catalogProfile, manualEntry, preferences, describeModel } = params;
   const resolved = resolveModelProfile({
     modelName: name,
+    ...(manualEntry?.protocol !== undefined ? { protocol: manualEntry.protocol } : {}),
     ...(catalogProfile !== undefined ? { catalogProfile } : {}),
     ...(manualEntry?.profile !== undefined ? { manualProfile: manualEntry.profile } : {}),
     ...(preferences?.profile !== undefined ? { userOverride: preferences.profile } : {}),

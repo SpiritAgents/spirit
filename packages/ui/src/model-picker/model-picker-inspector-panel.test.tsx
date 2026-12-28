@@ -17,6 +17,27 @@ const TEST_LABELS = buildModelPickerLabels((key, options) =>
 );
 
 describe("ModelPickerInspectorPanel", () => {
+  it("hides effort when a manual model overrides the catalog with no levels", () => {
+    const container = render(
+      <ModelPickerRuntimeProvider value={TEST_RUNTIME}>
+        <ModelPickerLabelsProvider value={TEST_LABELS}>
+          <ModelPickerInspectorPanel
+            model={{
+              name: "local",
+              providerId: "endpoint",
+              ref: { providerId: "endpoint", name: "local" },
+              profile: { capabilities: ["languageModel"], effort: { values: [] } },
+            }}
+            catalogEntry={{ id: "local", effort: { values: ["low", "high"] } }}
+            providerLabel="Endpoint"
+            onEffortChange={vi.fn()}
+          />
+        </ModelPickerLabelsProvider>
+      </ModelPickerRuntimeProvider>,
+    );
+    expect(container.querySelector('[role="combobox"]')).toBeNull();
+  });
+
   it("associates every select trigger with its label via htmlFor/id", () => {
     const model: ModelPickerModelProfile = {
       name: "alpha-model",

@@ -53,6 +53,63 @@
   initial-value: 1;
 }
 
+@property --list-mask-start-alpha {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
+@property --list-mask-end-alpha {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
+@utility inline-scroll-fade {
+  & > [data-slot="scroll-area-viewport"] {
+    --mask-direction: to right;
+    --mask-end: calc(100% - var(--pinned-end-width, 0px));
+    --fade-start: rgb(0 0 0 / var(--list-mask-start-alpha));
+    --fade-end: rgb(0 0 0 / var(--list-mask-end-alpha));
+    /* Only the body has a pinned action column. Both bands share the same scroll position. */
+    mask-image:
+      linear-gradient(
+        var(--mask-direction),
+        var(--fade-start),
+        black 2rem,
+        black calc(100% - 2rem),
+        var(--fade-end)
+      ),
+      linear-gradient(
+        var(--mask-direction),
+        var(--fade-start),
+        black 2rem,
+        black calc(var(--mask-end) - 2rem),
+        var(--fade-end) var(--mask-end),
+        black var(--mask-end)
+      );
+    mask-size:
+      100% var(--mask-header-height, 0px),
+      100% calc(100% - var(--mask-header-height, 0px));
+    mask-position: top, bottom;
+    mask-repeat: no-repeat;
+    transition:
+      --list-mask-start-alpha 150ms,
+      --list-mask-end-alpha 150ms;
+    &:dir(rtl) {
+      --mask-direction: to left;
+    }
+  }
+
+  &[data-overflow-x]:not([data-at-x-start]) > [data-slot="scroll-area-viewport"] {
+    --list-mask-start-alpha: 0;
+  }
+
+  &[data-overflow-x]:not([data-at-x-end]) > [data-slot="scroll-area-viewport"] {
+    --list-mask-end-alpha: 0;
+  }
+}
+
 :root {
   /* UI font stack: overridden at runtime by applyFontToDocument; must go through var() in @theme so font-sans is not compiled into a literal. */
   --spirit-ui-font-stack: system-ui, sans-serif;

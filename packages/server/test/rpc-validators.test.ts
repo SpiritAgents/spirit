@@ -373,12 +373,24 @@ describe("daemon RPC boundary validators", () => {
 
     const addManual = parseAddManualModelsRequest({
       instanceId: " demo ",
-      models: [{ name: "demo-mini", profile: { contextLength: 64_000 } }],
+      models: [
+        {
+          name: "demo-mini",
+          protocol: "second",
+          profile: { contextLength: 64_000, effort: { values: [] } },
+        },
+      ],
       setActiveModel: true,
     });
     expect(addManual).toEqual({
       instanceId: "demo",
-      models: [{ name: "demo-mini", profile: { contextLength: 64_000 } }],
+      models: [
+        {
+          name: "demo-mini",
+          protocol: "second",
+          profile: { contextLength: 64_000, effort: { values: [] } },
+        },
+      ],
       setActiveModel: true,
     });
     expect(

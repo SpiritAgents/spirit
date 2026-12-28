@@ -38,6 +38,7 @@ import type {
   ProviderListCatalogResponse,
   ProviderListInstancesResponse,
   ProviderManualModelsAddResponse,
+  ProviderManualModelsReplaceResponse,
   ProviderManualModelsRemoveResponse,
   ProviderModelsRefreshResponse,
   ProviderModelsUpdatePreferencesResponse,
@@ -496,6 +497,13 @@ export function createWebHostApi(): HostApi {
       return post<ProviderManualModelsAddResponse>(
         baseUrl,
         "/api/providers/manual-models/add",
+        request,
+      );
+    },
+    providerManualModelsReplace(request) {
+      return post<ProviderManualModelsReplaceResponse>(
+        baseUrl,
+        "/api/providers/manual-models/replace",
         request,
       );
     },

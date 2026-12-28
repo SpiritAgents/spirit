@@ -34,6 +34,7 @@ const DESKTOP_INVOKE_COMMAND_MODES: Record<HostCommandName, "standard" | "window
   providerDisconnect: "standard",
   providerModelsRefresh: "standard",
   providerManualModelsAdd: "standard",
+  providerManualModelsReplace: "standard",
   providerManualModelsRemove: "standard",
   providerModelsUpdatePreferences: "standard",
   providerAuthBegin: "standard",

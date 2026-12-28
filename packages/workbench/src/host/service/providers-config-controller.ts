@@ -25,7 +25,9 @@ import type {
   ProviderListInstancesResponse,
   ProviderManualModelsAddRequest,
   ProviderManualModelsAddResponse,
+  ProviderManualModelsReplaceRequest,
   ProviderManualModelsRemoveRequest,
+  ProviderManualModelsReplaceResponse,
   ProviderManualModelsRemoveResponse,
   ProviderModelsListRequest,
   ProviderModelsListResponse,
@@ -726,6 +728,23 @@ export class ProvidersConfigController {
         selectActiveModel: !!request.setActiveModel,
       });
       markSynced(request.instanceId);
+      return response;
+    });
+  }
+
+  async providerManualModelsReplace({
+    instanceId,
+    expectedModels,
+    models,
+  }: ProviderManualModelsReplaceRequest): Promise<ProviderManualModelsReplaceResponse> {
+    return this.runLocalProviderMutation("config", async (markSynced) => {
+      const response = await this.callDaemonProviderRpc<ProviderManualModelsReplaceResponse>(
+        "provider.updateInstance",
+        { instanceId, manualModels: models, expectedManualModels: expectedModels },
+      );
+      this.invalidateProviderInstancesCache();
+      await this.syncAfterProviderMutation({ instanceId });
+      markSynced(instanceId);
       return response;
     });
   }

@@ -198,17 +198,30 @@ describe("HTTP route dispatch and payload validation", () => {
       providerId: "demo",
       manualModels: [{ name: "manual-1" }],
     };
-    const add = { instanceId: "demo", models: [{ name: "manual-2" }] };
+    const add = {
+      instanceId: "demo",
+      models: [
+        {
+          name: "manual-2",
+          protocol: "second",
+          profile: { effort: { values: ["none", "medium", "max"] } },
+          metadata: { object: "model", ownedBy: "team", createdAtUnixSeconds: 123 },
+        },
+      ],
+    };
     const model = { instanceId: "demo", modelName: "manual-2" };
+    const replace = { ...add, expectedModels: connect.manualModels };
     const preferences = { ...model, patch: { effort: "high", serviceTier: null } };
     expect((await post("providers/connect", connect)).status).toBe(200);
     expect((await post("providers/manual-models/add", add)).status).toBe(200);
+    expect((await post("providers/manual-models/replace", replace)).status).toBe(200);
     expect((await post("providers/models/preferences", preferences)).status).toBe(200);
     expect((await post("providers/manual-models/remove", model)).status).toBe(200);
     expect(dispatched).toEqual([
       { command: "providerListCatalog", payload: { request: { locale: "en-US" } } },
       { command: "providerConnect", payload: { request: connect } },
       { command: "providerManualModelsAdd", payload: { request: add } },
+      { command: "providerManualModelsReplace", payload: { request: replace } },
       { command: "providerModelsUpdatePreferences", payload: { request: preferences } },
       { command: "providerManualModelsRemove", payload: { request: model } },
     ]);

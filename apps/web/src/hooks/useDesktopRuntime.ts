@@ -1287,7 +1287,7 @@ export function useDesktopRuntime(): DesktopRuntime {
     providerDisconnect: providers.providerDisconnect,
     providerModelsRefresh: providers.providerModelsRefresh,
     providerManualModelsAdd: providers.providerManualModelsAdd,
-    providerManualModelsRemove: providers.providerManualModelsRemove,
+    providerManualModelsReplace: providers.providerManualModelsReplace,
     providerAuthBegin: providers.providerAuthBegin,
     providerAuthPoll: providers.providerAuthPoll,
     providerAuthCancel: providers.providerAuthCancel,

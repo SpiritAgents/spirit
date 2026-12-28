@@ -126,6 +126,39 @@ test("a busy first attachment refuses a picker change without saving or deferrin
   assert.deepEqual((await loadConfig()).activeModel, remote);
 });
 
+test("replacing manual models refreshes the settings snapshot without changing the active model", async () => {
+  const host = await startDaemonHost();
+  onTestFinished(() => host.close());
+  const before = host.snapshot.config.providers.find(
+    (provider) => provider.id === foreground.providerId,
+  )!;
+  const models = [
+    {
+      name: foreground.name,
+      protocol: "messages",
+      profile: {
+        displayName: "Local",
+        capabilities: ["languageModel"],
+        contextLength: 8192,
+        thinking: { switchable: true as const, defaultState: "on" as const },
+      },
+    },
+    { name: "new-model", protocol: "responses" },
+  ];
+  await host.service.providerManualModelsReplace({
+    instanceId: before.id,
+    models,
+    expectedModels: before.manualModels!,
+  });
+  const snapshot = await host.service.poll();
+  assert.deepEqual(
+    snapshot.config.providers.find((provider) => provider.id === before.id)?.manualModels,
+    models,
+  );
+  assert.deepEqual(snapshot.config.activeModel, foreground);
+  assert.equal(host.modelRequests.length, 0);
+});
+
 test("provider edits keep the foreground binding separate from a remote default", async () => {
   const { host, sessionId } = await openRemoteThread(foreground);
   await host.service.switchPaneModel({ sessionId, modelRef: remote });

@@ -94,7 +94,7 @@ async function installReadinessProviderExtension(srcDir: string): Promise<string
   return extDir;
 }
 
-it("binds only enabled models with all required credentials and rechecks keyring changes", async () => {
+async function setupReadinessProvider() {
   const root = await mkdtemp(path.join(tmpdir(), "spirit-srv-readiness-"));
   onTestFinished(() => rm(root, { recursive: true, force: true }));
   const spiritDataDir = path.join(root, "d");
@@ -145,6 +145,27 @@ it("binds only enabled models with all required credentials and rechecks keyring
       getLatestInputTokens: () => undefined,
     });
 
+  return { bind, config, store };
+}
+
+it("rebinds when only the selected model's protocol changes", async () => {
+  const { bind, config } = await setupReadinessProvider();
+  const withProtocols = (selected: string, other: string) => [
+    { name: "m1", protocol: selected },
+    { name: "m2", protocol: other },
+  ];
+  config.providers[0]!.manualModels = withProtocols("first", "first");
+  const session = await bind("opt-local");
+  const updated = structuredClone(config);
+  updated.providers[0]!.manualModels = withProtocols("first", "second");
+  assert.equal(await session.needsRebind(updated), false);
+  const changed = structuredClone(updated);
+  changed.providers[0]!.manualModels = withProtocols("second", "second");
+  assert.equal(await session.needsRebind(changed), true);
+});
+
+it("binds only enabled models with all required credentials and rechecks keyring changes", async () => {
+  const { bind, store } = await setupReadinessProvider();
   assert.equal((await bind("opt-local")).extensionBinding?.instanceId, "opt-local");
   await assert.rejects(bind("opt-local", "missing-model"), ProviderModelNotFoundError);
   await assert.rejects(bind("req-disabled"), ProviderInstanceUnavailableError);
