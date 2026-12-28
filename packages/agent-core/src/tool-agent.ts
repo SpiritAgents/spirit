@@ -489,7 +489,7 @@ export function truncateToolAgentStateForContextRetry(state: ToolAgentState): {
   };
 }
 
-export function truncateHistoryForCompaction(history: LlmMessage[]): {
+export function truncateHistoryForForegroundCompaction(history: LlmMessage[]): {
   history: LlmMessage[];
   changed: boolean;
 } {
@@ -1209,21 +1209,28 @@ function isLowSurrogate(codeUnit: number): boolean {
   return codeUnit >= 0xdc00 && codeUnit <= 0xdfff;
 }
 
-/** Fast check whether `text` exceeds `CONTEXT_INJECTION_MAX_BYTES` in UTF-8 without encoding the string. */
-export function exceedsContextInjectionByteLimit(text: string): boolean {
+/** Check a UTF-8 byte limit without allocating the encoded string. */
+export function exceedsContextInjectionByteLimit(
+  text: string,
+  maxBytes = CONTEXT_INJECTION_MAX_BYTES,
+): boolean {
   // Every UTF-16 code unit encodes to at most 3 UTF-8 bytes (surrogate pairs use 2 units -> 4 bytes).
-  if (text.length * 3 <= CONTEXT_INJECTION_MAX_BYTES) {
+  if (text.length * 3 <= maxBytes) {
     return false;
   }
-  return Buffer.byteLength(text, "utf8") > CONTEXT_INJECTION_MAX_BYTES;
+  return Buffer.byteLength(text, "utf8") > maxBytes;
 }
 
-export function buildContextRetryExcerpt(text: string, archivePath?: string): string | undefined {
-  if (text.length * 3 <= CONTEXT_INJECTION_MAX_BYTES) {
+export function buildContextRetryExcerpt(
+  text: string,
+  archivePath?: string,
+  maxBytes = CONTEXT_INJECTION_MAX_BYTES,
+): string | undefined {
+  if (text.length * 3 <= maxBytes) {
     return undefined;
   }
   const totalBytes = Buffer.byteLength(text, "utf8");
-  if (totalBytes <= CONTEXT_INJECTION_MAX_BYTES) {
+  if (totalBytes <= maxBytes) {
     return undefined;
   }
 
@@ -1233,7 +1240,7 @@ export function buildContextRetryExcerpt(text: string, archivePath?: string): st
     ? `\nFull output archived at: ${archivePath.trim()}\n${TOOL_OUTPUT_ARCHIVE_READ_FILE_GUIDANCE}`
     : "";
   const overhead = Buffer.byteLength(label, "utf8") + Buffer.byteLength(archiveHint, "utf8") + 160;
-  const usable = Math.max(CONTEXT_INJECTION_MAX_BYTES - overhead, 256);
+  const usable = Math.max(maxBytes - overhead, 256);
   const headBytes = Math.floor(
     (usable * TOOL_TRUNCATION_HEAD_RATIO_NUM) / TOOL_TRUNCATION_HEAD_RATIO_DEN,
   );

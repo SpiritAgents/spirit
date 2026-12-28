@@ -99,7 +99,7 @@ test.each(["disabled", "moved", "unavailable"])(
     expect(source).toBeDefined();
     await expect(title).resolves.toBeUndefined();
     expect((await result.predictComposerMessage(signal, true, source)).outcome).toBe("cancelled");
-    await expect(result.runtime.compactHistory()).rejects.toThrow();
+    await expect(result.runtime.runForegroundCompaction()).rejects.toThrow();
     const local = await result.generateWorktreeNames(request, source);
     expect(isSpiritWorktreeName(local.worktreeName)).toBe(true);
     expect(calls).toBe(1);

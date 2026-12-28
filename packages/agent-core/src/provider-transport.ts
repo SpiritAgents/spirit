@@ -23,7 +23,7 @@ import {
 import { boundedErrorMessage, describeError } from "./errors.js";
 import { includesCompactSummaryBlock, unwrapCompactSummaryBlock } from "./llm-context-block.js";
 import type {
-  CompactHistoryManualContext,
+  ForegroundCompactionContext,
   JsonObject,
   JsonValue,
   LlmContentPart,
@@ -711,18 +711,25 @@ export class ProviderContractLlmTransport implements LlmTransport<
     };
   }
 
-  async compactHistoryManual(
+  async compactForeground(
     config: ProviderRuntimeConfig,
     history: LlmMessage[],
     onProgress?: (message: string) => void,
-    context?: CompactHistoryManualContext,
+    context?: ForegroundCompactionContext,
   ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {
     const beforeLength = history.length;
-    if (!beforeLength) return { beforeLength, afterLength: 0, droppedMessages: 0 };
+    if (beforeLength < 2) return { beforeLength, afterLength: beforeLength, droppedMessages: 0 };
     if (!this.createSummaryFork) throw new Error("A summary fork is unavailable.");
     const signal = context?.signal ?? new AbortController().signal;
     const fork = await this.createSummaryFork(history);
-    const summary = await sampleCompactionSummary(config.chat, fork, signal, onProgress);
+    // A rejected prefix needs space for the summary instruction. The read-only
+    // fork can omit tool definitions without changing the resumed agent's tools.
+    const summary = await sampleCompactionSummary(
+      config.chat,
+      context?.overflow ? { ...fork, tools: [] } : fork,
+      signal,
+      onProgress,
+    );
     signal.throwIfAborted();
     const message = buildCompactionMessage(history, summary, context?.transcriptDirPath);
     history.splice(0, beforeLength, message);

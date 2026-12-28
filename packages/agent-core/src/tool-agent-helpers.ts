@@ -1,4 +1,3 @@
-import { isJsonObject } from "./json-guards.js";
 import {
   cloneLlmMessageContent,
   cloneLlmProviderState,
@@ -17,7 +16,6 @@ import {
   buildToolAgentSystemMessage,
   cloneJsonValue,
   continueToolAgentState,
-  findLastMatchingIndex,
   findSpiritSystemMessageContent,
   hasAttributionSystemMessage,
   hasBasicInfoSystemMessage,
@@ -31,7 +29,6 @@ import {
   type ToolAgentState,
 } from "./tool-agent.js";
 import type { ToolAgentMcpToolCatalogSnapshot } from "./mcp/types.js";
-import { userMessageContentMatchesInput } from "./runtime/user-turn-timestamp.js";
 
 export interface ToolAgentHistoryStateOptions {
   history: LlmMessage[];
@@ -52,7 +49,7 @@ export interface StartToolAgentStateOptions extends ToolAgentHistoryStateOptions
   userInput: string;
 }
 
-export interface RebuildToolAgentStateAfterCompactionOptions extends StartToolAgentStateOptions {
+export interface RebuildToolAgentStateAfterForegroundCompactionOptions extends ToolAgentHistoryStateOptions {
   retryState: ToolAgentState;
 }
 
@@ -185,14 +182,13 @@ export function appendUserLlmMessage(state: ToolAgentState, message: LlmMessage)
   };
 }
 
-export function rebuildToolAgentStateAfterCompaction(
-  options: RebuildToolAgentStateAfterCompactionOptions,
+export function rebuildToolAgentStateAfterForegroundCompaction(
+  options: RebuildToolAgentStateAfterForegroundCompactionOptions,
 ): ToolAgentState {
-  const { retryState, userInput } = options;
+  const { retryState } = options;
   const preservedSpiritSystemMessage = findSpiritSystemMessageContent(retryState.messages);
-  const rebuilt = startToolAgentStateFromHistory({
+  const rebuilt = continueToolAgentStateFromHistory({
     history: options.history,
-    userInput,
     model: options.model,
     enabledRules: preservedSpiritSystemMessage === undefined ? (options.enabledRules ?? []) : [],
     enabledSkillCatalog:
@@ -240,41 +236,5 @@ export function rebuildToolAgentStateAfterCompaction(
   }
   rebuilt.steps = retryState.steps;
 
-  const userIndex = findLastMatchingIndex(retryState.messages, (message) =>
-    isStateUserMessageForInput(message, userInput),
-  );
-
-  if (userIndex < 0) {
-    return {
-      messages: retryState.messages.map((message) => cloneJsonValue(message)),
-      steps: retryState.steps,
-    };
-  }
-
-  rebuilt.messages.push(
-    ...retryState.messages.slice(userIndex + 1).map((message) => cloneJsonValue(message)),
-  );
   return rebuilt;
-}
-
-function isStateUserMessageForInput(message: JsonValue, userInput: string): boolean {
-  if (!isJsonObject(message) || message.role !== "user") {
-    return false;
-  }
-
-  if (typeof message.content === "string") {
-    return userMessageContentMatchesInput(message.content, userInput);
-  }
-
-  if (!Array.isArray(message.content)) {
-    return false;
-  }
-
-  return message.content.some(
-    (part) =>
-      isJsonObject(part) &&
-      part.type === "text" &&
-      typeof part.text === "string" &&
-      userMessageContentMatchesInput(part.text, userInput),
-  );
 }

@@ -19,7 +19,7 @@ import {
   cloneLlmProviderState,
   createLlmMessageContentFromText,
 } from "../ports.js";
-import { prepareStateForContextRetryAsync } from "./compaction.js";
+import { prepareStateForContextRetryAsync } from "./foreground-compaction.js";
 import { emitContextUsageUpdated } from "./context-usage.js";
 import {
   applyDeferredUserGuidance,
@@ -48,14 +48,13 @@ import type {
   ProcessToolCallsAsyncOptions,
   QueuePendingToolCallContinuationOptions,
   RuntimeApprovalDecision,
-  RuntimeCompactionRecord,
   RuntimeEvent,
   RuntimeToolExecution,
   RuntimeTurnContext,
   RuntimeTurnResult,
   ScheduleBackgroundToolExecutionOptions,
   StartBackgroundToolExecutionOptions,
-  StartHistoryCompactionOptions,
+  StartForegroundCompactionOptions,
 } from "./types.js";
 
 export interface TurnMachineRuntime<Config, State, ToolRequest> {
@@ -88,7 +87,8 @@ export interface TurnMachineRuntime<Config, State, ToolRequest> {
   ): void;
   resolveTurnToolState(turn: RuntimeTurnContext<ToolRequest>, fallback: State): State;
   advanceTurnToolState(turn: RuntimeTurnContext<ToolRequest>, state: State): void;
-  startHistoryCompactionAsync(input: StartHistoryCompactionOptions<State, ToolRequest>): void;
+  takeForegroundCompactionDue(): boolean;
+  startForegroundCompactionAsync(input: StartForegroundCompactionOptions<State, ToolRequest>): void;
   startStreamingRound(
     state: State,
     pendingUserInput: string,
@@ -99,7 +99,6 @@ export interface TurnMachineRuntime<Config, State, ToolRequest> {
     input: QueuePendingToolCallContinuationOptions<State, ToolRequest>,
   ): void;
   takeCompletedTurnResult(): RuntimeTurnResult<State, ToolRequest> | undefined;
-  compactHistoryImmediate(): Promise<RuntimeCompactionRecord>;
   isBusy(): boolean;
   poll(): Promise<void>;
   notifyStateChange(): void;
@@ -205,6 +204,18 @@ export async function resumePendingApproval<Config, State, ToolRequest>(
   );
 }
 
+// The retry belongs to the same request. Keep its provider tool results and
+// defer threshold compaction until the next request, even after an overflow.
+export function prepareEmptyAssistantRetry<Config, State, ToolRequest>(
+  options: AgentRuntimeOptions<Config, State, ToolRequest>,
+  turn: RuntimeTurnContext<ToolRequest>,
+  state: State,
+): boolean {
+  if (turn.emptyAssistantRetry) return false;
+  turn.emptyAssistantRetry = resolveFinalAssistantHistoryMessage(options, state, "");
+  return true;
+}
+
 export async function runTurnLoop<Config, State, ToolRequest>(
   runtime: TurnMachineRuntime<Config, State, ToolRequest>,
   state: State,
@@ -219,9 +230,17 @@ export async function runTurnLoop<Config, State, ToolRequest>(
     currentPendingUserInput,
     turn,
   ));
-  let emptyAssistantRetries = 0;
-
   while (true) {
+    if (!turn.emptyAssistantRetry && runtime.takeForegroundCompactionDue()) {
+      runtime.startForegroundCompactionAsync({
+        retryState: currentState,
+        pendingUserInput: currentPendingUserInput,
+        turn,
+        trigger: { kind: "threshold" },
+        toolTruncationApplied: false,
+      });
+      return waitForCompletedTurnResult(runtime);
+    }
     const completion = await runtime.options.llmTransport.startToolAgentRound(
       runtime.options.config,
       currentState,
@@ -233,50 +252,19 @@ export async function runTurnLoop<Config, State, ToolRequest>(
 
       if (
         completion.errorKind === "context-overflow" &&
-        turn.autoCompactAttempts < (runtime.options.maxAutoCompactRetries ?? 1)
+        turn.foregroundOverflowRetries < (runtime.options.maxForegroundOverflowRetries ?? 1)
       ) {
-        turn.autoCompactAttempts += 1;
+        turn.foregroundOverflowRetries += 1;
         const preparedRetry = await prepareStateForContextRetryAsync(runtime.options, currentState);
 
-        try {
-          const compaction = await runtime.compactHistoryImmediate();
-          turn.compactions.push(compaction);
-
-          if (compaction.droppedMessages === 0 && !preparedRetry.changed) {
-            return {
-              kind: "failed",
-              error: `Context limit detected, but history cannot be compacted further. Original error: ${completion.error}`,
-              state: preparedRetry.state,
-              requestTrace: [...turn.requestTrace],
-              toolExecutions: [...turn.toolExecutions],
-              compactions: [...turn.compactions],
-            };
-          }
-
-          currentState =
-            compaction.droppedMessages === 0
-              ? preparedRetry.state
-              : runtime.options.rebuildRetryStateAfterCompaction
-                ? runtime.options.rebuildRetryStateAfterCompaction(
-                    runtime.historyStore,
-                    currentPendingUserInput,
-                    preparedRetry.state,
-                  )
-                : runtime.options.createToolAgentState(
-                    runtime.historyStore,
-                    currentPendingUserInput,
-                  );
-          continue;
-        } catch (error) {
-          return {
-            kind: "failed",
-            error: `Context compaction failed: ${renderError(error)} | Original error: ${completion.error}`,
-            state: currentState,
-            requestTrace: [...turn.requestTrace],
-            toolExecutions: [...turn.toolExecutions],
-            compactions: [...turn.compactions],
-          };
-        }
+        runtime.startForegroundCompactionAsync({
+          retryState: preparedRetry.state,
+          pendingUserInput: currentPendingUserInput,
+          turn,
+          trigger: { kind: "overflow", error: completion.error },
+          toolTruncationApplied: preparedRetry.changed,
+        });
+        return waitForCompletedTurnResult(runtime);
       }
 
       return {
@@ -292,6 +280,7 @@ export async function runTurnLoop<Config, State, ToolRequest>(
 
     const round = completion.result;
     runtime.appendTrace(round.requestTrace, turn);
+    emitContextUsageUpdated(runtime.emitEvent.bind(runtime), round.usage);
     currentState = round.state;
 
     if (round.step.kind === "tool-calls") {
@@ -306,8 +295,7 @@ export async function runTurnLoop<Config, State, ToolRequest>(
 
     const assistantText = runtime.options.extractAssistantText(currentState)?.trim();
     if (!assistantText) {
-      emptyAssistantRetries += 1;
-      if (emptyAssistantRetries > 1) {
+      if (!prepareEmptyAssistantRetry(runtime.options, turn, currentState)) {
         return {
           kind: "failed",
           error: "The model returned final-response-ready, but there is no usable assistant text.",
@@ -346,7 +334,7 @@ export async function processToolCalls<Config, State, ToolRequest>(
   let currentState = state;
   const remaining = [...calls];
 
-  persistAssistantToolCalls(runtime, state, calls);
+  persistAssistantToolCalls(runtime, state, calls, turn);
 
   while (remaining.length > 0) {
     const call = remaining.shift();
@@ -518,18 +506,26 @@ export function startToolAgentRoundAsync<Config, State, ToolRequest>(
   state: State,
   pendingUserInput: string,
   turn: RuntimeTurnContext<ToolRequest>,
-  emptyAssistantRetries = 0,
 ): void {
   ({ state, pendingUserInput } = applyDeferredUserGuidance(runtime, state, pendingUserInput, turn));
   runtime.clearStreamingUiState();
 
+  if (!turn.emptyAssistantRetry && runtime.takeForegroundCompactionDue()) {
+    runtime.startForegroundCompactionAsync({
+      retryState: state,
+      pendingUserInput,
+      turn,
+      trigger: { kind: "threshold" },
+      toolTruncationApplied: false,
+    });
+    return;
+  }
   const pending: PendingToolAgentRound<State, ToolRequest> = {
     pendingUserInput,
     state,
     turn,
     completion: undefined,
     completionHandled: false,
-    emptyAssistantRetries,
   };
   runtime.pendingToolAgentRound = pending;
 
@@ -580,15 +576,15 @@ export async function handlePendingToolAgentRoundCompletion<Config, State, ToolR
 
     if (
       completion.errorKind === "context-overflow" &&
-      pending.turn.autoCompactAttempts < (runtime.options.maxAutoCompactRetries ?? 1)
+      pending.turn.foregroundOverflowRetries < (runtime.options.maxForegroundOverflowRetries ?? 1)
     ) {
-      pending.turn.autoCompactAttempts += 1;
+      pending.turn.foregroundOverflowRetries += 1;
       const preparedRetry = await prepareStateForContextRetryAsync(runtime.options, pending.state);
-      runtime.startHistoryCompactionAsync({
+      runtime.startForegroundCompactionAsync({
         retryState: preparedRetry.state,
         pendingUserInput: pending.pendingUserInput,
         turn: pending.turn,
-        originalError: completion.error,
+        trigger: { kind: "overflow", error: completion.error },
         toolTruncationApplied: preparedRetry.changed,
       });
       return;
@@ -622,7 +618,7 @@ export async function handlePendingToolAgentRoundCompletion<Config, State, ToolR
 
   const assistantText = runtime.options.extractAssistantText(round.state)?.trim();
   if (!assistantText) {
-    if (pending.emptyAssistantRetries >= 1) {
+    if (!prepareEmptyAssistantRetry(runtime.options, pending.turn, round.state)) {
       runtime.completeTurn({
         kind: "failed",
         error: "The model returned final-response-ready, but there is no usable assistant text.",
@@ -634,13 +630,7 @@ export async function handlePendingToolAgentRoundCompletion<Config, State, ToolR
       return;
     }
 
-    startToolAgentRoundAsync(
-      runtime,
-      round.state,
-      pending.pendingUserInput,
-      pending.turn,
-      pending.emptyAssistantRetries + 1,
-    );
+    startToolAgentRoundAsync(runtime, round.state, pending.pendingUserInput, pending.turn);
     return;
   }
 
@@ -694,7 +684,7 @@ export async function processToolCallsAsync<Config, State, ToolRequest>(
     currentState = runtime.options.appendToolResultMessage(currentState, call.id, outputText);
   };
 
-  persistAssistantToolCalls(runtime, input.state, input.calls);
+  persistAssistantToolCalls(runtime, input.state, input.calls, turn);
 
   while (remaining.length > 0) {
     const call = remaining.shift();
@@ -987,7 +977,10 @@ function persistAssistantToolCalls<Config, State, ToolRequest>(
   runtime: Pick<TurnMachineRuntime<Config, State, ToolRequest>, "historyStore" | "options">,
   state: State,
   calls: ToolCallRequest[],
+  turn: RuntimeTurnContext<ToolRequest>,
 ): void {
+  delete turn.pendingMcpPromptStart;
+  delete turn.emptyAssistantRetry;
   if (calls.length === 0) {
     return;
   }

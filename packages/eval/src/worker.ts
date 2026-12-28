@@ -450,7 +450,7 @@ async function main(): Promise<void> {
       // that captures the parent route at the end of a turn.
       const route = runtimeHandle.captureRequestSource();
       if (source === "compacted") {
-        await runtimeHandle.runtime.compactHistory();
+        await runtimeHandle.runtime.runForegroundCompaction();
         if (route) {
           route.start = 0;
           route.end = runtimeHandle.runtime.history().length;

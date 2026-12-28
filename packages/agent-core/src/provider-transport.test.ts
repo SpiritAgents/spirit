@@ -15,7 +15,7 @@ import {
 } from "./tool-agent.js";
 import { llmHistoryToStateMessages } from "./tool-agent-helpers.js";
 
-function compactHistoryWithProviderChat(
+function compactWithSummaryFork(
   config: ProviderRuntimeConfig,
   history: LlmMessage[],
   onProgress?: (delta: string) => void,
@@ -29,7 +29,7 @@ function compactHistoryWithProviderChat(
     messages: llmMessagesToProviderMessages([...messages], {
       currentInstanceId: config.instanceId,
     }),
-  })).compactHistoryManual(config, history, onProgress, context);
+  })).compactForeground(config, history, onProgress, context);
 }
 
 describe("ProviderContractLlmTransport and neutral history", () => {
@@ -204,9 +204,12 @@ describe("ProviderContractLlmTransport and neutral history", () => {
         yield { type: "text-delta", delta: "summary" };
       },
     };
-    const history: LlmMessage[] = [{ role: "user", content: [{ type: "text", text: "hello" }] }];
+    const history: LlmMessage[] = [
+      { role: "user", content: [{ type: "text", text: "hello" }] },
+      { role: "assistant", content: [{ type: "text", text: "ready" }] },
+    ];
     await expect(
-      compactHistoryWithProviderChat(
+      compactWithSummaryFork(
         {
           instanceId: "fake-inst",
           model: "demo-1",
@@ -222,7 +225,7 @@ describe("ProviderContractLlmTransport and neutral history", () => {
     ).rejects.toThrow(/abort/i);
   });
 
-  it("compactHistoryWithProviderChat preserves tool calls, tool results, and media, and throws on empty summary", async () => {
+  it("compactWithSummaryFork preserves tool calls, tool results, and media, and throws on empty summary", async () => {
     const capturedRequests: ProviderTurnRequest[] = [];
     const summaryChat: ProviderChatCapability = {
       async *streamTurn(request) {
@@ -263,18 +266,22 @@ describe("ProviderContractLlmTransport and neutral history", () => {
       },
     ];
 
-    const result = await compactHistoryWithProviderChat(
-      {
-        instanceId: "inst-1",
-        model: "demo-1",
-        providerDisplayName: "Demo Provider",
-        profile: undefined,
-        resolveKnobs: () => ({}),
-        chat: summaryChat,
-      },
-      history,
-    );
-
+    const config = {
+      instanceId: "inst-1",
+      model: "demo-1",
+      providerDisplayName: "Demo Provider",
+      profile: undefined,
+      resolveKnobs: () => ({}),
+      chat: summaryChat,
+    };
+    const single = [history[0]!];
+    expect((await compactWithSummaryFork(config, single)).droppedMessages).toBe(0);
+    expect(single[0]).toBe(history[0]);
+    const result = await compactWithSummaryFork(config, history);
+    const compacted = history[0];
+    expect((await compactWithSummaryFork(config, history)).droppedMessages).toBe(0);
+    expect(history[0]).toBe(compacted);
+    expect(capturedRequests).toHaveLength(1);
     expect(result.beforeLength).toBe(3);
     expect(result.afterLength).toBe(1);
     expect(result.droppedMessages).toBe(2);
@@ -300,9 +307,10 @@ describe("ProviderContractLlmTransport and neutral history", () => {
     };
     const untouchedHistory: LlmMessage[] = [
       { role: "user", content: [{ type: "text", text: "hello" }] },
+      { role: "assistant", content: [{ type: "text", text: "ready" }] },
     ];
     await expect(
-      compactHistoryWithProviderChat(
+      compactWithSummaryFork(
         {
           instanceId: "inst-1",
           model: "demo-1",
@@ -314,7 +322,7 @@ describe("ProviderContractLlmTransport and neutral history", () => {
         untouchedHistory,
       ),
     ).rejects.toThrow(/incomplete/i);
-    expect(untouchedHistory).toHaveLength(1);
+    expect(untouchedHistory).toHaveLength(2);
   });
 
   it("persists compacted provider-tool records across turns, local tool rounds, and compaction", async () => {
@@ -491,7 +499,7 @@ describe("ProviderContractLlmTransport and neutral history", () => {
 
     // Compaction also receives the persisted provider-tool records
     const compactHistory: LlmMessage[] = [...history];
-    await compactHistoryWithProviderChat(config, compactHistory);
+    await compactWithSummaryFork(config, compactHistory);
     const compactAssistant = observedRequests[2]?.messages.find((m) => m.role === "assistant");
     expect(
       compactAssistant?.role === "assistant" &&

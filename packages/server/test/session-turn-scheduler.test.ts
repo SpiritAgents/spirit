@@ -106,7 +106,7 @@ function createHarness(): FakeRuntimeHarness {
         completedTurnResult = undefined;
         return result;
       },
-      takeCompletedManualHistoryCompactionResult: () => undefined,
+      takeCompletedManualForegroundCompactionResult: () => undefined,
       abort: () => {
         aborts += 1;
         runtimeBusy = false;

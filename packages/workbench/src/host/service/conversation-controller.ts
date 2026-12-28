@@ -251,7 +251,7 @@ export class ConversationController {
       throw new Error(i18n.t("error.runtimeBusy"));
     }
 
-    await runtime.startManualHistoryCompaction();
+    await runtime.startManualForegroundCompaction();
     try {
       await runtime.poll();
       this.ctx.runtime

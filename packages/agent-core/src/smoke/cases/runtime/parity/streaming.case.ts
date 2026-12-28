@@ -26,9 +26,9 @@ import {
   isJsonObject,
   llmMessageImagePaths,
   llmMessageTextContent,
-  rebuildScriptedStateAfterCompaction,
+  rebuildScriptedStateAfterForegroundCompaction,
   streamFromEvents,
-  truncateScriptedHistoryForCompaction,
+  truncateScriptedHistoryForForegroundCompaction,
   truncateScriptedStateForContextRetry,
   type LlmMessage,
   type RuntimeEvent,
@@ -800,7 +800,7 @@ export async function runStreamingCase(): Promise<RuntimeParityCaseResult> {
   }
 
   const streamingCompactionTransport = new StreamingCompactionTransport();
-  const streamingCompactionRuntime = new AgentRuntime(
+  const streamingForegroundCompactionRuntime = new AgentRuntime(
     {
       config: undefined,
       llmTransport: streamingCompactionTransport,
@@ -810,9 +810,9 @@ export async function runStreamingCase(): Promise<RuntimeParityCaseResult> {
       appendUserMessage: appendScriptedUserMessage,
       extractAssistantText: extractScriptedAssistantText,
       truncateStateForContextRetry: truncateScriptedStateForContextRetry,
-      truncateHistoryForCompaction: truncateScriptedHistoryForCompaction,
-      rebuildRetryStateAfterCompaction: rebuildScriptedStateAfterCompaction,
-      maxAutoCompactRetries: 2,
+      truncateHistoryForForegroundCompaction: truncateScriptedHistoryForForegroundCompaction,
+      rebuildRetryStateAfterForegroundCompaction: rebuildScriptedStateAfterForegroundCompaction,
+      maxForegroundOverflowRetries: 2,
       onEvent: (event) => streamingCompactionEvents.push(event),
     },
     [
@@ -833,25 +833,25 @@ export async function runStreamingCase(): Promise<RuntimeParityCaseResult> {
     ],
   );
 
-  await streamingCompactionRuntime.startUserTurnStreaming(
+  await streamingForegroundCompactionRuntime.startUserTurnStreaming(
     "Handle the overlong context in streaming mode",
   );
   await flushMicrotasks(4);
-  await streamingCompactionRuntime.poll();
-  const streamingCompactionAux = streamingCompactionRuntime.pendingAuxState();
+  await streamingForegroundCompactionRuntime.poll();
+  const streamingCompactionAux = streamingForegroundCompactionRuntime.pendingAuxState();
   if (!streamingCompactionAux || streamingCompactionAux.kind !== "compacting") {
     throw new Error("streaming compact smoke did not enter the compacting aux state.");
   }
 
   streamingCompactionTransport.finishCompaction();
-  for (let index = 0; index < 12 && streamingCompactionRuntime.isBusy(); index += 1) {
+  for (let index = 0; index < 12 && streamingForegroundCompactionRuntime.isBusy(); index += 1) {
     await flushMicrotasks(4);
-    await streamingCompactionRuntime.poll();
+    await streamingForegroundCompactionRuntime.poll();
   }
-  if (streamingCompactionRuntime.isBusy()) {
+  if (streamingForegroundCompactionRuntime.isBusy()) {
     throw new Error("streaming compact smoke did not finish within the expected rounds.");
   }
-  const drainedStreamingCompactionEvents = streamingCompactionRuntime.drainEvents();
+  const drainedStreamingCompactionEvents = streamingForegroundCompactionRuntime.drainEvents();
   if (
     drainedStreamingCompactionEvents.filter((event) => event.kind === "begin-assistant-response")
       .length !== 1
@@ -986,7 +986,7 @@ class PreviewEarlyExecutionTransport implements LlmTransport<undefined, Scripted
     this.resolveFirstRound(this.buildToolCallRound(this.firstRoundState));
   }
 
-  async compactHistoryManual(
+  async compactForeground(
     _config: undefined,
     history: LlmMessage[],
   ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {
@@ -1138,7 +1138,7 @@ class AuthorizationFailureTransport implements LlmTransport<undefined, ScriptedS
     };
   }
 
-  async compactHistoryManual(
+  async compactForeground(
     _config: undefined,
     history: LlmMessage[],
   ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {
@@ -1282,7 +1282,7 @@ class PreviewBackgroundTransport implements LlmTransport<undefined, ScriptedStat
     });
   }
 
-  async compactHistoryManual(
+  async compactForeground(
     _config: undefined,
     history: LlmMessage[],
   ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {

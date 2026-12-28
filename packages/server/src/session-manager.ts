@@ -2655,7 +2655,7 @@ export class SessionManager {
     const session = this.requireSession(sessionId);
     await this.serializeSession(session, () =>
       session.turns.startForegroundAction(() =>
-        session.runtimeResult.runtime.startManualHistoryCompaction(),
+        session.runtimeResult.runtime.startManualForegroundCompaction(),
       ),
     );
     this.syncPump(session);

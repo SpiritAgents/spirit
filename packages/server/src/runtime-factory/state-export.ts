@@ -8,7 +8,7 @@ import {
   buildToolAgentHostPrompt,
   continueToolAgentStateFromHistory,
   exportNeutralHistory,
-  rebuildToolAgentStateAfterCompaction,
+  rebuildToolAgentStateAfterForegroundCompaction,
   startToolAgentStateFromHistory,
   type AgentRuntime,
   type JsonValue,
@@ -38,7 +38,7 @@ export interface RuntimePromptContextDeps {
 export interface RuntimeStateFactories {
   createToolAgentState: (messages: LlmMessage[], userInput: string) => ToolAgentState;
   createContinuationState: (messages: LlmMessage[]) => ToolAgentState;
-  rebuildRetryStateAfterCompaction: (
+  rebuildRetryStateAfterForegroundCompaction: (
     messages: LlmMessage[],
     userInput: string,
     retryState: ToolAgentState,
@@ -82,14 +82,13 @@ export function createRuntimeStateFactories(deps: RuntimePromptContextDeps): Run
         ...sharedHistoryOptions(),
       }),
 
-    rebuildRetryStateAfterCompaction: (
+    rebuildRetryStateAfterForegroundCompaction: (
       messages: LlmMessage[],
-      userInput: string,
+      _userInput: string,
       retryState: ToolAgentState,
     ) =>
-      rebuildToolAgentStateAfterCompaction({
+      rebuildToolAgentStateAfterForegroundCompaction({
         history: messages,
-        userInput,
         retryState,
         ...sharedHistoryOptions(),
       }),

@@ -104,7 +104,7 @@ test("only compaction that drops messages forgets previously seen instructions",
   const tracker = createFakeTracker(seen);
   let drop = false;
   const options = createScriptedRuntimeOptions({
-    async compactHistoryManual(_config, history) {
+    async compactForeground(_config, history) {
       const beforeLength = history.length;
       if (drop) history.shift();
       return {
@@ -118,10 +118,10 @@ test("only compaction that drops messages forgets previously seen instructions",
   const runtime = new AgentRuntime(options, [
     { role: "user", content: createLlmMessageContentFromText("hello") },
   ]);
-  await runtime.compactHistory();
+  await runtime.runForegroundCompaction();
   assert.deepEqual(tracker.snapshotState(), seen);
   drop = true;
-  await runtime.compactHistory();
+  await runtime.runForegroundCompaction();
   assert.deepEqual(tracker.snapshotState(), {});
 });
 

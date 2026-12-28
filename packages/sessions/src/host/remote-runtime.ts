@@ -827,7 +827,7 @@ export class RemoteDesktopRuntime {
     await this.client.call("session.continueAssistantCompletion", { sessionId: this.sessionId });
   }
 
-  async startManualHistoryCompaction(): Promise<void> {
+  async startManualForegroundCompaction(): Promise<void> {
     await this.awaitMutations();
     this.snapshot = { ...this.snapshot, isBusy: true };
     await this.client.call("session.compactHistory", { sessionId: this.sessionId });
@@ -935,7 +935,7 @@ export class RemoteDesktopRuntime {
     return result;
   }
 
-  takeCompletedManualHistoryCompactionResult(): undefined {
+  takeCompletedManualForegroundCompactionResult(): undefined {
     return undefined;
   }
 

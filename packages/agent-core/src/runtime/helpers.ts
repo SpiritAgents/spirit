@@ -33,7 +33,7 @@ export function createTurnContext<ToolRequest>(): RuntimeTurnContext<ToolRequest
     requestTrace: [],
     toolExecutions: [],
     compactions: [],
-    autoCompactAttempts: 0,
+    foregroundOverflowRetries: 0,
     deferredUserGuidances: [],
   };
 }

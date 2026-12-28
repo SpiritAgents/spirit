@@ -15,7 +15,7 @@ import {
   pendingWorkspaceFilesFromInput,
   runSessionEndHook,
   runSessionStartHookAndApply,
-  truncateHistoryForCompaction,
+  truncateHistoryForForegroundCompaction,
   truncateToolAgentStateForContextRetry,
   type AgentRuntimeOptions,
   type ChatArchive,
@@ -792,7 +792,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       appendUserLlmMessage: (state, message) => appendUserLlmMessage(state, message),
       extractAssistantText: extractLastAssistantText,
       truncateStateForContextRetry: truncateToolAgentStateForContextRetry,
-      truncateHistoryForCompaction,
+      truncateHistoryForForegroundCompaction,
       ...(extensionBinding?.directOperation && providerSession.modelRef
         ? {
             directToolTurn: directModelTurn(
@@ -824,6 +824,9 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
         persistToolOutputArchive(spiritDataDir, { ...input, sessionId }),
       persistToolOutputImage: (base64) => saveToolOutputImage(providerRuntime.assets, base64),
       config: transportConfig,
+      ...(transportConfig.profile?.contextLength
+        ? { contextLength: transportConfig.profile.contextLength }
+        : {}),
       llmTransport: new ProviderContractLlmTransport(requestForks.summaryFork),
       onEvent: (event) => {
         if (event.kind === "context-usage-updated") {

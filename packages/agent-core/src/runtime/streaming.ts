@@ -22,7 +22,7 @@ import type {
   DeferredUserGuidance,
   PendingEarlyToolExecution,
   PendingBackgroundToolExecution,
-  PendingHistoryCompaction,
+  PendingForegroundCompaction,
   PendingStreamingRound,
   PendingToolAgentRound,
   ProcessToolCallsAsyncOptions,
@@ -30,11 +30,11 @@ import type {
   RuntimeEvent,
   RuntimeTurnResult,
   RuntimeTurnContext,
-  StartHistoryCompactionOptions,
+  StartForegroundCompactionOptions,
 } from "./types.js";
 import type { ToolExecutionResult } from "./tool-execution.js";
-import type { EarlyToolExecutionContext } from "./turn-machine.js";
-import { prepareStateForContextRetryAsync } from "./compaction.js";
+import { prepareEmptyAssistantRetry, type EarlyToolExecutionContext } from "./turn-machine.js";
+import { prepareStateForContextRetryAsync } from "./foreground-compaction.js";
 import {
   findCompactSummaryTextInHistory,
   readStreamingToolPreviewDone,
@@ -460,7 +460,7 @@ export interface StreamingRuntime<Config, State, ToolRequest> {
   pendingStreamingRound: PendingStreamingRound<State, ToolRequest> | undefined;
   pendingToolAgentRound: PendingToolAgentRound<State, ToolRequest> | undefined;
   pendingBackgroundToolExecution: PendingBackgroundToolExecution<State, ToolRequest> | undefined;
-  pendingHistoryCompaction: PendingHistoryCompaction<State, ToolRequest> | undefined;
+  pendingForegroundCompaction: PendingForegroundCompaction<State, ToolRequest> | undefined;
   pendingBackgroundToolStatusStore: string | undefined;
   pendingAssistantTextStore: string;
   thinkingTextStore: string;
@@ -477,7 +477,8 @@ export interface StreamingRuntime<Config, State, ToolRequest> {
   storeCompletedTurnResult(result: RuntimeTurnResult<State, ToolRequest>): void;
   drainRuntimeDeferredGuidances(): DeferredUserGuidance[];
   flushPendingHookContexts(): boolean;
-  startHistoryCompactionAsync(input: StartHistoryCompactionOptions<State, ToolRequest>): void;
+  takeForegroundCompactionDue(): boolean;
+  startForegroundCompactionAsync(input: StartForegroundCompactionOptions<State, ToolRequest>): void;
   processToolCallsAsync(input: ProcessToolCallsAsyncOptions<State, ToolRequest>): Promise<void>;
   queuePendingToolCallContinuation(
     input: QueuePendingToolCallContinuationOptions<State, ToolRequest>,
@@ -549,12 +550,24 @@ export async function startStreamingRound<Config, State, ToolRequest>(
   pendingUserInput: string,
   turn: RuntimeTurnContext<ToolRequest>,
   emitBeginResponse: boolean,
-  emptyAssistantRetries = 0,
 ): Promise<void> {
   ({ state, pendingUserInput } = applyDeferredUserGuidance(runtime, state, pendingUserInput, turn));
   clearPendingStreamingState(runtime);
   runtime.pendingLastEventAtStore = Date.now();
 
+  if (!turn.emptyAssistantRetry && runtime.takeForegroundCompactionDue()) {
+    if (emitBeginResponse) runtime.emitEvent({ kind: "begin-assistant-response" });
+    runtime.startForegroundCompactionAsync({
+      retryState: state,
+      pendingUserInput,
+      turn,
+      trigger: { kind: "threshold" },
+      toolTruncationApplied: false,
+      resumeAsStreaming: true,
+      streamingEmitBeginResponse: false,
+    });
+    return;
+  }
   const pending: PendingStreamingRound<State, ToolRequest> = {
     pendingUserInput,
     streamState: state,
@@ -567,7 +580,6 @@ export async function startStreamingRound<Config, State, ToolRequest>(
     receivedStreamEvent: false,
     streamEnded: false,
     streamConsumerFinished: false,
-    emptyAssistantRetries,
     cancel: undefined,
   };
   runtime.pendingStreamingRound = pending;
@@ -747,7 +759,7 @@ export async function pollPendingStreamingRound<Config, State, ToolRequest>(
 export function currentAuxKind<Config, State, ToolRequest>(
   runtime: StreamingRuntime<Config, State, ToolRequest>,
 ): AssistantAuxKind | undefined {
-  if (runtime.pendingHistoryCompaction) {
+  if (runtime.pendingForegroundCompaction) {
     return "compacting";
   }
 
@@ -794,7 +806,7 @@ export function currentAuxText<Config, State, ToolRequest>(
     return runtime.pendingBackgroundToolStatusStore;
   }
 
-  if (runtime.pendingHistoryCompaction && runtime.compactionTextStore.trim()) {
+  if (runtime.pendingForegroundCompaction && runtime.compactionTextStore.trim()) {
     return runtime.compactionTextStore;
   }
 
@@ -1164,24 +1176,23 @@ async function handlePendingStreamEventWithState<Config, State, ToolRequest>(
 
   if (
     event.errorKind === "context-overflow" &&
-    pending.turn.autoCompactAttempts < (runtime.options.maxAutoCompactRetries ?? 1)
+    pending.turn.foregroundOverflowRetries < (runtime.options.maxForegroundOverflowRetries ?? 1)
   ) {
-    pending.turn.autoCompactAttempts += 1;
-    const retryState = runtime.options.createToolAgentState(
-      runtime.historyStore,
-      pending.pendingUserInput,
+    pending.turn.foregroundOverflowRetries += 1;
+    const preparedRetry = await prepareStateForContextRetryAsync(
+      runtime.options,
+      pending.streamState,
     );
-    const preparedRetry = await prepareStateForContextRetryAsync(runtime.options, retryState);
 
     if (runtime.pendingAssistantTextStore.trim()) {
       runtime.emitEvent({ kind: "replace-pending-assistant", text: "" });
     }
     clearPendingStreamingState(runtime);
-    runtime.startHistoryCompactionAsync({
+    runtime.startForegroundCompactionAsync({
       retryState: preparedRetry.state,
       pendingUserInput: pending.pendingUserInput,
       turn: pending.turn,
-      originalError: event.error,
+      trigger: { kind: "overflow", error: event.error },
       toolTruncationApplied: preparedRetry.changed,
       resumeAsStreaming: true,
       streamingEmitBeginResponse: false,
@@ -1215,24 +1226,23 @@ export async function handlePendingStreamingCompletion<Config, State, ToolReques
 
     if (
       completion.errorKind === "context-overflow" &&
-      pending.turn.autoCompactAttempts < (runtime.options.maxAutoCompactRetries ?? 1)
+      pending.turn.foregroundOverflowRetries < (runtime.options.maxForegroundOverflowRetries ?? 1)
     ) {
-      pending.turn.autoCompactAttempts += 1;
-      const retryState = runtime.options.createToolAgentState(
-        runtime.historyStore,
-        pending.pendingUserInput,
+      pending.turn.foregroundOverflowRetries += 1;
+      const preparedRetry = await prepareStateForContextRetryAsync(
+        runtime.options,
+        pending.streamState,
       );
-      const preparedRetry = await prepareStateForContextRetryAsync(runtime.options, retryState);
 
       if (runtime.pendingAssistantTextStore.trim()) {
         runtime.emitEvent({ kind: "replace-pending-assistant", text: "" });
       }
       clearPendingStreamingState(runtime);
-      runtime.startHistoryCompactionAsync({
+      runtime.startForegroundCompactionAsync({
         retryState: preparedRetry.state,
         pendingUserInput: pending.pendingUserInput,
         turn: pending.turn,
-        originalError: completion.error,
+        trigger: { kind: "overflow", error: completion.error },
         toolTruncationApplied: preparedRetry.changed,
         resumeAsStreaming: true,
         streamingEmitBeginResponse: false,
@@ -1278,7 +1288,7 @@ export async function handlePendingStreamingCompletion<Config, State, ToolReques
 
   const assistantText = runtime.options.extractAssistantText(round.state)?.trim();
   if (!assistantText) {
-    if (pending.emptyAssistantRetries >= 1) {
+    if (!prepareEmptyAssistantRetry(runtime.options, pending.turn, round.state)) {
       discardPendingAssistantBubbleOnTurnFailure(runtime);
       runtime.pendingUserTurnStore = undefined;
       clearPendingStreamingState(runtime);
@@ -1300,7 +1310,6 @@ export async function handlePendingStreamingCompletion<Config, State, ToolReques
       pending.pendingUserInput,
       pending.turn,
       pending.streamEnded,
-      pending.emptyAssistantRetries + 1,
     );
     return;
   }

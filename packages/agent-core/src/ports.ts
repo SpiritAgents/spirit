@@ -717,7 +717,8 @@ export interface ToolExecutor<
   getMcpPrompt(name: string, prompt: string, argsJson?: string): Promise<JsonValue>;
 }
 
-export interface CompactHistoryManualContext {
+export interface ForegroundCompactionContext {
+  overflow?: boolean;
   transcriptDirPath?: string;
   signal?: AbortSignal;
 }
@@ -733,11 +734,11 @@ export interface LlmTransport<Config, State = JsonValue> {
     state: State,
     tools: readonly ToolDefinition[],
   ): Promise<StartedToolAgentRound<State>>;
-  compactHistoryManual(
+  compactForeground(
     config: Config,
     history: LlmMessage[],
     onProgress?: (message: string) => void,
-    context?: CompactHistoryManualContext,
+    context?: ForegroundCompactionContext,
   ): Promise<{
     droppedMessages: number;
     beforeLength: number;

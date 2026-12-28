@@ -35,9 +35,10 @@ async function truncateToolMessageContent(
   options: PrepareToolOutputTruncationOptions & {
     toolCallId?: string;
     messageIndex?: number;
+    maxBytes?: number;
   },
 ): Promise<string | undefined> {
-  if (!exceedsContextInjectionByteLimit(content)) {
+  if (!exceedsContextInjectionByteLimit(content, options.maxBytes)) {
     return undefined;
   }
 
@@ -59,7 +60,7 @@ async function truncateToolMessageContent(
     }
   }
 
-  return buildContextRetryExcerpt(content, archivePath);
+  return buildContextRetryExcerpt(content, archivePath, options.maxBytes);
 }
 
 export async function prepareToolOutputForAppend(input: {
@@ -113,7 +114,7 @@ function cloneLlmMessage(message: LlmMessage, includeProviderState = true): LlmM
 
 export async function prepareToolOutputTruncationForHistory(
   history: LlmMessage[],
-  options: PrepareToolOutputTruncationOptions = {},
+  options: PrepareToolOutputTruncationOptions & { maxBytes?: number } = {},
 ): Promise<{ history: LlmMessage[]; changed: boolean }> {
   let changed = false;
   let pendingTruncations:
@@ -126,7 +127,7 @@ export async function prepareToolOutputTruncationForHistory(
     }
 
     const contentText = llmMessageTextContent(message.content);
-    if (!exceedsContextInjectionByteLimit(contentText)) {
+    if (!exceedsContextInjectionByteLimit(contentText, options.maxBytes)) {
       return cloneLlmMessage(message, false);
     }
 

@@ -111,7 +111,7 @@ function codeModeOptions(
         const calls = rounds.shift();
         return calls ? toolCalls(state, calls) : finalResponse(state, "done");
       },
-      async compactHistoryManual() {
+      async compactForeground() {
         throw new Error("Unexpected compaction");
       },
     },

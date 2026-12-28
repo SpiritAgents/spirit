@@ -153,7 +153,7 @@ function createScriptedTransport(
           },
         }
       : {}),
-    compactHistoryManual: async (_config, history) => ({
+    compactForeground: async (_config, history) => ({
       droppedMessages: 0,
       beforeLength: history.length,
       afterLength: history.length,

@@ -74,12 +74,12 @@ import {
   startManualBackgroundToolExecution as startManualBackgroundToolExecutionInternal,
 } from "./runtime/background-tools.js";
 import {
-  compactHistoryImmediate as compactHistoryImmediateInternal,
-  pollPendingHistoryCompaction as pollPendingHistoryCompactionInternal,
-  startHistoryCompactionAsync as startHistoryCompactionAsyncInternal,
-  startManualHistoryCompactionAsync as startManualHistoryCompactionAsyncInternal,
-  waitForCompletedManualHistoryCompactionResult as waitForCompletedManualHistoryCompactionResultInternal,
-} from "./runtime/compaction.js";
+  shouldStartForegroundCompaction,
+  pollPendingForegroundCompaction as pollPendingForegroundCompactionInternal,
+  startForegroundCompactionAsync as startForegroundCompactionAsyncInternal,
+  startManualForegroundCompactionAsync as startManualForegroundCompactionAsyncInternal,
+  waitForCompletedManualForegroundCompactionResult as waitForCompletedManualForegroundCompactionResultInternal,
+} from "./runtime/foreground-compaction.js";
 import { buildSessionTranscriptMessages } from "./transcript.js";
 import {
   clearPendingStreamingState as clearPendingStreamingStateInternal,
@@ -113,7 +113,7 @@ import type {
   DeferredUserGuidance,
   FormalPendingApprovalState,
   PendingAssistantAux,
-  PendingHistoryCompaction,
+  PendingForegroundCompaction,
   PendingMcpResource,
   PendingWorkspaceFile,
   PendingToolCallContinuation,
@@ -125,7 +125,7 @@ import type {
   RuntimeCompletedManualToolCommandResult,
   RuntimeCompactionRecord,
   RuntimeEvent,
-  RuntimeManualHistoryCompactionResult,
+  RuntimeManualForegroundCompactionResult,
   RuntimeManualToolCommandResult,
   RuntimeManualToolCommandStartResult,
   RuntimePendingApproval,
@@ -136,13 +136,13 @@ import type {
   RuntimeTurnResult,
   ScheduleBackgroundToolExecutionOptions,
   StartBackgroundToolExecutionOptions,
-  StartHistoryCompactionOptions,
+  StartForegroundCompactionOptions,
 } from "./runtime/types.js";
 import type { ContextRuntime } from "./runtime/context.js";
 import type { ManualToolsRuntime } from "./runtime/manual-tools.js";
 import type { TurnMachineRuntime } from "./runtime/turn-machine.js";
 import type { BackgroundToolsRuntime } from "./runtime/background-tools.js";
-import type { CompactionRuntime } from "./runtime/compaction.js";
+import type { ForegroundCompactionRuntime } from "./runtime/foreground-compaction.js";
 import type { StreamingRuntime } from "./runtime/streaming.js";
 import type { ToolExecutionRuntime } from "./runtime/tool-execution.js";
 
@@ -185,15 +185,15 @@ export class AgentRuntime<Config, State, ToolRequest> {
   private pendingToolAgentRound: PendingToolAgentRound<State, ToolRequest> | undefined;
   private pendingToolCallContinuation: PendingToolCallContinuation<State, ToolRequest> | undefined;
   private readonly turnToolStateByTurn = new WeakMap<RuntimeTurnContext<ToolRequest>, State>();
-  private pendingHistoryCompaction: PendingHistoryCompaction<State, ToolRequest> | undefined;
+  private pendingForegroundCompaction: PendingForegroundCompaction<State, ToolRequest> | undefined;
   private childSessionsStore: RuntimeSubagentSessionArchiveEntry[];
   /** pendingToolCallContinuation is already cleared during a synchronous await of performToolExecution, so these are counted separately */
   private inFlightSynchronousToolExecutionsStore = 0;
   /** Tracks async continuePendingApproval continuations so isBusy() stays true across internal awaits and abort() can clear them cleanly. */
   private readonly inFlightApprovalContinuations = new Set<object>();
   private completedTurnResultStore: RuntimeTurnResult<State, ToolRequest> | undefined;
-  private completedManualHistoryCompactionResultStore:
-    | RuntimeManualHistoryCompactionResult
+  private completedManualForegroundCompactionResultStore:
+    | RuntimeManualForegroundCompactionResult
     | undefined;
   private baseToolExecutor: AgentRuntimeOptions<Config, State, ToolRequest>["toolExecutor"];
   private lastSubmittedUserInputStore = "";
@@ -216,7 +216,9 @@ export class AgentRuntime<Config, State, ToolRequest> {
     | BackgroundToolsRuntime<Config, State, ToolRequest>
     | undefined;
   private streamingContextStore: StreamingRuntime<Config, State, ToolRequest> | undefined;
-  private compactionContextStore: CompactionRuntime<Config, State, ToolRequest> | undefined;
+  private foregroundCompactionContextStore:
+    | ForegroundCompactionRuntime<Config, State, ToolRequest>
+    | undefined;
   private manualToolsContextStore: ManualToolsRuntime<Config, State, ToolRequest> | undefined;
   private contextRuntimeStore: ContextRuntime<Config, State, ToolRequest> | undefined;
   private toolExecutionContextStore: ToolExecutionRuntime<Config, State, ToolRequest> | undefined;
@@ -251,6 +253,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
     const backgroundTasks = this.options.backgroundTasks;
     const previousNestedAgentsState = this.options.nestedAgentsTracker?.snapshotState();
     this.baseToolExecutor = options.toolExecutor;
+    this.foregroundInputTokens = undefined;
     this.options = this.configureOptions({
       ...options,
       ...(backgroundTasks ? { backgroundTasks } : {}),
@@ -681,9 +684,11 @@ export class AgentRuntime<Config, State, ToolRequest> {
     return this.backgroundTools.takeCompletedManualResult();
   }
 
-  takeCompletedManualHistoryCompactionResult(): RuntimeManualHistoryCompactionResult | undefined {
-    const result = this.completedManualHistoryCompactionResultStore;
-    this.completedManualHistoryCompactionResultStore = undefined;
+  takeCompletedManualForegroundCompactionResult():
+    | RuntimeManualForegroundCompactionResult
+    | undefined {
+    const result = this.completedManualForegroundCompactionResultStore;
+    this.completedManualForegroundCompactionResultStore = undefined;
     return result;
   }
 
@@ -839,7 +844,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
       this.pendingToolCallContinuation !== undefined ||
       this.backgroundTools.isActive() ||
       this.backgroundTools.deferredExecutions.length > 0 ||
-      this.pendingHistoryCompaction !== undefined ||
+      this.pendingForegroundCompaction !== undefined ||
       this.approvals.pendingQuestions !== undefined ||
       this.approvals.pendingApproval !== undefined ||
       this.approvals.pendingManualApproval !== undefined
@@ -918,6 +923,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
   }
 
   replaceHistory(history: LlmMessage[], options: { retainBackgroundHistory?: boolean } = {}): void {
+    this.foregroundInputTokens = undefined;
     if (options.retainBackgroundHistory === false) this.taskNotificationsStore = [];
     const repaired = repairMissingToolResultsInHistory(cloneHistory(history));
     this.historyStore =
@@ -955,6 +961,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
         ),
       ).values(),
     ];
+    this.foregroundInputTokens = undefined;
     this.historyStore = this.mergeRetainedTaskMessages(
       repairMissingToolResultsInHistory(
         archive.llmHistory.map((message) => normalizeStoredLlmMessage(message)),
@@ -1157,11 +1164,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
     result: RuntimeTurnResult<State, ToolRequest>;
   }> {
     const started = await this.prepareMcpPromptTurn(server, prompt, argsJson, userMessage);
-    this.startToolAgentRoundAsync(
-      started.state,
-      started.userTurn,
-      createTurnContext<ToolRequest>(),
-    );
+    this.startToolAgentRoundAsync(started.state, started.userTurn, started.turn);
     const result = await this.waitForCompletedTurnResult();
     return {
       notice: started.notice,
@@ -1176,18 +1179,13 @@ export class AgentRuntime<Config, State, ToolRequest> {
     userMessage?: string,
   ): Promise<string> {
     const started = await this.prepareMcpPromptTurn(server, prompt, argsJson, userMessage);
-    await this.startStreamingRound(
-      started.state,
-      started.userTurn,
-      createTurnContext<ToolRequest>(),
-      true,
-    );
+    await this.startStreamingRound(started.state, started.userTurn, started.turn, true);
     return started.notice;
   }
 
-  async compactHistory(): Promise<RuntimeCompactionRecord> {
-    await this.startManualHistoryCompaction();
-    const result = await this.waitForCompletedManualHistoryCompactionResult();
+  async runForegroundCompaction(): Promise<RuntimeCompactionRecord> {
+    await this.startManualForegroundCompaction();
+    const result = await this.waitForCompletedManualForegroundCompactionResult();
     if (result.kind === "failed") {
       throw new Error(result.error);
     }
@@ -1195,18 +1193,25 @@ export class AgentRuntime<Config, State, ToolRequest> {
     return result.result;
   }
 
-  async startManualHistoryCompaction(): Promise<void> {
+  async startManualForegroundCompaction(): Promise<void> {
     if (this.isBusy()) {
-      throw new Error("A compaction task is already running in the background; please wait.");
+      throw new Error("Wait for the current operation to finish before compacting.");
     }
 
-    this.completedManualHistoryCompactionResultStore = undefined;
+    this.completedManualForegroundCompactionResultStore = undefined;
     this.emitEvent({ kind: "begin-assistant-response" });
-    this.startManualHistoryCompactionAsync();
+    this.foregroundInputTokens = undefined;
+    this.startManualForegroundCompactionAsync();
   }
 
-  private async compactHistoryImmediate(): Promise<RuntimeCompactionRecord> {
-    return compactHistoryImmediateInternal(this.createCompactionContext());
+  private foregroundInputTokens: number | undefined;
+
+  // Consume each measurement once. Replaying stale usage after replacing the
+  // history would start another compaction before the first post-summary turn.
+  private takeForegroundCompactionDue(): boolean {
+    const tokens = this.foregroundInputTokens;
+    this.foregroundInputTokens = undefined;
+    return shouldStartForegroundCompaction(tokens, this.options.contextLength);
   }
 
   async submitUserTurn(
@@ -1373,7 +1378,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
     await this.pollPendingStreamingRound();
     await this.pollPendingToolCallContinuation();
     await this.pollPendingToolAgentRound();
-    await this.pollPendingHistoryCompaction();
+    await this.pollPendingForegroundCompaction();
     await this.pollPendingBackgroundToolExecution();
     if (this.options.backgroundTasks) {
       await this.options.backgroundTasks.manager.checkpoint();
@@ -1551,8 +1556,8 @@ export class AgentRuntime<Config, State, ToolRequest> {
         runtime.takeCodeModeNestedAgentsNotifications(toolCallId),
       startStreamingRound: (state, pendingUserInput, turn, emitBeginResponse) =>
         runtime.startStreamingRound(state, pendingUserInput, turn, emitBeginResponse),
-      startToolAgentRoundAsync: (state, pendingUserInput, turn, emptyAssistantRetries) =>
-        runtime.startToolAgentRoundAsync(state, pendingUserInput, turn, emptyAssistantRetries),
+      startToolAgentRoundAsync: (state, pendingUserInput, turn) =>
+        runtime.startToolAgentRoundAsync(state, pendingUserInput, turn),
       appendToolResultMessageWithOutputTruncation: (state, toolCallId, content) =>
         runtime.appendToolResultMessageWithOutputTruncation(state, toolCallId, content),
       resumeToolTurnAfterResolvedDenial: (
@@ -1678,12 +1683,12 @@ export class AgentRuntime<Config, State, ToolRequest> {
         runtime.scheduleBackgroundToolExecutionAsync(input),
       resolveTurnToolState: (turn, fallback) => runtime.resolveTurnToolState(turn, fallback),
       advanceTurnToolState: (turn, state) => runtime.advanceTurnToolState(turn, state),
-      startHistoryCompactionAsync: (input) => runtime.startHistoryCompactionAsync(input),
+      takeForegroundCompactionDue: () => runtime.takeForegroundCompactionDue(),
+      startForegroundCompactionAsync: (input) => runtime.startForegroundCompactionAsync(input),
       startStreamingRound: (state, pendingUserInput, turn, emitBeginResponse) =>
         runtime.startStreamingRound(state, pendingUserInput, turn, emitBeginResponse),
       queuePendingToolCallContinuation: (input) => runtime.queuePendingToolCallContinuation(input),
       takeCompletedTurnResult: () => runtime.takeCompletedTurnResult(),
-      compactHistoryImmediate: () => runtime.compactHistoryImmediate(),
       isBusy: () => runtime.isBusy(),
       poll: () => runtime.poll(),
       notifyStateChange: () => runtime.notifyStateChange(),
@@ -1737,8 +1742,8 @@ export class AgentRuntime<Config, State, ToolRequest> {
       },
       emitEvent: (event) => runtime.emitEvent(event),
       recordContextMessage: (role, content) => runtime.recordContextMessage(role, content),
-      startToolAgentRoundAsync: (state, pendingUserInput, turn, emptyAssistantRetries) =>
-        runtime.startToolAgentRoundAsync(state, pendingUserInput, turn, emptyAssistantRetries),
+      startToolAgentRoundAsync: (state, pendingUserInput, turn) =>
+        runtime.startToolAgentRoundAsync(state, pendingUserInput, turn),
       startStreamingRound: (state, pendingUserInput, turn, emitBeginResponse) =>
         runtime.startStreamingRound(state, pendingUserInput, turn, emitBeginResponse),
       queuePendingToolCallContinuation: (input) => runtime.queuePendingToolCallContinuation(input),
@@ -1796,11 +1801,11 @@ export class AgentRuntime<Config, State, ToolRequest> {
         runtime.backgroundTools.pendingExecution = value;
         runtime.notifyStateChange();
       },
-      get pendingHistoryCompaction() {
-        return runtime.pendingHistoryCompaction;
+      get pendingForegroundCompaction() {
+        return runtime.pendingForegroundCompaction;
       },
-      set pendingHistoryCompaction(value) {
-        runtime.pendingHistoryCompaction = value;
+      set pendingForegroundCompaction(value) {
+        runtime.pendingForegroundCompaction = value;
         runtime.notifyStateChange();
       },
       get pendingBackgroundToolStatusStore() {
@@ -1856,7 +1861,8 @@ export class AgentRuntime<Config, State, ToolRequest> {
       storeCompletedTurnResult: (result) => runtime.storeCompletedTurnResult(result),
       drainRuntimeDeferredGuidances: () => runtime.drainRuntimeDeferredGuidances(),
       flushPendingHookContexts: () => runtime.flushPendingHookContexts(),
-      startHistoryCompactionAsync: (input) => runtime.startHistoryCompactionAsync(input),
+      takeForegroundCompactionDue: () => runtime.takeForegroundCompactionDue(),
+      startForegroundCompactionAsync: (input) => runtime.startForegroundCompactionAsync(input),
       processToolCallsAsync: (input) => runtime.processToolCallsAsync(input),
       queuePendingToolCallContinuation: (input) => runtime.queuePendingToolCallContinuation(input),
       startEarlyToolExecution: (call, earlyToolExecutions, context) =>
@@ -1872,13 +1878,18 @@ export class AgentRuntime<Config, State, ToolRequest> {
     };
   }
 
-  private createCompactionContext(): CompactionRuntime<Config, State, ToolRequest> {
-    return (this.compactionContextStore ??= AgentRuntime.buildCompactionContext(this));
+  private createForegroundCompactionContext(): ForegroundCompactionRuntime<
+    Config,
+    State,
+    ToolRequest
+  > {
+    return (this.foregroundCompactionContextStore ??=
+      AgentRuntime.buildForegroundCompactionContext(this));
   }
 
-  private static buildCompactionContext<Config, State, ToolRequest>(
+  private static buildForegroundCompactionContext<Config, State, ToolRequest>(
     runtime: AgentRuntime<Config, State, ToolRequest>,
-  ): CompactionRuntime<Config, State, ToolRequest> {
+  ): ForegroundCompactionRuntime<Config, State, ToolRequest> {
     return {
       get options() {
         return runtime.options;
@@ -1895,28 +1906,28 @@ export class AgentRuntime<Config, State, ToolRequest> {
       set compactionTextStore(value) {
         runtime.streaming.compactionText = value;
       },
-      get pendingHistoryCompaction() {
-        return runtime.pendingHistoryCompaction;
+      get pendingForegroundCompaction() {
+        return runtime.pendingForegroundCompaction;
       },
-      set pendingHistoryCompaction(value) {
-        runtime.pendingHistoryCompaction = value;
+      set pendingForegroundCompaction(value) {
+        runtime.pendingForegroundCompaction = value;
         runtime.notifyStateChange();
       },
-      get completedManualHistoryCompactionResultStore() {
-        return runtime.completedManualHistoryCompactionResultStore;
+      get completedManualForegroundCompactionResultStore() {
+        return runtime.completedManualForegroundCompactionResultStore;
       },
-      set completedManualHistoryCompactionResultStore(value) {
-        runtime.completedManualHistoryCompactionResultStore = value;
+      set completedManualForegroundCompactionResultStore(value) {
+        runtime.completedManualForegroundCompactionResultStore = value;
         runtime.notifyStateChange();
       },
       emitEvent: (event) => runtime.emitEvent(event),
       completeTurn: (result) => runtime.completeTurn(result),
-      startToolAgentRoundAsync: (state, pendingUserInput, turn, emptyAssistantRetries) =>
-        runtime.startToolAgentRoundAsync(state, pendingUserInput, turn, emptyAssistantRetries),
+      startToolAgentRoundAsync: (state, pendingUserInput, turn) =>
+        runtime.startToolAgentRoundAsync(state, pendingUserInput, turn),
       startStreamingRound: (state, pendingUserInput, turn, emitBeginResponse) =>
         runtime.startStreamingRound(state, pendingUserInput, turn, emitBeginResponse),
-      takeCompletedManualHistoryCompactionResult: () =>
-        runtime.takeCompletedManualHistoryCompactionResult(),
+      takeCompletedManualForegroundCompactionResult: () =>
+        runtime.takeCompletedManualForegroundCompactionResult(),
       isBusy: () => runtime.isBusy(),
       poll: () => runtime.poll(),
       notifyStateChange: () => runtime.notifyStateChange(),
@@ -2031,14 +2042,12 @@ export class AgentRuntime<Config, State, ToolRequest> {
     state: State,
     pendingUserInput: string,
     turn: RuntimeTurnContext<ToolRequest>,
-    emptyAssistantRetries = 0,
   ): void {
     startToolAgentRoundAsyncInternal(
       this.createTurnMachineContext(),
       state,
       pendingUserInput,
       turn,
-      emptyAssistantRetries,
     );
   }
 
@@ -2115,18 +2124,19 @@ export class AgentRuntime<Config, State, ToolRequest> {
     return pollPendingBackgroundToolExecutionInternal(this.createBackgroundToolsContext());
   }
 
-  private startHistoryCompactionAsync(
-    input: StartHistoryCompactionOptions<State, ToolRequest>,
+  private startForegroundCompactionAsync(
+    input: StartForegroundCompactionOptions<State, ToolRequest>,
   ): void {
-    startHistoryCompactionAsyncInternal(this.createCompactionContext(), input);
+    this.foregroundInputTokens = undefined;
+    startForegroundCompactionAsyncInternal(this.createForegroundCompactionContext(), input);
   }
 
-  private startManualHistoryCompactionAsync(): void {
-    startManualHistoryCompactionAsyncInternal(this.createCompactionContext());
+  private startManualForegroundCompactionAsync(): void {
+    startManualForegroundCompactionAsyncInternal(this.createForegroundCompactionContext());
   }
 
-  private async pollPendingHistoryCompaction(): Promise<void> {
-    return pollPendingHistoryCompactionInternal(this.createCompactionContext());
+  private async pollPendingForegroundCompaction(): Promise<void> {
+    return pollPendingForegroundCompactionInternal(this.createForegroundCompactionContext());
   }
 
   private completeTurn(result: RuntimeTurnResult<State, ToolRequest>): void {
@@ -2244,6 +2254,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
     notice: string;
     state: State;
     userTurn: string;
+    turn: RuntimeTurnContext<ToolRequest>;
   }> {
     if (this.hasPendingApproval()) {
       throw new Error("Respond to the current pending tool call first.");
@@ -2259,6 +2270,9 @@ export class AgentRuntime<Config, State, ToolRequest> {
       throw new Error("The MCP prompt did not return usable messages");
     }
 
+    this.historyStore = repairMissingToolResultsInHistory(this.historyStore);
+    const turn = createTurnContext<ToolRequest>();
+    turn.pendingMcpPromptStart = this.historyStore.length;
     this.historyStore.push(...promptMessages);
 
     const trimmedUserMessage = userMessage?.trim();
@@ -2277,6 +2291,13 @@ export class AgentRuntime<Config, State, ToolRequest> {
         ? llmMessageTextContent(promptUserMessage.content)
         : `Continue based on the applied MCP prompt ${prompt}.`;
       this.pendingUserTurnStore = userTurn;
+      // Keep the same trailing user message when rebuilding the request after compaction.
+      if (promptMessages.at(-1)?.role !== "user") {
+        this.historyStore.push({
+          role: "user",
+          content: [{ type: "text", text: userTurn, source: "harness" }],
+        });
+      }
       state = this.options.createToolAgentState(this.historyStore, userTurn);
     }
 
@@ -2285,6 +2306,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
       notice: `Applied MCP prompt: ${server} / ${prompt} (${promptMessages.length} messages)`,
       state,
       userTurn,
+      turn,
     };
   }
 
@@ -2336,6 +2358,8 @@ export class AgentRuntime<Config, State, ToolRequest> {
   }
 
   private emitEvent(event: RuntimeEvent<ToolRequest>): void {
+    if (event.kind === "context-usage-updated")
+      this.foregroundInputTokens = event.usage.inputTokens;
     this.eventQueueStore.push(event);
     this.notifyStateChange();
     this.options.onEvent?.(event);
@@ -2374,7 +2398,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
     if (round && !round.completionHandled && round.completion !== undefined) {
       return true;
     }
-    const compaction = this.pendingHistoryCompaction;
+    const compaction = this.pendingForegroundCompaction;
     if (compaction && (compaction.result !== undefined || compaction.failure !== undefined)) {
       return true;
     }
@@ -2409,11 +2433,11 @@ export class AgentRuntime<Config, State, ToolRequest> {
     this.pendingToolCallContinuation = undefined;
     this.backgroundTools.clearAll();
     this.backgroundTools.completedManualResult = undefined;
-    this.pendingHistoryCompaction?.abortController?.abort();
-    this.pendingHistoryCompaction = undefined;
+    this.pendingForegroundCompaction?.abortController?.abort();
+    this.pendingForegroundCompaction = undefined;
     this.approvals.pendingQuestions = undefined;
     this.completedTurnResultStore = undefined;
-    this.completedManualHistoryCompactionResultStore = undefined;
+    this.completedManualForegroundCompactionResultStore = undefined;
     this.notifyStateChange();
   }
 
@@ -2446,8 +2470,10 @@ export class AgentRuntime<Config, State, ToolRequest> {
     return waitForStartedManualToolCommandResultInternal(this.createManualToolsContext(), result);
   }
 
-  private async waitForCompletedManualHistoryCompactionResult(): Promise<RuntimeManualHistoryCompactionResult> {
-    return waitForCompletedManualHistoryCompactionResultInternal(this.createCompactionContext());
+  private async waitForCompletedManualForegroundCompactionResult(): Promise<RuntimeManualForegroundCompactionResult> {
+    return waitForCompletedManualForegroundCompactionResultInternal(
+      this.createForegroundCompactionContext(),
+    );
   }
 
   private async performToolExecution(

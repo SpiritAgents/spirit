@@ -308,7 +308,7 @@ describe("event-driven wait loops and cached contexts (CORE-06)", () => {
         await sleep(15);
         return finalResponse(state, "turn-ok");
       },
-      async compactHistoryManual(_config, history) {
+      async compactForeground(_config, history) {
         await sleep(15);
         return { droppedMessages: 0, beforeLength: history.length, afterLength: history.length };
       },
@@ -328,7 +328,7 @@ describe("event-driven wait loops and cached contexts (CORE-06)", () => {
     assert.equal(runtime.isBusy(), false);
 
     // Manual compaction and manual background tool waiters must still park cleanly and complete.
-    const compacted = await runtime.compactHistory();
+    const compacted = await runtime.runForegroundCompaction();
     assert.equal(compacted.droppedMessages, 0);
 
     const manual = await runtime.executeManualToolCommand("search runtime parity");
@@ -351,12 +351,12 @@ describe("event-driven wait loops and cached contexts (CORE-06)", () => {
     }>();
     const runtimeAbort = new AgentRuntime(
       createScriptedRuntimeOptions({
-        compactHistoryManual: () => never.promise,
+        compactForeground: () => never.promise,
       }),
       [{ role: "user", content: createLlmMessageContentFromText("hello") }],
     );
 
-    const compacting = runtimeAbort.compactHistory();
+    const compacting = runtimeAbort.runForegroundCompaction();
     await sleep(15);
     runtimeAbort.abort();
     await expect(compacting).rejects.toThrow(
@@ -365,14 +365,14 @@ describe("event-driven wait loops and cached contexts (CORE-06)", () => {
 
     const runtimeFail = new AgentRuntime(
       createScriptedRuntimeOptions({
-        async compactHistoryManual() {
+        async compactForeground() {
           await sleep(15);
           throw new Error("compaction boom");
         },
       }),
       [{ role: "user", content: createLlmMessageContentFromText("hello") }],
     );
-    await expect(runtimeFail.compactHistory()).rejects.toThrow(/compaction boom/);
+    await expect(runtimeFail.runForegroundCompaction()).rejects.toThrow(/compaction boom/);
   });
 
   it("wakes parked manual background tool waiter on abort and on error", async () => {

@@ -93,7 +93,7 @@ test("keeps nested AGENTS.md reminders model-only and renews them after compacti
   const task = runtime.backgroundTaskRecords().find((record) => record.toolCallId === "background");
   assert.ok(task);
 
-  const compaction = await runtime.compactHistory();
+  const compaction = await runtime.runForegroundCompaction();
   assert.ok(compaction.droppedMessages > 0);
   assert.equal((await runtime.submitUserTurn("inspect alpha again")).kind, "completed");
   checkAlpha(lastToolOutput(-1));
