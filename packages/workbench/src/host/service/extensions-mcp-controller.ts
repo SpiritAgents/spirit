@@ -10,17 +10,9 @@ import {
 import { mcpUserConfigPath, mcpWorkspaceConfigPath } from "@spiritagent/config/data-paths";
 import type {
   AddMarketplaceSourceRequest,
-  AddMcpServerRequest,
-  CreateRuleRequest,
-  CreateSkillRequest,
   DeleteExtensionRequest,
-  DeleteHookEntryRequest,
-  DeleteMcpServerRequest,
-  DeleteRuleRequest,
-  DeleteSkillRequest,
   DesktopExtensionListItem,
   DesktopMarketplaceCatalogEntry,
-  DesktopMcpServerInspection,
   DesktopSnapshot,
   ImportExtensionRequest,
   InstallBuiltInExtensionRequest,
@@ -40,7 +32,6 @@ import type {
   RemoveMarketplaceSourceRequest,
   ResolveExtensionUiAssetRequest,
   ResolvedExtensionUiAsset,
-  SaveHookEntryRequest,
   SetExtensionEnabledRequest,
   UpdateExtensionRequest,
   UpdateExtensionSettingsRequest,
@@ -76,21 +67,12 @@ import {
 import { listDesktopHookListItems } from "@spiritagent/sessions/host/hooks";
 import {
   addMarketplaceSourceCommand,
-  addMcpServerCommand,
-  createRuleCommand,
-  createSkillCommand,
   deleteExtensionCommand,
-  deleteHookEntryCommand,
-  deleteMcpServerCommand,
-  deleteRuleCommand,
-  deleteSkillCommand,
   importExtensionCommand,
-  inspectMcpServerCommand,
   installBuiltInExtensionCommand,
   installMarketplaceExtensionCommand,
   invokeExtensionActionCommand,
   removeMarketplaceSourceCommand,
-  saveHookEntryCommand,
   setExtensionEnabledCommand,
   updateExtensionCommand,
   updateExtensionSettingsCommand,
@@ -106,10 +88,8 @@ import type { ServerRpcClient } from "@spiritagent/sessions/host/server-connecto
 import {
   disposeAllMcpServices,
   listDesktopMcpServersFromDisk,
-  readWorkspaceMcpRawText,
   refreshMcpServices,
   sharedMcpServiceForWorkspace as sharedMcpServiceForWorkspaceFromSessions,
-  syncWorkspaceMcpTrustAfterHostEdit,
 } from "@spiritagent/sessions/host/service-mcp";
 import { deferRuntimeRefreshWhileBusy } from "@spiritagent/sessions/host/session-bundle";
 import type { SessionBundle } from "@spiritagent/sessions/host/session-bundle";
@@ -120,6 +100,7 @@ import {
 } from "@spiritagent/sessions/host/storage";
 
 import type { WorkbenchServiceContext } from "./service-context.js";
+import { sessionWorkspace } from "./session-scope.js";
 
 const MCP_CONFIG_STAT_TTL_MS = 1_000;
 
@@ -148,19 +129,18 @@ export class ExtensionsMcpController {
   >();
   /** One MCP catalog per workspace — survives per-session DesktopToolExecutor rebuilds. */
   private readonly mcpServiceByWorkspaceRoot = new Map<string, McpService>();
-  private mcpServersListCache:
-    | {
-        key: string;
-        stamp: string;
-        checkedAtMs: number;
-        items: ReturnType<typeof listDesktopMcpServersFromDisk>;
-        errorMessage?: string;
-      }
-    | undefined;
+  /** Config lists by workspace root and binding. */
+  private readonly mcpServersLists = new Map<
+    string,
+    {
+      stamp: string;
+      checkedAtMs: number;
+      items: ReturnType<typeof listDesktopMcpServersFromDisk>;
+      errorMessage?: string;
+    }
+  >();
   private lastLoggedMcpConfigError: { key: string; errorMessage: string } | undefined;
-  private hooksListCache:
-    | { key: string; items: ReturnType<typeof listDesktopHookListItems> }
-    | undefined;
+  private readonly hooksLists = new Map<string, ReturnType<typeof listDesktopHookListItems>>();
 
   constructor(private readonly ctx: WorkbenchServiceContext) {
     this.extensionStateStore = createDesktopExtensionStateStore(
@@ -388,33 +368,33 @@ export class ExtensionsMcpController {
     };
   }
 
-  extensionCommandContext(): HostExtensionCommandContext {
+  extensionCommandContext(scope: WorkbenchServiceContext = this.ctx): HostExtensionCommandContext {
     return {
       runSerialized: <T>(work: () => Promise<T>, label?: string) =>
-        this.ctx.runSerialized(work, label),
+        scope.runSerialized(work, label),
       ensureInitialized: (workspaceRootOverride, options) =>
-        this.ctx.ensureInitialized(workspaceRootOverride, options),
-      isInitialized: () => this.ctx.initialized(),
-      requireState: () => this.ctx.requireState(),
-      isRuntimeBusy: () => this.ctx.isActiveRuntimeBusy(),
-      requireRuntime: () => this.ctx.requireRuntime(),
-      requireToolExecutor: () => this.ctx.requireToolExecutor(),
-      toolExecutor: () => this.ctx.toolExecutor(),
+        scope.ensureInitialized(workspaceRootOverride, options),
+      isInitialized: () => scope.initialized(),
+      requireState: () => scope.requireState(),
+      isRuntimeBusy: () => scope.isActiveRuntimeBusy(),
+      requireRuntime: () => scope.requireRuntime(),
+      ensureToolExecutor: () => scope.runtime.ensureToolExecutor(),
+      toolExecutor: () => scope.toolExecutor(),
       sharedMcpServiceForWorkspace: (workspaceRoot, workspaceBinding) =>
         this.sharedMcpServiceForWorkspace(workspaceRoot, workspaceBinding),
       extensionManager: () => this.daemonExtensionCommandClient(),
       refreshExtensionsList: () => this.refreshExtensionsList(),
-      refreshRuntime: () => this.ctx.runtime.refreshRuntime(),
+      refreshRuntime: () => scope.runtime.refreshRuntime(),
       refreshRuntimeAfterExtensionMutation: () => this.refreshRuntimeAfterExtensionMutation(),
-      persistCurrentSessionIfNeeded: () => this.ctx.runtime.persistCurrentSessionIfNeeded(),
+      persistCurrentSessionIfNeeded: () => scope.runtime.persistCurrentSessionIfNeeded(),
       dispatchExtensionEvent: (event, options) => this.dispatchExtensionEvent(event, options),
       submitUserTurnAfterInitialized: (text, options) =>
-        this.ctx.conversation.submitUserTurnAfterInitialized(text, options),
+        scope.conversation.submitUserTurnAfterInitialized(text, options),
       setLastRuntimeError: (error) => {
-        this.ctx.setLastRuntimeError(error);
+        scope.setLastRuntimeError(error);
       },
       invalidateConfigListCaches: () => this.invalidateConfigListCaches(),
-      buildSnapshot: () => this.ctx.runtime.buildSnapshot(),
+      buildSnapshot: () => scope.runtime.buildSnapshot(),
     };
   }
 
@@ -435,60 +415,6 @@ export class ExtensionsMcpController {
 
   async fetchLinkPreview(request: LinkPreviewRequest): Promise<LinkPreviewDocument> {
     return fetchLinkPreviewDocument(request.url);
-  }
-
-  async createSkill(request: CreateSkillRequest): Promise<DesktopSnapshot> {
-    return createSkillCommand(this.extensionCommandContext(), request);
-  }
-
-  async deleteSkill(request: DeleteSkillRequest): Promise<DesktopSnapshot> {
-    return deleteSkillCommand(this.extensionCommandContext(), request);
-  }
-
-  async createRule(request: CreateRuleRequest): Promise<DesktopSnapshot> {
-    return createRuleCommand(this.extensionCommandContext(), request);
-  }
-
-  async deleteRule(request: DeleteRuleRequest): Promise<DesktopSnapshot> {
-    return deleteRuleCommand(this.extensionCommandContext(), request);
-  }
-
-  async addMcpServer(request: AddMcpServerRequest): Promise<DesktopSnapshot> {
-    return addMcpServerCommand(this.extensionCommandContext(), request);
-  }
-
-  async deleteMcpServer(request: DeleteMcpServerRequest): Promise<DesktopSnapshot> {
-    const workspaceRoot = this.ctx.state()?.workspaceRoot;
-    const beforeRawText =
-      request.scope === "workspace" && workspaceRoot
-        ? readWorkspaceMcpRawText(workspaceRoot)
-        : undefined;
-    const snapshot = await deleteMcpServerCommand(this.extensionCommandContext(), request);
-    if (request.scope === "workspace" && workspaceRoot) {
-      const preserved = await syncWorkspaceMcpTrustAfterHostEdit({
-        spiritDataDir: spiritDataDir(),
-        workspaceRoot,
-        beforeRawText,
-        afterRawText: readWorkspaceMcpRawText(workspaceRoot),
-      });
-      if (preserved) {
-        await refreshMcpServices(this.mcpServiceByWorkspaceRoot.values());
-      }
-      return this.ctx.runtime.buildSnapshot();
-    }
-    return snapshot;
-  }
-
-  async saveHookEntry(request: SaveHookEntryRequest): Promise<DesktopSnapshot> {
-    return saveHookEntryCommand(this.extensionCommandContext(), request);
-  }
-
-  async deleteHookEntry(request: DeleteHookEntryRequest): Promise<DesktopSnapshot> {
-    return deleteHookEntryCommand(this.extensionCommandContext(), request);
-  }
-
-  async inspectMcpServer(name: string): Promise<DesktopMcpServerInspection> {
-    return inspectMcpServerCommand(this.extensionCommandContext(), name);
   }
 
   private resolveMcpAppTargetBundle(sessionId?: string): SessionBundle {
@@ -513,7 +439,10 @@ export class ExtensionsMcpController {
       return bundle.runtime.mcpAppReadResource(request.server, request.uri);
     }
     const workspaceRoot = bundle.workspaceRoot || state.workspaceRoot;
-    const mcp = this.sharedMcpServiceForWorkspace(workspaceRoot, state.workspaceBinding);
+    const mcp = this.sharedMcpServiceForWorkspace(
+      workspaceRoot,
+      sessionWorkspace(bundle, state).workspaceBinding,
+    );
     return mcp.readAppResource(request.server, request.uri);
   }
 
@@ -530,7 +459,10 @@ export class ExtensionsMcpController {
       );
     }
     const workspaceRoot = bundle.workspaceRoot || state.workspaceRoot;
-    const mcp = this.sharedMcpServiceForWorkspace(workspaceRoot, state.workspaceBinding);
+    const mcp = this.sharedMcpServiceForWorkspace(
+      workspaceRoot,
+      sessionWorkspace(bundle, state).workspaceBinding,
+    );
     try {
       const result = await mcp.callAppTool(request.server, request.tool, request.arguments ?? {}, {
         approvalLevel: bundle.approvalLevel,
@@ -691,35 +623,24 @@ export class ExtensionsMcpController {
   ): { items: ReturnType<typeof listDesktopMcpServersFromDisk>; errorMessage?: string } {
     const key = `${path.resolve(workspaceRoot)}|${workspaceBinding}`;
     const now = Date.now();
-    const cached = this.mcpServersListCache;
-    if (
-      cached &&
-      cached.key === key &&
-      !cached.errorMessage &&
-      now - cached.checkedAtMs < MCP_CONFIG_STAT_TTL_MS
-    ) {
-      return { items: cached.items };
+    const cached = this.mcpServersLists.get(key);
+    if (cached && !cached.errorMessage && now - cached.checkedAtMs < MCP_CONFIG_STAT_TTL_MS) {
+      return cached;
     }
     const stamp = this.mcpConfigFilesStamp(workspaceRoot, workspaceBinding);
-    if (cached?.key === key && cached.stamp === stamp) {
+    if (cached?.stamp === stamp) {
       cached.checkedAtMs = now;
-      return {
-        items: cached.items,
-        ...(cached.errorMessage ? { errorMessage: cached.errorMessage } : {}),
-      };
+      return cached;
     }
+    let items: ReturnType<typeof listDesktopMcpServersFromDisk> = [];
+    let errorMessage: string | undefined;
     try {
-      this.mcpServersListCache = {
-        key,
-        stamp,
-        checkedAtMs: now,
-        items: listDesktopMcpServersFromDisk(workspaceRoot, workspaceBinding),
-      };
+      items = listDesktopMcpServersFromDisk(workspaceRoot, workspaceBinding);
       if (this.lastLoggedMcpConfigError?.key === key) {
         this.lastLoggedMcpConfigError = undefined;
       }
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
+      errorMessage = error instanceof Error ? error.message : String(error);
       if (
         this.lastLoggedMcpConfigError?.key !== key ||
         this.lastLoggedMcpConfigError.errorMessage !== errorMessage
@@ -731,20 +652,10 @@ export class ExtensionsMcpController {
         });
         this.lastLoggedMcpConfigError = { key, errorMessage };
       }
-      this.mcpServersListCache = {
-        key,
-        stamp,
-        checkedAtMs: now,
-        items: [],
-        errorMessage,
-      };
     }
-    return {
-      items: this.mcpServersListCache.items,
-      ...(this.mcpServersListCache.errorMessage
-        ? { errorMessage: this.mcpServersListCache.errorMessage }
-        : {}),
-    };
+    const list = { stamp, checkedAtMs: now, items, ...(errorMessage ? { errorMessage } : {}) };
+    this.mcpServersLists.set(key, list);
+    return list;
   }
 
   listHooksCached(
@@ -752,18 +663,17 @@ export class ExtensionsMcpController {
     workspaceBinding: DesktopWorkspaceBinding,
   ): ReturnType<typeof listDesktopHookListItems> {
     const key = `${path.resolve(workspaceRoot)}|${workspaceBinding}`;
-    if (this.hooksListCache?.key !== key) {
-      this.hooksListCache = {
-        key,
-        items: listDesktopHookListItems(workspaceRoot, workspaceBinding),
-      };
+    let items = this.hooksLists.get(key);
+    if (!items) {
+      items = listDesktopHookListItems(workspaceRoot, workspaceBinding);
+      this.hooksLists.set(key, items);
     }
-    return this.hooksListCache.items;
+    return items;
   }
 
   invalidateConfigListCaches(): void {
-    this.mcpServersListCache = undefined;
-    this.hooksListCache = undefined;
+    this.mcpServersLists.clear();
+    this.hooksLists.clear();
   }
 
   private daemonExtensionStateReader() {

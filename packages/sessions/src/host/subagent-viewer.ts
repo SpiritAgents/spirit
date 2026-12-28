@@ -39,7 +39,6 @@ interface CachedSubagentHistoryProjection {
 
 interface CachedSubagentViewerSnapshot {
   language: string;
-  toolCallId: string;
   session: SubagentSessionArchiveEntry;
   sessionId: string;
   status: SubagentSessionArchiveEntry["summary"]["status"];
@@ -68,7 +67,11 @@ const subagentHistoryProjectionCache = new WeakMap<
   CachedSubagentHistoryProjection
 >();
 
-const subagentViewerSnapshotCache = new WeakMap<SessionBundle, CachedSubagentViewerSnapshot>();
+/** By parent tool call: pages can show different subagents of one session at the same time. */
+const subagentViewerSnapshotCache = new WeakMap<
+  SessionBundle,
+  Map<string, CachedSubagentViewerSnapshot>
+>();
 
 function summarizeViewerProcessMetadata(messages: readonly ConversationMessageSnapshot[]) {
   let worktreeCards = 0;
@@ -435,12 +438,11 @@ export function buildSubagentViewerSnapshot(
   const archiveSubagentSessions = bundle.archiveSubagentSessions;
   const archiveSubagentSessionsLength = archiveSubagentSessions.length;
 
-  const cachedViewer = subagentViewerSnapshotCache.get(bundle);
+  const cachedViewer = subagentViewerSnapshotCache.get(bundle)?.get(trimmed);
   if (
     cachedViewer &&
     !(isLiveSession && projectedLength === 0) &&
     cachedViewer.language === language &&
-    cachedViewer.toolCallId === trimmed &&
     cachedViewer.session === session &&
     cachedViewer.sessionId === session.summary.sessionId &&
     cachedViewer.status === session.summary.status &&
@@ -528,9 +530,13 @@ export function buildSubagentViewerSnapshot(
     ...(pendingAuxState ? { pendingAuxState } : {}),
   };
 
-  subagentViewerSnapshotCache.set(bundle, {
+  let cachedViewers = subagentViewerSnapshotCache.get(bundle);
+  if (!cachedViewers) {
+    cachedViewers = new Map();
+    subagentViewerSnapshotCache.set(bundle, cachedViewers);
+  }
+  cachedViewers.set(trimmed, {
     language,
-    toolCallId: trimmed,
     session,
     sessionId: session.summary.sessionId,
     status: session.summary.status,

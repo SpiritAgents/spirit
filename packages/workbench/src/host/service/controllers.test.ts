@@ -16,7 +16,6 @@ import { ExtensionsMcpController } from "./extensions-mcp-controller.js";
 import { GitWorkspaceController } from "./git-workspace-controller.js";
 import { ProvidersConfigController } from "./providers-config-controller.js";
 import { RemoteControlController } from "./remote-control-controller.js";
-import { SessionsController } from "./sessions-controller.js";
 import type { HostState, WorkbenchServiceContext } from "./service-context.js";
 
 const tempDirs: string[] = [];
@@ -284,6 +283,7 @@ describe("GitWorkspaceController daemon workspace sync", () => {
         emitLiveSnapshotUpdate: emitLiveSpy,
         notifySessionListUpdated: notifyListSpy,
         refreshHostMetadata: refreshMetadataSpy,
+        keepWorkspaceForSessions: () => {},
         refreshLspSnapshot: refreshLspSpy,
       },
       extensions: {
@@ -420,7 +420,9 @@ describe("GitWorkspaceController daemon workspace sync", () => {
         emitLiveSnapshotUpdate: emitLiveSpy,
         notifySessionListUpdated: notifyListSpy,
         refreshHostMetadata: refreshMetadataSpy,
+        keepWorkspaceForSessions: () => {},
         refreshLspSnapshot: async () => {},
+        loadWorkspaceMetadata: async () => {},
       },
       extensions: {
         notifyWorkspaceStartup: notifyWorkspaceStartupSpy,
@@ -536,7 +538,9 @@ describe("GitWorkspaceController daemon workspace sync", () => {
         emitLiveSnapshotUpdate: emitLiveSpy,
         notifySessionListUpdated: notifyListSpy,
         refreshHostMetadata: refreshMetadataSpy,
+        keepWorkspaceForSessions: () => {},
         refreshLspSnapshot: async () => {},
+        loadWorkspaceMetadata: async () => {},
       },
       extensions: {
         notifyWorkspaceStartup: notifyWorkspaceStartupSpy,
@@ -637,6 +641,7 @@ describe("GitWorkspaceController daemon workspace sync", () => {
                 : undefined,
         getActive: () => foregroundBundle,
       },
+      pages: { viewedSessionIds: () => [] },
       sessions: {
         visiblePaneSessionIds: () => ["sess-fg", "sess-split"],
         clearPaneSessionSliceCache: clearCacheSpy,
@@ -646,7 +651,9 @@ describe("GitWorkspaceController daemon workspace sync", () => {
         emitLiveSnapshotUpdate: emitLiveSpy,
         notifySessionListUpdated: notifyListSpy,
         refreshHostMetadata: async () => {},
+        keepWorkspaceForSessions: () => {},
         refreshLspSnapshot: async () => {},
+        loadWorkspaceMetadata: async () => {},
       },
       extensions: {
         notifyWorkspaceStartup: vi.fn(),
@@ -777,44 +784,6 @@ describe("ProvidersConfigController.syncLocale snapshot ordering", () => {
 });
 
 describe("SessionsController & ConversationController direct state probes (W2X-15)", () => {
-  it("checks runtime pending approval/questions directly in forkSessionContext.isConversationBusy without calling buildSnapshot", () => {
-    const buildSnapshotSpy = vi.fn(() => {
-      throw new Error("buildSnapshot must not be called");
-    });
-    let busy = false;
-    let approval: unknown;
-    let questions: unknown;
-    const bundle = {
-      id: "sess-1",
-      runtime: {
-        isBusy: () => busy,
-        currentPendingApproval: () => approval,
-        currentPendingQuestions: () => questions,
-      },
-    } as unknown as SessionBundle;
-    const ctx = {
-      activeRuntime: () => bundle.runtime,
-      sessionRegistry: { getActive: () => bundle },
-      runtime: { buildSnapshot: buildSnapshotSpy },
-    } as unknown as WorkbenchServiceContext;
-
-    const controller = new SessionsController(ctx);
-    const forkCtx = (
-      controller as unknown as { forkSessionContext(): { isConversationBusy(): boolean } }
-    ).forkSessionContext();
-
-    assert.equal(forkCtx.isConversationBusy(), false);
-    approval = { requestId: "req-1" };
-    assert.equal(forkCtx.isConversationBusy(), true);
-    approval = undefined;
-    questions = { requestId: "q-1" };
-    assert.equal(forkCtx.isConversationBusy(), true);
-    questions = undefined;
-    busy = true;
-    assert.equal(forkCtx.isConversationBusy(), true);
-    assert.equal(buildSnapshotSpy.mock.calls.length, 0);
-  });
-
   it("resolves pending approval session ID from active or visible pane bundles without calling buildSnapshot", () => {
     const buildSnapshotSpy = vi.fn(() => {
       throw new Error("buildSnapshot must not be called");
@@ -834,8 +803,8 @@ describe("SessionsController & ConversationController direct state probes (W2X-1
       ["pane-2", background],
     ]);
     const ctx = {
+      activeBundle: () => foreground,
       sessionRegistry: {
-        getActive: () => foreground,
         get: (id: string) => bundles.get(id),
       },
       sessions: {
@@ -848,8 +817,8 @@ describe("SessionsController & ConversationController direct state probes (W2X-1
 
     const controller = new ConversationController(ctx);
     const resolveSessionId = (
-      controller as unknown as { resolvePendingApprovalSessionIdFromState(): string | undefined }
-    ).resolvePendingApprovalSessionIdFromState.bind(controller);
+      controller as unknown as { pendingApprovalSessionId(): string | undefined }
+    ).pendingApprovalSessionId.bind(controller);
 
     assert.equal(resolveSessionId(), "pane-2");
 

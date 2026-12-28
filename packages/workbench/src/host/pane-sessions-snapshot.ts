@@ -283,8 +283,9 @@ export function buildPaneSessionsSnapshot(
     paneSessions[sessionId] = slice;
   }
 
+  // Other views may show panes this one does not, so only unloaded sessions leave the cache.
   for (const key of cache.keys()) {
-    if (!paneSessions[key]) {
+    if (!getBundle(key)) {
       cache.delete(key);
     }
   }

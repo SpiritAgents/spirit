@@ -1,5 +1,4 @@
 import { isElectronHostBridgeAvailable } from "@/adapters/electron";
-import { getWebClientViewingSessionId } from "@/adapters/web";
 import type { SettingsFormState } from "@/components/settings/types";
 import type { HostApi } from "@/host-api";
 import { writeComposerDraft } from "@/lib/composer-draft-store";
@@ -11,7 +10,6 @@ import type {
   AskQuestionsRequest,
   AskQuestionsResult,
   DesktopSnapshot,
-  PollRequest,
   UpdateConfigRequest,
 } from "@spiritagent/api/types";
 import {
@@ -248,21 +246,6 @@ export function isRemoteWebHostClient(apiKind: string | null | undefined): boole
     return false;
   }
   return typeof window !== "undefined" && !isElectronHostBridgeAvailable();
-}
-
-export function webPollRequestForSnapshot(
-  apiKind: string | null | undefined,
-  snapshot: DesktopSnapshot | null | undefined,
-  viewingSessionId?: string,
-): PollRequest | undefined {
-  if (!isRemoteWebHostClient(apiKind)) {
-    return undefined;
-  }
-  const sessionId =
-    viewingSessionId?.trim() ||
-    getWebClientViewingSessionId().trim() ||
-    snapshot?.activeSession?.sessionId?.trim();
-  return sessionId ? { sessionId } : undefined;
 }
 
 export function snapshotIncludesWorkspaceDoodleVariants(

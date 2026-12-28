@@ -4,11 +4,11 @@ import "../components/setup";
 
 import { act, render, renderHook } from "@testing-library/react";
 import { StrictMode } from "react";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 
-import { getWebClientViewingSessionId, setWebClientViewingSessionId } from "@/adapters/web";
 import { useComposerSend } from "@/hooks/composer/use-composer-send";
 import type { HostApi } from "@/host-api";
+import { changeLanguage } from "@/lib/i18n";
 import type { DesktopSnapshot, SessionListItem } from "@spiritagent/api/types";
 
 let mockHostApi: HostApi | null = null;
@@ -205,7 +205,6 @@ async function flushMicrotasks(rounds = 4) {
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
-  setWebClientViewingSessionId("");
   mockHostApi = null;
   mockHostReady = false;
   mockBuildAskQuestionsError = null;
@@ -218,8 +217,7 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
       const { api } = createMockHostApi(kind);
       mockHostApi = api;
       mockHostReady = true;
-      // A remote Web client may be viewing a different thread from the host.
-      const background = { ...sessionItem("session-2"), isActive: kind === "web" };
+      const background = sessionItem("session-2");
       const idle = sessionItem("session-3");
       api.listSessions.mockResolvedValueOnce([{ ...background, isBusy: true }, idle]);
       api.listSessions.mockResolvedValue([background, idle]);
@@ -348,11 +346,11 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
 
     api.syncSplitPaneSessions = vi.fn(async () => makeSnapshot({ sessionId: "session-2" }));
     await act(() => harness.runtime.syncSplitPaneSessions(ids, "session-2"));
-    expect(harness.runtime.viewingSessionId).toBe("session-2");
+    expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("session-2");
     expect(harness.runtime.unseenCompletedSessionIds.size).toBe(0);
     api.focusPaneSession = vi.fn(async () => makeSnapshot());
     await act(() => harness.runtime.focusPaneSession("session-1"));
-    expect(harness.runtime.viewingSessionId).toBe("session-1");
+    expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("session-1");
     harness.unmount();
     const restarted = mountRuntime();
     await flushMicrotasks();
@@ -580,60 +578,6 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
     expect(harness.runtime.sessions.map((s) => s.sessionId)).toEqual(["session-latest"]);
   });
 
-  test("the first Web pane waits for its isolated bootstrap before showing a thread", async () => {
-    const { api, emitDreamSnapshot } = createMockHostApi("web");
-    const bootstrap = Promise.withResolvers<DesktopSnapshot>();
-    api.bootstrap.mockReturnValueOnce(bootstrap.promise);
-    mockHostApi = api;
-    mockHostReady = true;
-    const harness = mountRuntime();
-
-    // Registering the first visible pane before bootstrap would bind the host's foreground.
-    act(() => emitDreamSnapshot(makeSnapshot({ sessionId: "foreground", snapshotRevision: 3 })));
-    expect(harness.runtime.snapshot?.activeSession).toBeUndefined();
-    expect(harness.runtime.viewingSessionId).toBeNull();
-
-    const draft = makeSnapshot({ sessionId: "draft", snapshotRevision: 2 });
-    await act(async () => bootstrap.resolve(draft));
-    expect(harness.runtime.viewingSessionId).toBe("draft");
-    expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("draft");
-  });
-
-  test.each([undefined, {}])(
-    "a Web pane keeps its model and submission target when the host omits its slice (%j)",
-    async (paneSessions) => {
-      const initial = makeSnapshot({ sessionId: "draft", snapshotRevision: 1 });
-      const modelRef = { providerId: "prov-1", name: "model-b" };
-      const selected = makeSnapshot({
-        sessionId: "draft",
-        activeModel: modelRef,
-        snapshotRevision: 2,
-      });
-      const { api } = createMockHostApi("web", initial);
-      api.switchPaneModel = vi.fn(async () => selected);
-      api.setVisiblePaneSessions.mockResolvedValue(
-        makeSnapshot({ sessionId: "foreground", snapshotRevision: 3, paneSessions }),
-      );
-      api.submitUserTurn = vi.fn(async () => selected);
-      mockHostApi = api;
-      mockHostReady = true;
-      const harness = mountRuntime();
-      await flushMicrotasks();
-
-      await act(async () => {
-        await harness.runtime.switchPaneModel("draft", modelRef);
-        await harness.runtime.setVisiblePaneSessions(["draft"]);
-      });
-      expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("draft");
-      expect(harness.runtime.snapshot?.config.activeModel).toEqual(modelRef);
-      expect(harness.runtime.snapshot?.runtimeReady).toBe(true);
-      await act(async () => {
-        expect(await harness.runtime.sendMessage({ text: "Create" })).toBe(true);
-      });
-      expect(api.submitUserTurn).toHaveBeenCalledWith({ sessionId: "draft", text: "Create" });
-    },
-  );
-
   test("an immediate Web turn waits for the last model selected in its pane", async () => {
     const draft = makeSnapshot({ sessionId: "draft" });
     const first = Promise.withResolvers<DesktopSnapshot>();
@@ -683,14 +627,11 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
     const initial = makeSnapshot({ sessionId: "first" });
     const sibling = makeSnapshot({ sessionId: "second" });
     const modelRef = { providerId: "prov-1", name: "model-b" };
-    const selected = makeSnapshot({ sessionId: "first", activeModel: modelRef });
     const { api } = createMockHostApi("web", initial);
     const selection = Promise.withResolvers<DesktopSnapshot>();
     api.switchPaneModel = vi.fn(() => selection.promise);
     api.focusPaneSession = vi.fn(async () => sibling);
-    api.submitUserTurn = vi.fn(async ({ sessionId }) =>
-      sessionId === "first" ? selected : sibling,
-    );
+    api.submitUserTurn = vi.fn(async () => sibling);
     mockHostApi = api;
     mockHostReady = true;
     const harness = mountRuntime();
@@ -708,11 +649,10 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
       text: "Two",
     });
     await act(async () => {
-      selection.resolve(selected);
+      selection.resolve(sibling);
       expect(await first).toBe(true);
     });
     expect(api.submitUserTurn).toHaveBeenLastCalledWith({ sessionId: "first", text: "One" });
-    expect(harness.runtime.viewingSessionId).toBe("second");
     expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("second");
     expect(harness.runtime.snapshot?.config.activeModel).toEqual(sibling.config.activeModel);
   });
@@ -753,59 +693,13 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
     expect(harness.runtime.runtimeError).toBe("Model unavailable");
   });
 
-  test.each([true, false])(
-    "a projected Web session uses its own send readiness (%s)",
-    async (ready) => {
-      const viewed = makeSnapshot({ sessionId: "viewed" });
-      const foreground = makeSnapshot({
-        sessionId: "foreground",
-        paneSessions: {
-          viewed: {
-            activeSession: viewed.activeSession,
-            activeModel: { providerId: "other", name: "model-b" },
-            activeApiKeyConfigured: ready,
-            conversation: viewed.conversation,
-            isForegroundActive: false,
-          },
-        },
-      });
-      foreground.config.activeApiKeyConfigured = !ready;
-      const { api, emitDreamSnapshot } = createMockHostApi("web", viewed);
-      mockHostApi = api;
-      mockHostReady = true;
-      const harness = mountRuntime();
-      await flushMicrotasks();
-      act(() => emitDreamSnapshot(foreground));
-      expect(harness.runtime.summary.canSend).toBe(ready);
-      expect(harness.runtime.snapshot?.config.activeModel.providerId).toBe("other");
-    },
-  );
-
-  test("only submits a model selection when explicitly edited from a projected Web session", async () => {
-    const remote = makeSnapshot({
-      sessionId: "viewed",
-      activeModel: { providerId: "remote", name: "shared" },
-    });
-    const foreground = makeSnapshot({
-      sessionId: "foreground",
-      activeModel: { providerId: "local", name: "shared" },
-      paneSessions: {
-        viewed: {
-          activeSession: remote.activeSession,
-          activeModel: remote.config.activeModel,
-          conversation: remote.conversation,
-          isForegroundActive: false,
-        },
-      },
-    });
-    const { api, emitDreamSnapshot } = createMockHostApi("web", remote);
+  test("only submits a model selection when explicitly edited", async () => {
+    const thread = makeSnapshot({ activeModel: { providerId: "remote", name: "shared" } });
+    const { api } = createMockHostApi("web", thread);
     mockHostApi = api;
     mockHostReady = true;
     const harness = mountRuntime();
     await flushMicrotasks();
-    act(() => emitDreamSnapshot(foreground));
-    expect(harness.runtime.settings.activeModel).toEqual(remote.config.activeModel);
-    api.updateConfig.mockResolvedValue(foreground);
     await act(async () => {
       expect(await harness.runtime.saveSettingsPatch({ composerPredictions: false })).toBe(true);
     });
@@ -1016,8 +910,6 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
       expect(await sendA).toBe(true);
     });
 
-    expect(getWebClientViewingSessionId()).toBe("session-b");
-    expect(harness.runtime.viewingSessionId).toBe("session-b");
     expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("session-b");
     expect(harness.runtime.paneSendBusySessionId).toBe("session-b");
     expect(harness.runtime.composer).toBe("Follow-up");
@@ -1030,15 +922,14 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
     expect(harness.runtime.snapshot?.conversation.revision).toBe(2);
   });
 
-  test("syncs remote Web Host viewingSessionId on forkSession and deleteSession", async () => {
+  test("forkSession and deleteSession show the session the host answers with", async () => {
     const { api } = createMockHostApi("web", makeSnapshot({ sessionId: "session-parent" }));
     mockHostApi = api;
     mockHostReady = true;
 
     const harness = mountRuntime();
     await flushMicrotasks();
-    expect(harness.runtime.viewingSessionId).toBe("session-parent");
-    expect(getWebClientViewingSessionId()).toBe("session-parent");
+    expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("session-parent");
 
     api.forkSession.mockResolvedValueOnce(
       makeSnapshot({ sessionId: "session-forked", revision: 2 }),
@@ -1046,8 +937,6 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
     await act(async () => {
       expect(await harness.runtime.forkSession({ messageId: 1 })).toBe(true);
     });
-    expect(harness.runtime.viewingSessionId).toBe("session-forked");
-    expect(getWebClientViewingSessionId()).toBe("session-forked");
     expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("session-forked");
 
     api.deleteSession.mockResolvedValueOnce(
@@ -1056,8 +945,6 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
     await act(async () => {
       await harness.runtime.deleteSession("session-forked");
     });
-    expect(harness.runtime.viewingSessionId).toBe("session-fallback");
-    expect(getWebClientViewingSessionId()).toBe("session-fallback");
     expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("session-fallback");
   });
 
@@ -1206,40 +1093,6 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
     expect(harness.runtime.snapshot?.conversation.revision).toBe(3);
   });
 
-  test("preserves Remote Web Host viewingSessionId when deleting a background session or unrelated workspace", async () => {
-    const initial = makeSnapshot({
-      sessionId: "session-viewed",
-      workspaceRoot: "/workspace-a",
-      revision: 1,
-    });
-    const { api } = createMockHostApi("web", initial);
-    mockHostApi = api;
-    mockHostReady = true;
-
-    const harness = mountRuntime();
-    await flushMicrotasks();
-    expect(harness.runtime.viewingSessionId).toBe("session-viewed");
-
-    // Host returns desktop foreground session-host when deleting unrelated session-other.
-    api.deleteSession.mockResolvedValueOnce(
-      makeSnapshot({ sessionId: "session-host", workspaceRoot: "/workspace-b", revision: 2 }),
-    );
-    await act(async () => {
-      await harness.runtime.deleteSession("session-other");
-    });
-    expect(harness.runtime.viewingSessionId).toBe("session-viewed");
-    expect(getWebClientViewingSessionId()).toBe("session-viewed");
-
-    api.forgetWorkspace.mockResolvedValueOnce(
-      makeSnapshot({ sessionId: "session-host", workspaceRoot: "/workspace-c", revision: 3 }),
-    );
-    await act(async () => {
-      await harness.runtime.removeWorkspace("/workspace-b");
-    });
-    expect(harness.runtime.viewingSessionId).toBe("session-viewed");
-    expect(getWebClientViewingSessionId()).toBe("session-viewed");
-  });
-
   test("suppresses un-tagged live pushes mid-fork and refreshes sessions on revision changes under StrictMode", async () => {
     const initial = makeSnapshot({ sessionId: "session-1", revision: 1, sessionListRevision: 1 });
     const { api, emitDreamSnapshot } = createMockHostApi("electron", initial);
@@ -1372,13 +1225,13 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
     const bootstrapSnapshot = makeSnapshot({
       snapshotEpoch: "epoch-1",
       snapshotRevision: 1,
-      revision: 1,
+      revision: 5,
       extensionsList: [metadataOnlyExtension] as DesktopSnapshot["extensionsList"],
     });
     const warmedPushSnapshot = makeSnapshot({
       snapshotEpoch: "epoch-1",
       snapshotRevision: 2,
-      revision: 1,
+      revision: 5,
       extensionsList: [warmedExtension] as DesktopSnapshot["extensionsList"],
     });
 
@@ -1413,7 +1266,7 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
       true,
     );
 
-    // After a host restart (new snapshotEpoch), revision=1 from the new host must be accepted.
+    // After a host restart (new snapshotEpoch), both revisions restart and must be accepted.
     const restartedSnapshot = makeSnapshot({
       snapshotEpoch: "epoch-2",
       snapshotRevision: 1,
@@ -1428,66 +1281,47 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
     expect(harness.runtime.snapshot?.activeSession?.displayName).toBe("Restarted Host");
   });
 
-  test("syncs remote Web Host viewingSessionId before awaiting refreshProviders during bootstrap", async () => {
-    const webBootstrapSnapshot = makeSnapshot({
-      snapshotEpoch: "epoch-web",
-      snapshotRevision: 5,
-      sessionId: "session-web",
-      displayName: "Web Session",
-      revision: 1,
-    });
-    const hostPushWithWebPane = makeSnapshot({
-      snapshotEpoch: "epoch-web",
-      snapshotRevision: 6,
-      sessionId: "session-host",
-      displayName: "Host Session",
-      revision: 1,
-      paneSessions: {
-        "session-web": {
-          activeSession: {
-            sessionId: "session-web",
-            displayName: "Web Session Warmed",
-            readOnly: false,
-          },
-          conversation: {
-            revision: 1,
-            isBusy: false,
-            messages: [],
-          },
-          isForegroundActive: false,
-        },
-      } as unknown as DesktopSnapshot["paneSessions"],
-    });
-
-    const { api, emitDreamSnapshot } = createMockHostApi("web", webBootstrapSnapshot);
-    const catalogDeferred = Promise.withResolvers<{ items: [] }>();
-    api.providerListCatalog = vi.fn(
-      () => catalogDeferred.promise,
-    ) as unknown as HostApi["providerListCatalog"];
-    mockHostApi = api;
-    mockHostReady = true;
-
-    const harness = mountRuntime();
-    await flushMicrotasks();
-
-    // Live push arrives while bootstrap() is still awaiting refreshProviders: viewingSessionId
-    // is already synced to session-web, so the push projects the web pane cleanly.
-    act(() => {
-      emitDreamSnapshot(hostPushWithWebPane);
-    });
-    expect(harness.runtime.viewingSessionId).toBe("session-web");
-    expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("session-web");
-    expect(harness.runtime.snapshot?.activeSession?.displayName).toBe("Web Session Warmed");
-
-    await act(async () => {
-      catalogDeferred.resolve({ items: [] });
-      await Promise.resolve();
-    });
-    await flushMicrotasks();
-
-    expect(harness.runtime.snapshot?.snapshotRevision).toBe(6);
-    expect(harness.runtime.snapshot?.activeSession?.displayName).toBe("Web Session Warmed");
-  });
+  test.each(["session-1", "session-2"])(
+    "a language change that finishes late keeps the newer snapshot of %s",
+    async (sessionId) => {
+      const { api, emitDreamSnapshot } = createMockHostApi(
+        "web",
+        makeSnapshot({ snapshotEpoch: "host", snapshotRevision: 1 }),
+      );
+      const localized = Promise.withResolvers<DesktopSnapshot>();
+      api.syncLocale = vi.fn(() => localized.promise);
+      mockHostApi = api;
+      mockHostReady = true;
+      const harness = mountRuntime();
+      await flushMicrotasks();
+      onTestFinished(async () => {
+        await changeLanguage("en-US");
+      });
+      const switching = changeLanguage("ja");
+      await vi.waitFor(() => expect(api.syncLocale).toHaveBeenCalled());
+      act(() => {
+        emitDreamSnapshot(
+          makeSnapshot({ sessionId, snapshotEpoch: "host", snapshotRevision: 3, revision: 20 }),
+        );
+      });
+      const extensionsList = [{ id: "ja" }] as DesktopSnapshot["extensionsList"];
+      await act(async () => {
+        localized.resolve(
+          makeSnapshot({
+            snapshotEpoch: "host",
+            snapshotRevision: 2,
+            revision: 5,
+            extensionsList,
+          }),
+        );
+        await switching;
+      });
+      const { snapshot } = harness.runtime;
+      expect(snapshot?.activeSession?.sessionId).toBe(sessionId);
+      expect(snapshot?.conversation.revision).toBe(20);
+      expect(snapshot?.extensionsList).toEqual(extensionsList);
+    },
+  );
 
   test("evicts cached session UI state and persisted draft on deleteSession", async () => {
     const pendingQuestions = {

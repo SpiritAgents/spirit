@@ -20,7 +20,6 @@ import type {
   ConversationMessageSnapshot,
   DesktopApprovalDecision,
   DesktopSnapshot,
-  PollRequest,
   QueuedUserTurnRequest,
   ReplyPendingApprovalRequest,
   ReplyPendingQuestionsRequest,
@@ -36,11 +35,7 @@ import { overlayExtensionRulesAndSkills } from "@spiritagent/instructions/contri
 import { normalizeApprovalLevel } from "@spiritagent/permissions/approval-level";
 import { rewindDaemonSession } from "@spiritagent/sessions/host/daemon-sessions";
 import { buildDesktopUiMarkdownPromptSection } from "@spiritagent/sessions/host/desktop-ui-markdown-prompt";
-import { withOptionalPaneSessionActivation } from "@spiritagent/sessions/host/host-pane-session-scope";
-import {
-  resolvePaneGitSnapshotForMutation,
-  resolvePaneWorkspaceProjection,
-} from "@spiritagent/sessions/host/host-pane-workspace";
+import { resolvePaneGitSnapshotForMutation } from "@spiritagent/sessions/host/host-pane-workspace";
 import { hydrateSessionReferenceWiresInUserText } from "@spiritagent/sessions/host/hydrate-session-reference-wires";
 import {
   canEnqueueUserTurn,
@@ -69,7 +64,7 @@ import {
   buildActiveSkillPayload,
   type ActiveSkillPayloadSource,
 } from "@spiritagent/sessions/host/skills";
-import { loadConfig, loadHostMetadata } from "@spiritagent/sessions/host/storage";
+import { loadHostMetadata } from "@spiritagent/sessions/host/storage";
 import {
   startWorktreeBootstrapTurnCommand,
   type WorktreeBootstrapHostContext,
@@ -88,23 +83,34 @@ import {
   type HostState,
   type WorkbenchServiceContext,
 } from "./service-context.js";
+import { scopeToSession, sessionWorkspace } from "./session-scope.js";
+
+/** Trust prompts belong to the host, whichever session a controller acts on. */
+interface WorkspaceTrustPrompts {
+  /** Serialize trust prompts so one reply cannot authorize multiple workspaces. */
+  readonly queue: AsyncSerialQueue;
+  request?: WorkspaceCapabilityTrustRequest;
+  remote?: {
+    requestId: string;
+    runtime: RemoteDesktopRuntime;
+    finish: () => void;
+  };
+}
 
 export class ConversationController {
-  /** Serialize trust prompts so one reply cannot authorize multiple workspaces. */
-  private readonly workspaceCapabilityTrustQueue = new AsyncSerialQueue();
-  private pendingWorkspaceCapabilityTrustState: WorkspaceCapabilityTrustRequest | undefined;
-  private pendingRemoteWorkspaceCapabilityTrust:
-    | {
-        requestId: string;
-        runtime: RemoteDesktopRuntime;
-        finish: () => void;
-      }
-    | undefined;
+  constructor(
+    private readonly ctx: WorkbenchServiceContext,
+    private readonly trustPrompts: WorkspaceTrustPrompts = { queue: new AsyncSerialQueue() },
+  ) {}
 
-  constructor(private readonly ctx: WorkbenchServiceContext) {}
+  /** The same commands for one loaded session, whatever is in the foreground. */
+  forSession(sessionId: string | undefined): ConversationController {
+    const ctx = scopeToSession(this.ctx, sessionId);
+    return ctx === this.ctx ? this : new ConversationController(ctx, this.trustPrompts);
+  }
 
   pendingWorkspaceCapabilityTrust(): WorkspaceCapabilityTrustRequest | undefined {
-    return this.pendingWorkspaceCapabilityTrustState;
+    return this.trustPrompts.request;
   }
 
   sessionTurnContext(): SessionTurnOrchestratorContext {
@@ -176,8 +182,8 @@ export class ConversationController {
         this.validateWorktreeBootstrapPreconditions(bundle),
       executeWorktreeBootstrap: (bundle, userPrompt) =>
         this.ctx.gitWorkspace.executeWorktreeBootstrap(bundle, userPrompt),
-      setLastRuntimeError: (error) => {
-        this.ctx.setLastRuntimeError(error);
+      setLastRuntimeError: (bundle, error) => {
+        scopeToSession(this.ctx, bundle.id).setLastRuntimeError(error);
       },
     };
   }
@@ -200,206 +206,210 @@ export class ConversationController {
     }
   }
 
-  async compactHistory(request?: { sessionId?: string }): Promise<DesktopSnapshot> {
-    return this.ctx.runSerialized(async () => {
+  /** Must run before the serialized part of a command that needs the runtime. */
+  private async prepareTurn(): Promise<SessionBundle> {
+    if (!this.ctx.initialized()) {
       await this.ctx.ensureInitialized(undefined, { fastPath: true });
-      await withOptionalPaneSessionActivation(
-        this.ctx.sessions.paneSessionScopeContext(),
-        request?.sessionId,
-        async () => {
-          const runtime = this.ctx.requireRuntime();
-          if (this.ctx.activeBundle().activeSession?.readOnly) {
-            throw new Error(i18n.t("error.readonlySessionCompact"));
-          }
-          if (runtime.currentPendingApproval() || runtime.currentPendingQuestions()) {
-            throw new Error(i18n.t("error.pendingApprovalCompact"));
-          }
-          if (runtime.isBusy()) {
-            throw new Error(i18n.t("error.runtimeBusy"));
-          }
+    }
+    const bundle = this.ctx.activeBundle();
+    await this.ctx.runtime.prepareTurn(bundle);
+    return bundle;
+  }
 
-          await runtime.startManualHistoryCompaction();
-          try {
-            await runtime.poll();
-            this.ctx.runtime
-              .activeOrchestration()
-              .runtimeEvents.applyRuntimeHostEvents(runtime.drainEvents());
-          } catch (error) {
-            runtime.abort();
-            this.ctx.activeBundle().messageTimeline.abortActiveAssistantSegment();
-            this.ctx.runtime
-              .activeOrchestration()
-              .runtimeEvents.applyRuntimeHostEvents(runtime.drainEvents());
-            throw error;
-          }
-
-          this.ctx.runtime.activeOrchestration().runtimeEvents.consumeCompletedTurnResult();
-          this.ctx.runtime.activeOrchestration().runtimeEvents.syncPendingToolStates();
-          this.ctx.runtime
-            .activeOrchestration()
-            .runtimeEvents.syncAssistantPrefixFromHistoryBeforeToolRow();
-          await this.ctx.runtime.flushDeferredRuntimeRefreshIfIdle();
-        },
-      );
-      return this.ctx.runtime.buildSnapshot();
+  /**
+   * Runs a command that needs the runtime. The foreground can change while the runtime is
+   * prepared, so `work` gets the controller of the session the command was sent to.
+   */
+  private async onPreparedSession<T>(
+    work: (session: ConversationController) => Promise<T>,
+  ): Promise<T> {
+    const bundle = await this.prepareTurn();
+    return this.ctx.runSerialized(async () => {
+      if (this.ctx.sessionRegistry.get(bundle.id) !== bundle) {
+        throw new Error("Session not found.");
+      }
+      return work(this.forSession(bundle.id));
     });
+  }
+
+  async compactHistory(request?: { sessionId?: string }): Promise<DesktopSnapshot> {
+    if (request?.sessionId) {
+      return this.forSession(request.sessionId).compactHistory();
+    }
+    return this.onPreparedSession((session) => session.compactPrepared());
+  }
+
+  private async compactPrepared(): Promise<DesktopSnapshot> {
+    const runtime = this.ctx.requireRuntime();
+    if (this.ctx.activeBundle().activeSession?.readOnly) {
+      throw new Error(i18n.t("error.readonlySessionCompact"));
+    }
+    if (runtime.currentPendingApproval() || runtime.currentPendingQuestions()) {
+      throw new Error(i18n.t("error.pendingApprovalCompact"));
+    }
+    if (runtime.isBusy()) {
+      throw new Error(i18n.t("error.runtimeBusy"));
+    }
+
+    await runtime.startManualHistoryCompaction();
+    try {
+      await runtime.poll();
+      this.ctx.runtime
+        .activeOrchestration()
+        .runtimeEvents.applyRuntimeHostEvents(runtime.drainEvents());
+    } catch (error) {
+      runtime.abort();
+      this.ctx.activeBundle().messageTimeline.abortActiveAssistantSegment();
+      this.ctx.runtime
+        .activeOrchestration()
+        .runtimeEvents.applyRuntimeHostEvents(runtime.drainEvents());
+      throw error;
+    }
+
+    this.ctx.runtime.activeOrchestration().runtimeEvents.consumeCompletedTurnResult();
+    this.ctx.runtime.activeOrchestration().runtimeEvents.syncPendingToolStates();
+    this.ctx.runtime
+      .activeOrchestration()
+      .runtimeEvents.syncAssistantPrefixFromHistoryBeforeToolRow();
+    await this.ctx.runtime.flushDeferredRuntimeRefreshIfIdle();
+    return this.ctx.runtime.buildSnapshot();
   }
 
   async exportSession(request?: {
     sessionId?: string;
   }): Promise<{ snapshot: DesktopSnapshot; path: string }> {
-    return this.ctx.runSerialized(async () => {
-      await this.ctx.ensureInitialized(undefined, { fastPath: true });
-
-      const filePath = await withOptionalPaneSessionActivation(
-        this.ctx.sessions.paneSessionScopeContext(),
-        request?.sessionId,
-        async () => {
-          const state = this.ctx.requireState();
-          const runtime = this.ctx.requireRuntime();
-          const remoteState = await runtime.exportState();
-          const extensionSystemPrompts = await this.ctx.extensions.collectExtensionSystemPrompts();
-          const overlay = overlayExtensionRulesAndSkills(
-            state.metadata.rules.enabledRules,
-            state.metadata.skills.enabledSkillCatalog,
-            state.extensionInstructionContributions,
-          );
-          const rulesSystemPrompt = buildRulesSystemMessage(overlay.rules);
-          const skillsCatalogSystemPrompt = buildSkillsCatalogSystemMessage(overlay.skills);
-          const toolExecutor = await this.ctx.runtime.ensureToolExecutor(undefined, {
-            ensureMcpToolingReady: true,
-          });
-          const mcpCatalogSystemPrompt = buildMcpCatalogSystemMessage(
-            toolExecutor.mcpToolCatalogSnapshot(),
-          );
-          const extensionsSystemPrompt = buildExtensionsSystemMessage(extensionSystemPrompts);
-          const dreamsSystemPrompt = buildDreamsSystemMessage(
-            await buildDreamContextText({
-              workspaceRoot: state.workspaceRoot,
-              gitBranch: state.git.branch,
-            }),
-          );
-          const basicInfoSystemPrompt = buildBasicInfoSystemMessage(
-            buildDesktopRuntimeBasicInfo(
-              state.workspaceRoot,
-              toolExecutor,
-              gitBranchLabelForBasicInfo(state.git),
-              this.ctx.activeBundle().id,
-            ),
-          );
-          const exportedAtUnixSecs = Math.floor(Date.now() / 1000);
-          const outputPath = path.join(
-            tmpdir(),
-            `spirit-llm-export-${exportedAtUnixSecs}-${process.pid}.json`,
-          );
-          const exportPayload = {
-            export_version: 2,
-            exported_at_unix_secs: exportedAtUnixSecs,
-            active_model: modelRefKey(state.config.activeModel),
-            working_directory: state.workspaceRoot,
-            system_prompts: remoteState?.systemPrompts ?? {
-              tool_agent: buildToolAgentHostPrompt(
-                state.config.activeModel.name,
-                resolveModelProfile(state.config, state.config.activeModel)?.providerId,
-              ),
-              ...(rulesSystemPrompt === undefined ? {} : { rules: rulesSystemPrompt }),
-              ...(skillsCatalogSystemPrompt === undefined
-                ? {}
-                : { skillsCatalog: skillsCatalogSystemPrompt }),
-              ...(mcpCatalogSystemPrompt === undefined
-                ? {}
-                : { mcpCatalog: mcpCatalogSystemPrompt }),
-              ...(extensionsSystemPrompt === undefined
-                ? {}
-                : { extensions: extensionsSystemPrompt }),
-              ...(dreamsSystemPrompt === undefined ? {} : { dreams: dreamsSystemPrompt }),
-              ...(basicInfoSystemPrompt === undefined ? {} : { basicInfo: basicInfoSystemPrompt }),
-              hostUi: buildDesktopUiMarkdownPromptSection(),
-            },
-            note: i18n.t("error.exportSessionNote"),
-            message_count: remoteState?.apiMessages.length ?? runtime.history().length,
-            messages: remoteState?.apiMessages ?? exportNeutralHistory([...runtime.history()]),
-            api_request_trace_count:
-              remoteState?.requestTrace.length ?? runtime.requestTrace().length,
-            api_request_trace: remoteState?.requestTrace ?? [...runtime.requestTrace()],
-          };
-
-          await writeFile(outputPath, `${JSON.stringify(exportPayload, null, 2)}\n`, "utf8");
-
-          await this.appendInlineAssistantReply(
-            "/export-session",
-            [i18n.t("error.exportSessionExported"), outputPath].join("\n"),
-          );
-
-          return outputPath;
-        },
-      );
-
-      return {
-        snapshot: this.ctx.runtime.buildSnapshot(),
-        path: filePath,
-      };
-    });
+    if (request?.sessionId) {
+      return this.forSession(request.sessionId).exportSession();
+    }
+    return this.onPreparedSession((session) => session.exportPrepared());
   }
 
-  async submitUserTurn(request: SubmitUserTurnRequest): Promise<DesktopSnapshot> {
-    return this.ctx.runSerialized(async () => {
-      await this.ctx.ensureInitialized(undefined, { fastPath: true });
-      const trimmed = request.text.trim();
-      const hasLocalFiles =
-        Array.isArray(request.localFilePaths) && request.localFilePaths.length > 0;
-      const hasReferencedPaths =
-        Array.isArray(request.referencedWorkspaceFilePaths) &&
-        request.referencedWorkspaceFilePaths.length > 0;
-      if (!trimmed && !hasLocalFiles && !hasReferencedPaths) {
-        throw new Error(i18n.t("error.messageRequired"));
-      }
+  private async exportPrepared(): Promise<{ snapshot: DesktopSnapshot; path: string }> {
+    const state = this.ctx.requireState();
+    const runtime = this.ctx.requireRuntime();
+    const remoteState = await runtime.exportState();
+    const extensionSystemPrompts = await this.ctx.extensions.collectExtensionSystemPrompts();
+    const overlay = overlayExtensionRulesAndSkills(
+      state.metadata.rules.enabledRules,
+      state.metadata.skills.enabledSkillCatalog,
+      state.extensionInstructionContributions,
+    );
+    const rulesSystemPrompt = buildRulesSystemMessage(overlay.rules);
+    const skillsCatalogSystemPrompt = buildSkillsCatalogSystemMessage(overlay.skills);
+    const toolExecutor = await this.ctx.runtime.ensureToolExecutor(undefined, {
+      ensureMcpToolingReady: true,
+    });
+    const mcpCatalogSystemPrompt = buildMcpCatalogSystemMessage(
+      toolExecutor.mcpToolCatalogSnapshot(),
+    );
+    const extensionsSystemPrompt = buildExtensionsSystemMessage(extensionSystemPrompts);
+    const dreamsSystemPrompt = buildDreamsSystemMessage(
+      await buildDreamContextText({
+        workspaceRoot: state.workspaceRoot,
+        gitBranch: state.git.branch,
+      }),
+    );
+    const basicInfoSystemPrompt = buildBasicInfoSystemMessage(
+      buildDesktopRuntimeBasicInfo(
+        state.workspaceRoot,
+        toolExecutor,
+        gitBranchLabelForBasicInfo(state.git),
+        this.ctx.activeBundle().id,
+      ),
+    );
+    const exportedAtUnixSecs = Math.floor(Date.now() / 1000);
+    const outputPath = path.join(
+      tmpdir(),
+      `spirit-llm-export-${exportedAtUnixSecs}-${process.pid}.json`,
+    );
+    const exportPayload = {
+      export_version: 2,
+      exported_at_unix_secs: exportedAtUnixSecs,
+      active_model: modelRefKey(state.config.activeModel),
+      working_directory: state.workspaceRoot,
+      system_prompts: remoteState?.systemPrompts ?? {
+        tool_agent: buildToolAgentHostPrompt(
+          state.config.activeModel.name,
+          resolveModelProfile(state.config, state.config.activeModel)?.providerId,
+        ),
+        ...(rulesSystemPrompt === undefined ? {} : { rules: rulesSystemPrompt }),
+        ...(skillsCatalogSystemPrompt === undefined
+          ? {}
+          : { skillsCatalog: skillsCatalogSystemPrompt }),
+        ...(mcpCatalogSystemPrompt === undefined ? {} : { mcpCatalog: mcpCatalogSystemPrompt }),
+        ...(extensionsSystemPrompt === undefined ? {} : { extensions: extensionsSystemPrompt }),
+        ...(dreamsSystemPrompt === undefined ? {} : { dreams: dreamsSystemPrompt }),
+        ...(basicInfoSystemPrompt === undefined ? {} : { basicInfo: basicInfoSystemPrompt }),
+        hostUi: buildDesktopUiMarkdownPromptSection(),
+      },
+      note: i18n.t("error.exportSessionNote"),
+      message_count: remoteState?.apiMessages.length ?? runtime.history().length,
+      messages: remoteState?.apiMessages ?? exportNeutralHistory([...runtime.history()]),
+      api_request_trace_count: remoteState?.requestTrace.length ?? runtime.requestTrace().length,
+      api_request_trace: remoteState?.requestTrace ?? [...runtime.requestTrace()],
+    };
 
-      const targetSessionId = request.sessionId?.trim();
-      // Attaching a runtime can adopt the thread's model. Keep the host foreground
-      // stable even while a remote turn is opening or streaming its first response.
-      const bundle = targetSessionId
-        ? this.ctx.sessionRegistry.get(targetSessionId)
-        : this.ctx.activeBundle();
-      if (!bundle) {
-        throw new Error("Session not found.");
-      }
-      const state = this.ctx.requireState();
-      const workspace =
-        resolvePaneWorkspaceProjection({
-          bundle,
-          state,
-          isForegroundActive: bundle === this.ctx.sessionRegistry.getActive(),
-        }) ?? state;
-      const [hydratedText, explicitWorkspaceFiles, turnSkills] = await Promise.all([
-        hydrateSessionReferenceWiresInUserText(request.text),
-        this.resolveMergedExplicitWorkspaceFiles(request, workspace.workspaceRoot),
-        this.resolveTurnSkillsFromChipAliases(request.skillChipAliases, workspace),
-      ]);
-      const options = {
-        bundle,
-        explicitWorkspaceFiles,
-        turnSkills,
-        chipNavigateMeta: request.chipNavigateMeta,
-      };
-      let snapshot: DesktopSnapshot;
-      if (canEnqueueUserTurn(bundle)) {
-        snapshot = await enqueueUserTurnCommand(this.sessionTurnContext(), {
-          ...options,
-          text: hydratedText,
-        });
-      } else if (bundle.messages.length === 0 && bundle.workLocation === "worktree") {
-        snapshot = await startWorktreeBootstrapTurnCommand(
-          this.sessionTurnContext(),
-          this.worktreeBootstrapHost(),
-          hydratedText,
-          options,
-        );
-      } else {
-        snapshot = await this.submitUserTurnAfterInitialized(hydratedText, options);
-      }
-      return targetSessionId ? this.ctx.runtime.buildSnapshotProjectedForBundle(bundle) : snapshot;
-    }, "submit-user-turn");
+    await writeFile(outputPath, `${JSON.stringify(exportPayload, null, 2)}\n`, "utf8");
+
+    await this.appendInlineAssistantReply(
+      "/export-session",
+      [i18n.t("error.exportSessionExported"), outputPath].join("\n"),
+    );
+    return {
+      snapshot: this.ctx.runtime.buildSnapshot(),
+      path: outputPath,
+    };
+  }
+
+  async submitUserTurn({ sessionId, ...request }: SubmitUserTurnRequest): Promise<DesktopSnapshot> {
+    if (sessionId?.trim()) {
+      return this.forSession(sessionId).submitUserTurn(request);
+    }
+    return this.onPreparedSession((session) => session.submitPrepared(request));
+  }
+
+  private async submitPrepared(
+    request: Omit<SubmitUserTurnRequest, "sessionId">,
+  ): Promise<DesktopSnapshot> {
+    await this.ctx.ensureInitialized(undefined, { fastPath: true });
+    const trimmed = request.text.trim();
+    const hasLocalFiles =
+      Array.isArray(request.localFilePaths) && request.localFilePaths.length > 0;
+    const hasReferencedPaths =
+      Array.isArray(request.referencedWorkspaceFilePaths) &&
+      request.referencedWorkspaceFilePaths.length > 0;
+    if (!trimmed && !hasLocalFiles && !hasReferencedPaths) {
+      throw new Error(i18n.t("error.messageRequired"));
+    }
+
+    const bundle = this.ctx.activeBundle();
+    const workspace = sessionWorkspace(bundle, this.ctx.requireState());
+    const [hydratedText, explicitWorkspaceFiles, turnSkills] = await Promise.all([
+      hydrateSessionReferenceWiresInUserText(request.text),
+      this.resolveMergedExplicitWorkspaceFiles(request, workspace.workspaceRoot),
+      this.resolveTurnSkillsFromChipAliases(request.skillChipAliases, workspace),
+    ]);
+    const options = {
+      bundle,
+      explicitWorkspaceFiles,
+      turnSkills,
+      chipNavigateMeta: request.chipNavigateMeta,
+    };
+    if (canEnqueueUserTurn(bundle)) {
+      return enqueueUserTurnCommand(this.sessionTurnContext(), {
+        ...options,
+        text: hydratedText,
+      });
+    }
+    if (bundle.messages.length === 0 && bundle.workLocation === "worktree") {
+      return startWorktreeBootstrapTurnCommand(
+        this.sessionTurnContext(),
+        this.worktreeBootstrapHost(),
+        hydratedText,
+        options,
+      );
+    }
+    return this.submitUserTurnAfterInitialized(hydratedText, options);
   }
 
   async setApprovalLevel(
@@ -453,42 +463,7 @@ export class ConversationController {
   }
 
   async abortConversation(request: AbortConversationRequest = {}): Promise<DesktopSnapshot> {
-    await this.ctx.ensureInitialized(undefined, { fastPath: true });
-
-    const targetSessionId = request.sessionId?.trim();
-    const previousActive = this.ctx.sessionRegistry.getActive();
-    const previousActiveId = this.ctx.sessionRegistry.activeSessionId();
-    let restoredActive = false;
-
-    const restorePreviousActive = () => {
-      if (!restoredActive && previousActive && previousActiveId) {
-        this.ctx.sessionRegistry.activate(previousActive);
-        restoredActive = true;
-      }
-    };
-
-    try {
-      if (targetSessionId) {
-        const targetBundle = this.ctx.sessionRegistry.get(targetSessionId);
-        if (!targetBundle) {
-          throw new Error("Session not found.");
-        }
-        if (this.ctx.sessionRegistry.getActive() !== targetBundle) {
-          this.ctx.sessionRegistry.activate(targetBundle);
-        }
-      }
-
-      const snapshot = await abortConversationCommand(this.sessionTurnContext());
-      if (targetSessionId) {
-        restorePreviousActive();
-        return this.ctx.runtime.buildSnapshot();
-      }
-      restorePreviousActive();
-      return snapshot;
-    } catch (error) {
-      restorePreviousActive();
-      throw error;
-    }
+    return abortConversationCommand(this.forSession(request.sessionId).sessionTurnContext());
   }
 
   async abortShell(toolCallId: string): Promise<DesktopSnapshot> {
@@ -525,40 +500,42 @@ export class ConversationController {
   }
 
   async continueAssistantCompletion(messageId: number): Promise<DesktopSnapshot> {
-    return continueAssistantCompletionCommand(this.sessionTurnContext(), messageId);
+    const { id } = await this.prepareTurn();
+    return continueAssistantCompletionCommand(this.forSession(id).sessionTurnContext(), messageId);
   }
 
   async rewindAndSubmitMessage(request: RewindAndSubmitMessageRequest): Promise<DesktopSnapshot> {
-    return this.ctx.runSerialized(async () => {
-      await this.ctx.ensureInitialized(undefined, { fastPath: true });
-      const runtime = this.ctx.requireRuntime();
-      if (runtime.isBusy()) {
-        const aborted = await abortConversationInContext(this.sessionTurnContext());
-        if (!aborted && this.ctx.requireRuntime().isBusy()) {
-          throw new Error(i18n.t("error.runtimeBusy"));
-        }
-      }
-      if (!Number.isFinite(request.messageId)) {
-        throw new Error(i18n.t("error.invalidMessageId"));
-      }
+    return this.onPreparedSession((session) => session.rewindPrepared(request));
+  }
 
-      const bundle = this.ctx.activeBundle();
-      if (!bundle.rewindableMessageIds.has(request.messageId)) {
-        throw new Error(i18n.t("error.noCheckpoint"));
+  private async rewindPrepared(request: RewindAndSubmitMessageRequest): Promise<DesktopSnapshot> {
+    const runtime = this.ctx.requireRuntime();
+    if (runtime.isBusy()) {
+      const aborted = await abortConversationInContext(this.sessionTurnContext());
+      if (!aborted && this.ctx.requireRuntime().isBusy()) {
+        throw new Error(i18n.t("error.runtimeBusy"));
       }
-      await bundle.runtime?.timelinePushesSettled();
-      this.ctx.runtime.applyRewindResult(
-        bundle,
-        await rewindDaemonSession(bundle.id, request.messageId),
-      );
-      await this.ctx.runtime.refreshTodoSnapshotForBundle(bundle);
-      return this.submitUserTurnAfterInitialized(request.text, {
-        preserveRewindWarnings: true,
-        explicitWorkspaceFiles: await this.resolveExplicitLocalFileAttachments(
-          request.localFilePaths,
-        ),
-        chipNavigateMeta: request.chipNavigateMeta,
-      });
+    }
+    if (!Number.isFinite(request.messageId)) {
+      throw new Error(i18n.t("error.invalidMessageId"));
+    }
+
+    const bundle = this.ctx.activeBundle();
+    if (!bundle.rewindableMessageIds.has(request.messageId)) {
+      throw new Error(i18n.t("error.noCheckpoint"));
+    }
+    await bundle.runtime?.timelinePushesSettled();
+    this.ctx.runtime.applyRewindResult(
+      bundle,
+      await rewindDaemonSession(bundle.id, request.messageId),
+    );
+    await this.ctx.runtime.refreshTodoSnapshotForBundle(bundle);
+    return this.submitUserTurnAfterInitialized(request.text, {
+      preserveRewindWarnings: true,
+      explicitWorkspaceFiles: await this.resolveExplicitLocalFileAttachments(
+        request.localFilePaths,
+      ),
+      chipNavigateMeta: request.chipNavigateMeta,
     });
   }
 
@@ -569,65 +546,36 @@ export class ConversationController {
     return submitUserTurnAfterInitializedCommand(this.sessionTurnContext(), text, options);
   }
 
-  async poll(request?: PollRequest): Promise<DesktopSnapshot> {
-    await pollCommand(this.sessionTurnContext());
-    const sessionId = request?.sessionId?.trim();
-    if (!sessionId) {
-      return this.ctx.runtime.buildSnapshot();
-    }
-    const bundle = this.ctx.sessionRegistry.get(sessionId);
-    if (!bundle) {
-      return this.ctx.runtime.buildSnapshot();
-    }
-    return this.ctx.runtime.buildSnapshotProjectedForBundle(bundle);
+  async poll(): Promise<DesktopSnapshot> {
+    return pollCommand(this.sessionTurnContext());
   }
 
   async tickSession(bundle: SessionBundle, options: { light?: boolean } = {}): Promise<void> {
     return tickSessionCommand(this.sessionTurnContext(), bundle, options);
   }
 
-  private resolvePendingApprovalSessionIdFromState(): string | undefined {
-    const activeBundle = this.ctx.sessionRegistry.getActive();
-    if (activeBundle?.runtime?.currentPendingApproval()) {
-      return activeBundle.activeSession?.sessionId?.trim() || undefined;
+  /** Whose approval a reply without a session ID answers. */
+  private pendingApprovalSessionId(): string | undefined {
+    const active = this.ctx.activeBundle();
+    if (active.runtime?.currentPendingApproval()) {
+      return active.id;
     }
-    for (const sessionId of this.ctx.sessions.visiblePaneSessionIds()) {
-      if (sessionId === activeBundle?.id) {
-        continue;
-      }
-      const bundle = this.ctx.sessionRegistry.get(sessionId);
-      if (bundle?.runtime?.currentPendingApproval()) {
-        return sessionId;
-      }
-    }
-    return undefined;
+    return this.ctx.sessions
+      .visiblePaneSessionIds()
+      .find((sessionId) =>
+        this.ctx.sessionRegistry.get(sessionId)?.runtime?.currentPendingApproval(),
+      );
   }
 
   async replyPendingApproval(request: ReplyPendingApprovalRequest): Promise<DesktopSnapshot> {
-    const sessionId = request.sessionId?.trim() ?? this.resolvePendingApprovalSessionIdFromState();
-    if (sessionId) {
-      await withOptionalPaneSessionActivation(
-        this.ctx.sessions.paneSessionScopeContext(),
-        sessionId,
-        async () => {
-          await replyPendingApprovalCommand(
-            this.sessionTurnContext(),
-            request.decision,
-            request.requestId,
-          );
-        },
-      );
-      await this.refreshConfigAfterRememberedApproval(request.decision);
-      await this.ctx.ensureInitialized(undefined, { fastPath: true });
-      return this.ctx.runtime.buildSnapshot();
-    }
-    const snapshot = await replyPendingApprovalCommand(
-      this.sessionTurnContext(),
+    const sessionId = request.sessionId?.trim() || this.pendingApprovalSessionId();
+    await replyPendingApprovalCommand(
+      this.forSession(sessionId).sessionTurnContext(),
       request.decision,
       request.requestId,
     );
     await this.refreshConfigAfterRememberedApproval(request.decision);
-    return snapshot;
+    return this.ctx.runtime.buildSnapshot();
   }
 
   private async refreshConfigAfterRememberedApproval(
@@ -636,28 +584,12 @@ export class ConversationController {
     if (decision.kind !== "allow" || decision.remember !== "config") {
       return;
     }
-    this.ctx.requireState().config = await loadConfig();
+    await this.ctx.runtime.reloadConfig();
   }
 
   async replyPendingQuestions(request: ReplyPendingQuestionsRequest): Promise<DesktopSnapshot> {
-    const sessionId = request.sessionId?.trim();
-    if (sessionId) {
-      await withOptionalPaneSessionActivation(
-        this.ctx.sessions.paneSessionScopeContext(),
-        sessionId,
-        async () => {
-          await replyPendingQuestionsCommand(
-            this.sessionTurnContext(),
-            request.result,
-            request.requestId,
-          );
-        },
-      );
-      await this.ctx.ensureInitialized(undefined, { fastPath: true });
-      return this.ctx.runtime.buildSnapshot();
-    }
     return replyPendingQuestionsCommand(
-      this.sessionTurnContext(),
+      this.forSession(request.sessionId).sessionTurnContext(),
       request.result,
       request.requestId,
     );
@@ -668,11 +600,11 @@ export class ConversationController {
     request: WorkspaceCapabilityTrustRequest,
     runtime: RemoteDesktopRuntime,
   ): void {
-    void this.workspaceCapabilityTrustQueue.enqueue(
+    void this.trustPrompts.queue.enqueue(
       () =>
         new Promise<void>((finish) => {
-          this.pendingWorkspaceCapabilityTrustState = request;
-          this.pendingRemoteWorkspaceCapabilityTrust = {
+          this.trustPrompts.request = request;
+          this.trustPrompts.remote = {
             requestId,
             runtime,
             finish,
@@ -685,12 +617,12 @@ export class ConversationController {
   async replyWorkspaceCapabilityTrust(
     request: ReplyWorkspaceCapabilityTrustRequest,
   ): Promise<DesktopSnapshot> {
-    const remote = this.pendingRemoteWorkspaceCapabilityTrust;
+    const remote = this.trustPrompts.remote;
     if (!remote) {
       throw new Error("No pending workspace capability trust request");
     }
-    this.pendingRemoteWorkspaceCapabilityTrust = undefined;
-    this.pendingWorkspaceCapabilityTrustState = undefined;
+    this.trustPrompts.remote = undefined;
+    this.trustPrompts.request = undefined;
     this.ctx.runtime.emitLiveSnapshotUpdate();
 
     try {
@@ -797,10 +729,7 @@ export class ConversationController {
     if (names.size === 0) return [];
 
     const state = this.ctx.requireState();
-    const metadata =
-      workspaceRoot === state.workspaceRoot && workspaceBinding === state.workspaceBinding
-        ? state.metadata
-        : await loadHostMetadata(workspaceRoot, { workspaceBinding });
+    const metadata = await loadHostMetadata(workspaceRoot, { workspaceBinding });
     const uniqueSkills: ActiveSkillPayloadSource[] = [];
     for (const name of names.values()) {
       const entry = metadata.skills.entries.find(

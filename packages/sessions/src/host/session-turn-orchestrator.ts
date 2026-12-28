@@ -175,7 +175,7 @@ export async function submitUserTurnAfterInitializedCommand(
 
   const runtime = bundle.runtime;
   if (!runtime) {
-    throw new Error(i18n.t("error.runtimeNotReady"));
+    throw new Error(bundle.runtimeError || i18n.t("error.runtimeNotReady"));
   }
   try {
     const timelineMessages = bundle.messageTimeline.toMessages();

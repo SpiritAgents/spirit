@@ -47,8 +47,6 @@ export function useSessionRuntime({
     snapshot,
     snapshotRef,
     busyActionRef,
-    webViewingSessionId,
-    webViewingSessionIdRef,
     sessionNavigationGenerationRef,
     pendingSessionNavigationRef,
     pendingPaneModelSwitchesRef,
@@ -60,7 +58,6 @@ export function useSessionRuntime({
     applySnapshot,
     refreshSessions,
     acknowledgeSessionAttention,
-    syncWebViewingSessionId,
     stashSessionUi,
     restoreSessionUi,
     evictSessionUi,
@@ -109,7 +106,7 @@ export function useSessionRuntime({
 
       const slashTargetSessionId = waitedForReset
         ? isRemoteWebHostClient(api.kind)
-          ? webViewingSessionIdRef.current.trim() || webViewingSessionId.trim() || undefined
+          ? snapshotRef.current?.activeSession?.sessionId
           : undefined
         : request.sessionId?.trim() || undefined;
 
@@ -169,11 +166,11 @@ export function useSessionRuntime({
       }
       const targetSessionId = waitedForReset
         ? isRemoteWebHostClient(api.kind)
-          ? webViewingSessionIdRef.current.trim() || webViewingSessionId.trim()
+          ? snapshotRef.current?.activeSession?.sessionId
           : undefined
         : (request.sessionId?.trim() ??
           (isRemoteWebHostClient(api.kind)
-            ? webViewingSessionIdRef.current.trim() || webViewingSessionId.trim()
+            ? snapshotRef.current?.activeSession?.sessionId
             : undefined));
       if (isRemoteWebHostClient(api.kind) && !targetSessionId) {
         return false;
@@ -260,8 +257,6 @@ export function useSessionRuntime({
       setRuntimeError,
       snapshot,
       snapshotRef,
-      webViewingSessionId,
-      webViewingSessionIdRef,
     ],
   );
 
@@ -483,9 +478,6 @@ export function useSessionRuntime({
         if (navGeneration !== sessionNavigationGenerationRef.current) {
           return false;
         }
-        if (isRemoteWebHostClient(api.kind)) {
-          syncWebViewingSessionId(next.activeSession?.sessionId);
-        }
         applySnapshot(next, { navGeneration });
         resetComposerAfterSend();
         setQuestionError("");
@@ -516,7 +508,6 @@ export function useSessionRuntime({
       setBusyAction,
       setQuestionError,
       setRuntimeError,
-      syncWebViewingSessionId,
     ],
   );
 
@@ -533,9 +524,6 @@ export function useSessionRuntime({
           const next = await api.forkSession(request);
           if (navGeneration !== sessionNavigationGenerationRef.current) {
             return false;
-          }
-          if (isRemoteWebHostClient(api.kind)) {
-            syncWebViewingSessionId(next.activeSession?.sessionId);
           }
           applySnapshot(next, { navGeneration });
           resetComposerAfterSend();
@@ -574,7 +562,6 @@ export function useSessionRuntime({
       setRuntimeError,
       snapshotRef,
       stashSessionUi,
-      syncWebViewingSessionId,
     ],
   );
 
@@ -724,9 +711,6 @@ export function useSessionRuntime({
             return false;
           }
           acknowledgeSessionAttention(sessionId);
-          if (isRemoteWebHostClient(api.kind)) {
-            syncWebViewingSessionId(next.activeSession?.sessionId ?? sessionId);
-          }
           applySnapshot(next, { navGeneration });
           restoreSessionUi(next);
           setRuntimeError("");
@@ -761,7 +745,6 @@ export function useSessionRuntime({
       setRuntimeError,
       snapshotRef,
       stashSessionUi,
-      syncWebViewingSessionId,
     ],
   );
 
@@ -860,14 +843,11 @@ export function useSessionRuntime({
           if (navGeneration !== sessionNavigationGenerationRef.current) {
             return;
           }
-          const currentViewing = webViewingSessionIdRef.current.trim();
-          const deletedViewingSession = !currentViewing || currentViewing === sessionId.trim();
-          if (isRemoteWebHostClient(api.kind) && deletedViewingSession) {
-            syncWebViewingSessionId(next.activeSession?.sessionId, { allowClear: true });
-          }
+          const deletedOpenSession =
+            snapshotRef.current?.activeSession?.sessionId === sessionId.trim();
           applySnapshot(next, { navGeneration });
           pruneSessionUiCache();
-          if (!isRemoteWebHostClient(api.kind) || deletedViewingSession) {
+          if (!isRemoteWebHostClient(api.kind) || deletedOpenSession) {
             restoreSessionUi(next);
           }
           setRuntimeError("");
@@ -909,8 +889,7 @@ export function useSessionRuntime({
       sessionNavigationGenerationRef,
       setBusyAction,
       setRuntimeError,
-      syncWebViewingSessionId,
-      webViewingSessionIdRef,
+      snapshotRef,
     ],
   );
 
@@ -1015,9 +994,6 @@ export function useSessionRuntime({
           if (navGeneration !== sessionNavigationGenerationRef.current) {
             return false;
           }
-          if (isRemoteWebHostClient(api.kind)) {
-            syncWebViewingSessionId(next.activeSession?.sessionId);
-          }
           const nextSessionId = next.activeSession?.sessionId ?? "";
           if (nextSessionId !== snapshotRef.current?.activeSession?.sessionId) {
             rerollDoodleVariantForSession(nextSessionId, {
@@ -1060,7 +1036,6 @@ export function useSessionRuntime({
       setRuntimeError,
       snapshotRef,
       stashSessionUi,
-      syncWebViewingSessionId,
     ],
   );
 

@@ -16,13 +16,7 @@ import type {
   WriteHostTextFileRequest,
   WriteWorkspaceTextFileRequest,
 } from "@spiritagent/api/types";
-import {
-  describeError,
-  isRemoteWebHostClient,
-  requireApi,
-  webPollRequestForSnapshot,
-  withApi,
-} from "./helpers";
+import { describeError, isRemoteWebHostClient, requireApi, withApi } from "./helpers";
 import type { DesktopRuntimeCore } from "./types";
 import type { WorkspaceSelection } from "./workspace-switch";
 
@@ -31,7 +25,6 @@ export function useWorkspaceRuntime(core: DesktopRuntimeCore) {
     api,
     snapshotRef,
     sessionsRef,
-    webViewingSessionIdRef,
     sessionNavigationGenerationRef,
     pendingSessionNavigationRef,
     pendingPaneModelSwitchesRef,
@@ -43,7 +36,6 @@ export function useWorkspaceRuntime(core: DesktopRuntimeCore) {
     applySnapshot,
     refreshSessions,
     acknowledgeSessionAttention,
-    syncWebViewingSessionId,
     stashSessionUi,
     restoreSessionUi,
     evictSessionUi,
@@ -110,12 +102,7 @@ export function useWorkspaceRuntime(core: DesktopRuntimeCore) {
         if (!change.isCurrent()) return false;
         if (!switched && change.supersededPrevious) {
           // The host may have committed the first choice before rejecting the replacement.
-          const request = webPollRequestForSnapshot(
-            api.kind,
-            snapshotRef.current,
-            webViewingSessionIdRef.current,
-          );
-          const current = await api.poll(request).catch(() => null);
+          const current = await api.poll().catch(() => null);
           if (!change.isCurrent()) return false;
           if (current) applyWorkspace(current);
         }
@@ -135,7 +122,6 @@ export function useWorkspaceRuntime(core: DesktopRuntimeCore) {
       setRuntimeError,
       snapshotRef,
       stashSessionUi,
-      webViewingSessionIdRef,
     ],
   );
 
@@ -277,7 +263,7 @@ export function useWorkspaceRuntime(core: DesktopRuntimeCore) {
           if (navGeneration !== sessionNavigationGenerationRef.current) {
             return;
           }
-          const currentViewing = webViewingSessionIdRef.current.trim();
+          const openSessionId = snapshotRef.current?.activeSession?.sessionId;
           const activeSnapshotRoot = (snapshotRef.current?.workspaceRoot ?? "").trim();
           const activeGroupingRoot = activeSnapshotRoot
             ? resolveWorkspaceGroupingRoot(activeSnapshotRoot)
@@ -286,13 +272,8 @@ export function useWorkspaceRuntime(core: DesktopRuntimeCore) {
                 .toLowerCase()
             : "";
           const viewingDeletedWorkspace =
-            !currentViewing ||
-            workspaceSessions.some((session) => session.sessionId === currentViewing) ||
-            (snapshotRef.current?.activeSession?.sessionId === currentViewing &&
-              activeGroupingRoot === normalizedTarget);
-          if (isRemoteWebHostClient(api.kind) && viewingDeletedWorkspace) {
-            syncWebViewingSessionId(next.activeSession?.sessionId, { allowClear: true });
-          }
+            workspaceSessions.some((session) => session.sessionId === openSessionId) ||
+            activeGroupingRoot === normalizedTarget;
           applySnapshot(next, { navGeneration });
           pruneSessionUiCache();
           if (!isRemoteWebHostClient(api.kind) || viewingDeletedWorkspace) {
@@ -338,8 +319,6 @@ export function useWorkspaceRuntime(core: DesktopRuntimeCore) {
       setBusyAction,
       setRuntimeError,
       snapshotRef,
-      syncWebViewingSessionId,
-      webViewingSessionIdRef,
     ],
   );
 

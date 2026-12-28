@@ -103,7 +103,6 @@ describe("useLiveUpdates", () => {
       const snapshotRef = useRef<DesktopSnapshot | null>(busySnap);
       const refreshSessionsSeqRef = useRef(0);
       const busyActionRef = useRef<"" | "session">("");
-      const webViewingSessionIdRef = useRef("session-1");
       const localeSwitchInFlightRef = useRef(0);
       const pendingUiLocaleRef = useRef<string | null>(null);
       const settingsRef = useRef({} as DesktopRuntimeCore["settingsRef"]["current"]);
@@ -126,7 +125,6 @@ describe("useLiveUpdates", () => {
         refreshSessionsSeqRef,
         settingsRef,
         busyActionRef,
-        webViewingSessionIdRef,
         localeSwitchInFlightRef,
         pendingUiLocaleRef,
         setRuntimeError: vi.fn(),
@@ -210,7 +208,6 @@ describe("useLiveUpdates", () => {
     function Harness({ api }: { api: HostApi }) {
       const snapshotRef = useRef<DesktopSnapshot | null>(baseSnapshot);
       const busyActionRef = useRef<"" | "session">("");
-      const webViewingSessionIdRef = useRef("");
       const localeSwitchInFlightRef = useRef(0);
       const pendingUiLocaleRef = useRef<string | null>(null);
       const settingsRef = useRef({} as DesktopRuntimeCore["settingsRef"]["current"]);
@@ -221,7 +218,6 @@ describe("useLiveUpdates", () => {
         snapshotRef,
         settingsRef,
         busyActionRef,
-        webViewingSessionIdRef,
         localeSwitchInFlightRef,
         pendingUiLocaleRef,
         setRuntimeError: vi.fn(),
@@ -307,7 +303,6 @@ describe("useLiveUpdates", () => {
     function Harness() {
       const snapshotRef = useRef<DesktopSnapshot | null>(makeSnapshot());
       const busyActionRef = useRef<"" | "session">("");
-      const webViewingSessionIdRef = useRef("");
       const pendingUiLocaleRef = useRef<string | null>(null);
       const settingsRef = useRef({} as DesktopRuntimeCore["settingsRef"]["current"]);
 
@@ -317,7 +312,6 @@ describe("useLiveUpdates", () => {
         snapshotRef,
         settingsRef,
         busyActionRef,
-        webViewingSessionIdRef,
         localeSwitchInFlightRef,
         pendingUiLocaleRef,
         setRuntimeError: vi.fn(),

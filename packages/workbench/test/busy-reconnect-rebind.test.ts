@@ -93,12 +93,10 @@ test.each(["before", "after"])(
     assert.ok(!rebound().includes(sessionId));
 
     await finish();
-    if (timing === "after") assert.deepEqual(rebound(), [sessionId]);
-    else
-      assert.deepEqual(
-        rebound().filter((id) => id === sessionId),
-        [sessionId],
-      );
+    assert.deepEqual(
+      rebound().filter((id) => id === sessionId),
+      [sessionId],
+    );
 
     await host.service.focusPaneSession({ sessionId });
     await host.turn("Second turn", sessionId);
@@ -106,3 +104,24 @@ test.each(["before", "after"])(
     assert.match(host.modelRequestUrls[1]!, /^https:\/\/rebound\.invalid\/v1\//);
   },
 );
+
+test("an idle thread of a browser page uses a changed provider for its next turn", async () => {
+  const host = await startDaemonHost();
+  onTestFinished(() => host.close());
+  const page = host.page();
+  await page.bootstrap();
+  await page.invoke("submitUserTurn", { text: "First turn" });
+  await host.settle(page.state.view.sessionId);
+  await host.service.providerConnect({
+    extensionId: "built-in/custom",
+    providerId: "custom",
+    instanceId: "fixture",
+    config: { protocol: "chat-completions", baseUrl: "https://changed.invalid/v1" },
+    manualModels: [{ name: "fixture-model" }],
+    skipTestConnection: true,
+    primeCatalog: false,
+  });
+  await page.invoke("submitUserTurn", { text: "Second turn" });
+  await host.settle(page.state.view.sessionId);
+  assert.match(host.modelRequestUrls.at(-1)!, /^https:\/\/changed\.invalid\/v1\//);
+});

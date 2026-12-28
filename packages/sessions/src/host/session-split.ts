@@ -113,7 +113,7 @@ type PrefetchedPaneSession =
  * showing a draft that was never stored (or a session deleted since): it gets a fresh draft
  * under the same ID, so the layout that refers to it stays valid.
  */
-async function registerVisiblePaneSessions(
+export async function registerVisiblePaneSessions(
   ctx: SessionSplitHostContext,
   visible: readonly string[],
 ): Promise<void> {
@@ -217,7 +217,6 @@ export async function syncSplitPaneSessionsCommand(
       if (!bundle) {
         throw new Error("Session not found.");
       }
-      ctx.clearSubagentViewerTarget();
       if (registry.getActive() !== bundle) {
         registry.activate(bundle);
         await finishSessionActivationCommand(ctx, bundle);
@@ -250,7 +249,6 @@ export async function focusPaneSessionCommand(
     if (!bundle) {
       throw new Error("Session not found.");
     }
-    ctx.clearSubagentViewerTarget();
     if (registry.getActive() !== bundle) {
       registry.activate(bundle);
       await finishSessionActivationCommand(ctx, bundle);

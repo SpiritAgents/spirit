@@ -2,6 +2,8 @@ import { rmSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import type { HostCommandName } from "@spiritagent/api/commands";
+import type { BootstrapRequest, DesktopSnapshot, PageState } from "@spiritagent/api/types";
 import { setLlmFetchTransportOverrideForTests } from "@spiritagent/agent-core";
 import { startDaemon } from "@spiritagent/server/daemon";
 import {
@@ -13,6 +15,7 @@ import { setSpiritDataDirOverride } from "@spiritagent/sessions/host/storage";
 import { closeSessionStore, createDaemonData } from "../../server/test/daemon-data.js";
 import { isTitleRequest, titleResponse, response } from "../../server/test/model-responses.js";
 import { DesktopHostService } from "../src/host/service.js";
+import type { PageFrame } from "../src/host/service/pages-controller.js";
 
 export interface ScriptedToolCall {
   id?: string;
@@ -39,6 +42,20 @@ export interface DaemonHostHarnessOptions {
   ) => ScriptedModelReply | Promise<ScriptedModelReply>;
 }
 
+/** A browser page, driven the way the web client does it. */
+export interface TestPage {
+  readonly state: PageState;
+  readonly frames: PageFrame[];
+  /** The host ended the stream. */
+  readonly closed: boolean;
+  invoke: <T = DesktopSnapshot>(command: HostCommandName, payload?: unknown) => Promise<T>;
+  bootstrap: (request?: BootstrapRequest) => Promise<DesktopSnapshot>;
+  open: (sessionId: string) => Promise<DesktopSnapshot>;
+  poll: () => Promise<DesktopSnapshot>;
+  /** Connects the page's snapshot stream; returns its end. */
+  connect: () => Promise<() => void>;
+}
+
 export interface DaemonHostHarness {
   root: string;
   dataDir: string;
@@ -56,6 +73,7 @@ export interface DaemonHostHarness {
   client: Awaited<ReturnType<typeof sharedDesktopServerClient>>;
   snapshot: Awaited<ReturnType<DesktopHostService["bootstrap"]>>;
   restart: () => Promise<DesktopHostService>;
+  page: () => TestPage;
   rpc: (method: string, since?: number) => Array<{ method: string; params: any }>;
   storedSessions: () => Array<{ id: string; kind: string; title: string; initialized: number }>;
   bundle: (sessionId: string) => any;
@@ -140,7 +158,9 @@ export async function startDaemonHost(
     harness.service = undefined as unknown as DesktopHostService;
     try {
       // Resume hooks can still be making RPCs when the timeline has settled.
-      await service?.["controllers"].runtime["sessionStartQueue"].drain();
+      for (const bundle of service?.["sessionRegistry"].all() ?? []) {
+        await service?.["controllers"].runtime["sessionStarts"].get(bundle)?.queue.drain();
+      }
       await service?.shutdown();
     } finally {
       await closeSharedDesktopServerClient();
@@ -153,6 +173,78 @@ export async function startDaemonHost(
     await stopHost();
     await startDaemonProcess();
     return startService();
+  };
+
+  let pageCount = 0;
+  harness.page = () => {
+    pageCount += 1;
+    let state: PageState = {
+      pageId: `page-${pageCount}`,
+      windowId: `window-${pageCount}`,
+      revision: 0,
+      view: { sessionId: "", paneSessionIds: [] },
+    };
+    const frames: PageFrame[] = [];
+    let closed = false;
+    const note = (snapshot: DesktopSnapshot) => {
+      if (snapshot.activeSession?.sessionId !== state.view.sessionId) return;
+      const { draft: _previous, ...rest } = state;
+      const { workspaceRoot, workspaceBinding, config, conversation, git } = snapshot;
+      state = conversation.messages.length
+        ? rest
+        : {
+            ...rest,
+            draft: {
+              workspaceRoot,
+              workspaceBinding,
+              activeModel: config.activeModel,
+              approvalLevel: conversation.approvalLevel,
+              workLocation: git.workLocation ?? "local",
+            },
+          };
+    };
+    const page: TestPage = {
+      get state() {
+        return state;
+      },
+      frames,
+      get closed() {
+        return closed;
+      },
+      invoke: async <T>(command: HostCommandName, payload?: unknown) => {
+        const { result, view } = await harness.service.invokeForPage(state, command, payload);
+        if (JSON.stringify(view) !== JSON.stringify(state.view)) {
+          const { draft, ...rest } = state;
+          state = {
+            ...rest,
+            revision: state.revision + 1,
+            view,
+            ...(draft && view.sessionId === state.view.sessionId ? { draft } : {}),
+          };
+          await harness.service.syncPage(state);
+        }
+        if (result && typeof result === "object" && "conversation" in result) {
+          note(result as unknown as DesktopSnapshot);
+        }
+        return result as T;
+      },
+      bootstrap: (request) => page.invoke("bootstrap", { request }),
+      open: (sessionId) => page.invoke("openSession", { sessionId }),
+      poll: () => page.invoke("poll"),
+      connect: () =>
+        harness.service.openPage(state, {
+          send: (frame) => {
+            frames.push(frame);
+            if (frame.revision !== state.revision) return;
+            state = { ...state, view: frame.view };
+            note(frame.snapshot);
+          },
+          close: () => {
+            closed = true;
+          },
+        }),
+    };
+    return page;
   };
 
   harness.rpc = (method, since = 0) =>

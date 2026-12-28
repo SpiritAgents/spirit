@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it, vi } from "vitest";
 
+import type { SessionBundle } from "@spiritagent/sessions/host/session-bundle";
 import type { WorkspaceGitSnapshotRead } from "@spiritagent/workspace/git";
 
 const gitMocks = vi.hoisted(() => ({
@@ -53,11 +54,12 @@ function createController(workspaceRoot = "/ws/project") {
     git: { ...makeSnapshot("main"), revision: 1 },
   } as unknown as HostState;
 
+  const bundle = { id: "sess-1", workLocation: "local" } as SessionBundle;
   const ctx = {
     state: () => state,
     requireState: () => state,
-    activeBundle: () => ({ id: "sess-1", workLocation: "local" as const }),
-    sessionRegistry: { getActive: () => undefined, get: () => undefined, all: () => [] },
+    activeBundle: () => bundle,
+    sessionRegistry: { activeSessionId: () => bundle.id, get: () => bundle, all: () => [bundle] },
     sessions: {
       visiblePaneSessionIds: () => ["sess-1"],
       clearPaneSessionSliceCache: () => {},
@@ -75,7 +77,7 @@ function createController(workspaceRoot = "/ws/project") {
     runSerialized: async <T>(work: () => Promise<T>) => work(),
   } as unknown as WorkbenchServiceContext;
 
-  return { controller: new GitWorkspaceController(ctx), state };
+  return { controller: new GitWorkspaceController(ctx), state, bundle };
 }
 
 afterEach(() => {
@@ -146,15 +148,15 @@ describe("GitWorkspaceController git snapshot coalescing", () => {
       .mockImplementationOnce(() => preEdit.promise)
       .mockImplementationOnce(() => postEdit.promise);
 
-    const { controller, state } = createController("/ws/project");
+    const { controller, state, bundle } = createController("/ws/project");
     try {
       const firstRun = controller.runCoalescedGitRefresh();
       assert.equal(gitMocks.readWorkspaceGitSnapshot.mock.calls.length, 1);
 
-      controller.applyRecordedWorkspaceFileChange({
-        resolvedPath: "/ws/project/src/index.ts",
-        kind: "edit",
-      } as never);
+      controller.applyRecordedWorkspaceFileChange(
+        { resolvedPath: "/ws/project/src/index.ts", kind: "edit" } as never,
+        bundle,
+      );
 
       preEdit.resolve(makeSnapshot("main", false));
       // Allow the queued second pass to start

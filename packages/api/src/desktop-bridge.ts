@@ -62,7 +62,6 @@ import type {
   McpAppReadResourceResponse,
   McpAppUpdateModelContextRequest,
   OpenExternalUrlRequest,
-  PollRequest,
   ProviderAuthBeginRequest,
   ProviderAuthBeginResponse,
   ProviderAuthCancelRequest,
@@ -379,7 +378,7 @@ export interface SpiritDesktopApi extends DesktopShellBridge {
   reorderQueuedUserTurn(request: QueuedUserTurnRequest): Promise<DesktopSnapshot>;
   sendQueuedUserTurnNow(request: QueuedUserTurnRequest): Promise<DesktopSnapshot>;
   removeQueuedUserTurn(request: QueuedUserTurnRequest): Promise<DesktopSnapshot>;
-  poll(request?: PollRequest): Promise<DesktopSnapshot>;
+  poll(): Promise<DesktopSnapshot>;
   setSubagentViewerTarget(parentToolCallId: string | null): Promise<DesktopSnapshot>;
   listDreamsOverview(): Promise<DesktopDreamOverviewItem[]>;
   dreamSubscribe(callback: (update: DesktopLiveUpdate) => void): () => void;

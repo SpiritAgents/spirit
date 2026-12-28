@@ -175,6 +175,12 @@ render the declared card and artifacts separately from model input.
 - `packages/workbench` is the Workbench composition root. It creates and
   connects domain services via Daemon RPC; it does not load extension backends
   or provider code and is not a second Agent Runtime.
+- One Workbench host serves the desktop window and any number of browser pages.
+  They share the loaded threads, but each browser page owns what it shows
+  (thread, split panes, open subagent, tool tabs). It sends that view with every
+  request, and `PagesController` answers with it. Commands for a page must not
+  read or change the host's foreground thread; that belongs to the desktop
+  window.
 - `packages/http` provides HTTP, authentication, NDJSON, static SPA, extension
   UI asset serving from `<dataDir>/extensions/` (in opaque-origin
   `sandbox="allow-scripts"` iframes without `allow-same-origin`, with strict

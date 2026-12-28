@@ -3,7 +3,12 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { constants as zlibConstants, createGzip, type Gzip } from "node:zlib";
 
 import { diffLiveSnapshots } from "@spiritagent/api/live-update";
-import type { DesktopConversationDelta, DesktopSnapshot } from "@spiritagent/api/types";
+import type {
+  DesktopConversationDelta,
+  DesktopSnapshot,
+  PageState,
+  PageView,
+} from "@spiritagent/api/types";
 
 import { acceptsEncoding, withHttpSandboxUrl, writeJson } from "./http-io.js";
 import { isJsonObject } from "./payload-decoders.js";
@@ -11,13 +16,28 @@ import { registerDesktopWebHostDeviceConnection } from "./web-host-state.js";
 
 export const DEFAULT_EVENTS_STREAM_MAX_BUFFERED_BYTES = 16 * 1024 * 1024;
 
-export interface SharedEventDeltaCache {
-  prev?: DesktopSnapshot;
-  next?: DesktopSnapshot;
-  delta?: DesktopConversationDelta;
-  /** Pre-serialized JSON of `delta` without its trailing `}` so per-client `seq` can be appended without re-running JSON.stringify. */
-  deltaJsonPrefix?: string;
+/** Delta from a snapshot to the next one, shared by the clients that receive both. */
+export type SharedEventDeltaCache = WeakMap<
+  DesktopSnapshot,
+  {
+    next: DesktopSnapshot;
+    delta?: DesktopConversationDelta;
+    /** Pre-serialized JSON of `delta` without its trailing `}` so per-client `seq` can be appended without re-running JSON.stringify. */
+    deltaJsonPrefix?: string;
+  }
+>;
+
+export interface EventsStreamPageFrame {
+  snapshot: unknown;
+  revision: number;
+  view: PageView;
 }
+
+/** Streams the snapshots of one page's view until the returned function is called. */
+export type OpenEventsStreamPage = (
+  page: PageState,
+  listener: { send(frame: EventsStreamPageFrame): void; close(): void },
+) => Promise<() => void>;
 
 export interface EventsStreamAuthHooks {
   onConnectionChanged?(event: {
@@ -49,6 +69,8 @@ export async function handleEventsStreamRequest({
   response,
   deviceId,
   auth,
+  page,
+  openPage,
   subscribeHostUpdates,
   subscribeWorkspaceToolTabsUpdates,
   subscribeExtensionPageEvents,
@@ -60,6 +82,9 @@ export async function handleEventsStreamRequest({
   response: ServerResponse;
   deviceId: string;
   auth: EventsStreamAuthHooks;
+  /** Present when the client is a page with its own view; it then gets only that view. */
+  page?: PageState;
+  openPage?: OpenEventsStreamPage;
   subscribeHostUpdates?: (listener: (snapshot: unknown) => void) => () => void;
   subscribeWorkspaceToolTabsUpdates?: (
     listener: (windowId: string, snapshot: unknown) => void,
@@ -69,7 +94,7 @@ export async function handleEventsStreamRequest({
   sharedDeltaCache: SharedEventDeltaCache;
   maxBufferedBytes?: number;
 }): Promise<void> {
-  if (!subscribeHostUpdates) {
+  if (page ? !openPage : !subscribeHostUpdates) {
     await writeJson(request, response, 404, { error: "Host updates are unavailable." });
     return;
   }
@@ -209,26 +234,29 @@ export async function handleEventsStreamRequest({
     return;
   }
 
-  unsubscribe = subscribeHostUpdates((snapshot) => {
+  /** `pageFrame` is set for a page; a snapshot of another view or revision is sent in full. */
+  let lastPageFrame: EventsStreamPageFrame | undefined;
+  const writeSnapshot = (snapshot: unknown, pageFrame?: EventsStreamPageFrame) => {
     if (!isDesktopSnapshotLike(snapshot)) {
       writeStreamEvent(withHttpSandboxUrl(snapshot, sandboxUrl));
       return;
     }
+    const isSameView =
+      pageFrame?.revision === lastPageFrame?.revision && pageFrame?.view === lastPageFrame?.view;
+    lastPageFrame = pageFrame;
     const nextSeq = (eventSeq += 1);
-    if (lastSentSnapshot) {
-      let delta: DesktopConversationDelta | undefined;
-      let deltaJsonPrefix: string | undefined;
-      if (sharedDeltaCache.prev === lastSentSnapshot && sharedDeltaCache.next === snapshot) {
-        delta = sharedDeltaCache.delta;
-        deltaJsonPrefix = sharedDeltaCache.deltaJsonPrefix;
-      } else {
-        delta = diffLiveSnapshots(lastSentSnapshot, snapshot);
-        deltaJsonPrefix = delta ? buildDeltaJsonPrefix(delta) : undefined;
-        sharedDeltaCache.prev = lastSentSnapshot;
-        sharedDeltaCache.next = snapshot;
-        sharedDeltaCache.delta = delta;
-        sharedDeltaCache.deltaJsonPrefix = deltaJsonPrefix;
+    if (lastSentSnapshot && isSameView) {
+      let shared = sharedDeltaCache.get(lastSentSnapshot);
+      if (shared?.next !== snapshot) {
+        const delta = diffLiveSnapshots(lastSentSnapshot, snapshot);
+        shared = {
+          next: snapshot,
+          delta,
+          deltaJsonPrefix: delta ? buildDeltaJsonPrefix(delta) : undefined,
+        };
+        sharedDeltaCache.set(lastSentSnapshot, shared);
       }
+      const { delta, deltaJsonPrefix } = shared;
       lastSentSnapshot = snapshot;
       if (delta) {
         if (deltaJsonPrefix !== undefined) {
@@ -249,16 +277,39 @@ export async function handleEventsStreamRequest({
       kind: "full",
       seq: nextSeq,
       snapshot: withHttpSandboxUrl(snapshot, sandboxUrl),
+      ...(pageFrame ? { page: { revision: pageFrame.revision, view: pageFrame.view } } : {}),
     });
-  });
-  if (closed) {
-    unsubscribe();
-    unsubscribe = () => {};
-    return;
+  };
+
+  if (page && openPage) {
+    try {
+      const closePage = await openPage(page, {
+        send: (frame) => writeSnapshot(frame.snapshot, frame),
+        close: forceCloseResponse,
+      });
+      if (closed) {
+        closePage();
+        return;
+      }
+      unsubscribe = closePage;
+    } catch (error) {
+      // The headers are already sent; the page connects again after the stream ends.
+      console.warn("[web-host] failed to open a page", error);
+      forceCloseResponse();
+      return;
+    }
+  } else if (subscribeHostUpdates) {
+    unsubscribe = subscribeHostUpdates((snapshot) => writeSnapshot(snapshot));
+    if (closed) {
+      unsubscribe();
+      unsubscribe = () => {};
+      return;
+    }
   }
 
   if (subscribeWorkspaceToolTabsUpdates) {
     unsubscribeToolTabs = subscribeWorkspaceToolTabsUpdates((windowId, snapshot) => {
+      if (page && windowId !== page.windowId) return;
       writeStreamEvent({ kind: "workspace-tool-tabs", windowId, snapshot });
     });
     if (closed) {
@@ -269,6 +320,9 @@ export async function handleEventsStreamRequest({
   }
   if (subscribeExtensionPageEvents) {
     unsubscribePageEvents = subscribeExtensionPageEvents((event) => {
+      if (page && isJsonObject(event) && event.kind === "tab" && event.windowId !== page.windowId) {
+        return;
+      }
       writeStreamEvent({ kind: "extension-page-event", event });
     });
     if (closed) {

@@ -189,13 +189,10 @@ export function createDesktopInvokeDispatcher(deps: DesktopInvokeDispatcherDeps)
     }
     if (isWindowScopedDesktopCommand(command)) {
       const normalizedPayload = isPlainObjectRecord(payload) ? payload : {};
-      const scoped: Record<string, unknown> = {
+      return deps.invokeHostCommand(command, {
         ...normalizedPayload,
         windowId: resolveWindowId(),
-      };
-      // Only the Web adapter supplies a viewing session. Desktop follows the foreground.
-      delete scoped.viewingSessionId;
-      return deps.invokeHostCommand(command, scoped);
+      });
     }
     return deps.invokeHostCommand(command, payload);
   };

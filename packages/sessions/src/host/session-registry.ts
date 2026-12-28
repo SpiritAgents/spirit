@@ -27,6 +27,7 @@ function sameWorkspace(left: string, right: string): boolean {
 export class SessionRegistry {
   private readonly bundles = new Map<string, SessionBundle>();
   private activeId: string | undefined;
+  private readonly deletedIds = new Set<string>();
   /** Split-view pane sessions that must stay loaded even when over MAX_LOADED_BUNDLES. */
   private protectedSessionIds = new Set<string>();
 
@@ -55,6 +56,15 @@ export class SessionRegistry {
 
   activeSessionId(): string | undefined {
     return this.activeId;
+  }
+
+  /** Remembers a deleted session, so no view that still refers to it brings it back. */
+  markDeleted(id: string): void {
+    this.deletedIds.add(id);
+  }
+
+  isDeleted(id: string): boolean {
+    return this.deletedIds.has(id);
   }
 
   setProtectedSessionIds(ids: Iterable<string>): void {
@@ -86,10 +96,22 @@ export class SessionRegistry {
       (bundle) =>
         bundle.sessionKind === "default" &&
         !bundle.paneId &&
+        !bundle.isPageSession &&
         sameWorkspace(bundle.workspaceRoot, workspaceRoot),
       workspaceRoot,
       {},
     );
+  }
+
+  /**
+   * New empty session of a browser page. Only the page's own draft is reused: a draft shared
+   * between pages would be reset under one of them. `id` restores a draft that is gone.
+   */
+  beginPageDraft(workspaceRoot: string, ownDraft?: SessionBundle, id?: string): SessionBundle {
+    return this.reuseDraft((bundle) => bundle === ownDraft, workspaceRoot, {
+      isPageSession: true,
+      ...(id ? { id } : {}),
+    });
   }
 
   /**
@@ -194,16 +216,21 @@ export class SessionRegistry {
   }
 
   clear(): void {
-    const released = [...this.bundles.values()];
-    this.bundles.clear();
+    this.releaseExcept(new Set());
+  }
+
+  private releaseExcept(kept: ReadonlySet<string>): void {
     this.activeId = undefined;
-    for (const bundle of released) {
+    for (const bundle of this.bundles.values()) {
+      if (kept.has(bundle.id)) continue;
+      this.bundles.delete(bundle.id);
       this.onRelease?.(bundle);
     }
   }
 
+  /** Moves the foreground to another workspace; sessions that are still shown stay loaded. */
   clearForWorkspaceSwitch(workspaceRoot: string): SessionBundle {
-    this.clear();
+    this.releaseExcept(this.protectedSessionIds);
     return this.ensureDraft(workspaceRoot);
   }
 

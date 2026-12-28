@@ -55,15 +55,16 @@ import type {
   SubmitUserTurnAfterInitializedOptions,
 } from "@spiritagent/sessions/host/session-turn-orchestrator";
 import type { WorktreeBootstrapHostContext } from "@spiritagent/sessions/host/worktree-bootstrap-orchestrator";
-import type { PaneSessionScopeHostContext } from "@spiritagent/sessions/host/host-pane-session-scope";
 import type { PaneWorkspaceHostContext } from "@spiritagent/sessions/host/host-pane-workspace";
 import type { SessionActivationContext } from "@spiritagent/sessions/host/session-activation";
 import type { ContextUsageModelProfile } from "@spiritagent/sessions/lib/context-usage";
 import type { HostRecordedFileChange } from "@spiritagent/workspace";
 import type { listDesktopMcpServersFromDisk } from "@spiritagent/sessions/host/service-mcp";
 import type { listDesktopHookListItems } from "@spiritagent/sessions/host/hooks";
-import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
+import type { ConversationMessageSnapshot, ConversationSnapshot } from "@spiritagent/api/types";
 import type { SessionRewindResult } from "@spiritagent/api/stored-sessions";
+
+import type { SessionWorkspace } from "./session-scope.js";
 
 export interface HostState {
   workspaceRoot: string;
@@ -105,6 +106,21 @@ export interface RuntimeRefreshOptions {
   skipMetadataRefresh?: boolean;
 }
 
+/** What one snapshot shows. */
+export interface SnapshotView {
+  bundle: SessionBundle;
+  paneSessionIds: readonly string[];
+  subagentToolCallId?: string;
+  /** A page's thread gets its runtime with the first command that needs one. */
+  isPage?: boolean;
+}
+
+/** Parts shared by the snapshots of one emission. */
+export interface SnapshotBuild {
+  revision: number;
+  conversations: Map<SessionBundle, ConversationSnapshot>;
+}
+
 export interface WorkbenchServiceContext {
   // Core host state
   readonly sessionRegistry: SessionRegistry;
@@ -123,7 +139,6 @@ export interface WorkbenchServiceContext {
   activeRuntime(): RemoteDesktopRuntime | undefined;
   requireRuntime(): RemoteDesktopRuntime;
   isActiveRuntimeBusy(): boolean;
-  requireToolExecutor(): DesktopToolExecutor;
 
   // Core serialization and initialization
   runSerialized<T>(work: () => Promise<T>, label?: string): Promise<T>;
@@ -134,10 +149,11 @@ export interface WorkbenchServiceContext {
 
   // Runtime & snapshot operations
   runtime: {
-    refreshRuntime(options?: {
-      refreshDaemonConfig?: boolean;
-      skipMetadataRefresh?: boolean;
-    }): Promise<void>;
+    refreshRuntime(
+      options?: { refreshDaemonConfig?: boolean; skipMetadataRefresh?: boolean },
+      bundle?: SessionBundle,
+    ): Promise<void>;
+    prepareTurn(bundle: SessionBundle): Promise<void>;
     refreshActiveModelTransportConfig(): Promise<void>;
     refreshRuntimeForBundle(bundle: SessionBundle, options?: RuntimeRefreshOptions): Promise<void>;
     flushDeferredRuntimeRefreshIfIdle(bundle?: SessionBundle): Promise<void>;
@@ -150,6 +166,14 @@ export interface WorkbenchServiceContext {
     disposeAllLspServices(): Promise<void>;
     applyWebToolExposureToRuntimes(exposure: { webFetchEnabled: boolean }): Promise<void>;
     refreshHostMetadata(): Promise<void>;
+    /** Rules and skills of a workspace a page views; empty until they are loaded. */
+    workspaceMetadata(workspace: SessionWorkspace): HostMetadataSummary;
+    hasWorkspaceMetadata(workspace: SessionWorkspace): boolean;
+    loadWorkspaceMetadata(workspace: SessionWorkspace): Promise<void>;
+    keepWorkspaceForSessions(): void;
+    reloadConfig(): Promise<void>;
+    /** Reloads the metadata of the host workspace and of every workspace a page views. */
+    refreshAllWorkspaceMetadata(): Promise<void>;
     runSessionStartForBundle(
       bundle: SessionBundle,
       source: SessionStartHookInput["source"],
@@ -165,7 +189,7 @@ export interface WorkbenchServiceContext {
     orchestrationFor(bundle: SessionBundle): BundleOrchestration;
     activeOrchestration(): BundleOrchestration;
     deleteBundleOrchestration(bundle: SessionBundle): void;
-    desktopMessages(): ConversationMessageSnapshot[];
+    desktopMessages(bundle?: SessionBundle): ConversationMessageSnapshot[];
     createMessageTimelineFromMessages(
       messages: ConversationMessageSnapshot[],
       timelineSnapshot?: DesktopTimelineTurnSnapshot[],
@@ -175,11 +199,17 @@ export interface WorkbenchServiceContext {
     allocateMessageId(bundle?: SessionBundle): number;
     resetStreamingPlacementState(full: boolean, bundle?: SessionBundle): void;
     clearAssistantContinuationMarkers(bundle?: SessionBundle): void;
-    markAssistantMessageContinuable(content: string): void;
-    latestContinuableAssistantMessage(): ConversationMessageSnapshot | undefined;
-    markLatestRenderableAssistantMessageContinuableInCurrentTurn(): void;
-    markInterruptedToolsInCurrentTurn(): void;
-    insertUserApprovalReplyMessage(content: string, pendingToolCallId?: string): void;
+    markAssistantMessageContinuable(content: string, bundle?: SessionBundle): void;
+    latestContinuableAssistantMessage(
+      bundle?: SessionBundle,
+    ): ConversationMessageSnapshot | undefined;
+    markLatestRenderableAssistantMessageContinuableInCurrentTurn(bundle?: SessionBundle): void;
+    markInterruptedToolsInCurrentTurn(bundle?: SessionBundle): void;
+    insertUserApprovalReplyMessage(
+      content: string,
+      pendingToolCallId?: string,
+      bundle?: SessionBundle,
+    ): void;
     syncSubagentToolStreamingOutput(bundle: SessionBundle): void;
     refreshArchiveFromRuntime(bundle?: SessionBundle): void;
     applyRewindResult(bundle: SessionBundle, result: SessionRewindResult): void;
@@ -192,9 +222,10 @@ export interface WorkbenchServiceContext {
       input: { text: string; explicitWorkspaceFiles: PendingWorkspaceFile[] },
     ): void;
     applyRemoteSessionTitle(sessionId: string, title: string): void;
-    clearSubagentViewerTarget(): void;
     buildSnapshot(): DesktopSnapshot;
-    buildSnapshotProjectedForBundle(bundle: SessionBundle): DesktopSnapshot;
+    buildViewSnapshot(view: SnapshotView, build?: SnapshotBuild): DesktopSnapshot;
+    beginSnapshotBuild(): SnapshotBuild;
+    prepareSubagentViewer(bundle: SessionBundle, parentToolCallId: string): Promise<void>;
     emitLiveSnapshotUpdate(): void;
     requestThrottledLiveSnapshotEmit(): void;
     notifySessionListUpdated(): void;
@@ -209,12 +240,14 @@ export interface WorkbenchServiceContext {
   // Sessions & split-pane operations
   sessions: {
     sessionActivationContext(): SessionActivationContext;
-    paneSessionScopeContext(): PaneSessionScopeHostContext;
     paneWorkspaceContext(): PaneWorkspaceHostContext;
     visiblePaneSessionIds(): readonly string[];
+    /** Keeps the sessions of the host's panes and of every open page loaded. */
+    protectViewedSessions(): void;
     clearPaneSessionSliceCache(): void;
     buildPaneSessionsSnapshot(
       activeBundle: SessionBundle,
+      paneSessionIds: readonly string[],
     ): Record<string, PaneSessionSlice> | undefined;
     ensureVisiblePaneScopedGit(): Promise<void>;
     adoptActiveModelForForeground(modelRef: ModelRef): Promise<void>;
@@ -270,7 +303,9 @@ export interface WorkbenchServiceContext {
     ): Promise<
       Awaited<ReturnType<typeof import("@spiritagent/extensions").listInstalledExtensions>>
     >;
-    extensionCommandContext(): import("@spiritagent/sessions/host/host-extension-commands").HostExtensionCommandContext;
+    extensionCommandContext(
+      scope?: WorkbenchServiceContext,
+    ): import("@spiritagent/sessions/host/host-extension-commands").HostExtensionCommandContext;
     refreshExtensionsList(options?: { metadataOnly?: boolean }): Promise<void>;
     relocalizeExtensionsForLocale(): Promise<void>;
     projectExtensionsForLocale(locale: string): Promise<{
@@ -319,13 +354,20 @@ export interface WorkbenchServiceContext {
   // Git & workspace operations
   gitWorkspace: {
     workspaceGitCommandContext(): import("@spiritagent/sessions/host/host-workspace-git-commands").HostWorkspaceGitCommandContext;
-    buildClientGitSnapshot(): DesktopGitSnapshot;
-    refreshGitState(options?: { resetRevision?: boolean }): Promise<void>;
-    runCoalescedGitRefresh(options?: { resetRevision?: boolean }): Promise<void>;
+    clientGitSnapshot(bundle: SessionBundle, git: DesktopGitSnapshot): DesktopGitSnapshot;
+    /** `scope` selects the workspace of one session instead of the host's. */
+    refreshGitState(
+      options?: { resetRevision?: boolean; forceFresh?: boolean },
+      scope?: WorkbenchServiceContext,
+    ): Promise<void>;
+    runCoalescedGitRefresh(
+      options?: { resetRevision?: boolean },
+      scope?: WorkbenchServiceContext,
+    ): Promise<void>;
     workspaceContentInvalidationFor(
       workspaceRoot: string,
     ): WorkspaceContentInvalidation | undefined;
-    applyRecordedWorkspaceFileChange(change: HostRecordedFileChange): void;
+    applyRecordedWorkspaceFileChange(change: HostRecordedFileChange, bundle: SessionBundle): void;
     executeWorktreeBootstrap(bundle: SessionBundle, userPrompt: string): Promise<void>;
     syncHostWorkspaceRootToActiveBundle(bundle?: SessionBundle): Promise<boolean>;
     adoptWorkspaceRootForActiveBundle(
@@ -336,6 +378,17 @@ export interface WorkbenchServiceContext {
     listAvailableWorkspaces(): Promise<DesktopWorkspaceListItem[]>;
     rememberWorkspaceInDaemon(workspaceRoot: string): Promise<DesktopWorkspaceListItem[]>;
     forgetWorkspaceInDaemon(workspaceRoot: string): Promise<DesktopWorkspaceListItem[]>;
+  };
+
+  // Browser pages
+  pages: {
+    /** Sends every page the snapshot of its own view. */
+    emit(): void;
+    viewedSessionIds(): Iterable<string>;
+    /** The session a page shows, by the owner of its tool tabs. */
+    sessionIdForWindow(windowId: string): string | undefined;
+    /** The page used last. */
+    latestWindowId(): string | undefined;
   };
 
   // Dreams operations

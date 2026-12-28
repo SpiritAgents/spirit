@@ -530,17 +530,23 @@ export class ProvidersConfigController {
       const mutatedInstanceId = options?.instanceId?.trim();
       if (mutatedInstanceId && typeof this.ctx.sessionRegistry.all === "function") {
         for (const bundle of this.ctx.sessionRegistry.all()) {
-          if (bundle.id === activeBundle.id || !bundle.runtime?.isBusy()) {
+          if (bundle.id === activeBundle.id || !bundle.runtime) {
             continue;
           }
           const bundleProviderId =
             bundle.activeModel?.providerId ??
             resolveEffectivePaneActiveModel(bundle, state).providerId;
-          if (bundleProviderId === mutatedInstanceId) {
+          if (bundleProviderId !== mutatedInstanceId) {
+            continue;
+          }
+          if (bundle.runtime.isBusy()) {
             deferRuntimeRefreshWhileBusy(bundle, {
               kind: "full",
               refreshDaemonConfig: true,
             });
+          } else {
+            await this.ctx.runtime.refreshRuntimeForBundle(bundle, { refreshDaemonConfig: true });
+            this.ctx.runtime.scheduleSessionStartForBundle(bundle, "resume");
           }
         }
       }
@@ -859,8 +865,6 @@ export class ProvidersConfigController {
       contextLength,
       percent: buildContextUsagePercent(usage.inputTokens, contextLength),
     };
-    if (bundle.id === this.ctx.sessionRegistry.activeSessionId()) {
-      this.ctx.runtime.emitLiveSnapshotUpdate();
-    }
+    this.ctx.runtime.requestThrottledLiveSnapshotEmit();
   }
 }

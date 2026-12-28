@@ -10,7 +10,6 @@ import {
   isWebHostAuthError,
   shouldRefreshDreamSessions,
   WEB_BUSY_POLL_INTERVAL_MS,
-  webPollRequestForSnapshot,
 } from "./helpers";
 import type { DesktopRuntimeCore } from "./types";
 import { fetchProviderState, type ProviderFetchResult } from "./use-provider-runtime";
@@ -31,7 +30,6 @@ export function useLiveUpdates({
     snapshotRef,
     refreshSessionsSeqRef,
     busyActionRef,
-    webViewingSessionIdRef,
     localeSwitchInFlightRef,
     pendingUiLocaleRef,
     setRuntimeError,
@@ -77,9 +75,6 @@ export function useLiveUpdates({
     () => false,
   );
 
-  const getFallbackPollRequest = useEffectEvent((apiKind: string) =>
-    webPollRequestForSnapshot(apiKind, snapshotRef.current, webViewingSessionIdRef.current),
-  );
   const onFallbackSnapshot = useEffectEvent(
     (next: DesktopSnapshot, sessionItems?: SessionListItem[]) => {
       applySnapshot(next, { skipSessionListRefresh: sessionItems !== undefined });
@@ -132,8 +127,7 @@ export function useLiveUpdates({
           if (cancelled) {
             break;
           }
-          const pollRequest = getFallbackPollRequest(api.kind);
-          const next = await api.poll(pollRequest);
+          const next = await api.poll();
           if (cancelled) {
             break;
           }
@@ -346,18 +340,13 @@ export function useLiveUpdates({
       return;
     }
     try {
-      const pollRequest = webPollRequestForSnapshot(
-        api.kind,
-        snapshotRef.current,
-        webViewingSessionIdRef.current,
-      );
-      const next = await api.poll(pollRequest);
+      const next = await api.poll();
       applySnapshot(next);
       void refreshSessions();
     } catch {
       // ignore poll errors from notification refresh
     }
-  }, [api, applySnapshot, refreshSessions, snapshotRef, webViewingSessionIdRef]);
+  }, [api, applySnapshot, refreshSessions]);
 
   useDesktopNotifyRefresh(refreshFromHostPoll);
 }

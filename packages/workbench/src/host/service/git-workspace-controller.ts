@@ -4,6 +4,7 @@ import type { LocalFileComposerRoute } from "@spiritagent/api/local-file-compose
 import type {
   CheckoutGitBranchRequest,
   CommitChangesRequest,
+  DesktopDreamOverviewItem,
   DesktopGitSnapshot,
   DesktopSnapshot,
   DesktopWorkspaceListItem,
@@ -39,6 +40,7 @@ import {
   forceDeleteWorkspaceEntryCommand,
   forgetWorkspaceRootCommand,
   getWorkspaceFileReferenceIndexCommand,
+  listDreamsOverviewCommand,
   listWorkspaceExplorerChildrenCommand,
   listWorkspaceFileReferenceSuggestionsCommand,
   mergeWorktreeToMainCommand,
@@ -101,6 +103,7 @@ import {
 } from "@spiritagent/workspace/git";
 
 import type { WorkbenchServiceContext } from "./service-context.js";
+import { scopeToSession } from "./session-scope.js";
 
 const WORKSPACES_CHANGED_NOTIFICATION = "workspaces.changed";
 const SESSION_BACKGROUND_CHANGED_NOTIFICATION = "session.backgroundChanged";
@@ -180,35 +183,52 @@ function parseWorkspaceListPayload(payload: unknown): DesktopWorkspaceListItem[]
   return items;
 }
 
+/** Work and results by workspace, shared by the controllers of every session. */
+class WorkspaceGitCaches {
+  readonly snapshotReads = new Map<string, Promise<WorkspaceGitSnapshotRead>>();
+  readonly refreshes = new Map<string, { done: Promise<void>; queued: boolean }>();
+  readonly contentInvalidations = new Map<string, WorkspaceContentInvalidation>();
+  readonly clientSnapshots = new WeakMap<
+    SessionBundle,
+    {
+      sourceGit: DesktopGitSnapshot;
+      selectedBranch: string | undefined;
+      workLocation: WorkLocationKind;
+      snapshot: DesktopGitSnapshot;
+    }
+  >();
+}
+
 export class GitWorkspaceController {
-  private gitRefreshInFlight: Promise<void> | null = null;
-  private gitRefreshQueued = false;
-  private readonly inFlightGitSnapshots = new Map<string, Promise<WorkspaceGitSnapshotRead>>();
-  private workspaceContentInvalidation: WorkspaceContentInvalidation | undefined;
-  private workspaceContentInvalidationWorkspaceRoot = "";
-  private cachedClientGitSnapshot:
-    | {
-        sourceGit: DesktopGitSnapshot;
-        selectedBranch: string | undefined;
-        workLocation: WorkLocationKind;
-        snapshot: DesktopGitSnapshot;
-      }
-    | undefined;
   private subscribedClient: ServerRpcClient | undefined;
   private unsubscribeClientNotifications: (() => void) | undefined;
   private readonly stopClientConnectedListener: () => void;
   private readonly sessionWorkspaceChangeSeq = new Map<string, number>();
   private disposed = false;
+  private readonly caches: WorkspaceGitCaches;
 
-  constructor(private readonly ctx: WorkbenchServiceContext) {
-    this.stopClientConnectedListener = onSharedDesktopServerClientConnected((client) => {
-      this.attachDaemonNotificationClient(client);
-    });
+  constructor(
+    private readonly ctx: WorkbenchServiceContext,
+    sharedCaches?: WorkspaceGitCaches,
+  ) {
+    this.caches = sharedCaches ?? new WorkspaceGitCaches();
+    // A controller made for one session leaves the daemon's notifications to the host's own.
+    this.stopClientConnectedListener = sharedCaches
+      ? () => {}
+      : onSharedDesktopServerClientConnected((client) => {
+          this.attachDaemonNotificationClient(client);
+        });
+  }
+
+  /** The same commands for one loaded session, whatever is in the foreground. */
+  forSession(sessionId: string | undefined): GitWorkspaceController {
+    const ctx = scopeToSession(this.ctx, sessionId);
+    return ctx === this.ctx ? this : new GitWorkspaceController(ctx, this.caches);
   }
 
   shutdown(): void {
     this.disposed = true;
-    this.inFlightGitSnapshots.clear();
+    this.caches.snapshotReads.clear();
     this.sessionWorkspaceChangeSeq.clear();
     this.stopClientConnectedListener();
     this.unsubscribeClientNotifications?.();
@@ -247,6 +267,13 @@ export class GitWorkspaceController {
       .catch((error: unknown) => {
         console.warn("[desktop-host] session.backgroundChanged sync failed", error);
       });
+  }
+
+  private isSessionViewed(sessionId: string): boolean {
+    return (
+      this.ctx.sessions.visiblePaneSessionIds().includes(sessionId) ||
+      [...this.ctx.pages.viewedSessionIds()].includes(sessionId)
+    );
   }
 
   private isSessionWorkspaceSyncFresh(sessionId: string, seq: number): boolean {
@@ -328,6 +355,7 @@ export class GitWorkspaceController {
             return;
           }
           this.ctx.setToolExecutor(undefined);
+          this.ctx.runtime.keepWorkspaceForSessions();
           currentState.workspaceRoot = resolvedRoot;
           currentState.workspaceBinding = change.workspaceBinding;
           bundle.scopedGit = undefined;
@@ -359,7 +387,7 @@ export class GitWorkspaceController {
           git.workLocation = "local";
           stateAfterAwait.git = git;
           if (switchingWorkspace) {
-            this.noteWorkspaceContentInvalidation([], "git-working-tree");
+            this.noteWorkspaceContentInvalidation(resolvedRoot, [], "git-working-tree");
             this.ctx.extensions.notifyWorkspaceStartup(resolvedRoot);
           }
           await this.ctx.sessions.ensureVisiblePaneScopedGit();
@@ -371,7 +399,7 @@ export class GitWorkspaceController {
             return;
           }
           this.ctx.runtime.emitLiveSnapshotUpdate();
-        } else if (this.ctx.sessions.visiblePaneSessionIds().includes(change.sessionId)) {
+        } else if (this.isSessionViewed(change.sessionId)) {
           const matchesForeground =
             sameWorkspaceRoot(resolvedRoot, state.workspaceRoot) &&
             change.workspaceBinding === normalizeWorkspaceBinding(state.workspaceBinding);
@@ -388,9 +416,7 @@ export class GitWorkspaceController {
             if (!currentState) {
               return;
             }
-            const stillVisible = this.ctx.sessions
-              .visiblePaneSessionIds()
-              .includes(change.sessionId);
+            const stillVisible = this.isSessionViewed(change.sessionId);
             const nowMatchesForeground =
               sameWorkspaceRoot(resolvedRoot, currentState.workspaceRoot) &&
               change.workspaceBinding === normalizeWorkspaceBinding(currentState.workspaceBinding);
@@ -398,6 +424,10 @@ export class GitWorkspaceController {
               const git = applyGitRevision(rawGit, 0, { reset: true });
               git.workLocation = "local";
               bundle.scopedGit = git;
+              await this.ctx.runtime.loadWorkspaceMetadata({
+                workspaceRoot: resolvedRoot,
+                workspaceBinding: change.workspaceBinding,
+              });
             }
           }
           this.ctx.sessions.clearPaneSessionSliceCache();
@@ -468,8 +498,10 @@ export class GitWorkspaceController {
       runCoalescedGitRefresh: () => this.runCoalescedGitRefresh(),
       hasState: () => Boolean(this.ctx.state()),
       buildSnapshot: () => this.ctx.runtime.buildSnapshot(),
-      rememberWorkspaceInDaemon: (workspaceRoot) => this.rememberWorkspaceInDaemon(workspaceRoot),
-      forgetWorkspaceInDaemon: (workspaceRoot) => this.forgetWorkspaceInDaemon(workspaceRoot),
+      rememberWorkspaceInDaemon: (workspaceRoot) =>
+        this.ctx.gitWorkspace.rememberWorkspaceInDaemon(workspaceRoot),
+      forgetWorkspaceInDaemon: (workspaceRoot) =>
+        this.ctx.gitWorkspace.forgetWorkspaceInDaemon(workspaceRoot),
       allowedHostFileRoots: () => this.collectAllowedHostFileRoots(),
     };
   }
@@ -518,11 +550,18 @@ export class GitWorkspaceController {
   }
 
   async submitGitChip(request: SubmitGitChipRequest): Promise<DesktopSnapshot> {
+    if (!this.ctx.initialized()) {
+      await this.ctx.ensureInitialized(undefined, { fastPath: true });
+    }
+    const bundle = this.ctx.activeBundle();
+    await this.ctx.runtime.prepareTurn(bundle);
+    // The foreground can change while the runtime is prepared.
+    const session = scopeToSession(this.ctx, bundle.id);
     const snapshot = await submitGitChipCommand(
-      this.ctx.extensions.extensionCommandContext(),
+      session.extensions.extensionCommandContext(session),
       request,
     );
-    this.invalidateInFlightGitSnapshot(this.ctx.state()?.workspaceRoot);
+    this.invalidateInFlightGitSnapshot(session.state()?.workspaceRoot);
     void this.runCoalescedGitRefresh();
     return snapshot;
   }
@@ -561,6 +600,10 @@ export class GitWorkspaceController {
 
   async refreshGitSnapshot(): Promise<DesktopSnapshot | null> {
     return refreshGitSnapshotCommand(this.workspaceGitCommandContext());
+  }
+
+  async listDreamsOverview(): Promise<DesktopDreamOverviewItem[]> {
+    return listDreamsOverviewCommand(this.workspaceGitCommandContext());
   }
 
   async listWorkspaceExplorerChildren(relativePath: string): Promise<WorkspaceExplorerListResult> {
@@ -717,49 +760,42 @@ export class GitWorkspaceController {
     return resolveLocalFileComposerRoute(canonical);
   }
 
-  buildClientGitSnapshot(): DesktopGitSnapshot {
-    const state = this.ctx.requireState();
-    const bundle = this.ctx.activeBundle();
-    const selectedBranch = bundle.pendingGitBranch ?? state.git.branch;
-    const cached = this.cachedClientGitSnapshot;
+  /** A workspace's Git state with the branch and location one session selected. */
+  clientGitSnapshot(bundle: SessionBundle, git: DesktopGitSnapshot): DesktopGitSnapshot {
+    const selectedBranch = bundle.pendingGitBranch ?? git.branch;
+    const cached = this.caches.clientSnapshots.get(bundle);
     if (
       cached &&
-      cached.sourceGit === state.git &&
+      cached.sourceGit === git &&
       cached.selectedBranch === selectedBranch &&
       cached.workLocation === bundle.workLocation
     ) {
       return cached.snapshot;
     }
     const snapshot: DesktopGitSnapshot = {
-      ...state.git,
+      ...git,
       ...(selectedBranch ? { selectedBranch } : {}),
       workLocation: bundle.workLocation,
     };
-    this.cachedClientGitSnapshot = {
-      sourceGit: state.git,
+    this.caches.clientSnapshots.set(bundle, {
+      sourceGit: git,
       selectedBranch,
       workLocation: bundle.workLocation,
       snapshot,
-    };
+    });
     return snapshot;
   }
 
   workspaceContentInvalidationFor(workspaceRoot: string): WorkspaceContentInvalidation | undefined {
-    if (
-      this.workspaceContentInvalidation &&
-      this.workspaceContentInvalidationWorkspaceRoot === workspaceRoot
-    ) {
-      return this.workspaceContentInvalidation;
-    }
-    return undefined;
+    return this.caches.contentInvalidations.get(normalizeWorkspaceRootKey(workspaceRoot));
   }
 
   private invalidateInFlightGitSnapshot(workspaceRoot?: string): void {
     if (!workspaceRoot) {
-      this.inFlightGitSnapshots.clear();
+      this.caches.snapshotReads.clear();
       return;
     }
-    this.inFlightGitSnapshots.delete(normalizeWorkspaceRootKey(path.resolve(workspaceRoot)));
+    this.caches.snapshotReads.delete(normalizeWorkspaceRootKey(path.resolve(workspaceRoot)));
   }
 
   private readWorkspaceGitSnapshotCoalesced(
@@ -769,32 +805,34 @@ export class GitWorkspaceController {
     const resolved = path.resolve(workspaceRoot);
     const key = normalizeWorkspaceRootKey(resolved);
     if (options?.forceFresh) {
-      this.inFlightGitSnapshots.delete(key);
+      this.caches.snapshotReads.delete(key);
     } else {
-      const existing = this.inFlightGitSnapshots.get(key);
+      const existing = this.caches.snapshotReads.get(key);
       if (existing) {
         return existing;
       }
     }
     const inFlight = readWorkspaceGitSnapshot(resolved).finally(() => {
-      if (this.inFlightGitSnapshots.get(key) === inFlight) {
-        this.inFlightGitSnapshots.delete(key);
+      if (this.caches.snapshotReads.get(key) === inFlight) {
+        this.caches.snapshotReads.delete(key);
       }
     });
-    this.inFlightGitSnapshots.set(key, inFlight);
+    this.caches.snapshotReads.set(key, inFlight);
     return inFlight;
   }
 
   async refreshGitState(
     options: { resetRevision?: boolean; forceFresh?: boolean } = {},
+    scope: WorkbenchServiceContext = this.ctx,
   ): Promise<void> {
-    const state = this.ctx.state();
+    const state = scope.state();
     if (!state) {
       return;
     }
+    const { workspaceRoot } = state;
     const previousFingerprint = gitWorkingTreeFingerprint(state.git);
     const snapshot = await this.readWorkspaceGitSnapshotCoalesced(
-      state.workspaceRoot,
+      workspaceRoot,
       options.forceFresh ? { forceFresh: true } : undefined,
     );
     if (!options.resetRevision && workspaceGitSnapshotsEqual(state.git, snapshot)) {
@@ -804,61 +842,75 @@ export class GitWorkspaceController {
       reset: options.resetRevision === true,
     });
     if (gitWorkingTreeFingerprint(state.git) !== previousFingerprint) {
-      this.noteWorkspaceContentInvalidation([], "git-working-tree");
+      this.noteWorkspaceContentInvalidation(workspaceRoot, [], "git-working-tree");
     }
   }
 
   private noteWorkspaceContentInvalidation(
+    workspaceRoot: string,
     paths: readonly string[],
     reason: WorkspaceContentInvalidation["reason"],
   ): void {
-    const workspaceRoot = this.ctx.state()?.workspaceRoot ?? "";
-    const current =
-      workspaceRoot === this.workspaceContentInvalidationWorkspaceRoot
-        ? this.workspaceContentInvalidation
-        : undefined;
-    this.workspaceContentInvalidationWorkspaceRoot = workspaceRoot;
-    this.workspaceContentInvalidation = nextWorkspaceContentInvalidation(current, paths, reason);
+    const key = normalizeWorkspaceRootKey(workspaceRoot);
+    this.caches.contentInvalidations.set(
+      key,
+      nextWorkspaceContentInvalidation(this.caches.contentInvalidations.get(key), paths, reason),
+    );
   }
 
-  applyRecordedWorkspaceFileChange(change: HostRecordedFileChange): void {
-    const state = this.ctx.state();
-    if (!state) {
+  applyRecordedWorkspaceFileChange(change: HostRecordedFileChange, bundle: SessionBundle): void {
+    if (!this.ctx.state() || this.ctx.sessionRegistry.get(bundle.id) !== bundle) {
       return;
     }
-    const relativePath = toWorkspaceRelativePosixPath(state.workspaceRoot, change.resolvedPath);
-    this.noteWorkspaceContentInvalidation(relativePath ? [relativePath] : [], "agent-file-change");
-    this.invalidateInFlightGitSnapshot(state.workspaceRoot);
-    void this.runCoalescedGitRefresh()
+    const scope = scopeToSession(this.ctx, bundle.id);
+    const { workspaceRoot } = scope.requireState();
+    const relativePath = toWorkspaceRelativePosixPath(workspaceRoot, change.resolvedPath);
+    this.noteWorkspaceContentInvalidation(
+      workspaceRoot,
+      relativePath ? [relativePath] : [],
+      "agent-file-change",
+    );
+    this.invalidateInFlightGitSnapshot(workspaceRoot);
+    void this.runCoalescedGitRefresh({}, scope)
       .catch(() => {})
       .finally(() => {
         this.ctx.runtime.emitLiveSnapshotUpdate();
       });
   }
 
-  async runCoalescedGitRefresh(options: { resetRevision?: boolean } = {}): Promise<void> {
-    if (this.gitRefreshInFlight) {
-      this.gitRefreshQueued = true;
-      return this.gitRefreshInFlight;
+  async runCoalescedGitRefresh(
+    options: { resetRevision?: boolean } = {},
+    scope: WorkbenchServiceContext = this.ctx,
+  ): Promise<void> {
+    const key = normalizeWorkspaceRootKey(scope.state()?.workspaceRoot ?? "");
+    const running = this.caches.refreshes.get(key);
+    if (running) {
+      running.queued = true;
+      return running.done;
     }
 
-    this.gitRefreshInFlight = (async () => {
+    const refresh = { done: Promise.resolve(), queued: false };
+    refresh.done = (async () => {
       try {
         let pass = 0;
         do {
-          this.gitRefreshQueued = false;
-          await this.refreshGitState({
-            ...options,
-            ...(pass > 0 ? { forceFresh: true } : {}),
-          });
+          refresh.queued = false;
+          await this.refreshGitState(
+            {
+              ...options,
+              ...(pass > 0 ? { forceFresh: true } : {}),
+            },
+            scope,
+          );
           pass += 1;
-        } while (this.gitRefreshQueued);
+        } while (refresh.queued);
       } finally {
-        this.gitRefreshInFlight = null;
+        this.caches.refreshes.delete(key);
       }
     })();
+    this.caches.refreshes.set(key, refresh);
 
-    return this.gitRefreshInFlight;
+    return refresh.done;
   }
 
   async executeWorktreeBootstrap(bundle: SessionBundle, userPrompt: string): Promise<void> {
@@ -905,6 +957,10 @@ export class GitWorkspaceController {
         this.ctx.runtime.refreshRuntimeForBundle(bundle),
       ]);
       bundle.scopedGit = applyGitRevision(git, 0, { reset: true });
+      await this.ctx.runtime.loadWorkspaceMetadata({
+        workspaceRoot: created.worktreePath,
+        workspaceBinding: "project",
+      });
       this.ctx.sessions.clearPaneSessionSliceCache();
     }
   }
@@ -944,6 +1000,7 @@ export class GitWorkspaceController {
       this.ctx.runtime.resetStreamingPlacementState(true);
     }
 
+    this.ctx.runtime.keepWorkspaceForSessions();
     state.workspaceRoot = resolved;
     bundle.workspaceRoot = resolved;
 
@@ -1014,6 +1071,7 @@ export class GitWorkspaceController {
       lastProjectWorkspaceRoot = state.workspaceRoot;
     }
 
+    this.ctx.runtime.keepWorkspaceForSessions();
     state.workspaceBinding = "none";
     state.workspaceRoot = home;
     bundle.workspaceRoot = home;

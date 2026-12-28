@@ -24,6 +24,9 @@ export async function runWorkbench({
     {
       installDesktopWebExtensionHostAdapter,
       invokeDesktopHostCommand,
+      invokeDesktopPageCommand,
+      openDesktopPage,
+      syncDesktopPage,
       setDesktopMcpAppSandboxUrlProvider,
       shutdownDesktopHostService,
       subscribeDesktopDreamUpdates,
@@ -85,6 +88,11 @@ export async function runWorkbench({
       port,
       openGeneratedMedia: (kind, basename) => openGeneratedMedia(spiritDataDir(), kind, basename),
       invokeHostCommand: invokeDesktopHostCommand,
+      pages: {
+        invoke: invokeDesktopPageCommand,
+        open: openDesktopPage,
+        sync: syncDesktopPage,
+      },
       subscribeHostUpdates: subscribeDesktopDreamUpdates,
       subscribeWorkspaceToolTabsUpdates: subscribeDesktopWorkspaceToolTabsUpdates,
       subscribeExtensionPageEvents: subscribeDesktopExtensionPageEvents,

@@ -25,6 +25,7 @@ import type {
   GitChipAction,
   GitCommitRecord,
   ModelRef,
+  PageState,
   ProviderConnectRequest,
   ProviderModelsUpdatePreferencesRequest,
   UpdateConfigRequest,
@@ -368,6 +369,44 @@ export function optionalJsonObjectField(
     return undefined;
   }
   return decodeJsonObject(obj[key], fieldPath);
+}
+
+export function decodePageState(header: string): PageState {
+  let value: unknown;
+  try {
+    value = JSON.parse(decodeURIComponent(header));
+  } catch {
+    throw new BadRequestError("Invalid page state.");
+  }
+  const obj = requireObject(value, "page");
+  const view = requireObject(obj.view, "page.view");
+  const subagentToolCallId = optionalString(view, "subagentToolCallId");
+  const draft = obj.draft === undefined ? undefined : requireObject(obj.draft, "page.draft");
+  const gitBranch = draft && optionalString(draft, "gitBranch");
+  return {
+    pageId: requireString(obj, "pageId", { nonEmpty: true }),
+    windowId: requireString(obj, "windowId", { nonEmpty: true }),
+    revision: requireFiniteNumber(obj, "revision"),
+    view: {
+      sessionId: requireString(view, "sessionId"),
+      paneSessionIds: requireStringArray(view, "paneSessionIds"),
+      ...(subagentToolCallId ? { subagentToolCallId } : {}),
+    },
+    ...(draft
+      ? {
+          draft: {
+            workspaceRoot: requireString(draft, "workspaceRoot", { nonEmpty: true }),
+            workspaceBinding: draft.workspaceBinding === "none" ? "none" : "project",
+            activeModel: decodeModelRef(draft.activeModel, "page.draft.activeModel", {
+              allowEmpty: true,
+            }),
+            approvalLevel: decodeApprovalLevel(draft.approvalLevel, "page.draft.approvalLevel"),
+            workLocation: draft.workLocation === "worktree" ? "worktree" : "local",
+            ...(gitBranch ? { gitBranch } : {}),
+          },
+        }
+      : {}),
+  };
 }
 
 export function decodeWebWindowId(value: unknown, fieldPath = "windowId"): string {

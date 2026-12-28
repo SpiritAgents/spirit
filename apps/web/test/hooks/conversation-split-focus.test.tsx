@@ -203,7 +203,7 @@ describe("conversation split focus", () => {
   });
 
   test("reconciles an activeSessionId change arriving during a navigation lock once unlocked", async () => {
-    window.localStorage.clear();
+    window.sessionStorage.clear();
     const ref: { current: Split | null } = { current: null };
     let resolveCollapseSync!: () => void;
     let navPending = false;

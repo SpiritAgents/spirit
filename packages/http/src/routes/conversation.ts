@@ -164,11 +164,7 @@ export const conversationRoutes: readonly StaticApiRoute[] = [
   {
     method: "POST",
     path: "/api/poll",
-    handler: ({ body, runHostCommand }) => {
-      const obj = optionalObject(body);
-      const sessionId = optionalString(obj, "sessionId");
-      return runHostCommand("poll", sessionId !== undefined ? { sessionId } : undefined);
-    },
+    handler: ({ runHostCommand }) => runHostCommand("poll"),
   },
   {
     method: "POST",

@@ -87,7 +87,6 @@ export async function deleteSessionCommand(
     let newActive: SessionBundle | undefined;
     let newActiveIsFreshDraft = false;
     if (needsSuccessor) {
-      ctx.clearSubagentViewerTarget();
       if (deletedFromMultiPane && successor) {
         newActive = registry.activate(successor);
       } else if (deletedFromMultiPane) {
@@ -112,6 +111,7 @@ export async function deleteSessionCommand(
     } else if (deletedBundle?.storedInDaemon !== false) {
       await deleteDaemonSession(deletedId);
     }
+    registry.markDeleted(deletedId);
 
     ctx.setLastRuntimeError("");
     return ctx.buildSnapshot();

@@ -14,6 +14,7 @@ import type { SessionRewindResult } from "@spiritagent/api/stored-sessions";
 import type { HostTodoRecord } from "@spiritagent/api/tools";
 import type {
   ConversationMessageSnapshot,
+  ConversationSnapshot,
   DesktopPendingExtensionUi,
   DesktopSnapshot,
   ModelRef,
@@ -22,7 +23,7 @@ import type {
 } from "@spiritagent/api/types";
 import type { WorkspaceCapabilityTrustRequest } from "@spiritagent/api/workspace-trust";
 import type { HostDreamScope } from "@spiritagent/automations/dreams";
-import { modelRefsEqual } from "@spiritagent/config";
+import { modelRefKey, modelRefsEqual, isEmptyModelRef } from "@spiritagent/config";
 import i18n from "@spiritagent/i18n/host";
 import {
   disposeAllLspServices,
@@ -57,7 +58,6 @@ import {
   deleteFileBaselineTextForPath,
   lineDeltaForDeleteFilePath,
 } from "@spiritagent/sessions/host/delete-file-line-delta";
-import { resolvePaneWorkspaceProjection } from "@spiritagent/sessions/host/host-pane-workspace";
 import { isSessionBundleBusy } from "@spiritagent/sessions/host/session-bundle";
 import { syncLivePendingAuxSnapshot } from "@spiritagent/sessions/host/live-snapshot-sync";
 import { applyToolCallSummaryCopy } from "@spiritagent/sessions/host/message-ordering";
@@ -68,7 +68,6 @@ import {
   type DesktopTimelineTurnSnapshot,
 } from "@spiritagent/sessions/host/message-timeline";
 import { resolveModelProfile } from "@spiritagent/sessions/host/model-config-access";
-import { buildPaneSessionSlice } from "@spiritagent/sessions/host/pane-snapshot";
 import {
   openRemoteDesktopRuntime,
   type RemoteDesktopRuntime,
@@ -76,12 +75,14 @@ import {
 import { DesktopRuntimeEventOrchestrator } from "@spiritagent/sessions/host/runtime-event-orchestrator";
 import {
   disposeMcpServicesExcept,
+  loadedMcpServiceForWorkspace,
   emptyMcpStatusSnapshot,
 } from "@spiritagent/sessions/host/service-mcp";
 import {
   cloneArchiveHistory,
   cloneArchiveSubagentSessions,
   mapPendingQuestions,
+  normalizeWorkspaceRootKey,
 } from "@spiritagent/sessions/host/service-utils";
 import {
   deferRuntimeRefreshWhileBusy,
@@ -120,10 +121,17 @@ import {
   mapPendingMcpResources,
   mapPendingToolApproval,
 } from "@spiritagent/sessions/host/snapshot-mappers";
-import { loadConfig, loadHostMetadata, spiritDataDir } from "@spiritagent/sessions/host/storage";
+import {
+  loadConfig,
+  loadHostMetadata,
+  normalizeWorkspaceBinding,
+  spiritDataDir,
+  type HostMetadataSummary,
+} from "@spiritagent/sessions/host/storage";
 import {
   projectInlineThreads,
   buildSubagentViewerSnapshot,
+  resolveSubagentSessionByToolCallId,
 } from "@spiritagent/sessions/host/subagent-viewer";
 import { DesktopToolExecutor } from "@spiritagent/sessions/host/tool-executor";
 import { latestTurnFinalReply } from "@spiritagent/sessions/host/turn-final-reply";
@@ -142,14 +150,35 @@ import {
   type BundleOrchestration,
   type HostState,
   type RuntimeRefreshOptions,
+  type SnapshotBuild,
+  type SnapshotView,
   type WorkbenchServiceContext,
 } from "./service-context.js";
+import {
+  scopeToSession,
+  sessionHostState,
+  sessionWorkspace,
+  type SessionWorkspace,
+  sameWorkspace,
+} from "./session-scope.js";
+
+const EMPTY_METADATA: HostMetadataSummary = {
+  rules: { discovered: 0, enabled: 0, enabledRules: [], entries: [] },
+  skills: { discovered: 0, enabled: 0, enabledSkillCatalog: [], entries: [] },
+};
+
+function workspaceKey({ workspaceRoot, workspaceBinding }: SessionWorkspace): string {
+  return `${normalizeWorkspaceBinding(workspaceBinding)}|${normalizeWorkspaceRootKey(workspaceRoot)}`;
+}
 
 export class RuntimeController {
   /** One refresh at a time so parallel opens cannot leak extra WS listeners for the same daemon session. */
   private readonly runtimeRefreshQueue = new AsyncSerialQueue();
-  /** sessionStart may await interactive trust; never run it while holding runSerialized. */
-  private readonly sessionStartQueue = new AsyncSerialQueue();
+  /** SessionStart may await interactive trust; never run it while holding runSerialized. */
+  private readonly sessionStarts = new WeakMap<
+    SessionBundle,
+    { sessionId: string; queue: AsyncSerialQueue; beforeFirstTurn?: Promise<void> }
+  >();
   private readonly sessionSettled = createSessionSettleTracker<SessionBundle>();
   private readonly bundleOrchestrations = new WeakMap<SessionBundle, BundleOrchestration>();
   private readonly sessionPump: SessionPump;
@@ -174,8 +203,17 @@ export class RuntimeController {
   private snapshotRevision = 0;
   private lastSessionListNotifyAtMs = 0;
   private sessionListRevision = 0;
-  private subagentViewerTargetToolCallId: string | null = null;
   private lastToolSnapshotLogSignature: string | undefined;
+  /** The subagent the desktop window shows; pages keep their own. */
+  private foregroundSubagentViewer: { sessionId: string; toolCallId: string } | undefined;
+  private readonly metadataByWorkspace = new Map<
+    string,
+    { workspace: SessionWorkspace; metadata: HostMetadataSummary }
+  >();
+  private readonly sessionConfigs = new WeakMap<
+    HostState["config"],
+    Map<string, HostState["config"]>
+  >();
 
   constructor(private readonly ctx: WorkbenchServiceContext) {
     this.sessionPump = new SessionPump({
@@ -248,6 +286,7 @@ export class RuntimeController {
         bundle.currentTurnSkills = [];
       },
       setLastRuntimeError: (error) => {
+        bundle.runtimeError = error || undefined;
         this.ctx.setLastRuntimeError(error);
       },
       refreshArchiveFromRuntime: () => this.refreshArchiveFromRuntime(bundle),
@@ -257,9 +296,7 @@ export class RuntimeController {
       onTodoStoreMutated: () => {
         void this.ctx.runSerialized(async () => {
           await this.refreshTodoSnapshotForBundle(bundle);
-          if (bundle.id === this.ctx.sessionRegistry.activeSessionId()) {
-            this.emitLiveSnapshotUpdate();
-          }
+          this.requestThrottledLiveSnapshotEmit();
         });
       },
       todoItemsBeforeWrite: () =>
@@ -368,28 +405,68 @@ export class RuntimeController {
     bundle: SessionBundle,
     source: SessionStartHookInput["source"],
   ): void {
-    const bundleId = bundle.id;
-    void this.sessionStartQueue.enqueue(async () => {
-      const target = this.ctx.sessionRegistry.get(bundleId);
-      if (!target) {
+    void this.startSession(bundle, source);
+  }
+
+  private startSession(
+    bundle: SessionBundle,
+    source: SessionStartHookInput["source"],
+  ): Promise<void> {
+    const sessionId = bundle.id;
+    let start = this.sessionStarts.get(bundle);
+    if (start?.sessionId !== sessionId) {
+      start = { sessionId, queue: new AsyncSerialQueue() };
+      this.sessionStarts.set(bundle, start);
+    }
+    return start.queue.enqueue(async () => {
+      if (this.ctx.sessionRegistry.get(sessionId) !== bundle) {
         return;
       }
       try {
-        await this.runSessionStartForBundle(target, source);
+        await this.runSessionStartForBundle(bundle, source);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        console.error("[desktop-host] sessionStart failed", { bundleId, source, error });
-        this.ctx.setLastRuntimeError(message);
+        console.error("[desktop-host] sessionStart failed", { sessionId, source, error });
+        scopeToSession(this.ctx, sessionId).setLastRuntimeError(message);
         this.emitLiveSnapshotUpdate();
       }
     });
   }
 
-  async refreshRuntime(options?: {
-    refreshDaemonConfig?: boolean;
-    skipMetadataRefresh?: boolean;
-  }): Promise<void> {
-    const bundle = this.ctx.activeBundle();
+  /**
+   * Gives a session that was only loaded for viewing its runtime.
+   * Must not be called while holding runSerialized.
+   */
+  async attachRuntime(bundle: SessionBundle): Promise<void> {
+    if (!bundle.runtime) {
+      await this.ctx.runSerialized(async () => {
+        // A queued delete may have run first; attaching would create the session again.
+        if (this.ctx.sessionRegistry.get(bundle.id) !== bundle) {
+          throw new Error("Session not found.");
+        }
+        if (!bundle.runtime) await this.refreshRuntimeForBundle(bundle);
+        if (!bundle.runtime && bundle.runtimeError) throw new Error(bundle.runtimeError);
+      });
+    }
+  }
+
+  /** Attaches the runtime and runs the SessionStart hooks before the first command that needs them. */
+  async prepareTurn(bundle: SessionBundle): Promise<void> {
+    await this.attachRuntime(bundle);
+    const start = this.sessionStarts.get(bundle);
+    if (start?.sessionId === bundle.id) {
+      await start.beforeFirstTurn;
+    } else if (bundle.runtime && !bundle.runtime.isBusy()) {
+      const started = this.startSession(bundle, bundle.messages.length > 0 ? "open" : "startup");
+      this.sessionStarts.get(bundle)!.beforeFirstTurn = started;
+      await started;
+    }
+  }
+
+  async refreshRuntime(
+    options?: { refreshDaemonConfig?: boolean; skipMetadataRefresh?: boolean },
+    bundle: SessionBundle = this.ctx.activeBundle(),
+  ): Promise<void> {
     const hadRuntime = bundle.runtime !== undefined;
     await this.refreshRuntimeForBundle(bundle, options);
     if (bundle.runtime && !bundle.runtime.isBusy()) {
@@ -418,6 +495,83 @@ export class RuntimeController {
     state.metadata = await loadHostMetadata(state.workspaceRoot, {
       workspaceBinding: state.workspaceBinding,
     });
+  }
+
+  workspaceMetadata(workspace: SessionWorkspace): HostMetadataSummary {
+    return this.metadataByWorkspace.get(workspaceKey(workspace))?.metadata ?? EMPTY_METADATA;
+  }
+
+  hasWorkspaceMetadata(workspace: SessionWorkspace): boolean {
+    return this.metadataByWorkspace.has(workspaceKey(workspace));
+  }
+
+  async loadWorkspaceMetadata(workspace: SessionWorkspace): Promise<void> {
+    const metadata = await loadHostMetadata(workspace.workspaceRoot, {
+      workspaceBinding: workspace.workspaceBinding,
+    });
+    this.metadataByWorkspace.set(workspaceKey(workspace), { workspace, metadata });
+  }
+
+  /**
+   * Hands the Git state and metadata of the host's workspace to the sessions that stay in it.
+   * Must run before the host moves to another workspace.
+   */
+  keepWorkspaceForSessions(): void {
+    const host = this.ctx.state();
+    if (!host) return;
+    const { workspaceRoot, workspaceBinding, git, metadata } = host;
+    const workspace = { workspaceRoot, workspaceBinding };
+    for (const bundle of this.ctx.sessionRegistry.all()) {
+      if (
+        bundle.id !== this.ctx.sessionRegistry.activeSessionId() &&
+        sameWorkspace(sessionWorkspace(bundle, host), workspace)
+      ) {
+        bundle.scopedGit = git;
+        this.metadataByWorkspace.set(workspaceKey(workspace), { workspace, metadata });
+      }
+    }
+  }
+
+  /** Reads the saved settings again; the foreground session keeps its model. */
+  async reloadConfig(): Promise<void> {
+    const saved = await loadConfig();
+    const state = this.ctx.requireState();
+    const { activeModel } = state.config;
+    state.config = isEmptyModelRef(activeModel) ? saved : { ...saved, activeModel };
+  }
+
+  /** Drops what was loaded for workspaces that no loaded session uses anymore. */
+  async releaseUnusedWorkspaces(): Promise<void> {
+    const host = this.ctx.state();
+    if (!host) return;
+    const bundles = [...this.ctx.sessionRegistry.all()];
+    const inUse = new Set(bundles.map((bundle) => workspaceKey(sessionWorkspace(bundle, host))));
+    for (const key of this.metadataByWorkspace.keys()) {
+      if (!inUse.has(key)) this.metadataByWorkspace.delete(key);
+    }
+    const roots = [
+      host.workspaceRoot,
+      ...bundles.flatMap((bundle) => [bundle.workspaceRoot, bundle.toolExecutorWorkspaceRoot]),
+    ].filter((root): root is string => Boolean(root));
+    disposeMcpServicesExcept(this.ctx.extensions.mcpServiceMap(), roots);
+    await disposeLspServicesExcept(this.lspServiceByWorkspaceRoot, roots);
+  }
+
+  async refreshAllWorkspaceMetadata(): Promise<void> {
+    const host = this.ctx.requireState();
+    const inUse = new Set(
+      [...this.ctx.sessionRegistry.all()].map((bundle) =>
+        workspaceKey(sessionWorkspace(bundle, host)),
+      ),
+    );
+    await Promise.all([
+      this.refreshHostMetadata(),
+      ...[...this.metadataByWorkspace].map(([key, { workspace }]) => {
+        if (inUse.has(key)) return this.loadWorkspaceMetadata(workspace);
+        this.metadataByWorkspace.delete(key);
+        return undefined;
+      }),
+    ]);
   }
 
   private buildRuntimeArchive(bundle: SessionBundle): ChatArchive {
@@ -516,7 +670,10 @@ export class RuntimeController {
         this.projectRemoteUserTurn(bundle, input);
       },
       onFileChange: (change: unknown) => {
-        this.ctx.gitWorkspace.applyRecordedWorkspaceFileChange(change as HostRecordedFileChange);
+        this.ctx.gitWorkspace.applyRecordedWorkspaceFileChange(
+          change as HostRecordedFileChange,
+          bundle,
+        );
       },
       onSessionTitleUpdated: (sessionId: string, title: string) => {
         this.applyRemoteSessionTitle(sessionId, title);
@@ -646,6 +803,7 @@ export class RuntimeController {
           : Promise.resolve(undefined),
       ]);
       bundle.runtime = runtime;
+      bundle.runtimeError = undefined;
       bundle.storedInDaemon = true;
       if (bundle.deferredRuntimeRefreshWhileBusy === deferred) {
         bundle.deferredRuntimeRefreshWhileBusy = undefined;
@@ -701,9 +859,11 @@ export class RuntimeController {
       }
       await previousRuntime?.close();
       bundle.runtime = undefined;
+      this.sessionStarts.delete(bundle);
+      bundle.runtimeError = error instanceof Error ? error.message : String(error);
       if (isActiveBundle) {
         this.ctx.setActiveApiKeyConfigured(false);
-        this.ctx.setLastRuntimeError(error instanceof Error ? error.message : String(error));
+        this.ctx.setLastRuntimeError(bundle.runtimeError);
       }
       if (options.selectedModel) throw error;
     }
@@ -757,8 +917,16 @@ export class RuntimeController {
 
     if (needsRebuild) {
       if (bundle.toolExecutorWorkspaceRoot && bundle.toolExecutorWorkspaceRoot !== workspaceRoot) {
-        await disposeLspServicesExcept(this.lspServiceByWorkspaceRoot, workspaceRoot);
-        disposeMcpServicesExcept(this.ctx.extensions.mcpServiceMap(), workspaceRoot);
+        const inUse = [
+          workspaceRoot,
+          ...[...this.ctx.sessionRegistry.all()].flatMap((other) =>
+            other !== bundle && other.toolExecutorWorkspaceRoot
+              ? [other.toolExecutorWorkspaceRoot]
+              : [],
+          ),
+        ];
+        await disposeLspServicesExcept(this.lspServiceByWorkspaceRoot, inUse);
+        disposeMcpServicesExcept(this.ctx.extensions.mcpServiceMap(), inUse);
       }
       bundle.toolExecutor = await this.buildToolExecutorForBundle(bundle, dreamScope);
       bundle.toolExecutorWorkspaceRoot = workspaceRoot;
@@ -789,14 +957,17 @@ export class RuntimeController {
     const workspaceRoot = bundle.workspaceRoot || state.workspaceRoot;
     const lsp = await ensureLspServiceReady(this.sharedLspServiceForWorkspace(workspaceRoot));
     return new DesktopToolExecutor(workspaceRoot, {
-      mcp: this.ctx.extensions.sharedMcpServiceForWorkspace(workspaceRoot, state.workspaceBinding),
+      mcp: this.ctx.extensions.sharedMcpServiceForWorkspace(
+        workspaceRoot,
+        sessionWorkspace(bundle, state).workspaceBinding,
+      ),
       mcpUiOpener: (request) => this.ctx.extensions.openLocalExtensionUi(request),
       webFetchEnabled: state.config.agents.webFetch.enabled,
       ...(lsp ? { lsp } : {}),
       fileChangeObserver: {
         recordFileChange: (change) => {
           void lsp?.syncFromRecordedChange(change);
-          this.ctx.gitWorkspace.applyRecordedWorkspaceFileChange(change);
+          this.ctx.gitWorkspace.applyRecordedWorkspaceFileChange(change, bundle);
         },
       },
       ...(dreamScope
@@ -814,7 +985,7 @@ export class RuntimeController {
       todoClearingBySession: () => this.todoClearingBySession,
       runSerialized: <T>(work: () => Promise<T>, label?: string) =>
         this.ctx.runSerialized(work, label),
-      getActiveBundle: () => this.ctx.sessionRegistry.getActive(),
+      bundleForSession: (sessionId) => this.ctx.sessionRegistry.get(sessionId),
       emitLiveSnapshotUpdate: () => this.emitLiveSnapshotUpdate(),
     };
   }
@@ -838,123 +1009,59 @@ export class RuntimeController {
     return refreshTodoSnapshotForBundleFromService(this.sessionTodosContext(), bundle);
   }
 
+  /** Shows a subagent of the foreground session in the desktop window. */
   async setSubagentViewerTarget(parentToolCallId: string | null): Promise<DesktopSnapshot> {
-    const trimmed = parentToolCallId?.trim();
-    this.subagentViewerTargetToolCallId = trimmed && trimmed.length > 0 ? trimmed : null;
-    if (this.subagentViewerTargetToolCallId) {
-      const bundle = this.ctx.activeBundle();
-      await bundle.runtime?.ensureChildSessionArchivesFresh();
-      this.refreshArchiveFromRuntime(bundle);
+    const bundle = this.ctx.activeBundle();
+    const toolCallId = parentToolCallId?.trim();
+    this.foregroundSubagentViewer = undefined;
+    if (toolCallId) {
+      await this.prepareSubagentViewer(bundle, toolCallId);
+      this.foregroundSubagentViewer = { sessionId: bundle.id, toolCallId };
     }
     return this.buildSnapshot();
   }
 
-  clearSubagentViewerTarget(): void {
-    this.subagentViewerTargetToolCallId = null;
+  /** Makes a subagent's conversation available to views of its session. */
+  async prepareSubagentViewer(bundle: SessionBundle, parentToolCallId: string): Promise<void> {
+    // A session opened in the background has no runtime to read the subagent from yet.
+    await this.attachRuntime(bundle);
+    await bundle.runtime?.ensureChildSessionArchivesFresh();
+    this.refreshArchiveFromRuntime(bundle);
+    if (!bundle.runtime && !resolveSubagentSessionByToolCallId(bundle, parentToolCallId)) {
+      throw new Error(bundle.runtimeError || i18n.t("error.runtimeNotReady"));
+    }
   }
 
-  buildSnapshotProjectedForBundle(bundle: SessionBundle): DesktopSnapshot {
-    const base = this.buildSnapshot();
-    if (base.activeSession?.sessionId === bundle.id) return base;
-    const orchestration = this.orchestrationFor(bundle);
-    const bundleRuntime = bundle.runtime;
-    const pendingApproval = bundleRuntime?.currentPendingApproval();
-    const pendingQuestions = bundleRuntime?.currentPendingQuestions();
-    const pendingAux = bundleRuntime?.pendingAuxState();
-    const slice = buildPaneSessionSlice({
-      bundle,
-      conversationSnapshotView: orchestration.conversationSnapshotView,
-      livePendingAux: pendingAux,
-      isForegroundActive: false,
-      ...(pendingApproval
-        ? {
-            pendingApproval: {
-              requestId: pendingApproval.requestId,
-              toolName: pendingApproval.toolName,
-              request: pendingApproval.request as DesktopToolRequest,
-              prompt: pendingApproval.prompt,
-              rememberTarget: pendingApproval.rememberTarget,
-              subagentSessionId: pendingApproval.subagentSessionId,
-            },
-          }
-        : {}),
-      ...(pendingQuestions ? { pendingQuestions } : {}),
-      pendingImagePaths: [...(bundleRuntime?.pendingImagePaths() ?? [])],
-      pendingMcpResources: mapPendingMcpResources(bundleRuntime?.pendingMcpResources() ?? []),
-      ...(bundleRuntime?.pendingUserTurn()
-        ? { pendingUserTurn: bundleRuntime.pendingUserTurn() }
-        : {}),
-    });
-    const {
-      conversation: _foregroundConversation,
-      activeSession: _foregroundActiveSession,
-      workspaceContentInvalidation,
-      ...sharedSnapshot
-    } = base;
-    const projectedActiveSession =
-      slice.activeSession ?? (bundle.activeSession ? { ...bundle.activeSession } : undefined);
-    const state = this.ctx.requireState();
-    const activeModel = resolveEffectivePaneActiveModel(bundle, state);
-    const paneWorkspace = resolvePaneWorkspaceProjection({
-      bundle,
-      state,
-      isForegroundActive: false,
-    });
-    return {
-      ...sharedSnapshot,
-      ...paneWorkspace,
-      ...(workspaceContentInvalidation && paneWorkspace?.workspaceRoot === base.workspaceRoot
-        ? { workspaceContentInvalidation }
-        : {}),
-      // A remote client can be viewing a different session from the host foreground.
-      // Keep the picker and composer on the same model that receives this turn.
-      config: {
-        ...base.config,
-        activeModel,
-        activeApiKeyConfigured: this.ctx.providers.isModelReadyForSnapshot(activeModel),
-      },
-      conversation: slice.conversation,
-      ...(projectedActiveSession ? { activeSession: projectedActiveSession } : {}),
-    };
+  beginSnapshotBuild(): SnapshotBuild {
+    return { revision: ++this.snapshotRevision, conversations: new Map() };
   }
 
+  /** The snapshot of the desktop window: the foreground session and its split panes. */
   buildSnapshot(): DesktopSnapshot {
-    const state = this.ctx.requireState();
-    const activeBundle = this.ctx.activeBundle();
-    const activeRuntime = activeBundle.runtime;
-    const pendingApproval = activeRuntime?.currentPendingApproval();
-    const pendingQuestions = activeRuntime?.currentPendingQuestions();
-    const pendingAux = activeRuntime?.pendingAuxState();
-    syncLivePendingAuxSnapshot({
-      pendingAux,
-      activeBundle,
+    const bundle = this.ctx.activeBundle();
+    const subagentViewer = this.foregroundSubagentViewer;
+    return this.buildViewSnapshot({
+      bundle,
+      paneSessionIds: this.ctx.sessions.visiblePaneSessionIds(),
+      ...(subagentViewer?.sessionId === bundle.id
+        ? { subagentToolCallId: subagentViewer.toolCallId }
+        : {}),
     });
+  }
 
-    const rawMessages = activeBundle.messages;
-    const rawConversationMessages = this.desktopMessages();
-
-    const conversationMessages = appendQueuedUserTurnSnapshots(
-      this.activeOrchestration().conversationSnapshotView.buildMessagesWithPendingAssistant({
-        messages: rawConversationMessages,
-        livePendingAux: pendingAux,
-        rewindableMessageIds: activeBundle.rewindableMessageIds,
-      }),
-      activeBundle.queuedUserTurns,
-    );
-    const conversationBusy = isSessionBundleBusy(activeBundle);
-
-    this.logContinuationSnapshotState({
-      rawMessages: rawConversationMessages,
-      visibleMessages: conversationMessages,
-      isBusy: conversationBusy,
-      pendingAux,
-    });
-    this.logToolSnapshotState({
-      rawMessages,
-      timelineMessages: rawConversationMessages,
-      visibleMessages: conversationMessages,
-      isBusy: conversationBusy,
-    });
+  buildViewSnapshot(
+    view: SnapshotView,
+    build: SnapshotBuild = this.beginSnapshotBuild(),
+  ): DesktopSnapshot {
+    const { bundle } = view;
+    const isForeground = bundle === this.ctx.sessionRegistry.getActive();
+    const host = this.ctx.requireState();
+    const state = isForeground ? host : sessionHostState(this.ctx, host, bundle);
+    // The saved workspace can be one a page chose, so it does not always describe the foreground.
+    const config =
+      isForeground && host.config.workspaceBinding === host.workspaceBinding
+        ? host.config
+        : this.sessionConfig(host, bundle);
 
     const mcpAppSandboxUrl = this.ctx.extensions.mcpAppSandboxUrl();
     const mcpServersResult = this.ctx.extensions.listMcpServersCached(
@@ -967,18 +1074,25 @@ export class RuntimeController {
     const pendingWorkspaceCapabilityTrust = this.ctx.conversation.pendingWorkspaceCapabilityTrust();
     const pendingExtensionUi = this.ctx.extensions.pendingExtensionUi();
     const pendingExtensionHostRequests = this.ctx.extensions.pendingExtensionHostRequests();
-
-    const snapshotRevision = ++this.snapshotRevision;
+    const paneSessions = this.ctx.sessions.buildPaneSessionsSnapshot(bundle, view.paneSessionIds);
+    const subagentViewer = view.subagentToolCallId
+      ? buildSubagentViewerSnapshot(bundle, view.subagentToolCallId)
+      : undefined;
+    let conversation = build.conversations.get(bundle);
+    if (!conversation) {
+      conversation = this.buildConversationSnapshot(bundle);
+      build.conversations.set(bundle, conversation);
+    }
 
     return buildDesktopSnapshot({
       snapshotEpoch: this.snapshotEpoch,
-      snapshotRevision,
+      snapshotRevision: build.revision,
       sessionListRevision: this.sessionListRevision,
       ...(mcpAppSandboxUrl ? { mcpAppSandboxUrl } : {}),
       workspaceRoot: state.workspaceRoot,
       availableWorkspaces: state.availableWorkspaces,
-      config: state.config,
-      git: this.ctx.gitWorkspace.buildClientGitSnapshot(),
+      config,
+      git: this.ctx.gitWorkspace.clientGitSnapshot(bundle, state.git),
       ...(workspaceContentInvalidation ? { workspaceContentInvalidation } : {}),
       metadata: state.metadata,
       extensionsList: state.extensionsList,
@@ -992,96 +1106,144 @@ export class RuntimeController {
       extensionSkills: projectExtensionSkills(state.extensionInstructionContributions.skills),
       ...(this.ctx.extensions.extensionsLoading() ? { extensionsLoading: true } : {}),
       dreamCollectorStatus: this.ctx.dreams.dreamCollectorStatus(),
-      runtimeReady: activeRuntime !== undefined || activeBundle.activeSession?.kind === "ephemeral",
-      runtimeError: this.ctx.lastRuntimeError() || mcpServersResult.errorMessage || "",
-      activeApiKeyConfigured: this.ctx.activeApiKeyConfigured(),
+      runtimeReady:
+        bundle.runtime !== undefined ||
+        bundle.activeSession?.kind === "ephemeral" ||
+        view.isPage === true,
+      runtimeError:
+        (isForeground ? this.ctx.lastRuntimeError() : bundle.runtimeError) ||
+        mcpServersResult.errorMessage ||
+        "",
+      activeApiKeyConfigured: isForeground
+        ? this.ctx.activeApiKeyConfigured()
+        : this.ctx.providers.isModelReadyForSnapshot(config.activeModel),
       providerRevision: this.ctx.providers.providerRevision(),
       mcpStatus:
-        activeBundle.toolExecutor?.mcpStatusSnapshot() ??
-        this.ctx.toolExecutor()?.mcpStatusSnapshot() ??
+        bundle.toolExecutor?.mcpStatusSnapshot() ??
+        loadedMcpServiceForWorkspace(
+          this.ctx.extensions.mcpServiceMap(),
+          state.workspaceRoot,
+          state.workspaceBinding,
+        )?.statusSnapshot() ??
         emptyMcpStatusSnapshot(),
       mcpServers: mcpServersResult.items,
       hooksList: this.ctx.extensions.listHooksCached(state.workspaceRoot, state.workspaceBinding),
       lsp: this.lspSnapshot,
-      conversation: {
-        revision: activeBundle.conversationRevision,
-        messages: projectInlineThreads(activeBundle, conversationMessages),
-        approvalLevel: activeBundle.approvalLevel,
-        ...(activeRuntime?.pendingUserTurn()
-          ? { pendingUserTurn: activeRuntime.pendingUserTurn() }
-          : {}),
-        pendingImagePaths: [...(activeRuntime?.pendingImagePaths() ?? [])],
-        pendingMcpResources: mapPendingMcpResources(activeRuntime?.pendingMcpResources() ?? []),
-        ...(pendingAux ? { pendingAuxState: mapPendingAuxState(pendingAux)! } : {}),
-        ...(pendingApproval
-          ? {
-              pendingToolApproval: mapPendingToolApproval({
-                requestId: pendingApproval.requestId,
-                toolName: pendingApproval.toolName,
-                request: pendingApproval.request as DesktopToolRequest,
-                prompt: pendingApproval.prompt,
-                rememberTarget: pendingApproval.rememberTarget,
-                subagentSessionId: pendingApproval.subagentSessionId,
-              }),
-            }
-          : {}),
-        ...(pendingQuestions ? { pendingQuestions: mapPendingQuestions(pendingQuestions) } : {}),
-        ...(activeRuntime?.threadModel ? { threadModel: activeRuntime.threadModel } : {}),
-        ...(activeRuntime?.composerPrediction
-          ? { composerPrediction: activeRuntime.composerPrediction }
-          : {}),
-        isBusy: conversationBusy,
-        ...(activeBundle.rewindWarnings.length > 0
-          ? {
-              rewindWarnings: activeBundle.rewindWarnings.map((warning) => ({ ...warning })),
-            }
-          : {}),
-        ...(activeBundle.cachedTodoSnapshot ? { todos: activeBundle.cachedTodoSnapshot } : {}),
-        ...(activeBundle.contextUsage ? { contextUsage: { ...activeBundle.contextUsage } } : {}),
-        ...(activeBundle.lastInputTokens !== undefined
-          ? { lastInputTokens: activeBundle.lastInputTokens }
-          : {}),
-      },
-      ...(activeBundle.activeSession ? { activeSession: activeBundle.activeSession } : {}),
-      ...(this.subagentViewerTargetToolCallId
-        ? (() => {
-            const subagentViewer = buildSubagentViewerSnapshot(
-              activeBundle,
-              this.subagentViewerTargetToolCallId,
-            );
-            return subagentViewer ? { subagentViewer } : {};
-          })()
-        : {}),
-      ...(() => {
-        const paneSessions = this.ctx.sessions.buildPaneSessionsSnapshot(activeBundle);
-        return paneSessions ? { paneSessions } : {};
-      })(),
+      conversation,
+      ...(bundle.activeSession ? { activeSession: bundle.activeSession } : {}),
+      ...(subagentViewer ? { subagentViewer } : {}),
+      ...(paneSessions ? { paneSessions } : {}),
       ...(pendingWorkspaceCapabilityTrust ? { pendingWorkspaceCapabilityTrust } : {}),
       ...(pendingExtensionUi ? { pendingExtensionUi } : {}),
       ...(pendingExtensionHostRequests.length > 0 ? { pendingExtensionHostRequests } : {}),
     });
   }
 
+  /** The shared config with the session's model and workspace binding on top. */
+  private sessionConfig(host: HostState, bundle: SessionBundle): HostState["config"] {
+    const { config } = host;
+    const activeModel = resolveEffectivePaneActiveModel(bundle, host);
+    const { workspaceBinding } = sessionWorkspace(bundle, host);
+    let byModel = this.sessionConfigs.get(config);
+    if (!byModel) {
+      byModel = new Map();
+      this.sessionConfigs.set(config, byModel);
+    }
+    const key = `${workspaceBinding}|${modelRefKey(activeModel)}`;
+    let projected = byModel.get(key);
+    if (!projected) {
+      // Inherits from the shared object, which settings changes edit in place.
+      projected = Object.assign(Object.create(config) as HostState["config"], {
+        activeModel,
+        workspaceBinding,
+      });
+      byModel.set(key, projected);
+    }
+    return projected;
+  }
+
+  private buildConversationSnapshot(bundle: SessionBundle): ConversationSnapshot {
+    const { runtime } = bundle;
+    const pendingApproval = runtime?.currentPendingApproval();
+    const pendingQuestions = runtime?.currentPendingQuestions();
+    const pendingAux = runtime?.pendingAuxState();
+    syncLivePendingAuxSnapshot({ pendingAux, activeBundle: bundle });
+
+    const rawConversationMessages = this.desktopMessages(bundle);
+    const conversationMessages = appendQueuedUserTurnSnapshots(
+      this.orchestrationFor(bundle).conversationSnapshotView.buildMessagesWithPendingAssistant({
+        messages: rawConversationMessages,
+        livePendingAux: pendingAux,
+        rewindableMessageIds: bundle.rewindableMessageIds,
+      }),
+      bundle.queuedUserTurns,
+    );
+    const isBusy = isSessionBundleBusy(bundle);
+
+    this.logContinuationSnapshotState({
+      rawMessages: rawConversationMessages,
+      visibleMessages: conversationMessages,
+      isBusy,
+      pendingAux,
+    });
+    this.logToolSnapshotState({
+      rawMessages: bundle.messages,
+      timelineMessages: rawConversationMessages,
+      visibleMessages: conversationMessages,
+      isBusy,
+    });
+
+    const pendingUserTurn = runtime?.pendingUserTurn();
+    return {
+      revision: bundle.conversationRevision,
+      messages: projectInlineThreads(bundle, conversationMessages),
+      approvalLevel: bundle.approvalLevel,
+      ...(pendingUserTurn ? { pendingUserTurn } : {}),
+      pendingImagePaths: [...(runtime?.pendingImagePaths() ?? [])],
+      pendingMcpResources: mapPendingMcpResources(runtime?.pendingMcpResources() ?? []),
+      ...(pendingAux ? { pendingAuxState: mapPendingAuxState(pendingAux)! } : {}),
+      ...(pendingApproval
+        ? {
+            pendingToolApproval: mapPendingToolApproval({
+              requestId: pendingApproval.requestId,
+              toolName: pendingApproval.toolName,
+              request: pendingApproval.request as DesktopToolRequest,
+              prompt: pendingApproval.prompt,
+              rememberTarget: pendingApproval.rememberTarget,
+              subagentSessionId: pendingApproval.subagentSessionId,
+            }),
+          }
+        : {}),
+      ...(pendingQuestions ? { pendingQuestions: mapPendingQuestions(pendingQuestions) } : {}),
+      ...(runtime?.threadModel ? { threadModel: runtime.threadModel } : {}),
+      ...(runtime?.composerPrediction ? { composerPrediction: runtime.composerPrediction } : {}),
+      isBusy,
+      ...(bundle.rewindWarnings.length > 0
+        ? { rewindWarnings: bundle.rewindWarnings.map((warning) => ({ ...warning })) }
+        : {}),
+      ...(bundle.cachedTodoSnapshot ? { todos: bundle.cachedTodoSnapshot } : {}),
+      ...(bundle.contextUsage ? { contextUsage: { ...bundle.contextUsage } } : {}),
+      ...(bundle.lastInputTokens !== undefined ? { lastInputTokens: bundle.lastInputTokens } : {}),
+    };
+  }
+
   emitDreamUpdate(): void {
-    if (!this.ctx.state() || this.dreamUpdateListenersSet.size === 0) {
+    if (!this.ctx.state()) {
       return;
     }
-    const snapshot = this.buildSnapshot();
-    for (const listener of this.dreamUpdateListenersSet) {
-      listener(snapshot);
+    if (this.dreamUpdateListenersSet.size > 0) {
+      const snapshot = this.buildSnapshot();
+      for (const listener of this.dreamUpdateListenersSet) {
+        listener(snapshot);
+      }
     }
+    this.ctx.pages.emit();
   }
 
   emitLiveSnapshotUpdate(): void {
     this.lastLiveSnapshotEmitAtMs = Date.now();
     this.observeSessionActivity();
-    if (!this.ctx.state() || this.dreamUpdateListenersSet.size === 0) {
-      return;
-    }
-    const snapshot = this.buildSnapshot();
-    for (const listener of this.dreamUpdateListenersSet) {
-      listener(snapshot);
-    }
+    this.emitDreamUpdate();
     if (pumpDebugEnabled()) {
       this.debugLiveSnapshotEmitCount += 1;
       const windowMs = Date.now() - this.debugLiveSnapshotEmitWindowStartedAtMs;
@@ -1114,9 +1276,6 @@ export class RuntimeController {
       return;
     }
     bundle.activeSession.displayName = trimmed;
-    if (sessionId === this.ctx.sessionRegistry.activeSessionId()) {
-      this.emitLiveSnapshotUpdate();
-    }
     this.notifySessionListUpdated();
   }
 
@@ -1162,8 +1321,8 @@ export class RuntimeController {
     this.notifySessionListUpdated();
   }
 
-  desktopMessages(): ConversationMessageSnapshot[] {
-    return this.ctx.activeBundle().messageTimeline.toMessages();
+  desktopMessages(bundle: SessionBundle = this.ctx.activeBundle()): ConversationMessageSnapshot[] {
+    return bundle.messageTimeline.toMessages();
   }
 
   createMessageTimelineFromMessages(
@@ -1205,8 +1364,8 @@ export class RuntimeController {
     return kind;
   }
 
-  markInterruptedToolsInCurrentTurn(): void {
-    const messages = this.desktopMessages();
+  markInterruptedToolsInCurrentTurn(bundle: SessionBundle = this.ctx.activeBundle()): void {
+    const messages = this.desktopMessages(bundle);
     let lastUser = -1;
     for (let index = messages.length - 1; index >= 0; index -= 1) {
       if (messages[index]?.role === "user") {
@@ -1237,9 +1396,9 @@ export class RuntimeController {
         },
         { headline },
       );
-      this.ctx.activeBundle().messageTimeline.upsertToolMessage(tool.toolCallId, failedTool);
+      bundle.messageTimeline.upsertToolMessage(tool.toolCallId, failedTool);
     }
-    this.ctx.activeBundle().messages = this.desktopMessages();
+    bundle.messages = this.desktopMessages(bundle);
   }
 
   private conversationContinuationContext(bundle?: SessionBundle): ConversationContinuationContext {
@@ -1257,17 +1416,24 @@ export class RuntimeController {
     clearAssistantContinuationMarkersFromService(this.conversationContinuationContext(bundle));
   }
 
-  markAssistantMessageContinuable(content: string): void {
-    markAssistantMessageContinuableFromService(this.conversationContinuationContext(), content);
+  markAssistantMessageContinuable(content: string, bundle?: SessionBundle): void {
+    markAssistantMessageContinuableFromService(
+      this.conversationContinuationContext(bundle),
+      content,
+    );
   }
 
-  latestContinuableAssistantMessage(): ConversationMessageSnapshot | undefined {
-    return latestContinuableAssistantMessageFromService(this.conversationContinuationContext());
+  latestContinuableAssistantMessage(
+    bundle?: SessionBundle,
+  ): ConversationMessageSnapshot | undefined {
+    return latestContinuableAssistantMessageFromService(
+      this.conversationContinuationContext(bundle),
+    );
   }
 
-  markLatestRenderableAssistantMessageContinuableInCurrentTurn(): void {
+  markLatestRenderableAssistantMessageContinuableInCurrentTurn(bundle?: SessionBundle): void {
     markLatestRenderableAssistantMessageContinuableInCurrentTurnFromService(
-      this.conversationContinuationContext(),
+      this.conversationContinuationContext(bundle),
     );
   }
 
@@ -1338,22 +1504,25 @@ export class RuntimeController {
     return next;
   }
 
-  insertUserApprovalReplyMessage(content: string, pendingToolCallId?: string): void {
+  insertUserApprovalReplyMessage(
+    content: string,
+    pendingToolCallId?: string,
+    bundle: SessionBundle = this.ctx.activeBundle(),
+  ): void {
     const trimmed = content.trim();
     if (!trimmed) {
       return;
     }
 
-    const bundle = this.ctx.activeBundle();
     const inserted = bundle.messageTimeline.insertApprovalGuidanceUserReply(
       trimmed,
       pendingToolCallId,
-      this.allocateMessageId(),
+      this.allocateMessageId(bundle),
     );
     if (!inserted) {
       return;
     }
-    bundle.messages = this.desktopMessages();
+    bundle.messages = this.desktopMessages(bundle);
   }
 
   resetStreamingPlacementState(

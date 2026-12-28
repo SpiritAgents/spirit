@@ -15,12 +15,16 @@ import {
 } from "../lib/workspace-tool-tabs.js";
 
 const STORE_SCHEMA_VERSION = 1;
+/** Every browser tab is a window of its own, so only the ones changed last are kept on disk. */
+const MAX_STORED_WINDOWS = 64;
 
 type WindowRecord = {
   tabs: DesktopWorkspaceToolTab[];
   activeTabId: string;
   revision: number;
   rendererRevision: number;
+  /** Set once the tabs differ from what a new window starts with. */
+  stored: boolean;
 };
 
 type PersistedTab = DesktopWorkspaceToolTab | Omit<DesktopWorkspaceExtensionToolTab, "channelId">;
@@ -54,7 +58,7 @@ export class WorkspaceToolTabsStore {
   getSnapshot(windowId: string): Promise<DesktopWorkspaceToolsSnapshot> {
     return this.enqueue(async () => {
       await this.ensureLoaded();
-      const record = await this.ensureWindow(windowId);
+      const record = this.ensureWindow(windowId);
       return this.snapshot(windowId, record);
     });
   }
@@ -68,7 +72,7 @@ export class WorkspaceToolTabsStore {
     return this.enqueue(async () => {
       await this.ensureLoaded();
       assertValidTabs(input.tabs);
-      const previous = await this.ensureWindow(input.windowId);
+      const previous = this.ensureWindow(input.windowId);
       if (
         previous.revision !== input.expectedRevision &&
         previous.rendererRevision !== previous.revision
@@ -90,9 +94,10 @@ export class WorkspaceToolTabsStore {
         activeTabId: input.activeTabId,
         revision: previous.revision + 1,
         rendererRevision: previous.revision + 1,
+        stored: true,
       };
       this.windows.set(input.windowId, next);
-      await this.persist();
+      await this.persistWindow(input.windowId);
       const snapshot = this.snapshot(input.windowId, next);
       this.emit(input.windowId, snapshot);
       return snapshot;
@@ -114,7 +119,7 @@ export class WorkspaceToolTabsStore {
     const activate = input.activate !== false;
     return this.enqueue(async () => {
       await this.ensureLoaded();
-      const record = await this.ensureWindow(input.windowId);
+      const record = this.ensureWindow(input.windowId);
       if (input.reuse === "context" || input.reuse === "vacant") {
         const candidates = record.tabs.filter(
           (tab): tab is DesktopWorkspaceExtensionToolTab =>
@@ -140,7 +145,7 @@ export class WorkspaceToolTabsStore {
             }
             if (activate) record.activeTabId = existing.id;
             record.revision += 1;
-            await this.persist();
+            await this.persistWindow(input.windowId);
           }
           if (changed || activate) {
             this.emitRecord(input.windowId, record, activate);
@@ -158,7 +163,7 @@ export class WorkspaceToolTabsStore {
       record.tabs = [...record.tabs, tab];
       if (activate) record.activeTabId = tab.id;
       record.revision += 1;
-      await this.persist();
+      await this.persistWindow(input.windowId);
       this.emitRecord(input.windowId, record, activate);
       return structuredClone(tab);
     });
@@ -175,7 +180,7 @@ export class WorkspaceToolTabsStore {
         DesktopWorkspaceExtensionToolTab & { windowId: string; active: boolean }
       > = [];
       for (const windowId of new Set(input.windowIds)) {
-        const record = await this.ensureWindow(windowId);
+        const record = this.ensureWindow(windowId);
         for (const tab of this.snapshot(windowId, record).tabs) {
           if (tab.kind === "extension" && tab.extensionId === input.extensionId) {
             listed.push({ ...tab, windowId, active: record.activeTabId === tab.id });
@@ -193,12 +198,12 @@ export class WorkspaceToolTabsStore {
   }): Promise<DesktopWorkspaceToolsSnapshot> {
     return this.enqueue(async () => {
       await this.ensureLoaded();
-      const record = await this.ensureWindow(input.windowId);
+      const record = this.ensureWindow(input.windowId);
       const tab = requireOwnedExtensionTab(record, input);
       if (record.activeTabId !== tab.id) {
         record.activeTabId = tab.id;
         record.revision += 1;
-        await this.persist();
+        await this.persistWindow(input.windowId);
       }
       // Focusing shows the tab even when it is already selected behind a closed panel.
       const snapshot = this.snapshot(input.windowId, record);
@@ -214,14 +219,14 @@ export class WorkspaceToolTabsStore {
   }): Promise<DesktopWorkspaceToolsSnapshot> {
     return this.enqueue(async () => {
       await this.ensureLoaded();
-      const record = await this.ensureWindow(input.windowId);
+      const record = this.ensureWindow(input.windowId);
       requireOwnedExtensionTab(record, input);
       record.tabs = record.tabs.filter((tab) => tab.id !== input.instanceId);
       record.revision += 1;
       if (!record.tabs.some((tab) => tab.id === record.activeTabId)) {
         record.activeTabId = defaultActiveWorkspaceToolTabId(record.tabs);
       }
-      await this.persist();
+      await this.persistWindow(input.windowId);
       const snapshot = this.snapshot(input.windowId, record);
       this.emit(input.windowId, snapshot);
       return snapshot;
@@ -241,7 +246,7 @@ export class WorkspaceToolTabsStore {
   }): Promise<DesktopWorkspaceExtensionToolTab> {
     return this.enqueue(async () => {
       await this.ensureLoaded();
-      const record = await this.ensureWindow(input.windowId);
+      const record = this.ensureWindow(input.windowId);
       requireOwnedExtensionTab(record, input);
       let updated: DesktopWorkspaceExtensionToolTab | undefined;
       record.tabs = record.tabs.map((tab) => {
@@ -268,7 +273,7 @@ export class WorkspaceToolTabsStore {
         throw new Error(`Extension tab not found: ${input.instanceId}`);
       }
       record.revision += 1;
-      await this.persist();
+      await this.persistWindow(input.windowId);
       this.emitRecord(input.windowId, record);
       return structuredClone(updated);
     });
@@ -416,12 +421,13 @@ export class WorkspaceToolTabsStore {
         activeTabId,
         revision: 0,
         rendererRevision: 0,
+        stored: true,
       });
     }
     this.loaded = true;
   }
 
-  private async ensureWindow(windowId: string): Promise<WindowRecord> {
+  private ensureWindow(windowId: string): WindowRecord {
     const existing = this.windows.get(windowId);
     if (existing) {
       return existing;
@@ -432,9 +438,9 @@ export class WorkspaceToolTabsStore {
       activeTabId: initial.activeTabId,
       revision: 0,
       rendererRevision: 0,
+      stored: false,
     };
     this.windows.set(windowId, record);
-    await this.persist();
     return record;
   }
 
@@ -448,9 +454,21 @@ export class WorkspaceToolTabsStore {
     };
   }
 
+  /** Stores a changed window as the one changed last. */
+  private async persistWindow(windowId: string): Promise<void> {
+    const record = this.windows.get(windowId);
+    if (record) {
+      record.stored = true;
+      this.windows.delete(windowId);
+      this.windows.set(windowId, record);
+    }
+    await this.persist();
+  }
+
   private async persist(): Promise<void> {
     const windows: Record<string, PersistedWindowRecord> = {};
-    for (const [windowId, record] of this.windows) {
+    const stored = [...this.windows].filter(([, record]) => record.stored);
+    for (const [windowId, record] of stored.slice(-MAX_STORED_WINDOWS)) {
       windows[windowId] = {
         tabs: record.tabs.map(persistTab),
         activeTabId: record.activeTabId,

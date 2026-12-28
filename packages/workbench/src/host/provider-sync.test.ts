@@ -58,6 +58,7 @@ function createProviderTestContext(input: {
       refreshRuntime: input.refreshRuntime ?? (async () => {}),
       refreshActiveModelTransportConfig: async () => {},
       emitLiveSnapshotUpdate: input.emitLiveSnapshotUpdate ?? (() => {}),
+      requestThrottledLiveSnapshotEmit: () => {},
     },
   } as unknown as WorkbenchServiceContext;
 

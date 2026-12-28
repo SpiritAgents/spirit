@@ -14,6 +14,7 @@ import {
   applyGitRevision,
   checkoutWorkspaceGitBranch,
   readWorkspaceGitSnapshot,
+  type WorkspaceGitSnapshotRead,
 } from "@spiritagent/workspace/git";
 import type { SessionBundle } from "./session-bundle.js";
 import type { SessionSplitHostContext } from "./session-split.js";
@@ -31,6 +32,8 @@ export interface PaneWorkspaceHostContext extends SessionSplitHostContext {
   ): Promise<void>;
   adoptNoWorkspaceForForeground(options?: { deferHeavyWork?: boolean }): Promise<void>;
   refreshRuntimeForBundle(bundle: SessionBundle): Promise<void>;
+  /** Stores the Git state of a session's workspace for every session in it. */
+  setWorkspaceGit(bundle: SessionBundle, git: WorkspaceGitSnapshotRead): void;
   invalidatePaneSessionSliceCache(sessionId: string): void;
   invalidateAllPaneSessionSliceCache(): void;
 }
@@ -445,17 +448,11 @@ export async function checkoutPaneGitBranchCommand(
     });
     bundle.pendingGitBranch = undefined;
 
+    ctx.setWorkspaceGit(bundle, checkedOut);
+    await ctx.refreshRuntimeForBundle(bundle);
     const isForeground = registry.getActive() === bundle;
     if (isForeground) {
-      bundle.scopedGit = undefined;
-      state.git = applyGitRevision(checkedOut, state.git.revision ?? 0);
-      await ctx.refreshRuntimeForBundle(bundle);
       ctx.syncActiveRuntimePointer();
-    } else {
-      bundle.scopedGit = applyGitRevision(checkedOut, bundle.scopedGit?.revision ?? 0, {
-        reset: true,
-      });
-      await ctx.refreshRuntimeForBundle(bundle);
     }
 
     ctx.invalidatePaneSessionSliceCache(sessionId);

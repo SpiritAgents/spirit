@@ -90,7 +90,7 @@ test("an unbound pane uses user skills even when the foreground opens home as a 
 
   const [turn] = host.rpc("session.submitUserTurn");
   assert.equal(turn.params.activeSkills[0].content, "User skill");
-  const projected = await host.service.poll({ sessionId });
+  const projected = await host.page().open(sessionId);
   assert.equal(projected.workspaceRoot, host.workspaceRoot);
   assert.equal(projected.workspaceBinding, "none");
   assert.equal((await host.service.poll()).workspaceBinding, "project");
@@ -172,7 +172,7 @@ test("worktree naming and first submission stay on the requested pane across a r
     hasChanges: true,
   });
   await host.service.refreshGitSnapshot();
-  const target = await host.service.poll({ sessionId });
+  const target = await host.page().open(sessionId);
   assert.equal(target.activeSession?.sessionId, sessionId);
   assert.equal(target.workspaceRoot, worktree);
   assert.equal(target.workspaceBinding, "project");

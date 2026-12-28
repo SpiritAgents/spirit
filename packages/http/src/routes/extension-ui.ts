@@ -71,7 +71,6 @@ function parseExtensionUiGrantRequest(
 function decodeExtensionSearch(obj: Record<string, unknown>) {
   return {
     windowId: decodeWebWindowId(obj.windowId),
-    viewingSessionId: requireString(obj, "viewingSessionId", { nonEmpty: true, trim: true }),
     extensionId: requireString(obj, "extensionId", { nonEmpty: true }),
     contributionId: requireString(obj, "contributionId", { nonEmpty: true }),
     path: requireStringArray(obj, "path"),
@@ -114,14 +113,6 @@ export const extensionUiRoutes: readonly StaticApiRoute[] = [
       return runHostCommand("invokeExtensionPageRequest", {
         kind,
         windowId,
-        ...(kind === "page"
-          ? {
-              viewingSessionId: requireString(obj, "viewingSessionId", {
-                nonEmpty: true,
-                trim: true,
-              }),
-            }
-          : {}),
         extensionId,
         contributionId,
         instanceId,

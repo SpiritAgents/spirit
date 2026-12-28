@@ -1,5 +1,12 @@
 import type { HostApi } from "../host-api";
+import { samePageView, WebPage, type PageMove } from "./web-page";
 import { MANAGED_GENERATED_ASSET_PROTOCOL_PREFIX } from "@spiritagent/ui/rendering/managed-generated-asset";
+import {
+  PAGE_STATE_HEADER,
+  PAGE_VIEW_HEADER,
+  type PageState,
+  type PageView,
+} from "@spiritagent/api/types";
 import type {
   ConversationMessageSnapshot,
   ConversationMessagesDelta,
@@ -48,39 +55,25 @@ import type {
 const DEFAULT_HOST_URL = import.meta.env.VITE_SPIRIT_HOST_URL?.toString().trim() || "";
 const WEB_HOST_TOKEN_STORAGE_KEY = "spirit-web-host-token";
 const DEVICE_APPROVAL_RETRY_MS = 1_000;
-const FOREIGN_RESYNC_BASE_COOLDOWN_MS = 1_500;
-const FOREIGN_RESYNC_METADATA_COOLDOWN_MS = 250;
-const FOREIGN_RESYNC_MAX_COOLDOWN_MS = 5_000;
-const POLL_ERROR_BASE_BACKOFF_MS = 250;
-const POLL_ERROR_MAX_BACKOFF_MS = 5_000;
 
-/** The runtime confirms navigation before changing this session. */
-let webViewingSessionId = "";
-let webViewingSessionGeneration = 0;
+/** Requests after which the user no longer waits for an earlier navigation. */
+const MOVES: ReadonlyMap<string, PageMove> = new Map([
+  ["/api/bootstrap", "session"],
+  ["/api/reset", "session"],
+  ["/api/fork-session", "session"],
+  ["/api/sessions/open", "session"],
+  ["/api/sessions/delete", "session"],
+  ["/api/sessions/split/visible", "panes"],
+  ["/api/sessions/split/sync", "panes"],
+  ["/api/sessions/split/close", "panes"],
+  ["/api/subagent-viewer-target", "subagent"],
+]);
 
-export function setWebClientViewingSessionId(sessionId: string): void {
-  const next = sessionId.trim();
-  if (webViewingSessionId !== next) {
-    webViewingSessionId = next;
-    webViewingSessionGeneration += 1;
-  }
-}
+const HIDDEN_STREAM_PAUSE_MS = 30_000;
 
-export function getWebClientViewingSessionId(): string {
-  return webViewingSessionId;
-}
-
-function rememberWebViewingSession(snapshot: DesktopSnapshot | null | undefined): void {
-  const sessionId = snapshot?.activeSession?.sessionId?.trim();
-  if (sessionId) {
-    setWebClientViewingSessionId(sessionId);
-  }
-}
-
-function withWebViewingSessionId<T extends { sessionId?: string }>(request: T): T {
-  const sessionId = request.sessionId?.trim() || webViewingSessionId.trim();
-  return sessionId ? { ...request, sessionId } : request;
-}
+/** Set when the page connects to its host. */
+let page: WebPage;
+let hasEventStream = false;
 
 function webClientHost(): { kind: "web"; pageUrl: string } {
   consumeWebHostQueryToken();
@@ -369,6 +362,13 @@ export function coalesceConversationDeltas(
 export function createWebHostApi(): HostApi {
   consumeWebHostQueryToken();
   const baseUrl = DEFAULT_HOST_URL || "";
+  page = new WebPage(() => {
+    // The host picks a stream's tool tabs when it opens.
+    if (!eventStreamController) return;
+    eventStreamController.abort();
+    eventStreamController = undefined;
+    ensureEventStream();
+  });
 
   type DreamListener = {
     callback: (update: DesktopLiveUpdate) => void;
@@ -392,7 +392,8 @@ export function createWebHostApi(): HostApi {
   };
 
   const ensureEventStream = () => {
-    if (eventStreamController) {
+    // Before the bootstrap there is no session to stream.
+    if (eventStreamController || !page.state.view.sessionId) {
       return;
     }
     const controller = new AbortController();
@@ -405,20 +406,13 @@ export function createWebHostApi(): HostApi {
             entry.callback(update);
           }
         },
-        hasSnapshotListeners: () => dreamListeners.size > 0,
         onStreamHealthChange: setEventStreamHealthy,
-        onWorkspaceToolTabs: (windowId, snapshot) => {
-          if (windowId && windowId !== "web") {
-            return;
-          }
+        onWorkspaceToolTabs: (snapshot) => {
           for (const listener of workspaceToolTabsListeners) {
             listener(snapshot);
           }
         },
         onExtensionPageEvent: (event) => {
-          if (event.kind === "tab" && event.windowId && event.windowId !== "web") {
-            return;
-          }
           for (const listener of extensionPageEventListeners) {
             listener(event);
           }
@@ -457,16 +451,11 @@ export function createWebHostApi(): HostApi {
   return {
     kind: "web",
     bootstrap(request) {
-      const shouldIsolate = !request?.workspaceRoot;
       return postWithApprovalRetry<DesktopSnapshot>(
         baseUrl,
         "/api/bootstrap",
-        withWebClientHost({
-          ...request,
-          ...(shouldIsolate ? { isolateSession: true } : {}),
-        }),
+        withWebClientHost({ ...request }),
       ).then((snapshot) => {
-        rememberWebViewingSession(snapshot);
         if (
           dreamListeners.size > 0 ||
           workspaceToolTabsListeners.size > 0 ||
@@ -611,17 +600,16 @@ export function createWebHostApi(): HostApi {
       return post<DesktopSnapshot>(baseUrl, "/api/git/chip", request);
     },
     compactHistory(request) {
-      return post<DesktopSnapshot>(baseUrl, "/api/compact", withWebViewingSessionId(request ?? {}));
+      return post<DesktopSnapshot>(baseUrl, "/api/compact", request ?? {});
     },
     submitUserTurn(request) {
-      return post<DesktopSnapshot>(baseUrl, "/api/submit", withWebViewingSessionId(request));
+      return post<DesktopSnapshot>(baseUrl, "/api/submit", request);
     },
     setApprovalLevel(approvalLevel, sessionId) {
-      return post<DesktopSnapshot>(
-        baseUrl,
-        "/api/approval",
-        withWebViewingSessionId({ approvalLevel, ...(sessionId ? { sessionId } : {}) }),
-      );
+      return post<DesktopSnapshot>(baseUrl, "/api/approval", {
+        approvalLevel,
+        ...(sessionId ? { sessionId } : {}),
+      });
     },
     setPendingGitBranch(branch) {
       return post<DesktopSnapshot>(baseUrl, "/api/git/pending-branch", { branch });
@@ -675,7 +663,7 @@ export function createWebHostApi(): HostApi {
       );
     },
     forkSession(request) {
-      return post<DesktopSnapshot>(baseUrl, "/api/fork-session", withWebViewingSessionId(request));
+      return post<DesktopSnapshot>(baseUrl, "/api/fork-session", request);
     },
     reorderQueuedUserTurn(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/queue/reorder", request);
@@ -686,12 +674,13 @@ export function createWebHostApi(): HostApi {
     removeQueuedUserTurn(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/queue/remove", request);
     },
-    poll(request) {
-      const body = withWebViewingSessionId(request ?? {});
-      return post<DesktopSnapshot>(baseUrl, "/api/poll", body);
+    poll() {
+      return post<DesktopSnapshot>(baseUrl, "/api/poll");
     },
     setSubagentViewerTarget(parentToolCallId) {
-      return post<DesktopSnapshot>(baseUrl, "/api/subagent-viewer-target", { parentToolCallId });
+      return post<DesktopSnapshot>(baseUrl, "/api/subagent-viewer-target", {
+        parentToolCallId,
+      });
     },
     listDreamsOverview() {
       return get<DesktopDreamOverviewItem[]>(baseUrl, "/api/dreams");
@@ -745,26 +734,16 @@ export function createWebHostApi(): HostApi {
       };
     },
     invokeExtensionPageRequest(request) {
-      return post<unknown>(
-        baseUrl,
-        "/api/extensions/page-request",
-        request.kind === "page" ? { ...request, viewingSessionId: webViewingSessionId } : request,
-      );
+      return post<unknown>(baseUrl, "/api/extensions/page-request", request);
     },
     openExtensionLink(request) {
       return post<boolean>(baseUrl, "/api/extensions/open-link", request);
     },
     queryExtensionSearch(request) {
-      return post<DesktopExtensionSearchResult | null>(baseUrl, "/api/extensions/search", {
-        ...request,
-        viewingSessionId: webViewingSessionId,
-      });
+      return post<DesktopExtensionSearchResult | null>(baseUrl, "/api/extensions/search", request);
     },
     async runExtensionSearchItem(request) {
-      await post<unknown>(baseUrl, "/api/extensions/search-run", {
-        ...request,
-        viewingSessionId: webViewingSessionId,
-      });
+      await post<unknown>(baseUrl, "/api/extensions/search-run", request);
     },
     async setExtensionTabChrome(request) {
       await post<unknown>(baseUrl, "/api/extensions/tab-chrome", request);
@@ -803,11 +782,7 @@ export function createWebHostApi(): HostApi {
       return get<SessionListItem[]>(baseUrl, "/api/sessions");
     },
     openSession(sessionId) {
-      return post<DesktopSnapshot>(
-        baseUrl,
-        "/api/sessions/open",
-        withWebClientHost({ sessionId, activate: false }),
-      );
+      return post<DesktopSnapshot>(baseUrl, "/api/sessions/open", withWebClientHost({ sessionId }));
     },
     beginSplitPaneSession(request) {
       return post<BeginSplitPaneSessionResponse>(baseUrl, "/api/sessions/split/begin", request);
@@ -969,13 +944,7 @@ async function readGeneratedImage(baseUrl: string, reference: string): Promise<s
 }
 
 async function get<T>(baseUrl: string, path: string): Promise<T> {
-  const response = await fetch(`${baseUrl}${path}`, {
-    headers: authHeaders(),
-  });
-  if (!response.ok) {
-    throw await responseError(response);
-  }
-  return (await response.json()) as T;
+  return request<T>(baseUrl, path, {});
 }
 
 async function post<T>(
@@ -985,22 +954,89 @@ async function post<T>(
   signal?: AbortSignal,
   keepalive = false,
 ): Promise<T> {
-  const response = await fetch(`${baseUrl}${path}`, {
+  return request<T>(baseUrl, path, {
     method: "POST",
     ...(keepalive ? { keepalive } : {}),
-    headers: {
-      "Content-Type": "application/json",
-      ...authHeaders(),
-    },
+    headers: { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
     ...(signal ? { signal } : {}),
   });
+}
 
+async function request<T>(
+  baseUrl: string,
+  path: string,
+  init: RequestInit & { headers?: Record<string, string> },
+): Promise<T> {
+  const sentFrom = page;
+  const sent = page.beginRequest(MOVES.get(path));
+  const response = await fetch(`${baseUrl}${path}`, {
+    ...init,
+    headers: { ...init.headers, ...pageHeaders(sent.state), ...authHeaders() },
+  });
   if (!response.ok) {
     throw await responseError(response);
   }
 
-  return (await response.json()) as T;
+  const answered = response.headers.get(PAGE_VIEW_HEADER);
+  const result = (await response.json()) as T;
+  if (!answered || sentFrom !== page) {
+    return result;
+  }
+  const view = JSON.parse(decodeURIComponent(answered)) as PageView;
+  const { revision } = page.state;
+  page.applyAnswer(sent, view);
+  if (page.state.revision !== revision) {
+    syncPageView(baseUrl);
+  }
+  if (!samePageView(view, page.state.view)) {
+    return withCurrentSnapshot(baseUrl, result);
+  }
+  const snapshot = isPlainRecord(result) && "snapshot" in result ? result.snapshot : result;
+  if (isDesktopSnapshotPayload(snapshot)) {
+    page.noteSnapshot(snapshot);
+  }
+  return result;
+}
+
+/** Replaces a snapshot of a view the page left while the request was running. */
+async function withCurrentSnapshot<T>(baseUrl: string, result: T): Promise<T> {
+  if (isDesktopSnapshotPayload(result)) {
+    return post<T>(baseUrl, "/api/poll");
+  }
+  if (isPlainRecord(result) && isDesktopSnapshotPayload(result.snapshot)) {
+    return { ...result, snapshot: await post<DesktopSnapshot>(baseUrl, "/api/poll") };
+  }
+  return result;
+}
+
+function pageHeaders(state: PageState): Record<string, string> {
+  return { [PAGE_STATE_HEADER]: encodeURIComponent(JSON.stringify(state)) };
+}
+
+let pageViewSync: Promise<void> | undefined;
+
+/** Tells the host's stream of this page what the page shows now. */
+function syncPageView(baseUrl: string): void {
+  if (!hasEventStream || pageViewSync) {
+    return;
+  }
+  const { revision } = page.state;
+  let failed = false;
+  pageViewSync = post<unknown>(baseUrl, "/api/page-view")
+    .then(
+      () => {},
+      () => {
+        failed = true;
+      },
+    )
+    .finally(() => {
+      pageViewSync = undefined;
+      // A failed update is repeated when the stream sends its next outdated frame or delta.
+      if (!failed && page.state.revision !== revision) {
+        syncPageView(baseUrl);
+      }
+    });
 }
 
 async function postWithApprovalRetry<T>(baseUrl: string, path: string, body?: unknown): Promise<T> {
@@ -1095,233 +1131,80 @@ function consumeWebHostQueryToken(): void {
   window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
 }
 
+/** Resolves when the page is visible, or right away when `signal` aborts. */
+async function waitUntilVisible(signal: AbortSignal): Promise<void> {
+  if (document.visibilityState !== "hidden" || signal.aborted) return;
+  await new Promise<void>((resolve) => {
+    const settle = () => {
+      if (document.visibilityState === "hidden" && !signal.aborted) return;
+      document.removeEventListener("visibilitychange", settle);
+      signal.removeEventListener("abort", settle);
+      resolve();
+    };
+    document.addEventListener("visibilitychange", settle);
+    signal.addEventListener("abort", settle);
+  });
+}
+
+/**
+ * One connection of the event stream. It pauses once the page has been hidden for a while:
+ * browsers allow about six HTTP/1.1 connections to a host for all their tabs together, so
+ * background tabs must not keep theirs.
+ */
+class StreamConnection {
+  private readonly controller = new AbortController();
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  isPaused = false;
+
+  constructor(private readonly owner: AbortSignal) {
+    owner.addEventListener("abort", this.end);
+    document.addEventListener("visibilitychange", this.updateTimer);
+    this.updateTimer();
+  }
+
+  get signal(): AbortSignal {
+    return this.controller.signal;
+  }
+
+  readonly end = () => {
+    clearTimeout(this.timer);
+    this.owner.removeEventListener("abort", this.end);
+    document.removeEventListener("visibilitychange", this.updateTimer);
+    this.controller.abort();
+  };
+
+  private readonly updateTimer = () => {
+    clearTimeout(this.timer);
+    if (document.visibilityState === "hidden") {
+      this.timer = setTimeout(() => {
+        this.isPaused = true;
+        this.end();
+      }, HIDDEN_STREAM_PAUSE_MS);
+    }
+  };
+}
+
 async function consumeEventStream(
   baseUrl: string,
   handlers: {
     onLiveUpdate: (update: DesktopLiveUpdate) => void;
-    hasSnapshotListeners: () => boolean;
     onStreamHealthChange: (healthy: boolean) => void;
-    onWorkspaceToolTabs: (
-      windowId: string | undefined,
-      snapshot: DesktopWorkspaceToolsSnapshot,
-    ) => void;
+    onWorkspaceToolTabs: (snapshot: DesktopWorkspaceToolsSnapshot) => void;
     onExtensionPageEvent: (event: DesktopExtensionPageEvent) => void;
     onError?: (error: unknown) => void;
   },
   signal: AbortSignal,
 ): Promise<void> {
   let retryDelayMs = 250;
-  let hasConnectedBefore = false;
-
-  // Single-flight coalesced full resync: used on sequence gap, reconnect, or throttled
-  // foreign-session broadcasts when this isolated client views a different session than the host.
-  let resyncInFlight = false;
-  let resyncPending = false;
-  let awaitingResync = false;
-  let lastAppliedSessionId = "";
-  let lastAppliedConversationRevision = -1;
-  let lastAppliedSessionListRevision = -1;
-  let foreignResyncCooldownMs = FOREIGN_RESYNC_BASE_COOLDOWN_MS;
-  let lastForeignResyncAt = 0;
-  let lastForeignResyncGeneration = -1;
-  let foreignResyncTimer: ReturnType<typeof setTimeout> | undefined;
-  let foreignResyncDueAt = Infinity;
-  let pollErrorBackoffMs = 0;
-  let pollErrorTimer: ReturnType<typeof setTimeout> | undefined;
-  let pollErrorGeneration = -1;
-
-  const clearResyncTimers = () => {
-    if (foreignResyncTimer !== undefined) {
-      clearTimeout(foreignResyncTimer);
-      foreignResyncTimer = undefined;
-      foreignResyncDueAt = Infinity;
-    }
-    if (pollErrorTimer !== undefined) {
-      clearTimeout(pollErrorTimer);
-      pollErrorTimer = undefined;
-      pollErrorGeneration = -1;
-    }
-  };
-
-  signal.addEventListener("abort", clearResyncTimers, { once: true });
-
-  const recordAppliedState = (
-    sessionId: string | undefined,
-    revision: number | undefined,
-    sessionListRevision?: number,
-  ) => {
-    if (typeof sessionId === "string" && sessionId.trim().length > 0) {
-      lastAppliedSessionId = sessionId.trim();
-    }
-    if (typeof revision === "number") {
-      lastAppliedConversationRevision = revision;
-    }
-    if (typeof sessionListRevision === "number") {
-      lastAppliedSessionListRevision = sessionListRevision;
-    }
-  };
-
-  const scheduleFullResync = (markOutOfSync = false, fromForeign = false) => {
-    if (signal.aborted || !handlers.hasSnapshotListeners()) {
-      return;
-    }
-    if (markOutOfSync) {
-      awaitingResync = true;
-    }
-    const generationChangedSinceError =
-      pollErrorTimer !== undefined && pollErrorGeneration !== webViewingSessionGeneration;
-    if (pollErrorTimer !== undefined) {
-      if (!markOutOfSync && !generationChangedSinceError) {
-        return;
-      }
-      clearTimeout(pollErrorTimer);
-      pollErrorTimer = undefined;
-      pollErrorGeneration = -1;
-      if (generationChangedSinceError) {
-        pollErrorBackoffMs = 0;
-      }
-    }
-    if (resyncInFlight) {
-      resyncPending = true;
-      return;
-    }
-    resyncInFlight = true;
-    void (async () => {
-      try {
-        do {
-          resyncPending = false;
-          if (signal.aborted || !handlers.hasSnapshotListeners()) {
-            return;
-          }
-          const viewingGeneration = webViewingSessionGeneration;
-          try {
-            const snapshot = await post<DesktopSnapshot>(
-              baseUrl,
-              "/api/poll",
-              withWebViewingSessionId({}),
-              signal,
-            );
-            pollErrorBackoffMs = 0;
-            if (signal.aborted) {
-              return;
-            }
-            if (viewingGeneration !== webViewingSessionGeneration) {
-              foreignResyncCooldownMs = FOREIGN_RESYNC_BASE_COOLDOWN_MS;
-              lastForeignResyncAt = 0;
-              resyncPending = true;
-              continue;
-            }
-            const snapSessionId = snapshot.activeSession?.sessionId?.trim() || "";
-            const snapRevision = snapshot.conversation?.revision;
-            const snapListRev = snapshot.sessionListRevision;
-            const unchangedSinceLastApplied =
-              snapSessionId.length > 0 &&
-              snapSessionId === lastAppliedSessionId &&
-              snapRevision === lastAppliedConversationRevision &&
-              snapListRev === lastAppliedSessionListRevision;
-            if (fromForeign) {
-              foreignResyncCooldownMs = unchangedSinceLastApplied
-                ? Math.min(foreignResyncCooldownMs * 2, FOREIGN_RESYNC_MAX_COOLDOWN_MS)
-                : FOREIGN_RESYNC_BASE_COOLDOWN_MS;
-            }
-            const isStaleComparedToStream =
-              !awaitingResync &&
-              snapSessionId.length > 0 &&
-              snapSessionId === lastAppliedSessionId &&
-              typeof snapRevision === "number" &&
-              snapRevision < lastAppliedConversationRevision;
-            if (!isStaleComparedToStream) {
-              awaitingResync = false;
-              if (!webViewingSessionId) {
-                rememberWebViewingSession(snapshot);
-              }
-              recordAppliedState(snapSessionId, snapRevision, snapListRev);
-              handlers.onLiveUpdate({ kind: "full", snapshot });
-            }
-          } catch (error) {
-            if (signal.aborted) {
-              return;
-            }
-            if (isResponseErrorWithStatus(error, 401)) {
-              handlers.onError?.(error);
-              return;
-            }
-            if (viewingGeneration !== webViewingSessionGeneration) {
-              pollErrorBackoffMs = 0;
-              resyncPending = true;
-              continue;
-            }
-            pollErrorBackoffMs =
-              pollErrorBackoffMs === 0
-                ? POLL_ERROR_BASE_BACKOFF_MS
-                : Math.min(pollErrorBackoffMs * 2, POLL_ERROR_MAX_BACKOFF_MS);
-            if ((resyncPending || awaitingResync) && pollErrorTimer === undefined) {
-              resyncPending = false;
-              const delay = pollErrorBackoffMs;
-              pollErrorGeneration = webViewingSessionGeneration;
-              pollErrorTimer = setTimeout(() => {
-                pollErrorTimer = undefined;
-                pollErrorGeneration = -1;
-                scheduleFullResync(awaitingResync, fromForeign);
-              }, delay);
-            }
-            return;
-          }
-        } while (resyncPending && !signal.aborted);
-      } finally {
-        resyncInFlight = false;
-      }
-    })();
-  };
-
-  const scheduleForeignSessionResync = (hasSharedMetadataChange: boolean) => {
-    if (signal.aborted || !handlers.hasSnapshotListeners()) {
-      return;
-    }
-    if (lastForeignResyncGeneration !== webViewingSessionGeneration) {
-      lastForeignResyncGeneration = webViewingSessionGeneration;
-      lastForeignResyncAt = 0;
-      foreignResyncCooldownMs = FOREIGN_RESYNC_BASE_COOLDOWN_MS;
-    }
-    const cooldownMs = hasSharedMetadataChange
-      ? FOREIGN_RESYNC_METADATA_COOLDOWN_MS
-      : foreignResyncCooldownMs;
-    const now = Date.now();
-    const elapsed = now - lastForeignResyncAt;
-    if (lastForeignResyncAt === 0 || elapsed >= cooldownMs) {
-      if (foreignResyncTimer !== undefined) {
-        clearTimeout(foreignResyncTimer);
-        foreignResyncTimer = undefined;
-        foreignResyncDueAt = Infinity;
-      }
-      lastForeignResyncAt = now;
-      scheduleFullResync(false, true);
-      return;
-    }
-    const remainingMs = Math.max(16, cooldownMs - elapsed);
-    const nextDueAt = now + remainingMs;
-    if (foreignResyncTimer === undefined || nextDueAt < foreignResyncDueAt) {
-      if (foreignResyncTimer !== undefined) {
-        clearTimeout(foreignResyncTimer);
-      }
-      foreignResyncDueAt = nextDueAt;
-      foreignResyncTimer = setTimeout(() => {
-        foreignResyncTimer = undefined;
-        foreignResyncDueAt = Infinity;
-        if (signal.aborted || !handlers.hasSnapshotListeners()) {
-          return;
-        }
-        lastForeignResyncAt = Date.now();
-        scheduleFullResync(false, true);
-      }, remainingMs);
-    }
-  };
 
   while (!signal.aborted) {
+    await waitUntilVisible(signal);
+    if (signal.aborted) return;
+    const connection = new StreamConnection(signal);
     try {
       const response = await fetch(`${baseUrl}/api/events`, {
-        headers: authHeaders(),
-        signal,
+        headers: { ...pageHeaders(page.state), ...authHeaders() },
+        signal: connection.signal,
       });
       if (!response.ok) {
         throw await responseError(response);
@@ -1332,15 +1215,12 @@ async function consumeEventStream(
       const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
       const pendingLineChunks: string[] = [];
       let lastEventSeq: number | undefined;
-      retryDelayMs = 250;
-      pollErrorBackoffMs = 0;
+      /** Page revision of the last full snapshot; deltas continue from that snapshot. */
+      let streamedRevision: number | undefined;
+      hasEventStream = true;
       handlers.onStreamHealthChange(true);
-      if (hasConnectedBefore) {
-        scheduleFullResync(true);
-      }
-      hasConnectedBefore = true;
       try {
-        while (!signal.aborted) {
+        while (!connection.signal.aborted) {
           const { value, done } = await reader.read();
           if (done) {
             break;
@@ -1366,10 +1246,7 @@ async function consumeEventStream(
             }
             if (parsed.kind === "workspace-tool-tabs" && parsed.snapshot) {
               flushPendingDelta();
-              handlers.onWorkspaceToolTabs(
-                typeof parsed.windowId === "string" ? parsed.windowId : undefined,
-                parsed.snapshot as DesktopWorkspaceToolsSnapshot,
-              );
+              handlers.onWorkspaceToolTabs(parsed.snapshot as DesktopWorkspaceToolsSnapshot);
               return;
             }
             if (parsed.kind === "extension-page-event" && parsed.event) {
@@ -1377,88 +1254,54 @@ async function consumeEventStream(
               handlers.onExtensionPageEvent(parsed.event as DesktopExtensionPageEvent);
               return;
             }
-            if (!handlers.hasSnapshotListeners()) {
-              return;
-            }
 
             const seq = typeof parsed.seq === "number" ? parsed.seq : undefined;
             const hasSeqGap =
               seq !== undefined && lastEventSeq !== undefined && seq !== lastEventSeq + 1;
-            if (seq !== undefined) {
-              lastEventSeq = seq;
-            }
-            if (hasSeqGap) {
-              flushPendingDelta();
-              scheduleFullResync(true);
-              return;
-            }
+            lastEventSeq = seq ?? lastEventSeq;
 
-            if (parsed.kind === "conversation-delta") {
-              if (awaitingResync) {
+            if (!hasSeqGap && isDesktopConversationDeltaPayload(parsed)) {
+              if (streamedRevision !== page.state.revision) {
+                syncPageView(baseUrl);
                 return;
               }
-              if (!isDesktopConversationDeltaPayload(parsed)) {
-                flushPendingDelta();
-                scheduleFullResync(true);
-                return;
-              }
-              const delta = parsed;
-              const viewingId = webViewingSessionId.trim();
-              if (!viewingId || delta.sessionId === viewingId) {
-                recordAppliedState(delta.sessionId, delta.revision, delta.sessionListRevision);
-                if (pendingDelta !== null) {
-                  const merged = coalesceConversationDeltas(pendingDelta, delta);
-                  if (merged !== null) {
-                    pendingDelta = merged;
-                    return;
-                  }
-                  flushPendingDelta();
+              if (parsed.totalCount > 0) page.noteStored();
+              if (pendingDelta !== null) {
+                const merged = coalesceConversationDeltas(pendingDelta, parsed);
+                if (merged !== null) {
+                  pendingDelta = merged;
+                  return;
                 }
-                pendingDelta = delta;
-              } else {
                 flushPendingDelta();
-                const hasSharedMetadataChange =
-                  (typeof delta.sessionListRevision === "number" &&
-                    delta.sessionListRevision !== lastAppliedSessionListRevision) ||
-                  delta.git !== undefined ||
-                  delta.workspaceContentInvalidation !== undefined;
-                scheduleForeignSessionResync(hasSharedMetadataChange);
               }
+              pendingDelta = parsed;
               return;
             }
-
-            const snapshot =
-              parsed.kind === "full" && isDesktopSnapshotPayload(parsed.snapshot)
-                ? parsed.snapshot
-                : isDesktopSnapshotPayload(parsed)
-                  ? parsed
-                  : undefined;
-
-            if (snapshot) {
-              const viewingId = webViewingSessionId.trim();
-              const snapSessionId = snapshot.activeSession?.sessionId?.trim() || "";
-              if (!viewingId || !snapSessionId || snapSessionId === viewingId) {
-                // Full snapshot for the active session supersedes any buffered tail deltas in this chunk.
-                pendingDelta = null;
-                awaitingResync = false;
-                rememberWebViewingSession(snapshot);
-                recordAppliedState(
-                  snapSessionId,
-                  snapshot.conversation?.revision,
-                  snapshot.sessionListRevision,
-                );
-                handlers.onLiveUpdate({ kind: "full", snapshot });
+            if (
+              !hasSeqGap &&
+              parsed.kind === "full" &&
+              isDesktopSnapshotPayload(parsed.snapshot) &&
+              isPlainRecord(parsed.page)
+            ) {
+              const { revision, view } = parsed.page as unknown as Pick<
+                PageState,
+                "revision" | "view"
+              >;
+              pendingDelta = null;
+              retryDelayMs = 250;
+              streamedRevision = revision;
+              if (page.acceptStreamed(revision, view)) {
+                page.noteSnapshot(parsed.snapshot);
+                handlers.onLiveUpdate({ kind: "full", snapshot: parsed.snapshot });
               } else {
-                flushPendingDelta();
-                const hasSharedMetadataChange =
-                  snapshot.sessionListRevision !== lastAppliedSessionListRevision;
-                scheduleForeignSessionResync(hasSharedMetadataChange);
+                syncPageView(baseUrl);
               }
               return;
             }
 
             flushPendingDelta();
-            scheduleFullResync(true);
+            // The next connection starts with a full snapshot.
+            connection.end();
           };
 
           let lineStart = 0;
@@ -1468,7 +1311,7 @@ async function consumeEventStream(
               pendingLineChunks.push(value);
             }
           } else {
-            while (newlineIdx !== -1) {
+            while (newlineIdx !== -1 && !connection.signal.aborted) {
               const segment = value.slice(lineStart, newlineIdx);
               let line: string;
               if (pendingLineChunks.length > 0) {
@@ -1489,13 +1332,15 @@ async function consumeEventStream(
           flushPendingDelta();
         }
       } finally {
-        clearResyncTimers();
-        handlers.onStreamHealthChange(false);
+        hasEventStream = false;
+        if (!connection.isPaused) handlers.onStreamHealthChange(false);
         await reader.cancel().catch(() => undefined);
         reader.releaseLock();
       }
     } catch (error) {
-      clearResyncTimers();
+      if (connection.isPaused) {
+        continue;
+      }
       handlers.onStreamHealthChange(false);
       if (signal.aborted) {
         return;
@@ -1506,15 +1351,17 @@ async function consumeEventStream(
       }
       if (isResponseErrorWithCode(error, "DEVICE_APPROVAL_REQUIRED")) {
         retryDelayMs = DEVICE_APPROVAL_RETRY_MS;
-      } else {
-        retryDelayMs = Math.min(retryDelayMs * 2, 5_000);
       }
       if (!isResponseErrorWithCode(error, "DEVICE_APPROVAL_REQUIRED")) {
         console.error("[web-host] update stream failed", error);
       }
+    } finally {
+      connection.end();
     }
+    const delayMs = retryDelayMs;
+    retryDelayMs = Math.min(retryDelayMs * 2, 5_000);
     await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, retryDelayMs);
+      const timer = setTimeout(resolve, delayMs);
       signal.addEventListener(
         "abort",
         () => {

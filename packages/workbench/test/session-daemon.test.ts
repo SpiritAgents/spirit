@@ -6,6 +6,7 @@ import { afterEach, test, vi } from "vitest";
 import {
   startDaemonHost,
   type DaemonHostHarness,
+  type TestPage,
   type ScriptedModelRequest,
 } from "./daemon-host-harness.js";
 
@@ -149,7 +150,7 @@ test.each([false, true])(
       ["assistant", "First response"],
     ];
     if (previewFirst) {
-      const preview = await host.service.openSession(sessionId, { activate: false });
+      const preview = await host.page().open(sessionId);
       assert.deepEqual(conversation(preview), expected);
       assert.deepEqual((await stored(sessionId)).desktopMessageTimeline, []);
     }
@@ -573,6 +574,83 @@ test("subagent timelines are stored with the session and come back when it is re
       .rpc("session.pushDesktopTimeline", since)
       .every((entry) => entry.params.turns.length === 0 && !entry.params.subagentTimelines),
   );
+});
+
+test("pages open different subagents of the same threads, also after a restart", async () => {
+  host = await startDaemonHost({
+    withSpirit: true,
+    model: (request) => {
+      const text = lastUserText(request);
+      if (text.includes("Child task")) return { text: `Answer to ${text.match(/Child task \w+/)}` };
+      if (answeredTool(request)) return { text: "Delegated" };
+      const code = `return await tools.spirit.create_thread({kind:"subagent",message:"Child task ${
+        text.includes("Delegate first") ? "one" : "two"
+      }"});`;
+      return { tools: [{ name: "execute", arguments: { code } }] };
+    },
+  });
+  const card = (snapshot: any): string | undefined =>
+    snapshot.conversation.messages.find((row: any) => row.tool?.toolName === "subagent")?.tool
+      .toolCallId;
+  const answer = (snapshot: any): string | undefined =>
+    snapshot.subagentViewer?.messages.at(-1)?.content;
+  const open = async (page: TestPage, toolCallId: string, expected: string) =>
+    vi.waitFor(
+      async () => {
+        await host!.tick();
+        assert.equal(answer(await view(page, toolCallId)), expected);
+      },
+      { timeout: 5000 },
+    );
+  const view = (page: TestPage, parentToolCallId: string | null) =>
+    page.invoke("setSubagentViewerTarget", { parentToolCallId });
+
+  const first = activeId(host.snapshot);
+  await host.turn("Delegate first");
+  const second = activeId(await host.service.resetSession());
+  await host.turn("Delegate second");
+  const [one, two, reader] = [host.page(), host.page(), host.page()];
+  const firstCard = card(await one.open(first));
+  const secondCard = card(await two.open(second));
+  await reader.open(first);
+  assert.ok(firstCard && secondCard);
+
+  await open(one, firstCard, "Answer to Child task one");
+  assert.equal((await reader.poll()).subagentViewer, undefined);
+  await open(two, secondCard, "Answer to Child task two");
+  assert.equal(answer(await one.poll()), "Answer to Child task one");
+  assert.equal((await host.service.poll()).subagentViewer, undefined);
+  await view(two, null);
+  assert.equal((await two.poll()).subagentViewer, undefined);
+  assert.ok((await one.poll()).subagentViewer);
+  // Another page opening the thread changes nothing here; opening it again on this page does.
+  await two.open(first);
+  assert.ok((await one.poll()).subagentViewer);
+  assert.equal((await one.open(first)).subagentViewer, undefined);
+  await host.settle();
+
+  await host.restart();
+  const later = host.page();
+  const restored = await later.open(first);
+  assert.equal(host.bundle(first).runtime, undefined);
+  assert.equal(card(restored), firstCard);
+  await open(later, firstCard, "Answer to Child task one");
+
+  await host.settle();
+  await host.restart();
+  const last = host.page();
+  await last.open(second);
+  const { runtime } = host.service["controllers"];
+  const attach = vi.spyOn(runtime, "refreshRuntimeForBundle").mockResolvedValue();
+  await assert.rejects(view(last, secondCard), /not ready/);
+  attach.mockRestore();
+  assert.equal(last.state.view.subagentToolCallId, undefined);
+
+  await last.open(first);
+  const deleting = host.service.deleteSession(first);
+  await assert.rejects(view(last, firstCard));
+  await deleting;
+  await assert.rejects(stored(first));
 });
 
 test("opens nested thread cards and renders follow-up messages in the original child", async () => {

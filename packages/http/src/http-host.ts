@@ -7,11 +7,21 @@ import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
 import type { HostCommandName } from "@spiritagent/api/commands";
+import {
+  PAGE_STATE_HEADER,
+  PAGE_VIEW_HEADER,
+  type PageState,
+  type PageView,
+} from "@spiritagent/api/types";
 import i18nHost from "@spiritagent/i18n/host";
 import { MCP_APP_SANDBOX_PATH } from "@spiritagent/mcp";
 import type { RemoteControlAccessResult } from "@spiritagent/remote-control";
 
-import { handleEventsStreamRequest, type SharedEventDeltaCache } from "./events-stream.js";
+import {
+  handleEventsStreamRequest,
+  type OpenEventsStreamPage,
+  type SharedEventDeltaCache,
+} from "./events-stream.js";
 import { handleScopedExtensionUiRequest } from "./extension-ui-assets.js";
 import { EXTENSION_UI_SCOPED_PREFIX, ExtensionUiGrantRegistry } from "./extension-ui-grants.js";
 import {
@@ -37,6 +47,7 @@ import {
   type HostCommandArgs,
   type RunHostCommand,
 } from "./routes/index.js";
+import { BadRequestError, decodePageState } from "./payload-decoders.js";
 import {
   closeAllDesktopWebHostDeviceConnections,
   closeDesktopWebHostDeviceConnections,
@@ -44,7 +55,7 @@ import {
 } from "./web-host-state.js";
 
 export { isAllowedRequestHostHeader, isLoopbackHttpRequest };
-export { BadRequestError } from "./payload-decoders.js";
+export { BadRequestError };
 export type { HostCommandArgs, RunHostCommand };
 
 export const DEFAULT_DESKTOP_WEB_HOST = "127.0.0.1";
@@ -60,6 +71,17 @@ export type DesktopHostCommandResultHandler = (
   payload: unknown,
   result: unknown,
 ) => void | Promise<void>;
+
+/** Browser pages that send their own view with every request. */
+export interface DesktopHttpPages {
+  invoke(
+    page: PageState,
+    command: HostCommandName,
+    payload?: unknown,
+  ): Promise<{ result: unknown; view: PageView }>;
+  open: OpenEventsStreamPage;
+  sync(page: PageState): Promise<void>;
+}
 
 export type DesktopHostUpdateSubscriber = (listener: (snapshot: unknown) => void) => () => void;
 
@@ -106,6 +128,7 @@ export interface DesktopHttpHostOptions {
     basename: string,
   ) => Promise<{ mimeType: string; size: number; stream: Readable } | undefined>;
   invokeHostCommand: DesktopHostCommandInvoker;
+  pages?: DesktopHttpPages;
   onHostCommandResult?: DesktopHostCommandResultHandler;
   subscribeHostUpdates?: DesktopHostUpdateSubscriber;
   subscribeWorkspaceToolTabsUpdates?: DesktopWorkspaceToolTabsUpdateSubscriber;
@@ -344,6 +367,7 @@ export function createDesktopHttpHost(options: DesktopHttpHostOptions): DesktopH
         host: options.host,
         openGeneratedMedia: options.openGeneratedMedia,
         invokeHostCommand: options.invokeHostCommand,
+        pages: options.pages,
         onHostCommandResult: options.onHostCommandResult,
         subscribeHostUpdates: options.subscribeHostUpdates,
         subscribeWorkspaceToolTabsUpdates: options.subscribeWorkspaceToolTabsUpdates,
@@ -467,6 +491,7 @@ export function createDesktopHttpRequestHandler({
   host,
   openGeneratedMedia,
   invokeHostCommand,
+  pages,
   onHostCommandResult,
   subscribeHostUpdates,
   subscribeWorkspaceToolTabsUpdates,
@@ -482,6 +507,7 @@ export function createDesktopHttpRequestHandler({
   host: string;
   openGeneratedMedia?: DesktopHttpHostOptions["openGeneratedMedia"];
   invokeHostCommand: DesktopHostCommandInvoker;
+  pages?: DesktopHttpPages;
   onHostCommandResult?: DesktopHostCommandResultHandler;
   subscribeHostUpdates?: DesktopHostUpdateSubscriber;
   subscribeWorkspaceToolTabsUpdates?: DesktopWorkspaceToolTabsUpdateSubscriber;
@@ -495,7 +521,7 @@ export function createDesktopHttpRequestHandler({
 }): DesktopHttpRequestHandler {
   const grantRegistry =
     providedGrantRegistry ?? new ExtensionUiGrantRegistry(extensionUiGrantTtlMs);
-  const sharedDeltaCache: SharedEventDeltaCache = {};
+  const sharedDeltaCache: SharedEventDeltaCache = new WeakMap();
   const staticCache = new BoundedStaticAssetCache();
   const cleanups: Array<() => void> = [];
   if (!providedGrantRegistry) {
@@ -532,7 +558,15 @@ export function createDesktopHttpRequestHandler({
       ...args: HostCommandArgs<K>
     ) => {
       const payload = args[0];
-      const result = await invokeHostCommand(command, payload);
+      const page = pages && pageStateOf(request);
+      let result: unknown;
+      if (page) {
+        const outcome = await pages.invoke(page, command, payload);
+        result = outcome.result;
+        response.setHeader(PAGE_VIEW_HEADER, encodeURIComponent(JSON.stringify(outcome.view)));
+      } else {
+        result = await invokeHostCommand(command, payload);
+      }
       if (onHostCommandResult) {
         response.once("finish", () => {
           void onHostCommandResult(command, payload, result);
@@ -592,6 +626,7 @@ export function createDesktopHttpRequestHandler({
           runHostCommand,
           auth,
           grantRegistry,
+          pages,
           subscribeHostUpdates,
           subscribeWorkspaceToolTabsUpdates,
           subscribeExtensionPageEvents,
@@ -659,6 +694,7 @@ async function handleApiRequest({
   runHostCommand,
   auth,
   grantRegistry,
+  pages,
   subscribeHostUpdates,
   subscribeWorkspaceToolTabsUpdates,
   subscribeExtensionPageEvents,
@@ -674,6 +710,7 @@ async function handleApiRequest({
   runHostCommand: RunHostCommand;
   auth: DesktopHttpAuthOptions;
   grantRegistry: ExtensionUiGrantRegistry;
+  pages?: DesktopHttpPages;
   subscribeHostUpdates?: DesktopHostUpdateSubscriber;
   subscribeWorkspaceToolTabsUpdates?: DesktopWorkspaceToolTabsUpdateSubscriber;
   subscribeExtensionPageEvents?: DesktopExtensionPageEventSubscriber;
@@ -732,12 +769,24 @@ async function handleApiRequest({
       response,
       deviceId: device.id,
       auth,
+      page: pages && pageStateOf(request),
+      openPage: pages?.open,
       subscribeHostUpdates,
       subscribeWorkspaceToolTabsUpdates,
       subscribeExtensionPageEvents,
       sandboxUrl,
       sharedDeltaCache,
     });
+    return;
+  }
+
+  if (pathname === "/api/page-view" && method === "POST") {
+    const page = pageStateOf(request);
+    if (!pages || !page) {
+      throw new BadRequestError("Page state is required.");
+    }
+    await pages.sync(page);
+    await writeJson(request, response, 200, { ok: true });
     return;
   }
 
@@ -766,6 +815,11 @@ async function handleApiRequest({
     grantRegistry,
   });
   await writeJson(request, response, 200, result);
+}
+
+function pageStateOf(request: IncomingMessage): PageState | undefined {
+  const header = request.headers[PAGE_STATE_HEADER];
+  return typeof header === "string" ? decodePageState(header) : undefined;
 }
 
 async function serveStaticRequest(

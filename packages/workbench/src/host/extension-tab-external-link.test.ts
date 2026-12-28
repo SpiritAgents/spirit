@@ -8,6 +8,12 @@ import type { WorkbenchServiceContext } from "./service/service-context.js";
 
 function createControllerFixture() {
   const opened: string[] = [];
+  /** Sessions shown by browser pages. */
+  const pages = new Map([
+    ["page-1", "session-1"],
+    ["page-2", "session-2"],
+    ["page-3", "unloaded"],
+  ]);
   const rpcCalls: Array<{ method: string; params: unknown }> = [];
   const foreground = { id: "session-1", workspaceRoot: "/tmp/workspace" };
   const background = {
@@ -30,11 +36,14 @@ function createControllerFixture() {
     requireState: () => ({
       workspaceRoot: "/tmp/workspace",
       git: { branch: "main" },
+      config: {},
     }),
     activeBundle: () => foreground,
     sessionRegistry: {
+      activeSessionId: () => foreground.id,
       get: (id: string) => [foreground, background].find((bundle) => bundle.id === id),
     },
+    pages: { sessionIdForWindow: (windowId: string) => pages.get(windowId) },
     extensions: {
       listInstalledExtensionsMetadata: async () => [
         {
@@ -152,7 +161,7 @@ test("sidebar pages may open links only for a currently available contribution",
   }
 });
 
-test("sidebar page RPC follows each Web viewer without changing the desktop foreground", async () => {
+test("sidebar page RPC follows each browser page without changing the desktop foreground", async () => {
   const { controller, request } = createControllerFixture();
   try {
     const page = {
@@ -162,14 +171,13 @@ test("sidebar page RPC follows each Web viewer without changing the desktop fore
       method: "notes.list",
       params: { sessionId: "session-1" },
     };
-    const view = (viewingSessionId: string) =>
-      controller.invokeExtensionPageRequest({ ...page, windowId: "web", viewingSessionId });
+    const view = (windowId: string) => controller.invokeExtensionPageRequest({ ...page, windowId });
     const first = { sessionKey: "session-1", workspaceRoot: "/tmp/workspace", branch: "main" };
-    assert.deepEqual(await Promise.all([view("session-1"), view("session-2")]), [
+    assert.deepEqual(await Promise.all([view("page-1"), view("page-2")]), [
       first,
       { sessionKey: "session-2", workspaceRoot: "/tmp/other", branch: "other" },
     ]);
-    await assert.rejects(view("unloaded"), /session/);
+    await assert.rejects(view("page-3"), /session/i);
     assert.deepEqual(await controller.invokeExtensionPageRequest(page), first);
   } finally {
     setDesktopExtensionHostAdapter(undefined);
@@ -260,6 +268,7 @@ test("validates tab and page contributions against in-memory extensionsList with
     }),
     activeBundle: () => ({ id: "session-1", workspaceRoot: "/tmp/workspace" }),
     sessionRegistry: { get: () => undefined },
+    pages: { sessionIdForWindow: () => undefined },
     extensions: {
       listInstalledExtensionsMetadata: async () => {
         diskScans += 1;

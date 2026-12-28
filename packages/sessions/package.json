@@ -116,10 +116,6 @@
       "types": "./dist/host/host-pane-model.d.ts",
       "default": "./dist/host/host-pane-model.js"
     },
-    "./host/host-pane-session-scope": {
-      "types": "./dist/host/host-pane-session-scope.d.ts",
-      "default": "./dist/host/host-pane-session-scope.js"
-    },
     "./host/host-pane-workspace": {
       "types": "./dist/host/host-pane-workspace.d.ts",
       "default": "./dist/host/host-pane-workspace.js"

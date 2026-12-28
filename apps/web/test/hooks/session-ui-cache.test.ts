@@ -71,7 +71,7 @@ describe("SessionUiLruCache", () => {
     expect(cache.has("session-249")).toBe(true);
   });
 
-  test("collectProtectedSessionUiKeys combines active, viewing, snapshot split panes, and mounted panes", () => {
+  test("collectProtectedSessionUiKeys combines active, snapshot split panes, and mounted panes", () => {
     const keys = collectProtectedSessionUiKeys({
       snapshot: {
         activeSession: { sessionId: " sess-active ", displayName: "A", readOnly: false },
@@ -80,7 +80,6 @@ describe("SessionUiLruCache", () => {
           "sess-pane-2": {} as never,
         },
       },
-      webViewingSessionId: "sess-web-view",
       registeredPaneSessionIds: ["sess-mounted-pane", ""],
       extraKey: "sess-extra",
     });
@@ -91,7 +90,6 @@ describe("SessionUiLruCache", () => {
       "sess-mounted-pane",
       "sess-pane-1",
       "sess-pane-2",
-      "sess-web-view",
     ]);
   });
 });

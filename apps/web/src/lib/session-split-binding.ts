@@ -1,3 +1,4 @@
+import { isElectronHostBridgeAvailable } from "@/adapters/electron";
 import {
   collectPaneSessionIds,
   countPanes,
@@ -7,8 +8,13 @@ import { readStorageItem, removeStorageItem, writeStorageItem } from "@/lib/safe
 
 const SESSION_SPLIT_BINDINGS_STORAGE_KEY = "spirit-desktop-session-split-bindings-v3";
 
+/** Each browser tab has its own layouts; the desktop app keeps them across restarts. */
+function storageArea() {
+  return isElectronHostBridgeAvailable() ? "localStorage" : "sessionStorage";
+}
+
 function readBindingMap(): Record<string, SplitLayoutNode> {
-  const raw = readStorageItem(SESSION_SPLIT_BINDINGS_STORAGE_KEY);
+  const raw = readStorageItem(SESSION_SPLIT_BINDINGS_STORAGE_KEY, storageArea());
   if (!raw) {
     return {};
   }
@@ -22,10 +28,10 @@ function readBindingMap(): Record<string, SplitLayoutNode> {
 
 function writeBindingMap(map: Record<string, SplitLayoutNode>): void {
   if (Object.keys(map).length === 0) {
-    removeStorageItem(SESSION_SPLIT_BINDINGS_STORAGE_KEY);
+    removeStorageItem(SESSION_SPLIT_BINDINGS_STORAGE_KEY, storageArea());
     return;
   }
-  writeStorageItem(SESSION_SPLIT_BINDINGS_STORAGE_KEY, JSON.stringify(map));
+  writeStorageItem(SESSION_SPLIT_BINDINGS_STORAGE_KEY, JSON.stringify(map), storageArea());
 }
 
 export function readSessionSplitBinding(sessionId: string): SplitLayoutNode | null {

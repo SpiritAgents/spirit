@@ -26,7 +26,7 @@ import type {
 export interface WorktreeBootstrapHostContext {
   validateWorktreeBootstrapPreconditions(bundle: SessionBundle): Promise<void>;
   executeWorktreeBootstrap(bundle: SessionBundle, userPrompt: string): Promise<void>;
-  setLastRuntimeError(error: string): void;
+  setLastRuntimeError(bundle: SessionBundle, error: string): void;
 }
 
 export interface WorktreeBootstrapTurnCallbacks {
@@ -199,7 +199,7 @@ export async function advancePendingWorktreeBootstrapCommand(
   try {
     await host.executeWorktreeBootstrap(bundle, pending.userPrompt);
     upsertWorktreeBootstrapCard(bundle, pending.toolCallId, "succeeded");
-    host.setLastRuntimeError("");
+    host.setLastRuntimeError(bundle, "");
     ctx.emitLiveSnapshotUpdate();
     await startStreamingAfterWorktreeBootstrap(ctx, bundle, pending, callbacks);
     bundle.pendingWorktreeBootstrap = undefined;
@@ -211,7 +211,7 @@ export async function advancePendingWorktreeBootstrapCommand(
     upsertWorktreeBootstrapCard(bundle, pending.toolCallId, "failed");
     pending.phase = "failed";
     pending.error = message;
-    host.setLastRuntimeError(message);
+    host.setLastRuntimeError(bundle, message);
     bundle.pendingWorktreeBootstrap = undefined;
     bundle.currentTurnSkills = [];
     bundle.messageTimeline.markActiveTurnCompleted();
@@ -247,7 +247,7 @@ export function abortPendingWorktreeBootstrap(
   cancelPendingWorktreeBootstrapOnBundle(bundle);
   bundle.messageTimeline.markActiveTurnCompleted();
   bundle.messages = bundle.messageTimeline.toMessages();
-  host.setLastRuntimeError("");
+  host.setLastRuntimeError(bundle, "");
   void ctx.persistCurrentSessionIfNeeded(bundle);
   ctx.emitLiveSnapshotUpdate();
   return true;

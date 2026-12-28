@@ -299,7 +299,7 @@ describe("NDJSON events stream shared delta serialization and slow-consumer evic
   test("shares pre-serialized delta JSON across clients with independent seq numbers and evicts stalled consumers", async () => {
     const listeners = new Set<(snapshot: unknown) => void>();
     const connectionEvents: Array<{ deviceId: string; connected: boolean }> = [];
-    const sharedDeltaCache: SharedEventDeltaCache = {};
+    const sharedDeltaCache: SharedEventDeltaCache = new WeakMap();
     let slowStreamResolved = false;
     let slowServerResponse: http.ServerResponse | undefined;
 
@@ -384,7 +384,9 @@ describe("NDJSON events stream shared delta serialization and slow-consumer evic
       const snap2 = makeSnapshot(2, "hello world");
       for (const listener of listeners) listener(snap1);
       for (const listener of listeners) listener(snap2);
-      assert.ok(sharedDeltaCache.deltaJsonPrefix?.includes('"conversation-delta"'));
+      assert.ok(
+        sharedDeltaCache.get(snap1 as never)?.deltaJsonPrefix?.includes('"conversation-delta"'),
+      );
 
       const waitUntil = async (predicate: () => boolean, timeoutMs = 2_000): Promise<void> => {
         const deadline = Date.now() + timeoutMs;
@@ -459,7 +461,7 @@ describe("NDJSON events stream shared delta serialization and slow-consumer evic
     let hostUnsubscribed = false;
     let toolTabsSubscribed = false;
     let pageEventsSubscribed = false;
-    const sharedDeltaCache: SharedEventDeltaCache = {};
+    const sharedDeltaCache: SharedEventDeltaCache = new WeakMap();
 
     const server = http.createServer((request, response) => {
       void handleEventsStreamRequest({

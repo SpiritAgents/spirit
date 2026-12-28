@@ -100,7 +100,7 @@ test("advancePendingWorktreeBootstrapCommand delegates drained events and queue 
       assert.equal(target, bundle);
       executedPrompt = prompt;
     },
-    setLastRuntimeError: (error) => {
+    setLastRuntimeError: (_bundle, error) => {
       errors.push(error);
     },
   };
@@ -148,7 +148,7 @@ test("advancePendingWorktreeBootstrapCommand records failure and clears pending 
     executeWorktreeBootstrap: async () => {
       throw new Error("git worktree add failed");
     },
-    setLastRuntimeError: (error) => {
+    setLastRuntimeError: (_bundle, error) => {
       errors.push(error);
     },
   };
