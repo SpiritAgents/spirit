@@ -28,8 +28,8 @@ import type {
   ProviderInspectedInstanceDto,
   ProviderManualModelsAddRequest,
   ProviderManualModelsAddResponse,
-  ProviderManualModelsRemoveRequest,
-  ProviderManualModelsRemoveResponse,
+  ProviderManualModelsReplaceRequest,
+  ProviderManualModelsReplaceResponse,
   ProviderModelsRefreshRequest,
   ProviderModelsRefreshResponse,
   SaveHookEntryRequest,
@@ -95,9 +95,9 @@ export type SettingsViewProps = {
   onProviderManualModelsAdd: (
     request: ProviderManualModelsAddRequest,
   ) => Promise<ProviderManualModelsAddResponse>;
-  onProviderManualModelsRemove: (
-    request: ProviderManualModelsRemoveRequest,
-  ) => Promise<ProviderManualModelsRemoveResponse>;
+  onProviderManualModelsReplace: (
+    request: ProviderManualModelsReplaceRequest,
+  ) => Promise<ProviderManualModelsReplaceResponse>;
   onProviderAuthBegin: (request: ProviderAuthBeginRequest) => Promise<ProviderAuthBeginResponse>;
   onProviderAuthPoll: (request: ProviderAuthPollRequest) => Promise<ProviderAuthPollResponse>;
   onProviderAuthCancel: (request: ProviderAuthCancelRequest) => Promise<{ ok: true }>;

@@ -91,7 +91,7 @@ export function AppSettingsSurface({
           onProviderDisconnect={runtime.providerDisconnect}
           onProviderModelsRefresh={runtime.providerModelsRefresh}
           onProviderManualModelsAdd={runtime.providerManualModelsAdd}
-          onProviderManualModelsRemove={runtime.providerManualModelsRemove}
+          onProviderManualModelsReplace={runtime.providerManualModelsReplace}
           onProviderAuthBegin={runtime.providerAuthBegin}
           onProviderAuthPoll={runtime.providerAuthPoll}
           onProviderAuthCancel={runtime.providerAuthCancel}

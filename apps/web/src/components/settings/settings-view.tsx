@@ -58,7 +58,7 @@ export function SettingsView({
   onProviderDisconnect,
   onProviderModelsRefresh,
   onProviderManualModelsAdd,
-  onProviderManualModelsRemove,
+  onProviderManualModelsReplace,
   onProviderAuthBegin,
   onProviderAuthPoll,
   onProviderAuthCancel,
@@ -168,7 +168,7 @@ export function SettingsView({
                 onProviderDisconnect={onProviderDisconnect}
                 onProviderModelsRefresh={onProviderModelsRefresh}
                 onProviderManualModelsAdd={onProviderManualModelsAdd}
-                onProviderManualModelsRemove={onProviderManualModelsRemove}
+                onProviderManualModelsReplace={onProviderManualModelsReplace}
                 onProviderAuthBegin={onProviderAuthBegin}
                 onProviderAuthPoll={onProviderAuthPoll}
                 onProviderAuthCancel={onProviderAuthCancel}

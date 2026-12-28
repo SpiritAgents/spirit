@@ -20,7 +20,7 @@ import type {
   ProviderListCatalogResponse,
   ProviderListInstancesResponse,
   ProviderManualModelsAddRequest,
-  ProviderManualModelsRemoveRequest,
+  ProviderManualModelsReplaceRequest,
   ProviderModelPreferencesPatch,
   ProviderModelsRefreshRequest,
 } from "@spiritagent/api/types";
@@ -248,14 +248,13 @@ export function useProviderRuntime({
     [runProviderMutation],
   );
 
-  const providerManualModelsRemove = useCallback(
-    (request: ProviderManualModelsRemoveRequest) =>
-      runProviderMutation("models", (host) => host.providerManualModelsRemove(request), {
+  const providerManualModelsReplace = useCallback(
+    (request: ProviderManualModelsReplaceRequest) =>
+      runProviderMutation("models", (host) => host.providerManualModelsReplace(request), {
         syncSnapshot: true,
       }),
     [runProviderMutation],
   );
-
   const providerAuthBegin = useCallback(
     async (request: ProviderAuthBeginRequest) => requireApi(api).providerAuthBegin(request),
     [api],
@@ -353,7 +352,7 @@ export function useProviderRuntime({
     providerDisconnect,
     providerModelsRefresh,
     providerManualModelsAdd,
-    providerManualModelsRemove,
+    providerManualModelsReplace,
     providerAuthBegin,
     providerAuthPoll,
     providerAuthCancel,

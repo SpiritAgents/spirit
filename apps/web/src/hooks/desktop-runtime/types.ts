@@ -83,8 +83,8 @@ import type {
   ProviderInspectedInstanceDto,
   ProviderManualModelsAddRequest,
   ProviderManualModelsAddResponse,
-  ProviderManualModelsRemoveRequest,
-  ProviderManualModelsRemoveResponse,
+  ProviderManualModelsReplaceRequest,
+  ProviderManualModelsReplaceResponse,
   ProviderModelsRefreshRequest,
   ProviderModelsRefreshResponse,
   QueryWorkspaceFileReferenceSuggestionsRequest,
@@ -257,9 +257,9 @@ export interface DesktopRuntime {
   providerManualModelsAdd: (
     request: ProviderManualModelsAddRequest,
   ) => Promise<ProviderManualModelsAddResponse>;
-  providerManualModelsRemove: (
-    request: ProviderManualModelsRemoveRequest,
-  ) => Promise<ProviderManualModelsRemoveResponse>;
+  providerManualModelsReplace: (
+    request: ProviderManualModelsReplaceRequest,
+  ) => Promise<ProviderManualModelsReplaceResponse>;
   providerAuthBegin: (request: ProviderAuthBeginRequest) => Promise<ProviderAuthBeginResponse>;
   providerAuthPoll: (request: ProviderAuthPollRequest) => Promise<ProviderAuthPollResponse>;
   providerAuthCancel: (request: ProviderAuthCancelRequest) => Promise<ProviderAuthCancelResponse>;

@@ -40,8 +40,6 @@ export type ProviderConnectDialogProps = {
   existingInstanceId?: string;
   existingConfig?: Record<string, unknown>;
   existingLabel?: string;
-  /** Optional initial phase (e.g. `"models"` to add models directly on an existing instance). */
-  initialPhase?: "models";
   configuration?: ManualModelConfiguration;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -67,7 +65,6 @@ export function ProviderConnectDialog({
   existingConfig,
   existingLabel,
   configuration,
-  initialPhase: initialPhaseProp = configuration ? "models" : undefined,
   open,
   onOpenChange,
   busy = false,
@@ -87,13 +84,13 @@ export function ProviderConnectDialog({
     [contribution, existingConfig],
   );
   const autoStartAuth = Boolean(
-    initialPhaseProp !== "models" &&
+    !configuration &&
     contribution.authorization &&
     !contribution.setupView &&
     !hasRequiredPreConnectFields(contribution, initialValues),
   );
   const initialPhase: ConnectPhase =
-    initialPhaseProp === "models" && existingInstanceId && contribution.models.manual
+    configuration && existingInstanceId && contribution.models.manual
       ? "models"
       : contribution.setupView
         ? "setup-view"
@@ -276,7 +273,6 @@ export function ProviderConnectDialog({
     hasManualModels,
     existingInstanceId,
     existingConfig,
-    initialPhaseProp,
     open,
     phase,
     connectedInSessionRef,

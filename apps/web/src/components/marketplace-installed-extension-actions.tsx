@@ -86,7 +86,7 @@ export function MarketplaceInstalledExtensionActions({
               variant="ghost"
               size="icon"
               className="size-8 shrink-0 self-center"
-              title={t("marketplace.moreActions")}
+              title={t("common.moreActions")}
             >
               <Ellipsis className="size-4" aria-hidden strokeWidth={1.75} />
             </Button>

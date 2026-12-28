@@ -22,7 +22,6 @@ type UseProviderSetupViewParams = {
   hasManualModels: boolean;
   existingInstanceId?: string;
   existingConfig?: Record<string, unknown>;
-  initialPhaseProp?: "models";
   open: boolean;
   phase: ConnectPhase;
   connectedInSessionRef: RefObject<string | null>;
@@ -51,7 +50,6 @@ export function useProviderSetupView({
   hasManualModels,
   existingInstanceId,
   existingConfig,
-  initialPhaseProp,
   open,
   phase,
   connectedInSessionRef,
@@ -147,7 +145,7 @@ export function useProviderSetupView({
   });
 
   useEffect(() => {
-    if (!open || !setupView || initialPhaseProp === "models" || phase !== "setup-view") {
+    if (!open || !setupView || phase !== "setup-view") {
       return;
     }
     const signal = { cancelled: false };
@@ -155,7 +153,7 @@ export function useProviderSetupView({
     return () => {
       signal.cancelled = true;
     };
-  }, [initialPhaseProp, open, phase, setupView]);
+  }, [open, phase, setupView]);
 
   useEffect(() => {
     if (!open) {

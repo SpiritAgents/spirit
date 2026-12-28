@@ -1,6 +1,8 @@
+import { Ellipsis } from "@spiritagent/icons/ellipsis";
+import { Gear } from "@spiritagent/icons/gear";
 import { LoaderCircle } from "@spiritagent/icons/loader-circle";
 import { Search } from "@spiritagent/icons/search";
-import { AlertTriangle, Layers, RefreshCw } from "lucide-react";
+import { AlertTriangle, Layers, RefreshCw, Unplug } from "lucide-react";
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useIsRtl } from "@/lib/direction";
@@ -38,10 +40,18 @@ import { Badge } from "@spiritagent/ui/badge";
 import { Button } from "@spiritagent/ui/button";
 import { DesktopFormInput } from "@spiritagent/ui/desktop-form-field";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@spiritagent/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@spiritagent/ui/dropdown-menu";
 import { EmptyCard } from "@spiritagent/ui/empty";
 import { RovingFocusGroup } from "@spiritagent/ui/roving-focus-group";
 import { Tooltip, TooltipContent } from "@spiritagent/ui/tooltip";
 import {
+  DESKTOP_OVERLAY_SHORT_LIST_PADDING,
   DESKTOP_SETTINGS_CARD_SURFACE,
   DESKTOP_SETTINGS_INSET_DIVIDER,
   DESKTOP_SETTINGS_INSET_DIVIDERS,
@@ -61,6 +71,7 @@ import {
 import { cn } from "@spiritagent/ui/cn";
 import type {
   ProviderCatalogStatusDto,
+  ProviderManualModelsReplaceRequest,
   ProviderContributionSummaryDto,
   ProviderInspectedInstanceDto,
   ProviderUnavailableReasonDto,
@@ -99,6 +110,85 @@ type ProviderCardItem = {
   models: SettingsModelProfile[];
 };
 
+function ProviderActionsMenu({
+  card,
+  disabled,
+  onRefresh,
+  onConfigure,
+  onDisconnect,
+}: {
+  card: ProviderCardItem;
+  disabled: boolean;
+  onRefresh: () => void;
+  onConfigure: (contribution: ProviderContributionSummaryDto) => void;
+  onDisconnect: () => void;
+}) {
+  const { t } = useTranslation();
+  const refreshing = card.catalog?.refreshing === true;
+  const contribution = card.status === "ready" ? card.contribution : undefined;
+  const canRefresh = contribution?.models.catalog;
+  const canConfigure = contribution?.models.manual;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          disabled={disabled}
+          aria-label={t("common.moreActions")}
+        >
+          <Ellipsis className="size-4" aria-hidden strokeWidth={1.75} />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-40 p-0">
+        {canRefresh || canConfigure ? (
+          <>
+            <div className={DESKTOP_OVERLAY_SHORT_LIST_PADDING}>
+              {canRefresh ? (
+                <DropdownMenuItem
+                  className="gap-2"
+                  disabled={disabled || refreshing}
+                  onSelect={onRefresh}
+                >
+                  <RefreshCw
+                    className={cn("size-3.5 shrink-0", refreshing && "animate-spin")}
+                    aria-hidden
+                    strokeWidth={1.75}
+                  />
+                  {t("common.refresh")}
+                </DropdownMenuItem>
+              ) : null}
+              {canConfigure ? (
+                <DropdownMenuItem
+                  className="gap-2"
+                  disabled={disabled}
+                  onSelect={() => onConfigure(contribution)}
+                >
+                  <Gear className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
+                  {t("settings.providerConfigureModels")}
+                </DropdownMenuItem>
+              ) : null}
+            </div>
+            <DropdownMenuSeparator />
+          </>
+        ) : null}
+        <div className={DESKTOP_OVERLAY_SHORT_LIST_PADDING}>
+          <DropdownMenuItem
+            variant="destructive"
+            className="gap-2"
+            disabled={disabled}
+            onSelect={onDisconnect}
+          >
+            <Unplug className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
+            {t("settings.disconnectProvider")}
+          </DropdownMenuItem>
+        </div>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 /**
  * Settings catalog-info tooltip is read-only. The model picker list tooltip hosts
  * semantic knob controls and stays hoverable.
@@ -115,7 +205,7 @@ export function ModelsSettingsPanel({
   onProviderDisconnect,
   onProviderModelsRefresh,
   onProviderManualModelsAdd,
-  onProviderManualModelsRemove,
+  onProviderManualModelsReplace,
   onProviderAuthBegin,
   onProviderAuthPoll,
   onProviderAuthCancel,
@@ -133,7 +223,7 @@ export function ModelsSettingsPanel({
   | "onProviderDisconnect"
   | "onProviderModelsRefresh"
   | "onProviderManualModelsAdd"
-  | "onProviderManualModelsRemove"
+  | "onProviderManualModelsReplace"
   | "onProviderAuthBegin"
   | "onProviderAuthPoll"
   | "onProviderAuthCancel"
@@ -152,19 +242,13 @@ export function ModelsSettingsPanel({
     existingInstanceId?: string;
     existingConfig?: Record<string, unknown>;
     existingLabel?: string;
-    initialPhase?: "models";
+    configuredModels?: ProviderManualModelsReplaceRequest["models"];
     session: number;
   } | null>(null);
   const [disconnectProviderTarget, setDisconnectProviderTarget] = useState<string | null>(null);
 
-  const providerConfigById = useMemo(
-    () =>
-      new Map(
-        (snapshot?.config.providers ?? []).map((entry) => [
-          entry.id,
-          entry.config as Record<string, unknown> | undefined,
-        ]),
-      ),
+  const providerById = useMemo(
+    () => new Map(snapshot?.config.providers.map((entry) => [entry.id, entry])),
     [snapshot?.config.providers],
   );
 
@@ -242,7 +326,7 @@ export function ModelsSettingsPanel({
       instanceId?: string;
       config?: Record<string, unknown>;
       label?: string;
-      initialPhase?: "models";
+      configuredModels?: ProviderManualModelsReplaceRequest["models"];
     },
   ) => {
     setProviderDialogOpen(false);
@@ -251,7 +335,7 @@ export function ModelsSettingsPanel({
       ...(existing?.instanceId ? { existingInstanceId: existing.instanceId } : {}),
       ...(existing?.config ? { existingConfig: existing.config } : {}),
       ...(existing?.label ? { existingLabel: existing.label } : {}),
-      ...(existing?.initialPhase ? { initialPhase: existing.initialPhase } : {}),
+      configuredModels: existing?.configuredModels,
       session: (prev?.session ?? 0) + 1,
     }));
     setConnectDialogOpen(true);
@@ -266,7 +350,7 @@ export function ModelsSettingsPanel({
     if (existingInstance) {
       startConnect(contribution, {
         instanceId: existingInstance.id,
-        config: providerConfigById.get(existingInstance.id),
+        config: providerById.get(existingInstance.id)?.config,
         ...(existingInstance.label ? { label: existingInstance.label } : {}),
       });
       return;
@@ -391,67 +475,25 @@ export function ModelsSettingsPanel({
                       </Badge>
                     ) : null}
                   </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    {card.status === "ready" && card.contribution?.models.catalog ? (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        className="shrink-0 text-muted-foreground hover:text-foreground"
-                        title={t("settings.refreshModels")}
-                        aria-label={t("settings.refreshModels")}
-                        disabled={
-                          modelsBusy || modelsPreviewBusy || card.catalog?.refreshing === true
-                        }
-                        onClick={() => {
-                          void onProviderModelsRefresh({
-                            instanceId: card.id,
-                            force: true,
-                          }).catch(() => undefined);
-                        }}
-                      >
-                        <RefreshCw
-                          className={cn("size-3.5", card.catalog?.refreshing && "animate-spin")}
-                          aria-hidden
-                          strokeWidth={1.75}
-                        />
-                      </Button>
-                    ) : null}
-                    {card.status === "ready" &&
-                    card.contribution?.models.manual &&
-                    !(card.models.length === 0 && !card.contribution.models.catalog) ? (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        className="shrink-0"
-                        disabled={modelsBusy || modelsPreviewBusy}
-                        onClick={() => {
-                          if (!card.contribution) {
-                            return;
-                          }
-                          startConnect(card.contribution, {
-                            instanceId: card.id,
-                            config: providerConfigById.get(card.id),
-                            label: card.displayLabel,
-                            initialPhase: "models",
-                          });
-                        }}
-                      >
-                        {t("settings.providerAddManualModel")}
-                      </Button>
-                    ) : null}
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      className="shrink-0"
-                      disabled={modelsBusy || modelsPreviewBusy}
-                      onClick={() => setDisconnectProviderTarget(card.id)}
-                    >
-                      {t("settings.disconnectProvider")}
-                    </Button>
-                  </div>
+                  <ProviderActionsMenu
+                    card={card}
+                    disabled={modelsBusy || modelsPreviewBusy}
+                    onRefresh={() => {
+                      void onProviderModelsRefresh({ instanceId: card.id, force: true }).catch(
+                        () => undefined,
+                      );
+                    }}
+                    onConfigure={(contribution) => {
+                      const entry = providerById.get(card.id);
+                      startConnect(contribution, {
+                        instanceId: card.id,
+                        config: entry?.config,
+                        label: card.displayLabel,
+                        configuredModels: entry?.manualModels ?? [],
+                      });
+                    }}
+                    onDisconnect={() => setDisconnectProviderTarget(card.id)}
+                  />
                 </div>
 
                 {card.status === "unavailable" ? (
@@ -477,30 +519,9 @@ export function ModelsSettingsPanel({
                 ) : card.models.length === 0 &&
                   !card.contribution?.models.catalog &&
                   card.contribution?.models.manual ? (
-                  <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
-                    <p className="text-xs leading-5 text-muted-foreground">
-                      {t("settings.providerManualEmpty")}
-                    </p>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      disabled={modelsBusy || modelsPreviewBusy}
-                      onClick={() => {
-                        if (!card.contribution) {
-                          return;
-                        }
-                        startConnect(card.contribution, {
-                          instanceId: card.id,
-                          config: providerConfigById.get(card.id),
-                          label: card.displayLabel,
-                          initialPhase: "models",
-                        });
-                      }}
-                    >
-                      {t("settings.providerAddManualModel")}
-                    </Button>
-                  </div>
+                  <p className="px-4 py-4 text-xs leading-5 text-muted-foreground sm:px-5">
+                    {t("settings.providerManualEmpty")}
+                  </p>
                 ) : card.models.length === 0 ? (
                   <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
                     <p className="text-xs leading-5 text-muted-foreground">
@@ -518,7 +539,7 @@ export function ModelsSettingsPanel({
                           }
                           startConnect(card.contribution, {
                             instanceId: card.id,
-                            config: providerConfigById.get(card.id),
+                            config: providerById.get(card.id)?.config,
                             label: card.displayLabel,
                           });
                         }}
@@ -545,17 +566,6 @@ export function ModelsSettingsPanel({
                             key={modelRefKey(model.ref)}
                             model={model}
                             displayTitle={modelDisplayTitleFromMap(model, displayTitleByModelName)}
-                            disabled={modelsBusy || modelsPreviewBusy}
-                            onRemove={
-                              model.isManual
-                                ? () => {
-                                    void onProviderManualModelsRemove({
-                                      instanceId: card.id,
-                                      modelName: model.name,
-                                    }).catch(() => undefined);
-                                  }
-                                : undefined
-                            }
                           />
                         ))}
                       </RovingFocusGroup>
@@ -686,7 +696,14 @@ export function ModelsSettingsPanel({
           existingInstanceId={connectTarget.existingInstanceId}
           existingConfig={connectTarget.existingConfig}
           existingLabel={connectTarget.existingLabel}
-          initialPhase={connectTarget.initialPhase}
+          configuration={
+            connectTarget.configuredModels
+              ? {
+                  models: connectTarget.configuredModels,
+                  replace: onProviderManualModelsReplace,
+                }
+              : undefined
+          }
           open={connectDialogOpen}
           onOpenChange={setConnectDialogOpen}
           busy={modelsBusy}
