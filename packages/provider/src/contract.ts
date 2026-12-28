@@ -17,7 +17,11 @@ import type {
 } from "./types.js";
 
 /** Read-only forks inherit agent settings but must never expose provider-executed tools. */
-export type ProviderForkPurpose = "composer-prediction" | "session-title" | "worktree-naming";
+export type ProviderForkPurpose =
+  | "compaction-summary"
+  | "composer-prediction"
+  | "session-title"
+  | "worktree-naming";
 export type ProviderTurnPurpose = "agent" | "utility" | "dream-collector" | ProviderForkPurpose;
 
 export interface ProviderRequestModel {

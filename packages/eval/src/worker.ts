@@ -446,7 +446,16 @@ async function main(): Promise<void> {
     }
     const source = scenario.predictionSource;
     if (source && runStatus === "completed") {
-      if (source === "compacted") await runtimeHandle.runtime.compactHistory();
+      // The worker drives the runtime directly, outside the session scheduler
+      // that captures the parent route at the end of a turn.
+      const route = runtimeHandle.captureRequestSource();
+      if (source === "compacted") {
+        await runtimeHandle.runtime.compactHistory();
+        if (route) {
+          route.start = 0;
+          route.end = runtimeHandle.runtime.history().length;
+        }
+      }
       if (
         (source === "background" && !backgroundWakeup) ||
         (source === "cancelled" && !cancelled) ||
@@ -458,6 +467,7 @@ async function main(): Promise<void> {
       const result = await runtimeHandle.predictComposerMessage(
         AbortSignal.timeout(30_000),
         source === "completed" || source === "background",
+        route,
       );
       prediction = {
         source,

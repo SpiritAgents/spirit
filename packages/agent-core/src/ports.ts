@@ -19,6 +19,10 @@ export interface LlmToolCall {
 
 export interface LlmTextContentPart extends JsonObject {
   type: "text";
+  /** Local provenance only. This field is never sent to providers. */
+  source?: "harness" | "compacted-user";
+  /** UTF-16 offset of the submitted text after any host metadata. Local only. */
+  userTextStart?: number;
   text: string;
 }
 
@@ -246,7 +250,12 @@ export function createLlmMessageContentFromTextAndImages(
 export function cloneLlmMessageContent(content: readonly LlmContentPart[]): LlmMessageContent {
   return content.map((part) => {
     if (part.type === "text") {
-      return { type: "text", text: part.text };
+      return {
+        type: "text",
+        text: part.text,
+        ...(part.source ? { source: part.source } : {}),
+        ...(part.userTextStart !== undefined ? { userTextStart: part.userTextStart } : {}),
+      };
     }
 
     if (part.type === "reasoning") {

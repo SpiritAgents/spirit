@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import type { ProviderChatCapability, ProviderTurnRequest } from "@spiritagent/provider";
 import type { LlmMessage, LlmStreamEvent } from "./ports.js";
 import {
-  compactHistoryWithProviderChat,
   filterProviderStateForInstance,
   llmMessagesToProviderMessages,
   ProviderContractLlmTransport,
@@ -15,6 +14,23 @@ import {
   finalAssistantHistoryMessageFromState,
 } from "./tool-agent.js";
 import { llmHistoryToStateMessages } from "./tool-agent-helpers.js";
+
+function compactHistoryWithProviderChat(
+  config: ProviderRuntimeConfig,
+  history: LlmMessage[],
+  onProgress?: (delta: string) => void,
+  context?: { signal: AbortSignal },
+) {
+  return new ProviderContractLlmTransport(async (messages) => ({
+    model: { name: config.model, profile: config.profile },
+    system: [],
+    knobs: {},
+    tools: [],
+    messages: llmMessagesToProviderMessages([...messages], {
+      currentInstanceId: config.instanceId,
+    }),
+  })).compactHistoryManual(config, history, onProgress, context);
+}
 
 describe("ProviderContractLlmTransport and neutral history", () => {
   it("isolates producer-scoped providerState by instanceId across turns", () => {
@@ -203,7 +219,7 @@ describe("ProviderContractLlmTransport and neutral history", () => {
         undefined,
         { signal: controller.signal },
       ),
-    ).rejects.toThrow("Compaction cancelled");
+    ).rejects.toThrow(/abort/i);
   });
 
   it("compactHistoryWithProviderChat preserves tool calls, tool results, and media, and throws on empty summary", async () => {
@@ -211,7 +227,19 @@ describe("ProviderContractLlmTransport and neutral history", () => {
     const summaryChat: ProviderChatCapability = {
       async *streamTurn(request) {
         capturedRequests.push(request);
-        yield { type: "text-delta", delta: "Compacted summary of tool activity." };
+        yield {
+          type: "finish",
+          result: {
+            assistant: {
+              role: "assistant",
+              content: [
+                { type: "text", text: JSON.stringify({ summary: "Checked the screenshot." }) },
+              ],
+            },
+            usage: { inputTokens: 40, outputTokens: 10 },
+            finishReason: "stop",
+          },
+        };
       },
     };
 
@@ -285,7 +313,7 @@ describe("ProviderContractLlmTransport and neutral history", () => {
         },
         untouchedHistory,
       ),
-    ).rejects.toThrow(/empty summary/i);
+    ).rejects.toThrow(/incomplete/i);
     expect(untouchedHistory).toHaveLength(1);
   });
 
@@ -358,13 +386,21 @@ describe("ProviderContractLlmTransport and neutral history", () => {
           };
           return;
         }
-        yield { type: "text-delta", delta: "Compacted summary with tool history." };
+        yield {
+          type: "text-delta",
+          delta: JSON.stringify({ summary: "Compacted summary with tool history." }),
+        };
         yield {
           type: "finish",
           result: {
             assistant: {
               role: "assistant",
-              content: [{ type: "text", text: "Compacted summary with tool history." }],
+              content: [
+                {
+                  type: "text",
+                  text: JSON.stringify({ summary: "Compacted summary with tool history." }),
+                },
+              ],
             },
             usage: { inputTokens: 40, outputTokens: 10 },
             finishReason: "stop",

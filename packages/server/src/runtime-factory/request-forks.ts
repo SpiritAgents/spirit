@@ -46,15 +46,16 @@ function coveredHistoryStart(history: readonly LlmMessage[], request: ForkReques
   return start;
 }
 
-export function bindRequestForks(input: {
+interface RequestForkOptions {
   sessionId: string;
   providerSession: ResolvedProviderSession;
   providerRuntime: DaemonProviderRuntime;
   stateFactories: RuntimeStateFactories;
   toolExecutor: HostToolExecutorProxy;
-  history: () => readonly LlmMessage[];
   lastInputTokens: () => number | undefined;
-}) {
+}
+
+export function createRequestForks(input: RequestForkOptions) {
   const { sessionId, providerSession } = input;
   const config = providerSession.transportConfig;
   const instance = providerSession.extConfig.providers.find(
@@ -79,7 +80,7 @@ export function bindRequestForks(input: {
     const snapshot = capture();
     try {
       const current = await input.providerRuntime.readExtensionConfigOrEmpty();
-      if (!(await providerSession.needsRebind(current))) return snapshot;
+      if (!(await providerSession.needsRebind(current, snapshot))) return snapshot;
     } catch {
       return;
     }
@@ -96,19 +97,25 @@ export function bindRequestForks(input: {
     return { ...snapshot, promptCacheKey: key };
   }
 
-  function settled(useCompletedRequest: boolean, route?: StoredRequestSource) {
-    const source = route && providerSession.lastAgentRequest();
-    if (useCompletedRequest && source?.messages.at(-1)?.role === "assistant") return fork(source);
+  function settled(
+    history: readonly LlmMessage[],
+    source?: ForkRequestContext,
+    route?: StoredRequestSource,
+  ) {
     // A draft may not have sent anything. Cancellation repairs missing tool results,
     // while compaction and rewind replace history. Use the current settled messages.
-    const state = input.stateFactories.createContinuationState(
-      route ? input.history().slice(route.start, route.end) : [],
-    );
+    const state = input.stateFactories.createContinuationState([...history]);
     const { system, messages } = stateMessagesToNeutral(state);
+    const configured = config.systemPrompts ?? [];
+    // Keep the provider and agent prompts from the parent. The remaining system
+    // messages belong to history and can include attachments reserved for retry.
+    const forkSystem = source
+      ? [...source.system.slice(0, configured.length + 1), ...system.slice(1)]
+      : [...configured, ...system];
     return fork({
       model: source?.model ?? { name: config.model, profile: config.profile },
       knobs: source?.knobs ?? route?.knobs ?? config.resolveKnobs(input.lastInputTokens()),
-      system: source?.system ?? [...(config.systemPrompts ?? []), ...system],
+      system: route && source ? source.system : forkSystem,
       messages: llmMessagesToProviderMessages(messages, {
         currentInstanceId: config.instanceId,
         ...(config.resolveAssetRef ? { resolveAssetRef: config.resolveAssetRef } : {}),
@@ -118,67 +125,83 @@ export function bindRequestForks(input: {
     });
   }
 
-  return {
-    clearAgentRequest: providerSession.clearAgentRequest,
-    captureRequestSource(): StoredRequestSource | undefined {
-      const request = providerSession.lastAgentRequest();
-      if (!instanceHash || !request || request.messages.at(-1)?.role !== "assistant") return;
-      const history = input.history();
-      const start = coveredHistoryStart(history, request);
-      if (start === history.length) return;
-      return {
-        model: { providerId: config.instanceId, name: request.model.name },
-        instanceHash,
-        knobs: request.knobs,
-        start,
-        end: history.length,
-      };
-    },
-    async predictComposerMessage(
-      signal: AbortSignal,
-      useCompletedRequest: boolean,
-      route?: StoredRequestSource,
-    ) {
-      const context =
-        canReuse(route) && (await validatedFork(() => settled(useCompletedRequest, route)));
-      if (!context) return { outcome: "cancelled" as const, suggestion: null };
-      return sampleComposerPrediction(config.chat, context, signal);
-    },
-    cancelPendingRequestFork: providerSession.cancelPendingRequestFork,
-    async generateSessionTitle(signal: AbortSignal) {
-      if (providerSession.extensionBinding?.directOperation) return undefined;
-      const submitted = await providerSession.nextAgentRequest(signal);
-      if (!submitted || signal.aborted) return undefined;
-      const context = await validatedFork(() => fork(submitted));
-      if (!context || signal.aborted) return undefined;
-      return sampleSessionTitle(config.chat, context, signal);
-    },
-    async generateWorktreeNames(
-      request: {
-        task: string;
-        baseBranch: string;
-        repoRoot: string;
-        signal?: AbortSignal;
+  async function summaryFork(history: readonly LlmMessage[]) {
+    const context = await validatedFork(() => settled(history, providerSession.lastAgentRequest()));
+    if (!context) throw new Error("The model is unavailable or changed before compaction.");
+    return context;
+  }
+
+  function bind(history: () => readonly LlmMessage[]) {
+    function fromSource(useCompletedRequest: boolean, route?: StoredRequestSource) {
+      const source = route && providerSession.lastAgentRequest();
+      if (useCompletedRequest && source?.messages.at(-1)?.role === "assistant") return fork(source);
+      return settled(route ? history().slice(route.start, route.end) : [], source, route);
+    }
+
+    return {
+      clearAgentRequest: providerSession.clearAgentRequest,
+      captureRequestSource(): StoredRequestSource | undefined {
+        const request = providerSession.lastAgentRequest();
+        if (!instanceHash || !request || request.messages.at(-1)?.role !== "assistant") return;
+        const messages = history();
+        const start = coveredHistoryStart(messages, request);
+        if (start === messages.length) return;
+        return {
+          model: { providerId: config.instanceId, name: request.model.name },
+          instanceHash,
+          knobs: request.knobs,
+          start,
+          end: messages.length,
+        };
       },
-      route?: StoredRequestSource,
-    ) {
-      const signal = request.signal ?? new AbortController().signal;
-      signal.throwIfAborted();
-      // An existing thread can derive the task from its title. A switched
-      // provider must not receive that text before a new foreground request.
-      if ((route || input.history().length) && !canReuse(route)) return localWorktreeNames();
-      try {
-        const context = await validatedFork(() => settled(true, route));
+      async predictComposerMessage(
+        signal: AbortSignal,
+        useCompletedRequest: boolean,
+        route?: StoredRequestSource,
+      ) {
+        const context =
+          canReuse(route) && (await validatedFork(() => fromSource(useCompletedRequest, route)));
+        if (!context) return { outcome: "cancelled" as const, suggestion: null };
+        return sampleComposerPrediction(config.chat, context, signal);
+      },
+      cancelPendingRequestFork: providerSession.cancelPendingRequestFork,
+      async generateSessionTitle(signal: AbortSignal) {
+        if (providerSession.extensionBinding?.directOperation) return undefined;
+        const submitted = await providerSession.nextAgentRequest(signal);
+        if (!submitted || signal.aborted) return undefined;
+        const context = await validatedFork(() => fork(submitted));
+        if (!context || signal.aborted) return undefined;
+        return sampleSessionTitle(config.chat, context, signal);
+      },
+      async generateWorktreeNames(
+        request: {
+          task: string;
+          baseBranch: string;
+          repoRoot: string;
+          signal?: AbortSignal;
+        },
+        route?: StoredRequestSource,
+      ) {
+        const signal = request.signal ?? new AbortController().signal;
         signal.throwIfAborted();
-        if (!context) return localWorktreeNames();
-        const names = await sampleWorktreeNames(config.chat, context, request, signal);
-        return normalizeGeneratedWorktreeNames(names);
-      } catch {
-        // Naming is optional. A tool preview or a malformed answer must not
-        // prevent the user's worktree from being created.
-        signal.throwIfAborted();
-        return localWorktreeNames();
-      }
-    },
-  };
+        // An existing thread can derive the task from its title. A switched
+        // provider must not receive that text before a new foreground request.
+        if ((route || history().length) && !canReuse(route)) return localWorktreeNames();
+        try {
+          const context = await validatedFork(() => fromSource(true, route));
+          signal.throwIfAborted();
+          if (!context) return localWorktreeNames();
+          const names = await sampleWorktreeNames(config.chat, context, request, signal);
+          return normalizeGeneratedWorktreeNames(names);
+        } catch {
+          // Naming is optional. A tool preview or a malformed answer must not
+          // prevent the user's worktree from being created.
+          signal.throwIfAborted();
+          return localWorktreeNames();
+        }
+      },
+    };
+  }
+
+  return { summaryFork, bind };
 }

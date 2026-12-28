@@ -77,7 +77,7 @@ import {
 } from "./runtime-factory/instructions-assembly.js";
 import { directModelTurn } from "./runtime-factory/model-capabilities.js";
 import { resolveProviderSessionBinding } from "./runtime-factory/provider-binding.js";
-import { bindRequestForks } from "./runtime-factory/request-forks.js";
+import { createRequestForks } from "./runtime-factory/request-forks.js";
 import {
   createRuntimeStateFactories,
   exportRuntimeStateSnapshot,
@@ -173,7 +173,7 @@ export interface ServerRuntimeOptions {
   };
 }
 
-interface ServerRuntimeBindings extends ReturnType<typeof bindRequestForks> {
+interface ServerRuntimeBindings extends ReturnType<ReturnType<typeof createRequestForks>["bind"]> {
   runtime: ServerHostRuntime;
   modelRef?: StoredSessionModel;
   toolExecutor: HostToolExecutorProxy;
@@ -773,6 +773,14 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       getAttribution: () => attribution,
     };
     const stateFactories = createRuntimeStateFactories(promptContextDeps);
+    const requestForks = createRequestForks({
+      sessionId,
+      providerRuntime,
+      providerSession,
+      stateFactories,
+      toolExecutor,
+      lastInputTokens: () => latestInputTokens,
+    });
 
     const runtimeOptions: AgentRuntimeOptions<ProviderRuntimeConfig, ToolAgentState, JsonValue> = {
       toolExecutor,
@@ -816,7 +824,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
         persistToolOutputArchive(spiritDataDir, { ...input, sessionId }),
       persistToolOutputImage: (base64) => saveToolOutputImage(providerRuntime.assets, base64),
       config: transportConfig,
-      llmTransport: new ProviderContractLlmTransport(),
+      llmTransport: new ProviderContractLlmTransport(requestForks.summaryFork),
       onEvent: (event) => {
         if (event.kind === "context-usage-updated") {
           latestInputTokens = event.usage.inputTokens;
@@ -837,15 +845,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
         ...(providerSession.modelRef ? { modelRef: providerSession.modelRef } : {}),
         transportConfig,
         lastInputTokens: () => latestInputTokens,
-        ...bindRequestForks({
-          sessionId,
-          providerRuntime,
-          providerSession,
-          stateFactories,
-          toolExecutor,
-          history: () => runtime.history(),
-          lastInputTokens: () => latestInputTokens,
-        }),
+        ...requestForks.bind(() => runtime.history()),
         ...(unconfiguredReason ? { unconfiguredReason } : {}),
         ...(unconfiguredError ? { unconfiguredError } : {}),
         enabledRules: instructions.enabledRules,

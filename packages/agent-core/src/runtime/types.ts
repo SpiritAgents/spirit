@@ -124,6 +124,7 @@ export interface DeferredUserGuidance {
   additionalContexts?: readonly string[];
   userMessage: string;
   contentForLlm: string;
+  userTextStart?: number;
   historyContent?: LlmMessageContent;
 }
 

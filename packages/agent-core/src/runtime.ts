@@ -366,7 +366,10 @@ export class AgentRuntime<Config, State, ToolRequest> {
         ? llmMessageTextContent(existing.content)
         : formatUserMessageContentForLlm(formatBackgroundTaskNotification(task));
       if (!existing)
-        this.historyStore.push({ role: "user", content: createLlmMessageContentFromText(content) });
+        this.historyStore.push({
+          role: "user",
+          content: [{ type: "text", text: content, source: "harness" }],
+        });
       const notification: import("./background-tasks.js").BackgroundTaskNotification = {
         task: structuredClone(task),
         content,

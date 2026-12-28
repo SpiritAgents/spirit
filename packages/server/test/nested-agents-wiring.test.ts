@@ -52,7 +52,7 @@ test("keeps nested AGENTS.md reminders model-only and renews them after compacti
       0.4,
     ),
     "turn-1-done",
-    "[Session Overview]\nCompacted summary.",
+    JSON.stringify({ summary: "Compacted summary." }),
     executeResponse("read-2", readAlpha),
     "turn-2-done",
   ]);

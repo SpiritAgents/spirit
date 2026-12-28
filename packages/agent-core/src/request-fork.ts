@@ -23,6 +23,7 @@ export async function sampleFork(
   purpose: ProviderForkPurpose,
   instruction: string,
   signal: AbortSignal,
+  onTextDelta?: (delta: string) => void,
 ): Promise<ForkResult> {
   let usage: ProviderUsage | undefined;
   const result = (value: ForkResult): ForkResult => (usage ? { ...value, usage } : value);
@@ -57,7 +58,9 @@ export async function sampleFork(
           outcome: "text",
           text: assistant.content.map((part) => (part.type === "text" ? part.text : "")).join(""),
         });
-      } else if (event.type !== "text-delta" && event.type !== "reasoning-delta") {
+      } else if (event.type === "text-delta") {
+        onTextDelta?.(event.delta);
+      } else if (event.type !== "reasoning-delta") {
         return result({ outcome: "tool" });
       }
     }

@@ -305,6 +305,8 @@ export async function pollPendingHistoryCompaction<Config, State, ToolRequest>(
   runtime.pendingHistoryCompaction = undefined;
   if (pending.kind === "manual") {
     if (pending.failure !== undefined) {
+      if (runtime.compactionTextStore)
+        runtime.emitEvent({ kind: "update-pending-assistant-compaction", text: "" });
       runtime.emitEvent({
         kind: "replace-pending-assistant",
         text: `Compaction failed: ${pending.failure}`,
@@ -338,7 +340,7 @@ export async function pollPendingHistoryCompaction<Config, State, ToolRequest>(
     if (result.droppedMessages > 0) {
       runtime.options.nestedAgentsTracker?.resetForCompaction();
     }
-    if (!runtime.compactionTextStore.trim() && result.summary?.trim()) {
+    if (result.summary?.trim() && runtime.compactionTextStore !== result.summary) {
       runtime.compactionTextStore = result.summary;
       runtime.emitEvent({
         kind: "update-pending-assistant-compaction",
@@ -397,7 +399,7 @@ export async function pollPendingHistoryCompaction<Config, State, ToolRequest>(
     return;
   }
 
-  if (!runtime.compactionTextStore.trim() && result.summary?.trim()) {
+  if (result.summary?.trim() && runtime.compactionTextStore !== result.summary) {
     runtime.compactionTextStore = result.summary;
     runtime.emitEvent({
       kind: "update-pending-assistant-compaction",

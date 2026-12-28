@@ -504,12 +504,18 @@ async function startDryRunFakeServer(): Promise<{ server: Server; apiBase: strin
     const hasExecute = tools.some((t) => t.function?.name === "execute");
     const lastMsg = body.messages?.[body.messages.length - 1];
     const isToolReply = lastMsg?.role === "tool";
-    const prediction =
-      lastMsg?.role === "user" && JSON.stringify(lastMsg).includes("application-generated request");
-    const answer = prediction ? JSON.stringify({ suggestion: null }) : "Dry run stream complete.";
+    const instruction = lastMsg?.role === "user" ? JSON.stringify(lastMsg) : "";
+    const auxiliary = instruction.includes("application-generated request");
+    const answer = auxiliary
+      ? JSON.stringify(
+          instruction.includes("summary")
+            ? { summary: "Workspace inspected." }
+            : { suggestion: null },
+        )
+      : "Dry run stream complete.";
 
     if (body.stream !== true) {
-      if (!prediction && !isToolReply && hasExecute) {
+      if (!auxiliary && !isToolReply && hasExecute) {
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(
           JSON.stringify({
@@ -566,7 +572,7 @@ async function startDryRunFakeServer(): Promise<{ server: Server; apiBase: strin
     }
 
     res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
-    if (!prediction && !isToolReply && hasExecute) {
+    if (!auxiliary && !isToolReply && hasExecute) {
       const argsJson = JSON.stringify({
         code: "const files = await tools.glob({ pattern: '**/*' }); return { files };",
       });

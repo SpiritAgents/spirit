@@ -192,7 +192,6 @@ export {
 } from "./llm-fetch.js";
 export { runInLlmRetryObservationContext } from "./llm-retry.js";
 export {
-  compactHistoryWithProviderChat,
   exportNeutralHistory,
   filterProviderStateForInstance,
   findCompactSummaryTextInHistory,
