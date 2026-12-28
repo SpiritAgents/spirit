@@ -2,6 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -162,6 +163,7 @@ export function WorkspaceToolsChromeProvider({ children }: WorkspaceToolsChromeP
   const settleFlight = useCallback(() => {
     setFlight(null);
   }, []);
+  useEffect(() => clearShellWidthTransitionTimer, []);
 
   const startEnterFullScreenFlight = useCallback(() => {
     if (prefersReducedMotion()) {

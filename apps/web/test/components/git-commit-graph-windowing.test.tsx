@@ -3,7 +3,7 @@
 import "./setup";
 
 import { fireEvent, render } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { GitCommitGraph } from "@/components/git-commit-graph";
 import type {
@@ -17,7 +17,13 @@ import { UiTestProviders } from "./ui-test-providers";
 const origOffsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
 const origClientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
 
+// The virtualizer keeps a timer after a scroll, which must not outlive the test environment.
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   if (origOffsetHeight) {
     Object.defineProperty(HTMLElement.prototype, "offsetHeight", origOffsetHeight);
   }
