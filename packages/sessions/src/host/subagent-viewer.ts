@@ -209,12 +209,14 @@ export function projectInlineThreads(
   messages: ConversationMessageSnapshot[],
   parentId?: string,
 ): ConversationMessageSnapshot[] {
+  // Later entries win: what was known at load, then the last archive, then the live runtime.
   const children = new Map(
-    (bundle.runtime?.childSessions() ?? []).map((child) => [child.parentToolCallId, child]),
+    [
+      ...(bundle.runtime ? [] : bundle.storedChildSessions),
+      ...bundle.archiveSubagentSessions.map((entry) => entry.summary),
+      ...(bundle.runtime?.childSessions() ?? []),
+    ].map((child) => [child.parentToolCallId, child]),
   );
-  for (const { summary } of bundle.archiveSubagentSessions) {
-    if (!children.has(summary.parentToolCallId)) children.set(summary.parentToolCallId, summary);
-  }
   if (!children.size) return messages;
   return messages.map((message) => {
     const tool = message.tool;

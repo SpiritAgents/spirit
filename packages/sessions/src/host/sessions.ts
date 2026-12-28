@@ -1,4 +1,4 @@
-import type { ChatArchive } from "@spiritagent/agent-core";
+import type { ChatArchive, RuntimeSubagentSessionSummary } from "@spiritagent/agent-core";
 import type {
   StoredSessionDocument,
   StoredSessionKind,
@@ -59,6 +59,7 @@ export interface RestoredSessionState {
   activeSession: ActiveSessionSnapshot;
   archiveHistory: ChatArchive["llmHistory"];
   archiveSubagentSessions: NonNullable<ChatArchive["subagentSessions"]>;
+  childSessions: RuntimeSubagentSessionSummary[];
   /** User messages the session can be rewound to. */
   rewindableMessageIds: number[];
   sessionKind: StoredSessionKind;
@@ -119,6 +120,7 @@ export function restoreEphemeralSessionState(record: EphemeralSessionRecord): Re
     },
     archiveHistory: cloneArchiveHistory(record.llmHistory),
     archiveSubagentSessions: [],
+    childSessions: [],
     rewindableMessageIds: [],
     sessionKind: "default",
     approvalLevel: "default",
@@ -183,6 +185,7 @@ export function restoreStoredSessionState(document: StoredSessionDocument): Rest
     },
     archiveHistory: cloneArchiveHistory(document.llmHistory),
     archiveSubagentSessions: cloneSubagentSessions(document.subagentSessions),
+    childSessions: document.childSessions.map((child) => ({ ...child })),
     rewindableMessageIds: [...document.rewindableMessageIds],
     sessionKind: document.kind,
     ...(typeof clientState.paneId === "string" && clientState.paneId

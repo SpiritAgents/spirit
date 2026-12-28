@@ -105,6 +105,7 @@ function loadDocument(
       : {}),
     llmHistory: archive.llmHistory,
     subagentSessions: archive.subagentSessions ?? [],
+    childSessions: sessions.nativeSubagentSummariesForParent(sessionId),
     desktopMessageTimeline: timeline?.turns ?? [],
     desktopMessageTimelineRevision: timeline?.revision ?? 0,
     ...(projectedMessages !== undefined ? { projectedMessages } : {}),

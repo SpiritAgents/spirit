@@ -1,4 +1,9 @@
-import type { ChatArchive, ToolAgentActiveSkill, RuntimeEvent } from "@spiritagent/agent-core";
+import type {
+  ChatArchive,
+  RuntimeEvent,
+  RuntimeSubagentSessionSummary,
+  ToolAgentActiveSkill,
+} from "@spiritagent/agent-core";
 import type { StoredSessionKind } from "@spiritagent/api/stored-sessions";
 import type { DesktopToolRequest } from "@spiritagent/api/commands";
 import type { ApprovalLevel } from "@spiritagent/api/approval-level";
@@ -107,6 +112,8 @@ export interface SessionBundle {
   messageTimeline: DesktopMessageTimeline;
   archiveHistory: ChatArchive["llmHistory"];
   archiveSubagentSessions: NonNullable<ChatArchive["subagentSessions"]>;
+  /** Subagents known when the session was loaded; an attached runtime has the current ones. */
+  storedChildSessions: readonly RuntimeSubagentSessionSummary[];
   approvalLevel: ApprovalLevel;
   activeModel?: ModelRef;
   pendingGitBranch?: string;
@@ -216,6 +223,7 @@ export function createEmptySessionBundle(
     }),
     archiveHistory: [],
     archiveSubagentSessions: [],
+    storedChildSessions: [],
     approvalLevel: "default",
     workLocation: "local",
     rewindableMessageIds: new Set(),
@@ -292,6 +300,7 @@ export function sessionBundleFromRestored(
     messageTimeline,
     archiveHistory: restored.archiveHistory,
     archiveSubagentSessions: restored.archiveSubagentSessions,
+    storedChildSessions: restored.childSessions,
     approvalLevel: restored.approvalLevel,
     ...(restored.activeModel ? { activeModel: restored.activeModel } : {}),
     workLocation: restored.workLocation ?? "local",

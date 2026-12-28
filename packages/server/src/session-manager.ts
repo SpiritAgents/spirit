@@ -3354,9 +3354,7 @@ export class SessionManager {
     return stored;
   }
 
-  private nativeSubagentSummariesForParent(
-    parentSessionId: string,
-  ): RuntimeSubagentSessionSummary[] {
+  nativeSubagentSummariesForParent(parentSessionId: string): RuntimeSubagentSessionSummary[] {
     const { byParent } = this.ensureStoredSubagentIndex();
     if (!byParent.has(parentSessionId)) {
       return [];

@@ -529,7 +529,10 @@ describe("HostService parity RPCs", () => {
     });
     sessionStore.updateSession(sessionId, { initialized: true });
 
-    const host = new HostService(dataDir, createStubSessionManager());
+    const host = new HostService(
+      dataDir,
+      createStubSessionManager({ nativeSubagentSummariesForParent: () => [] }),
+    );
     const doc = (await host.handle("session.loadStored", { sessionId })) as {
       projectedMessages: Array<{
         role: string;

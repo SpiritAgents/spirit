@@ -40,6 +40,7 @@ function makeStoredDoc(sessionId: string, workspaceRoot: string): StoredSessionD
     subagentDesktopTimelines: {},
     llmHistory: [],
     subagentSessions: [],
+    childSessions: [],
     rewindableMessageIds: [],
   };
 }
