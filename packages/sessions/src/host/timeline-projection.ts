@@ -1,5 +1,7 @@
+import { spreadMessageSender } from "../message-sender.js";
 import {
   bodyAfterUserMessageMeta,
+  senderThreadIdOfUserMessage,
   type BackgroundTaskNotification,
   type BackgroundTaskRecord,
   type ChatArchive,
@@ -15,6 +17,7 @@ import type {
   ConversationMessageSnapshot,
   MessageAuxSnapshot,
   ToolBlockSnapshot,
+  MessageSender,
 } from "@spiritagent/api/types";
 import {
   normalizeLocalizedToolCardHeadlines,
@@ -37,6 +40,10 @@ export interface ProjectSessionConversationInput {
   presentationEntries?: unknown[] | undefined;
   llmHistory?: ChatArchive["llmHistory"] | undefined;
   taskNotifications?: unknown[] | undefined;
+  /** Classifies the sender recorded in `llmHistory`, for sessions without a stored timeline. */
+  resolveSender?: ((senderThreadId: string) => MessageSender) | undefined;
+  /** Current title of a thread. Stored messages keep the title from when they were sent. */
+  threadTitle?: ((threadId: string) => string | undefined) | undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -477,8 +484,10 @@ function buildTaskNoticeToolSnapshot(
 function projectFromLlmHistory(
   llmHistory: ChatArchive["llmHistory"],
   taskNotifications: unknown[],
+  resolveSender: ProjectSessionConversationInput["resolveSender"],
 ): ConversationMessageSnapshot[] {
   const messages: ConversationMessageSnapshot[] = [];
+  const firstPrompt = llmHistory.find((entry) => entry?.role === "user");
   let nextId = 1;
   let index = 0;
 
@@ -509,11 +518,16 @@ function projectFromLlmHistory(
         }
       }
       const content = bodyAfterUserMessageMeta(text) ?? text;
+      const senderThreadId = senderThreadIdOfUserMessage(text);
+      const sender = senderThreadId ? resolveSender?.(senderThreadId) : undefined;
+      // The task a subagent starts with is not an internal message.
+      const isTask = entry === firstPrompt && sender?.kind === "internal";
       if (content.trim().length > 0) {
         messages.push({
           id: nextId++,
           role: "user",
           content,
+          ...(sender && !isTask ? { sender } : {}),
           pending: false,
         });
       }
@@ -651,6 +665,7 @@ function replayPresentationEntries(
           id: nextId++,
           role: "user",
           content: text,
+          ...spreadMessageSender(rawEntry["sender"]),
           pending: false,
         });
         activeAssistantIndex = undefined;
@@ -809,6 +824,18 @@ function replayPresentationEntries(
 export function projectConversationMessagesFromSession(
   input: ProjectSessionConversationInput,
 ): ConversationMessageSnapshot[] {
+  const messages = projectConversationMessages(input);
+  for (const { sender } of messages) {
+    if (sender?.kind !== "thread") continue;
+    const title = input.threadTitle?.(sender.threadId);
+    if (title) sender.title = title;
+  }
+  return messages;
+}
+
+function projectConversationMessages(
+  input: ProjectSessionConversationInput,
+): ConversationMessageSnapshot[] {
   const timeline = Array.isArray(input.timeline) ? input.timeline : [];
   const presentationEntries = Array.isArray(input.presentationEntries)
     ? input.presentationEntries
@@ -834,5 +861,5 @@ export function projectConversationMessagesFromSession(
     }
   }
 
-  return projectFromLlmHistory(llmHistory, taskNotifications);
+  return projectFromLlmHistory(llmHistory, taskNotifications, input.resolveSender);
 }

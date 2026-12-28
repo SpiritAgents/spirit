@@ -1,5 +1,14 @@
-import type { LlmToolCall, StoredLlmMessageArchiveEntry } from "@spiritagent/agent-core";
-import { bodyAfterUserMessageMeta, llmMessageTextContent } from "@spiritagent/agent-core";
+import type {
+  LlmToolCall,
+  StoredLlmMessageArchiveEntry,
+  SubagentSessionArchiveEntry,
+} from "@spiritagent/agent-core";
+import {
+  bodyAfterUserMessageMeta,
+  llmMessageTextContent,
+  senderThreadIdOfUserMessage,
+} from "@spiritagent/agent-core";
+import type { MessageSender } from "@spiritagent/api/types";
 
 import { boundToolOutputExcerpt } from "./host/tool-output-excerpt.js";
 
@@ -37,6 +46,7 @@ export interface SubagentViewerMessage {
   id: number;
   role: "user" | "assistant";
   content: string;
+  sender?: MessageSender;
   tool?: SubagentViewerToolBlock;
   aux?: { thinking?: string };
   pending: boolean;
@@ -53,6 +63,7 @@ export type SubagentLlmHistoryEntry =
 
 export interface BuildSubagentConversationSnapshotsOptions {
   sessionStatus: SubagentViewerSessionStatus;
+  externalSenders?: SubagentSessionArchiveEntry["externalSenders"];
   enrichToolBlock?: (input: {
     toolName: string;
     phase: SubagentViewerToolPhase;
@@ -73,6 +84,26 @@ function historyText(content: unknown): string {
 
 export function stripSubagentUserMessageTimestamp(content: string): string {
   return bodyAfterUserMessageMeta(content) ?? content;
+}
+
+/**
+ * A subagent hears from its own user thread and that thread's subagents, unless mapped otherwise.
+ * The task it starts with is not an internal message.
+ */
+function subagentMessageSender(
+  stored: string,
+  isTask: boolean,
+  externalSenders: BuildSubagentConversationSnapshotsOptions["externalSenders"],
+): { sender?: MessageSender } {
+  const senderThreadId = senderThreadIdOfUserMessage(stored);
+  if (!senderThreadId) {
+    return {};
+  }
+  const thread = externalSenders?.[senderThreadId];
+  if (thread) {
+    return { sender: { kind: "thread", ...thread } };
+  }
+  return isTask ? {} : { sender: { kind: "internal" } };
 }
 
 function inferToolPhase(
@@ -221,6 +252,7 @@ export function buildSubagentConversationSnapshots(
     }
   }
 
+  const task = llmHistory.find((entry) => entry.role === "user");
   const messages: SubagentViewerMessage[] = [];
   const nextIdRef = { value: 1 };
 
@@ -230,7 +262,8 @@ export function buildSubagentConversationSnapshots(
     }
 
     if (entry.role === "user") {
-      const content = stripSubagentUserMessageTimestamp(historyText(entry.content)).trim();
+      const stored = historyText(entry.content);
+      const content = stripSubagentUserMessageTimestamp(stored).trim();
       if (!content) {
         continue;
       }
@@ -238,6 +271,7 @@ export function buildSubagentConversationSnapshots(
         id: nextIdRef.value,
         role: "user",
         content,
+        ...subagentMessageSender(stored, entry === task, options.externalSenders),
         pending: false,
       });
       nextIdRef.value += 1;

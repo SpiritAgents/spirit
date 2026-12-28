@@ -663,6 +663,7 @@
     "deviceAuthTokenPlaceholder": "الصق رابط الاقتران أو رمز الجهاز",
     "deviceAuthTokenInvalid": "أدخل رمز جهاز أو رابط اقتران صالحًا.",
     "connectWithToken": "اتصال",
+    "sentFromThread": "أُرسلت من {{title}}",
     "editAndRewindMessage": "تعديل الرسالة والإرجاع إليها"
   },
   "approval": {

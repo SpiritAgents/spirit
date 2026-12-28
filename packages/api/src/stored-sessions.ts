@@ -34,6 +34,8 @@ export interface StoredSessionOrigin {
   sourceSessionId?: string;
   /** Effective routing key inherited across generations, independent of the parent lifetime. */
   promptCacheKey?: string;
+  /** Subagents of a fork's source whose messages the fork inherited. They stay hidden. */
+  internalSenders?: string[];
 }
 
 /** One row of the session list; built from session metadata only. */

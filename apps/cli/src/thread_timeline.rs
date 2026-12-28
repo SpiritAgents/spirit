@@ -9,7 +9,7 @@ use crate::rewind::{
     ConversationMessageRole, ConversationMessageSnapshot, MessageAuxSnapshot, PersistedRow,
     ToolBlockSnapshot, TurnErrorDetailSnapshot,
 };
-use crate::view::{AssistantAuxData, MessageRole, ThreadMessage};
+use crate::view::{AssistantAuxData, MessageRole, MessageSender, ThreadMessage};
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -25,6 +25,8 @@ pub struct PersistedTimelineRow {
     pub created_order: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender: Option<MessageSender>,
     pub pending: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<ToolBlockSnapshot>,
@@ -86,6 +88,7 @@ pub fn normalize_desktop_messages_for_persistence(
                 id: message.id,
                 role: message.role,
                 content: message.content.clone(),
+                sender: message.sender.clone(),
                 tool: message.tool.clone(),
                 aux,
                 pending: false,
@@ -243,6 +246,7 @@ pub fn build_persisted_timeline(
                     created_order: next_created_order,
                     content: Some(message.content.clone()),
                     pending: false,
+                    sender: message.sender.clone(),
                     tool: None,
                     aux: None,
                 }),
@@ -342,12 +346,14 @@ fn row_from_assistant_message(
         created_order,
         content: None,
         pending: false,
+        sender: None,
         tool: None,
         aux: None,
     };
 
     if let Some(tool) = &message.tool {
         return Some(PersistedTimelineRow {
+            sender: None,
             tool: Some(tool.clone()),
             ..base("tool", Some("tools"))
         });
@@ -666,6 +672,7 @@ fn hash_timeline_row(row: &PersistedTimelineRow, h: &mut DefaultHasher) {
         section,
         created_order,
         content,
+        sender,
         pending,
         tool,
         aux,
@@ -678,6 +685,7 @@ fn hash_timeline_row(row: &PersistedTimelineRow, h: &mut DefaultHasher) {
     section.hash(h);
     created_order.hash(h);
     content.hash(h);
+    sender.hash(h);
     pending.hash(h);
     match tool {
         Some(tool) => {
@@ -811,6 +819,7 @@ mod tests {
             id,
             role,
             content: content.to_string(),
+            sender: None,
             tool: None,
             aux: None,
             pending: false,
@@ -835,6 +844,7 @@ mod tests {
                 id: 2,
                 role: ConversationMessageRole::Assistant,
                 content: String::new(),
+                sender: None,
                 tool: Some(ToolBlockSnapshot {
                     metadata: Default::default(),
                     tool_call_id: Some("sh-1".to_string()),
@@ -873,6 +883,7 @@ mod tests {
                 id: 2,
                 role: ConversationMessageRole::Assistant,
                 content: String::new(),
+                sender: None,
                 tool: Some(ToolBlockSnapshot {
                     metadata: Default::default(),
                     tool_call_id: Some("call-1".to_string()),
@@ -903,6 +914,7 @@ mod tests {
                 id: 3,
                 role: ConversationMessageRole::Assistant,
                 content: "answer".to_string(),
+                sender: None,
                 tool: None,
                 aux: Some(MessageAuxSnapshot {
                     thinking: Some("Done".to_string()),
@@ -1017,6 +1029,7 @@ mod tests {
                 id: 1,
                 role: ConversationMessageRole::Assistant,
                 content: String::new(),
+                sender: None,
                 tool: None,
                 aux: Some(aux_whitespace.clone()),
                 pending: false,
@@ -1025,6 +1038,7 @@ mod tests {
                 id: 1,
                 role: ConversationMessageRole::Assistant,
                 content: String::new(),
+                sender: None,
                 tool: None,
                 aux: Some(aux_error.clone()),
                 pending: false,
@@ -1034,6 +1048,7 @@ mod tests {
                     id: 1,
                     role: ConversationMessageRole::Assistant,
                     content: String::new(),
+                    sender: None,
                     tool: None,
                     aux: Some(aux_error.clone()),
                     pending: false,
@@ -1045,6 +1060,7 @@ mod tests {
                     id: 1,
                     role: ConversationMessageRole::Assistant,
                     content: String::new(),
+                    sender: None,
                     tool: None,
                     aux: Some(aux_thinking.clone()),
                     pending: false,

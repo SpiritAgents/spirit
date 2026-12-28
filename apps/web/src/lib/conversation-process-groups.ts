@@ -334,7 +334,10 @@ export function buildConversationRenderItems(
         pushProcessGroup(pendingAuxIndices, pendingAuxIndices[0]!, true);
         pendingAuxIndices = [];
       }
-      items.push({ kind: "message", messageIndex: index });
+      // Still a turn boundary: message ids, rewind indexes and turn counts include this row.
+      if (message?.sender?.kind !== "internal") {
+        items.push({ kind: "message", messageIndex: index });
+      }
       index += 1;
       continue;
     }

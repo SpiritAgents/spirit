@@ -644,6 +644,7 @@
     "deviceAuthTokenPlaceholder": "Kopplungslink oder Gerätetoken einfügen",
     "deviceAuthTokenInvalid": "Geben Sie ein gültiges Gerätetoken oder einen Kopplungslink ein.",
     "connectWithToken": "Verbinden",
+    "sentFromThread": "Gesendet von {{title}}",
     "editAndRewindMessage": "Nachricht bearbeiten und zurückspulen"
   },
   "approval": {

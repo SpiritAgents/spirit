@@ -3,8 +3,8 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
 use crate::view::{
-    AssistantAuxData, LocalizedToolCardHeadlines, MessageRole, ThreadMessage, ToolUiBlock,
-    ToolUiPhase,
+    AssistantAuxData, LocalizedToolCardHeadlines, MessageRole, MessageSender, ThreadMessage,
+    ToolUiBlock, ToolUiPhase,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,6 +40,8 @@ pub struct ConversationMessageSnapshot {
     pub id: usize,
     pub role: ConversationMessageRole,
     pub content: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender: Option<MessageSender>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<ToolBlockSnapshot>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -283,6 +285,7 @@ pub fn conversation_snapshots(
                 ConversationMessageRole::Assistant
             },
             content: message.content.clone(),
+            sender: message.sender.clone(),
             tool: message.tool_block.as_ref().map(tool_snapshot_from_block),
             aux: assistant_aux_by_message
                 .get(&index)
@@ -306,6 +309,7 @@ pub fn restore_conversation(
                 MessageRole::Agent
             },
             content: snapshot.content.clone(),
+            sender: snapshot.sender.clone(),
             tool_block,
         });
         if let Some(aux) = snapshot
@@ -440,6 +444,7 @@ mod tests {
             id,
             role: ConversationMessageRole::User,
             content: format!("message {id}"),
+            sender: None,
             tool: None,
             aux: None,
             pending: false,

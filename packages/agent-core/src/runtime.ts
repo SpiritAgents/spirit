@@ -637,6 +637,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
       ...(entry.backgroundTaskNotifications
         ? { backgroundTaskNotifications: structuredClone(entry.backgroundTaskNotifications) }
         : {}),
+      ...(entry.externalSenders ? { externalSenders: structuredClone(entry.externalSenders) } : {}),
       llmHistory: structuredClone(entry.llmHistory),
     }));
   }
@@ -654,6 +655,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
       ...(entry.backgroundTaskNotifications
         ? { backgroundTaskNotifications: structuredClone(entry.backgroundTaskNotifications) }
         : {}),
+      ...(entry.externalSenders ? { externalSenders: structuredClone(entry.externalSenders) } : {}),
       llmHistory: structuredClone(entry.llmHistory),
     };
   }
@@ -975,6 +977,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
       ...(entry.backgroundTaskNotifications
         ? { backgroundTaskNotifications: structuredClone(entry.backgroundTaskNotifications) }
         : {}),
+      ...(entry.externalSenders ? { externalSenders: entry.externalSenders } : {}),
       llmHistory: entry.llmHistory.map((message) => normalizeStoredLlmMessage(message)),
     }));
     this.options.nestedAgentsTracker?.restoreState(archive.nestedAgentsSeen ?? {});
@@ -1055,6 +1058,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
         ...(entry.backgroundTaskNotifications
           ? { backgroundTaskNotifications: structuredClone(entry.backgroundTaskNotifications) }
           : {}),
+        ...(entry.externalSenders ? { externalSenders: entry.externalSenders } : {}),
         llmHistory: entry.llmHistory.map((message) => ({
           role: message.role,
           content: cloneLlmMessageContent(message.content),

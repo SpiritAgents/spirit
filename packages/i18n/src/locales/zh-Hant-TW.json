@@ -644,6 +644,7 @@
     "deviceAuthTokenPlaceholder": "貼上配對連結或裝置權杖",
     "deviceAuthTokenInvalid": "請輸入有效的裝置權杖或配對連結。",
     "connectWithToken": "連線",
+    "sentFromThread": "傳送自 {{title}}",
     "editAndRewindMessage": "編輯並回退訊息"
   },
   "approval": {

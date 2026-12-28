@@ -366,6 +366,7 @@ impl DaemonRuntime {
                 error: archive.summary.error,
             },
             llm_history: archive.llm_history,
+            external_senders: archive.external_senders,
         }))
     }
 
@@ -502,6 +503,7 @@ pub(super) fn chat_archive_from_bridge(archive: BridgeChatArchive) -> ChatArchiv
                     error: entry.summary.error,
                 },
                 llm_history: entry.llm_history,
+                external_senders: entry.external_senders,
             })
             .collect(),
         desktop_messages: None,

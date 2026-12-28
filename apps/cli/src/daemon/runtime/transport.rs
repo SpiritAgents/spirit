@@ -395,9 +395,10 @@ impl DaemonRuntime {
                         _ => None,
                     })
                     .unwrap_or_default();
+                let sender = serde_json::from_value(params["sender"].take()).ok();
                 self.drives_turns = false;
                 self.session_has_turn = true;
-                self.sync.push_remote_user_turn(text);
+                self.sync.push_remote_user_turn(text, sender);
             }
             "session.subagentEvents" if for_this_session => {
                 if let Some(Value::Array(drains)) =
@@ -412,12 +413,14 @@ impl DaemonRuntime {
                             _ => continue,
                         };
                         let events_value = drain_obj.remove("events").unwrap_or(Value::Null);
-                        let user_text = drain_obj.get("userText").and_then(Value::as_str);
+                        let user_turn = drain_obj
+                            .remove("userTurn")
+                            .and_then(|turn| serde_json::from_value(turn).ok());
                         match serde_json::from_value::<Vec<BridgeRuntimeEvent>>(events_value) {
                             Ok(events) => self.sync.apply_subagent_bridge_events(
                                 &child_session_id,
                                 events,
-                                user_text,
+                                user_turn,
                             ),
                             Err(err) => logging::log_event(&format!(
                                 "[daemon-runtime] failed to parse session.subagentEvents: {err}"

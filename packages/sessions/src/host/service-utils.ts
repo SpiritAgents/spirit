@@ -157,6 +157,7 @@ export function cloneArchiveSubagentSessions(
 ): NonNullable<ChatArchive["subagentSessions"]> {
   return sessions.map((entry) => ({
     summary: { ...entry.summary },
+    ...(entry.externalSenders ? { externalSenders: entry.externalSenders } : {}),
     llmHistory: cloneArchiveHistory(entry.llmHistory),
   }));
 }

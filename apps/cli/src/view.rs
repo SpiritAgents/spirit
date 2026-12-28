@@ -309,10 +309,30 @@ pub struct ToolUiBlock {
     pub suppress_expand: Option<bool>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SenderThread {
+    pub thread_id: String,
+    /// Unset while the thread has no title.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+/// Origin of a user-role message that another thread sent, as resolved by the daemon.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum MessageSender {
+    /// Sent on behalf of a different user thread.
+    Thread(SenderThread),
+    /// Traffic between a user thread and its own subagents. Kept in the data but not shown.
+    Internal,
+}
+
 #[derive(Clone, Debug)]
 pub struct ThreadMessage {
     pub role: MessageRole,
     pub content: String,
+    pub sender: Option<MessageSender>,
     pub tool_block: Option<ToolUiBlock>,
 }
 
@@ -321,8 +341,20 @@ impl ThreadMessage {
         Self {
             role,
             content: content.into(),
+            sender: None,
             tool_block: None,
         }
+    }
+
+    pub fn from_sender(content: impl Into<String>, sender: Option<MessageSender>) -> Self {
+        Self {
+            sender,
+            ..Self::new(MessageRole::User, content)
+        }
+    }
+
+    pub fn is_internal(&self) -> bool {
+        self.sender == Some(MessageSender::Internal)
     }
 
     pub fn with_tool_block(
@@ -333,6 +365,7 @@ impl ThreadMessage {
         Self {
             role,
             content: content.into(),
+            sender: None,
             tool_block: Some(tool_block),
         }
     }

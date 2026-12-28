@@ -18,6 +18,7 @@ import type {
   DesktopSnapshot,
   ModelRef,
   PendingAssistantAux,
+  MessageSender,
 } from "@spiritagent/api/types";
 import type { WorkspaceCapabilityTrustRequest } from "@spiritagent/api/workspace-trust";
 import type { HostDreamScope } from "@spiritagent/automations/dreams";
@@ -548,6 +549,7 @@ export class RuntimeController {
       if (entry.kind === "user") {
         this.projectRemoteUserTurn(bundle, {
           text: entry.text,
+          ...(entry.sender ? { sender: entry.sender } : {}),
           explicitWorkspaceFiles: (entry.explicitWorkspaceFiles ?? []) as PendingWorkspaceFile[],
         });
       } else {
@@ -1120,7 +1122,11 @@ export class RuntimeController {
 
   projectRemoteUserTurn(
     bundle: SessionBundle,
-    input: { text: string; explicitWorkspaceFiles: PendingWorkspaceFile[] },
+    input: {
+      text: string;
+      sender?: MessageSender;
+      explicitWorkspaceFiles: PendingWorkspaceFile[];
+    },
   ): void {
     const displayText = input.text.trim();
     if (!displayText && input.explicitWorkspaceFiles.length === 0) {
@@ -1141,11 +1147,13 @@ export class RuntimeController {
       role: "user",
       content: displayText,
       pending: false,
+      ...(input.sender ? { sender: input.sender } : {}),
       ...(localFileAttachments ? { localFileAttachments } : {}),
     };
     bundle.messages.push(userMessage);
     bundle.messageTimeline.beginUserTurn(displayText, {
       messageId: userMessage.id,
+      ...(input.sender ? { sender: input.sender } : {}),
       ...(localFileAttachments ? { localFileAttachments } : {}),
     });
     this.resetStreamingPlacementState(false, bundle);

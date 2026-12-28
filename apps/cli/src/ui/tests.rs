@@ -572,6 +572,44 @@ fn narrow_history_renders_markdown_table_without_splitting_borders() {
 }
 
 #[test]
+fn messages_from_other_threads_name_their_sender_and_internal_messages_stay_hidden() {
+    let mut app = build_view_model(ThreadMessage::new(MessageRole::User, "Own prompt"));
+    app.messages.to_mut().push(ThreadMessage::from_sender(
+        "Subagent finding",
+        Some(MessageSender::Internal),
+    ));
+    app.messages.to_mut().push(ThreadMessage::from_sender(
+        "Request from elsewhere",
+        serde_json::from_value(
+            serde_json::json!({"kind": "thread", "threadId": "thread-2", "title": "Install guide"}),
+        )
+        .ok(),
+    ));
+
+    let mut cache = ConversationRenderCache::default();
+    let wrapped = build_wrapped_history_cached(&app, 60, &mut cache);
+    let rows = wrapped.plain_rows();
+    let rows: Vec<_> = (0..rows.len())
+        .filter_map(|row| rows.get_row(row))
+        .collect();
+
+    assert!(!rows.iter().any(|row| row.contains("Subagent finding")));
+    let sender = rows
+        .iter()
+        .position(|row| row.contains("Sent from Install guide"))
+        .expect("the sender line is rendered");
+    assert!(rows[sender + 1].contains("Request from elsewhere"));
+    assert_eq!(
+        wrapped
+            .message_ranges
+            .iter()
+            .map(|range| range.message_id)
+            .collect::<Vec<_>>(),
+        [1, 3]
+    );
+}
+
+#[test]
 fn message_ranges_record_visual_row_bounds_for_wrapped_history() {
     let mut app = build_view_model(ThreadMessage::new(
         MessageRole::User,

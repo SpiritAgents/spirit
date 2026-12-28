@@ -175,3 +175,12 @@ test("timelineSnapshotToMessages round-trips normalized thinking and tool rows",
   assert.equal(messages[2].tool?.toolCallId, "call-1");
   assert.equal(messages[3].content, "answer");
 });
+
+test("stored timelines keep the sender of a message from another thread", () => {
+  const turn = sampleTurn([textRow("answer")]) as any;
+  const sender = { kind: "thread", threadId: "thread-2", title: "Install guide" };
+  turn[0].userRow.sender = sender;
+  const normalized = normalizeTimelineSnapshotForPersistence(turn);
+  validateTimelineSnapshot(normalized);
+  assert.deepEqual(timelinePersistedSnapshotToMessages(normalized)[0].sender, sender);
+});

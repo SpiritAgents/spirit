@@ -29,6 +29,7 @@
   "ui.pending.images.summary": "%{count} image(s) sélectionnée(s)  |  /image clear",
   "ui.pending.mcp_resources.summary": "Ressource(s) MCP attachée(s) : %{count}  |  /mcp resource clear",
   "ui.history.skipped_messages": "Messages antérieurs masqués : %{count}",
+  "ui.message.sent_from_thread": "Envoyé depuis %{title}",
   "ui.aux.thinking": "Réflexion",
   "ui.aux.thinking_pending": "Réflexion…",
   "ui.aux.compacting": "Résumé de compactage",

@@ -93,6 +93,7 @@ impl TuiShell {
         self.messages.push(ThreadMessage {
             role: MessageRole::Agent,
             content: crate::locale::product_text("tui.mcp.usage").into_owned(),
+            sender: None,
             tool_block: None,
         });
     }
@@ -103,6 +104,7 @@ impl TuiShell {
                 self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.mcp.no_servers").into_owned(),
+                    sender: None,
                     tool_block: None,
                 });
             }
@@ -123,6 +125,7 @@ impl TuiShell {
                 self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.mcp.overview", summary = summary).into_owned(),
+                    sender: None,
                     tool_block: None,
                 });
             }
@@ -130,6 +133,7 @@ impl TuiShell {
                 self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.mcp.overview_read_failed", err = err).into_owned(),
+                    sender: None,
                     tool_block: None,
                 });
             }
@@ -142,6 +146,7 @@ impl TuiShell {
                 self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.mcp.no_servers").into_owned(),
+                    sender: None,
                     tool_block: None,
                 });
                 None
@@ -161,6 +166,7 @@ impl TuiShell {
                         servers = names
                     )
                     .into_owned(),
+                    sender: None,
                     tool_block: None,
                 });
                 None
@@ -169,6 +175,7 @@ impl TuiShell {
                 self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.mcp.servers_read_failed", err = err).into_owned(),
+                    sender: None,
                     tool_block: None,
                 });
                 None
@@ -294,6 +301,7 @@ impl TuiShell {
                 self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.mcp.prompt_apply_failed", err = err).into_owned(),
+                    sender: None,
                     tool_block: None,
                 });
                 false

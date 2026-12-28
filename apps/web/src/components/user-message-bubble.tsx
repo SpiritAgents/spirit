@@ -79,6 +79,7 @@ import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 import { NavigableChipShell } from "@/contexts/composer-chip-navigate-context";
 import { ChipLabel } from "@spiritagent/ui/composer";
 import { UserMessageCollapse } from "@/components/user-message-collapse";
+import { MessageSenderLine } from "@/components/message-sender-line";
 
 function sourceTabIdFields(
   meta: ComposerChipNavigateMeta | undefined,
@@ -526,6 +527,7 @@ export function UserMessageBubble({
 
   return (
     <div className="flex w-full flex-col items-end gap-1.5">
+      {message.sender?.kind === "thread" ? <MessageSenderLine sender={message.sender} /> : null}
       {hasAttachments ? (
         <div className={cn("w-full", !showText && queued && "opacity-60")}>
           <ComposerLocalFileStrip

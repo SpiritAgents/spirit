@@ -17,7 +17,7 @@ import {
 } from "@spiritagent/ui/composer";
 import { collectSplitLayoutLeaves, findLeafBySessionId } from "@/lib/conversation-split-layout";
 import { isMarkdownPath } from "@spiritagent/ui/rendering/file-picker-path";
-import type { DesktopSnapshot } from "@spiritagent/api/types";
+import type { DesktopSnapshot, SessionListItem } from "@spiritagent/api/types";
 import type { WorkspaceToolTab } from "@/lib/workspace-tool-tabs";
 
 export { NavigableChipShell } from "@spiritagent/ui/composer";
@@ -35,7 +35,7 @@ type CommittedMessageSource = {
 type RawChipNavigateEnvInput = {
   tabs: readonly WorkspaceToolTab[];
   supportsBrowserTabs: boolean;
-  runtimeSessions: readonly ComposerChipNavigateSession[];
+  runtimeSessions: readonly SessionListItem[];
   skillsList: readonly ComposerChipNavigateSkill[];
   extensionSkills: readonly ComposerChipNavigateSkill[];
   workspaceRoot: string;
@@ -108,7 +108,7 @@ function areStringSetsEqual(prev: ReadonlySet<string>, next: ReadonlySet<string>
 
 function areSessionsEqual(
   prev: readonly ComposerChipNavigateSession[],
-  next: readonly ComposerChipNavigateSession[],
+  next: readonly SessionListItem[],
 ): boolean {
   if (prev.length !== next.length) {
     return false;
@@ -116,7 +116,11 @@ function areSessionsEqual(
   for (let i = 0; i < next.length; i += 1) {
     const a = prev[i]!;
     const b = next[i]!;
-    if (a.sessionId !== b.sessionId || a.transcriptPath !== b.transcriptPath) {
+    if (
+      a.sessionId !== b.sessionId ||
+      a.transcriptPath !== b.transcriptPath ||
+      a.title !== b.displayName
+    ) {
       return false;
     }
   }
@@ -197,6 +201,7 @@ function createComposerChipNavigateEnvStabilizer() {
           : input.runtimeSessions.map((session) => ({
               sessionId: session.sessionId,
               transcriptPath: session.transcriptPath,
+              title: session.displayName,
             }));
 
       const skills =
@@ -404,6 +409,12 @@ export function ComposerChipNavigateProvider({
     [env],
   );
 
+  const threadTitle = useCallback(
+    (sessionId: string) =>
+      env.sessions.find((session) => session.sessionId === sessionId)?.title.trim() || undefined,
+    [env],
+  );
+
   // `navigate` is only invoked from click handlers after commit, so reading the latest refs keeps
   // its identity stable across wrapper object churn on `runtime`, `split`, and `workspaceTools`.
   const navigate = useCallback((target: ComposerChipNavigateTarget) => {
@@ -519,8 +530,8 @@ export function ComposerChipNavigateProvider({
   }, []);
 
   const value = useMemo<ComposerChipNavigateContextValue>(
-    () => ({ isNavigable, navigate }),
-    [isNavigable, navigate],
+    () => ({ isNavigable, navigate, threadTitle }),
+    [isNavigable, navigate, threadTitle],
   );
 
   return (

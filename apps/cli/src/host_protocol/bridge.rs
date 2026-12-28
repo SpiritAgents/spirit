@@ -211,6 +211,8 @@ pub(crate) struct BridgeSubagentSessionArchiveEntry {
     pub(crate) summary: BridgeSubagentSessionSummary,
     #[serde(default)]
     pub(crate) llm_history: Vec<ArchivedLlmMessage>,
+    #[serde(default)]
+    pub(crate) external_senders: std::collections::HashMap<String, crate::view::SenderThread>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

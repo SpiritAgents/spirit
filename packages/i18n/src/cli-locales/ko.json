@@ -29,6 +29,7 @@
   "ui.pending.images.summary": "이미지 %{count}개 선택됨  |  /image clear",
   "ui.pending.mcp_resources.summary": "MCP 리소스 %{count}개 첨부됨  |  /mcp resource clear",
   "ui.history.skipped_messages": "이전 메시지 %{count}개 접힘",
+  "ui.message.sent_from_thread": "%{title}에서 보냄",
   "ui.aux.thinking": "사고 중",
   "ui.aux.thinking_pending": "사고 중…",
   "ui.aux.compacting": "압축 요약",

@@ -59,7 +59,7 @@ it("omits full subagent archive on incremental streaming drains and sends it on 
   const observedDrains: Array<{
     events: unknown[];
     hasArchive: boolean;
-    userText?: string;
+    userTurn?: { text: string };
   }> = [];
   const manager = sessionManager(dataDir, {
     broadcastSubagentEvents: (_parentId, drains) => {
@@ -67,7 +67,7 @@ it("omits full subagent archive on incremental streaming drains and sends it on 
         observedDrains.push({
           events: drain.events,
           hasArchive: drain.archive !== undefined,
-          ...(drain.userText ? { userText: drain.userText } : {}),
+          ...(drain.userTurn ? { userTurn: drain.userTurn } : {}),
         });
       }
     },
@@ -103,7 +103,7 @@ it("omits full subagent archive on incremental streaming drains and sends it on 
       broadcastNativeSubagentEvents: (
         target: any,
         events: unknown[],
-        userText?: string,
+        userTurn?: { text: string },
         options?: { includeArchive?: boolean },
       ) => void;
     }
@@ -129,7 +129,7 @@ it("omits full subagent archive on incremental streaming drains and sends it on 
   expect(observedDrains.slice(5).map((d) => d.hasArchive)).toEqual([true, false]);
 
   // Follow-up user turn boundary and explicit archive boundary include archive.
-  broadcast(childInternal, [], "Follow up");
+  broadcast(childInternal, [], { text: "Follow up" });
   broadcast(childInternal, [], undefined, { includeArchive: true });
   expect(observedDrains.slice(7).map((d) => d.hasArchive)).toEqual([true, true]);
   expect(getSessionCalls).toBe(0);

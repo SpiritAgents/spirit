@@ -19,7 +19,7 @@ use crate::{
     ports::SubagentSessionSummary,
     session::SessionModel,
     tool_ui::{tool_request_from_host_value, tool_request_from_streaming_preview},
-    view::{ContextUsageView, MessageRole, PendingAssistantAux, ThreadMessage},
+    view::{ContextUsageView, MessageRole, MessageSender, PendingAssistantAux, ThreadMessage},
 };
 
 const STREAMING_TOOL_OUTPUT_TAIL_LINES: usize = 20;
@@ -28,6 +28,14 @@ const STREAMING_TOOL_OUTPUT_TAIL_LINES: usize = 20;
 pub(crate) enum PendingApprovalKind {
     Tool,
     Manual,
+}
+
+/// A turn another client or thread started in a subagent, from `session.subagentEvents`.
+#[derive(Clone, Debug, serde::Deserialize)]
+pub(crate) struct RemoteUserTurn {
+    pub(crate) text: String,
+    #[serde(default)]
+    pub(crate) sender: Option<MessageSender>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -544,11 +552,10 @@ impl RuntimeSyncState {
         }
     }
 
-    pub(crate) fn push_remote_user_turn(&mut self, text: String) {
+    pub(crate) fn push_remote_user_turn(&mut self, text: String, sender: Option<MessageSender>) {
         self.events
-            .push_back(RuntimeEvent::PushMessage(ThreadMessage::new(
-                MessageRole::User,
-                text,
+            .push_back(RuntimeEvent::PushMessage(ThreadMessage::from_sender(
+                text, sender,
             )));
     }
 
@@ -556,7 +563,7 @@ impl RuntimeSyncState {
         &mut self,
         session_id: &str,
         events: Vec<BridgeRuntimeEvent>,
-        user_text: Option<&str>,
+        user_turn: Option<RemoteUserTurn>,
     ) {
         let cache = self
             .subagent_message_cache
@@ -594,8 +601,8 @@ impl RuntimeSyncState {
             }
         }
         // The batch drains the previous turn before the daemon starts this one.
-        if let Some(text) = user_text.filter(|text| !text.trim().is_empty()) {
-            cache.push(ThreadMessage::new(MessageRole::User, text));
+        if let Some(turn) = user_turn.filter(|turn| !turn.text.trim().is_empty()) {
+            cache.push(ThreadMessage::from_sender(turn.text, turn.sender));
         }
     }
 

@@ -1,3 +1,4 @@
+import { spreadMessageSender } from "../message-sender.js";
 import type {
   ConversationMessageSnapshot,
   MessageAuxSnapshot,
@@ -126,6 +127,7 @@ function cloneRowForPersistence(
           }
         : {}),
       ...spreadChipNavigateMeta(row.chipNavigateMeta),
+      ...spreadMessageSender(row.sender),
     };
   }
 
@@ -331,6 +333,7 @@ function hydratePersistedRow(row: PersistedDesktopTimelineRowSnapshot): DesktopT
       ? { localFileAttachments: row.localFileAttachments.map((attachment) => ({ ...attachment })) }
       : {}),
     ...spreadChipNavigateMeta(row.chipNavigateMeta),
+    ...spreadMessageSender(row.sender),
     ...(tool ? { tool } : {}),
     ...(aux ? { aux } : {}),
   };

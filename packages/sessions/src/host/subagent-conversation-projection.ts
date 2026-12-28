@@ -49,6 +49,7 @@ function recoverMissingTurns(
   // Replay missed turns up to the latest prompt. Its reply comes from the live event stream.
   const history = buildSubagentConversationSnapshots(session.llmHistory, {
     sessionStatus: session.summary.status,
+    externalSenders: session.externalSenders,
   });
   const prompts = history.filter((message) => message.role === "user");
   const first = prompts[turns];
@@ -291,7 +292,10 @@ export function syncSubagentConversationProjections(
 
     const projection = ensureSubagentConversationProjection(bundle, session);
     projection.applyDrainedEvents(childDrain.events);
-    if (childDrain.userText) projection.messageTimeline.beginUserTurn(childDrain.userText);
+    if (childDrain.userTurn) {
+      const { text, sender } = childDrain.userTurn;
+      projection.messageTimeline.beginUserTurn(text, sender ? { sender } : {});
+    }
     const syncedMessages = projection.toMessages();
     bundle.subagentDesktopMessagesBySessionId.set(childDrain.sessionId, syncedMessages);
     projection.markPublished(syncedMessages);

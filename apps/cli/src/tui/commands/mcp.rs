@@ -16,6 +16,7 @@ impl TuiShell {
             self.messages.push(ThreadMessage {
                 role: MessageRole::Agent,
                 content: t!("tui.mcp.add_form_opened").into_owned(),
+                sender: None,
                 tool_block: None,
             });
             return;
@@ -52,12 +53,14 @@ impl TuiShell {
                             inspection.resources_count,
                             inspection.prompts_count,
                         ),
+                        sender: None,
                         tool_block: None,
                     });
                 }
                 Err(err) => self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.mcp.inspect_failed", err = err).into_owned(),
+                    sender: None,
                     tool_block: None,
                 }),
             }
@@ -81,6 +84,7 @@ impl TuiShell {
                 Ok(tools) if tools.is_empty() => self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.mcp.tools_empty", server = server).into_owned(),
+                    sender: None,
                     tool_block: None,
                 }),
                 Ok(tools) => {
@@ -102,12 +106,14 @@ impl TuiShell {
                             t!("cli.mcp.tools_header", count = count),
                             lines
                         ),
+                        sender: None,
                         tool_block: None,
                     });
                 }
                 Err(err) => self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.mcp.tools_read_failed", err = err).into_owned(),
+                    sender: None,
                     tool_block: None,
                 }),
             }
@@ -131,6 +137,7 @@ impl TuiShell {
                 Ok(resources) if resources.is_empty() => self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.mcp.resources_empty", server = server).into_owned(),
+                    sender: None,
                     tool_block: None,
                 }),
                 Ok(resources) => {
@@ -147,12 +154,14 @@ impl TuiShell {
                             t!("cli.mcp.resources_header", count = count),
                             lines
                         ),
+                        sender: None,
                         tool_block: None,
                     });
                 }
                 Err(err) => self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.mcp.resources_read_failed", err = err).into_owned(),
+                    sender: None,
                     tool_block: None,
                 }),
             }
@@ -176,6 +185,7 @@ impl TuiShell {
                 Ok(prompts) if prompts.is_empty() => self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.mcp.prompts_empty", server = server).into_owned(),
+                    sender: None,
                     tool_block: None,
                 }),
                 Ok(prompts) => {
@@ -197,12 +207,14 @@ impl TuiShell {
                             t!("cli.mcp.prompts_header", count = count),
                             lines
                         ),
+                        sender: None,
                         tool_block: None,
                     });
                 }
                 Err(err) => self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.mcp.prompts_read_failed", err = err).into_owned(),
+                    sender: None,
                     tool_block: None,
                 }),
             }
@@ -264,6 +276,7 @@ impl TuiShell {
                                     prompt = prompt_name
                                 )
                                 .into_owned(),
+                                sender: None,
                                 tool_block: None,
                             });
                         }
@@ -281,6 +294,7 @@ impl TuiShell {
                                     prompt = prompt_name
                                 )
                                 .into_owned(),
+                                sender: None,
                                 tool_block: None,
                             });
                         }
@@ -289,6 +303,7 @@ impl TuiShell {
                 Err(err) => self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.mcp.prompt_args_read_failed", err = err).into_owned(),
+                    sender: None,
                     tool_block: None,
                 }),
             }
@@ -314,6 +329,7 @@ impl TuiShell {
                 Err(err) => self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.mcp.tool_call_failed", err = err).into_owned(),
+                    sender: None,
                     tool_block: None,
                 }),
             }
@@ -339,11 +355,13 @@ impl TuiShell {
                         label = label
                     )
                     .into_owned(),
+                    sender: None,
                     tool_block: None,
                 }),
                 Err(err) => self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.mcp.resource_attach_failed", err = err).into_owned(),
+                    sender: None,
                     tool_block: None,
                 }),
             }
@@ -355,6 +373,7 @@ impl TuiShell {
             self.messages.push(ThreadMessage {
                 role: MessageRole::Agent,
                 content: t!("tui.mcp.resource_queue_cleared", count = cleared).into_owned(),
+                sender: None,
                 tool_block: None,
             });
             return;
@@ -395,6 +414,7 @@ impl TuiShell {
                         prompt = prompt.name
                     )
                     .into_owned(),
+                    sender: None,
                     tool_block: None,
                 });
             }
@@ -408,6 +428,7 @@ impl TuiShell {
                         prompt = prompt.name
                     )
                     .into_owned(),
+                    sender: None,
                     tool_block: None,
                 });
             }

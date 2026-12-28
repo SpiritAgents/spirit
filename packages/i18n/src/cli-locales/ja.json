@@ -29,6 +29,7 @@
   "ui.pending.images.summary": "%{count} 個の画像をピック  |  /image clear",
   "ui.pending.mcp_resources.summary": "%{count} 個の MCP リソースを添付  |  /mcp resource clear",
   "ui.history.skipped_messages": "過去 %{count} 件のメッセージを折りたたみ",
+  "ui.message.sent_from_thread": "%{title} から送信",
   "ui.aux.thinking": "思考中",
   "ui.aux.thinking_pending": "思考中…",
   "ui.aux.compacting": "圧縮サマリー",

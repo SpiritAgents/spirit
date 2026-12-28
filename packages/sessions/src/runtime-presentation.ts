@@ -1,10 +1,12 @@
 import type { RuntimeEvent } from "@spiritagent/agent-core";
+import type { MessageSender } from "@spiritagent/api/types";
 
 export type RuntimePresentationPayload =
   | { kind: "runtime"; event: RuntimeEvent<unknown> }
   | {
       kind: "user";
       text: string;
+      sender?: MessageSender;
       /** This journal contains the first turn of a fresh conversation. */
       startsConversation?: true;
       explicitWorkspaceFiles?: unknown[];

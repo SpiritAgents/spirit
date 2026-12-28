@@ -18,7 +18,9 @@ function renderBubble(
   const navigate = vi.fn();
   const view = render(
     <UiTestProviders>
-      <ComposerChipNavigateContext.Provider value={{ isNavigable: () => true, navigate }}>
+      <ComposerChipNavigateContext.Provider
+        value={{ isNavigable: () => true, navigate, threadTitle: () => undefined }}
+      >
         <UserMessageBubble
           message={{ id: 1, role: "user", content, pending: false, localFileAttachments }}
           collapseKey="thread:1"

@@ -136,10 +136,11 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     broadcastSubagentEvents: (sessionId, drains) => {
       registry.broadcastToSession(sessionId, SESSION_SUBAGENT_EVENTS, { sessionId, drains });
     },
-    broadcastUserTurnSubmitted: (sessionId, turn, presentationSequence) => {
+    broadcastUserTurnSubmitted: (sessionId, turn, presentationSequence, sender) => {
       registry.broadcastToSession(sessionId, SESSION_USER_TURN_SUBMITTED, {
         sessionId,
         text: turn.displayText ?? turn.text,
+        ...(sender ? { sender } : {}),
         presentationSequence,
         ...(turn.clientTurnId ? { clientTurnId: turn.clientTurnId } : {}),
         ...(turn.explicitWorkspaceFiles.length > 0

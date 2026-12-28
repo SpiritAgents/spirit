@@ -644,6 +644,7 @@
     "deviceAuthTokenPlaceholder": "페어링 링크 또는 기기 토큰 붙여넣기",
     "deviceAuthTokenInvalid": "유효한 기기 토큰 또는 페어링 링크를 입력하세요.",
     "connectWithToken": "연결",
+    "sentFromThread": "{{title}}에서 보냄",
     "editAndRewindMessage": "메시지 편집 및 되감기"
   },
   "approval": {

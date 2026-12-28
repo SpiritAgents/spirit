@@ -1,8 +1,10 @@
+import { spreadMessageSender } from "../message-sender.js";
 import type {
   ConversationLocalFileAttachmentSnapshot,
   ConversationMessageSnapshot,
   MessageAuxSnapshot,
   ToolBlockSnapshot,
+  MessageSender,
 } from "@spiritagent/api/types";
 import type { ComposerChipNavigateMeta } from "@spiritagent/api/lib/composer-chip-navigate-meta";
 import { spreadChipNavigateMeta } from "@spiritagent/api/lib/composer-chip-navigate-meta";
@@ -35,6 +37,7 @@ export interface DesktopTimelineRowSnapshot {
   canContinue?: boolean;
   localFileAttachments?: ConversationLocalFileAttachmentSnapshot[];
   chipNavigateMeta?: ComposerChipNavigateMeta[];
+  sender?: MessageSender;
   tool?: ToolBlockSnapshot;
   aux?: MessageAuxSnapshot;
 }
@@ -315,6 +318,7 @@ export function rowToMessage(
         ? { localFileAttachments: cloneLocalFileAttachments(row.localFileAttachments) }
         : {}),
       ...spreadChipNavigateMeta(row.chipNavigateMeta),
+      ...spreadMessageSender(row.sender),
       ...(row.canContinue ? { canContinue: true } : {}),
     };
   }
@@ -347,6 +351,7 @@ function cloneRow(row: DesktopTimelineRow): DesktopTimelineRowSnapshot {
       ? { localFileAttachments: cloneLocalFileAttachments(row.localFileAttachments) }
       : {}),
     ...spreadChipNavigateMeta(row.chipNavigateMeta),
+    ...spreadMessageSender(row.sender),
     ...(row.tool ? { tool: cloneTool(row.tool) } : {}),
     ...(row.aux ? { aux: cloneAux(row.aux) } : {}),
   };

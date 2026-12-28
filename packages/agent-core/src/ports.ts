@@ -396,6 +396,8 @@ export interface SubagentSessionArchiveEntry {
   summary: SubagentSessionSummary;
   backgroundTaskNotifications?: import("./background-tasks.js").BackgroundTaskNotification[];
   llmHistory: StoredLlmMessageArchiveEntry[];
+  /** Senders in this history that belong to another user thread, mapped to that thread. */
+  externalSenders?: Record<string, { threadId: string; title?: string }>;
 }
 
 export interface ChatArchive {

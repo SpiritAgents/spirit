@@ -64,7 +64,7 @@ function requireStoredSession(store: SessionStore, sessionId: string): StoredSes
 }
 
 function loadDocument(
-  spiritDataDir: string,
+  { spiritDataDir, sessions }: StoredSessionContext,
   store: SessionStore,
   sessionId: string,
   options?: { includeProjectedMessages?: boolean },
@@ -87,6 +87,8 @@ function loadDocument(
       presentationEntries: pendingPresentationEntries,
       llmHistory: archive.llmHistory,
       taskNotifications: archive.backgroundTaskNotifications,
+      resolveSender: (senderId) => sessions.historySender(senderId, sessionId),
+      threadTitle: (threadId) => sessions.threadTitle(threadId),
     });
   }
   return {
@@ -158,7 +160,7 @@ export async function executeStoredSessionCommand(
         typeof params["includeProjectedMessages"] === "boolean"
           ? params["includeProjectedMessages"]
           : true;
-      return loadDocument(spiritDataDir, store, requiredString(params, "sessionId"), {
+      return loadDocument({ spiritDataDir, sessions }, store, requiredString(params, "sessionId"), {
         includeProjectedMessages,
       });
     }
@@ -272,7 +274,7 @@ export async function executeStoredSessionCommand(
       if (live?.isBusy || live?.queuedTurns) {
         throw new DomainError("session_busy", "Cannot fork a busy session.", { sessionId });
       }
-      const session = forkStoredSession(store, request);
+      const session = forkStoredSession(store, request, sessions);
       void sessions.workspaceCatalog.notifyIfChanged().catch(() => {});
       return listItem(spiritDataDir, session);
     }

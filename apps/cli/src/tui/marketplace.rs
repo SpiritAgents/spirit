@@ -261,6 +261,7 @@ impl TuiShell {
         self.messages.push(ThreadMessage {
             role: MessageRole::Agent,
             content: warning.to_string(),
+            sender: None,
             tool_block: None,
         });
     }
@@ -571,6 +572,7 @@ impl TuiShell {
                         name = installed_name.unwrap_or_default()
                     )
                     .into_owned(),
+                    sender: None,
                     tool_block: None,
                 });
                 self.marketplace_sync_current_step_selection();
@@ -725,6 +727,7 @@ impl TuiShell {
             self.messages.push(ThreadMessage {
                 role: MessageRole::Agent,
                 content: t!("tui.marketplace.read_failed", err = err).into_owned(),
+                sender: None,
                 tool_block: None,
             });
             return;

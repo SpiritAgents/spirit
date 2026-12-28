@@ -1,8 +1,10 @@
+import { spreadMessageSender } from "../message-sender.js";
 import type {
   ConversationLocalFileAttachmentSnapshot,
   ConversationMessageSnapshot,
   MessageAuxSnapshot,
   ToolBlockSnapshot,
+  MessageSender,
 } from "@spiritagent/api/types";
 import type { ComposerChipNavigateMeta } from "@spiritagent/api/lib/composer-chip-navigate-meta";
 import { spreadChipNavigateMeta } from "@spiritagent/api/lib/composer-chip-navigate-meta";
@@ -37,6 +39,7 @@ export interface DesktopTimelineRowCreateInput {
   canContinue?: boolean;
   localFileAttachments?: ConversationLocalFileAttachmentSnapshot[];
   chipNavigateMeta?: ComposerChipNavigateMeta[];
+  sender?: MessageSender;
   tool?: ToolBlockSnapshot;
   aux?: MessageAuxSnapshot;
   createdOrder?: number;
@@ -58,6 +61,7 @@ export interface DesktopTimelineHydrationHost {
       pending?: boolean;
       localFileAttachments?: ConversationLocalFileAttachmentSnapshot[];
       chipNavigateMeta?: ComposerChipNavigateMeta[];
+      sender?: MessageSender;
     },
   ): ConversationMessageSnapshot;
   createRow(input: DesktopTimelineRowCreateInput): DesktopTimelineRow;
@@ -90,6 +94,7 @@ export function hydrateMessage(
         ? { localFileAttachments: message.localFileAttachments }
         : {}),
       ...spreadChipNavigateMeta(message.chipNavigateMeta),
+      ...spreadMessageSender(message.sender),
     });
     return;
   }
@@ -302,6 +307,7 @@ function insertHydratedInlineUserReply(
       ? { localFileAttachments: message.localFileAttachments }
       : {}),
     ...spreadChipNavigateMeta(message.chipNavigateMeta),
+    ...spreadMessageSender(message.sender),
   });
   const physicalInsertAt =
     insertAfterToolIndex >= 0 ? insertAfterToolIndex + 1 : targetSegment.rows.length;
@@ -328,6 +334,7 @@ function restoreRowSnapshot(
       ? { localFileAttachments: cloneLocalFileAttachments(snapshot.localFileAttachments) }
       : {}),
     ...spreadChipNavigateMeta(snapshot.chipNavigateMeta),
+    ...spreadMessageSender(snapshot.sender),
     ...(snapshot.tool ? { tool: cloneTool(snapshot.tool) } : {}),
     ...(snapshot.aux ? { aux: cloneAux(snapshot.aux) } : {}),
   };
