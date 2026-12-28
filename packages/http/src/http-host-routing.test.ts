@@ -1,6 +1,13 @@
 import { Readable } from "node:stream";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import {
+  PAGE_STATE_HEADER,
+  PAGE_VIEW_HEADER,
+  type PageState,
+  type PageView,
+} from "@spiritagent/api/types";
+
 import { createDesktopHttpHost } from "./http-host.js";
 import { createApiRouter } from "./routes/index.js";
 
@@ -252,22 +259,14 @@ describe("HTTP route dispatch and payload validation", () => {
     const tabs = { expectedRevision: 3, tabs: [], activeTabId: "" };
     const reply = { requestId: "host-req-1", ok: true, result: { response: 0 } };
     expect((await post("extensions/action", action)).status).toBe(200);
-    const page = { ...tab, kind: "page", instanceId: "page-1", viewingSessionId: "session-b" };
+    const page = { ...tab, kind: "page", instanceId: "page-1" };
     expect((await post("extensions/page-request", { ...page, kind: "unknown" })).status).toBe(400);
-    expect((await post("extensions/page-request", { ...page, viewingSessionId: " " })).status).toBe(
-      400,
-    );
     expect((await post("extensions/page-request", page)).status).toBe(200);
-    expect(
-      (await post("extensions/page-request", { ...view, viewingSessionId: "session-b" })).status,
-    ).toBe(200);
-    expect(
-      (await post("extensions/page-request", { ...tab, viewingSessionId: "session-b" })).status,
-    ).toBe(200);
+    expect((await post("extensions/page-request", { ...view })).status).toBe(200);
+    expect((await post("extensions/page-request", { ...tab })).status).toBe(200);
     expect((await post("extensions/tab-chrome", chrome)).status).toBe(200);
     expect((await post("extensions/open-link", link)).status).toBe(200);
     const searched = {
-      viewingSessionId: "session-b",
       extensionId: "personal/demo",
       contributionId: "notes",
       path: ["folder"],
@@ -293,5 +292,123 @@ describe("HTTP route dispatch and payload validation", () => {
       { command: "syncWorkspaceToolTabs", payload: { windowId: "web", ...tabs } },
       { command: "replyExtensionHostRequest", payload: { request: reply } },
     ]);
+  });
+});
+
+describe("requests of browser pages", () => {
+  const view: PageView = { sessionId: "session-é", paneSessionIds: ["session-é"] };
+  const page: PageState = { pageId: "page-1", windowId: "window-1", revision: 2, view };
+  const moved: PageView = { ...view, subagentToolCallId: "call-1" };
+  const calls: unknown[] = [];
+  const snapshot = (revision: number) => ({
+    sessionListRevision: 1,
+    activeSession: { sessionId: view.sessionId },
+    conversation: { revision, messages: [], isBusy: false },
+  });
+  let send!: (frame: { snapshot: unknown; revision: number; view: PageView }) => void;
+  let pageClosed = false;
+  const host = createDesktopHttpHost({
+    host: "127.0.0.1",
+    port: 0,
+    auth: {
+      async requestAccess() {
+        return {
+          code: "OK",
+          device: { id: "dev-1", name: "Test", createdAt: new Date().toISOString() },
+        };
+      },
+    },
+    async invokeHostCommand(command) {
+      calls.push(["host", command]);
+      return { ok: true };
+    },
+    pages: {
+      async invoke(state, command, payload) {
+        calls.push(["page", state, command, payload]);
+        return { result: { ok: true }, view: moved };
+      },
+      async sync(state) {
+        calls.push(["sync", state]);
+      },
+      async open(_state, listener) {
+        send = listener.send;
+        return () => {
+          pageClosed = true;
+        };
+      },
+    },
+    logger: { log() {}, error() {} },
+  });
+  let baseUrl: string;
+  const header = (value: unknown) => ({
+    [PAGE_STATE_HEADER]: encodeURIComponent(JSON.stringify(value)),
+    Authorization: "Bearer test-token",
+  });
+  const post = (path: string, headers: Record<string, string> = {}) =>
+    fetch(`${baseUrl}/api/${path}`, {
+      method: "POST",
+      headers: { Authorization: "Bearer test-token", ...headers },
+    });
+
+  beforeAll(async () => {
+    baseUrl = (await host.start()).url!;
+  });
+  beforeEach(() => {
+    calls.length = 0;
+  });
+  afterAll(async () => {
+    await host.stop();
+  });
+
+  it("runs a command on the page's view and answers with the view it left", async () => {
+    const response = await post("poll", header(page));
+    expect(response.status).toBe(200);
+    expect(JSON.parse(decodeURIComponent(response.headers.get(PAGE_VIEW_HEADER)!))).toEqual(moved);
+    expect(calls).toEqual([["page", page, "poll", undefined]]);
+
+    calls.length = 0;
+    const plain = await post("poll");
+    expect(plain.headers.get(PAGE_VIEW_HEADER)).toBeNull();
+    expect(calls).toEqual([["host", "poll"]]);
+  });
+
+  it("takes a new view only from a valid page state", async () => {
+    expect((await post("page-view", header(page))).status).toBe(200);
+    expect(calls).toEqual([["sync", page]]);
+    calls.length = 0;
+    expect((await post("page-view")).status).toBe(400);
+    expect((await post("poll", { [PAGE_STATE_HEADER]: "%7B" })).status).toBe(400);
+    expect((await post("poll", header({ ...page, view: {} }))).status).toBe(400);
+    expect(calls).toEqual([]);
+  });
+
+  it("streams a full snapshot whenever the page's view changes and deltas in between", async () => {
+    const abort = new AbortController();
+    const response = await fetch(`${baseUrl}/api/events`, {
+      headers: header(page),
+      signal: abort.signal,
+    });
+    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+    const lines: Array<Record<string, unknown>> = [];
+    let buffered = "";
+    const read = async (count: number) => {
+      while (lines.length < count) {
+        buffered += (await reader.read()).value ?? "";
+        const parts = buffered.split("\n");
+        buffered = parts.pop()!;
+        lines.push(...parts.filter(Boolean).map((line) => JSON.parse(line)));
+      }
+    };
+    send({ snapshot: snapshot(1), revision: 2, view });
+    send({ snapshot: snapshot(2), revision: 2, view });
+    send({ snapshot: snapshot(3), revision: 3, view: moved });
+    await read(3);
+    expect(lines.map(({ kind, page: sent }) => [kind, sent])).toEqual([
+      ["full", { revision: 2, view }],
+      ["conversation-delta", undefined],
+      ["full", { revision: 3, view: moved }],
+    ]);
+    abort.abort();
+    await expect.poll(() => pageClosed).toBe(true);
   });
 });

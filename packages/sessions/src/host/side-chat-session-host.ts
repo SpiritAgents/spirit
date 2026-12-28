@@ -50,7 +50,6 @@ export async function forkSessionIntoSideChatCommand(
 ): Promise<DesktopSnapshot> {
   return ctx.runSerialized(async () => {
     await ctx.ensureInitialized(undefined, { fastPath: true });
-    ctx.clearSubagentViewerTarget();
 
     const sourceSessionId = request.sourceSessionId.trim();
     const targetPaneId = request.targetPaneId.trim();

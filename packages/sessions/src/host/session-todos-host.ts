@@ -15,7 +15,7 @@ export interface SessionTodosHostContext {
   /** Completed todo lists that stay visible for a moment before they are cleared, by session ID. */
   todoClearingBySession(): Map<string, PendingTodoClearing>;
   runSerialized<T>(work: () => Promise<T>, label?: string): Promise<T>;
-  getActiveBundle(): SessionBundle | undefined;
+  bundleForSession(sessionId: string): SessionBundle | undefined;
   emitLiveSnapshotUpdate(): void;
 }
 
@@ -43,9 +43,9 @@ function scheduleTodoClearing(
       }
       ctx.todoClearingBySession().delete(sessionId);
       await replaceSessionTodos(sessionId, []);
-      const active = ctx.getActiveBundle();
-      if (active) {
-        await refreshTodoSnapshotForBundle(ctx, active);
+      const bundle = ctx.bundleForSession(sessionId);
+      if (bundle) {
+        await refreshTodoSnapshotForBundle(ctx, bundle);
       }
       ctx.emitLiveSnapshotUpdate();
     });

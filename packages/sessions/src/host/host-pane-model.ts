@@ -52,7 +52,7 @@ export async function switchPaneModelCommand(
       }
     }
 
-    // A remote viewer can select a model before the stored thread has a runtime.
+    // A page can select a model before the stored thread has a runtime.
     // Commit the default only after the daemon has accepted the pane selection.
     await ctx.selectPaneModel(bundle, modelRef);
     if (isForeground) await saveDefaultModel(modelRef);
@@ -60,10 +60,6 @@ export async function switchPaneModelCommand(
     ctx.invalidatePaneSessionSliceCache(sessionId);
     if (!isForeground) {
       ctx.invalidateAllPaneSessionSliceCache();
-      // A standalone Web viewer may open a thread before it joins a split layout.
-      if (!ctx.visiblePaneSessionIds().includes(sessionId)) {
-        return ctx.buildSnapshotProjectedForBundle(bundle);
-      }
     }
 
     return ctx.buildSnapshot();

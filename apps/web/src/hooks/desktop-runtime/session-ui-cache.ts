@@ -81,7 +81,6 @@ export class SessionUiLruCache<T = SessionUiState> {
 
 export function collectProtectedSessionUiKeys(input: {
   snapshot: Pick<DesktopSnapshot, "activeSession" | "paneSessions"> | null | undefined;
-  webViewingSessionId?: string | null;
   registeredPaneSessionIds?: readonly string[];
   extraKey?: string | null;
 }): Set<string> {
@@ -94,7 +93,6 @@ export function collectProtectedSessionUiKeys(input: {
   };
 
   add(input.snapshot?.activeSession?.sessionId);
-  add(input.webViewingSessionId);
   add(input.extraKey);
 
   if (input.snapshot?.paneSessions) {

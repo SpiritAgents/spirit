@@ -30,6 +30,7 @@ export function buildStoredSessionDocument(
     approvalLevel: "default",
     llmHistory: [],
     subagentSessions: [],
+    childSessions: [],
     desktopMessageTimeline: buildTimelineFromUserMessage(userContent ?? "hello"),
     desktopMessageTimelineRevision: 1,
     subagentDesktopTimelines: {},

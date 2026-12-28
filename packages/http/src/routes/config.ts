@@ -2,7 +2,6 @@ import {
   WORKSPACE_BINDINGS,
   decodeOptionalClientHost,
   decodeUpdateConfigRequest,
-  optionalBoolean,
   optionalEnum,
   optionalObject,
   optionalString,
@@ -24,14 +23,12 @@ export const configRoutes: readonly StaticApiRoute[] = [
       const obj = optionalObject(body);
       const workspaceRoot = optionalString(obj, "workspaceRoot");
       const workspaceBinding = optionalEnum(obj, "workspaceBinding", WORKSPACE_BINDINGS);
-      const isolateSession = optionalBoolean(obj, "isolateSession");
       const clientHost = decodeOptionalClientHost(obj, "clientHost");
       const locale = optionalString(obj, "locale");
       return runHostCommand("bootstrap", {
         request: {
           ...(workspaceRoot !== undefined ? { workspaceRoot } : {}),
           ...(workspaceBinding !== undefined ? { workspaceBinding } : {}),
-          ...(isolateSession !== undefined ? { isolateSession } : {}),
           ...(clientHost !== undefined ? { clientHost } : {}),
           ...(locale !== undefined ? { locale } : {}),
         },

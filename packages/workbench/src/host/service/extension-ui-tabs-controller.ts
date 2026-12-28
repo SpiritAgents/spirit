@@ -35,12 +35,12 @@ import {
   type DesktopExtensionViewSession,
 } from "@spiritagent/sessions/host/extension-host-adapter";
 import type { DesktopExtensionWebViewOwner } from "@spiritagent/sessions/host/extension-web-view-contracts";
-import { resolvePaneWorkspaceProjection } from "@spiritagent/sessions/host/host-pane-workspace";
 import type { RemoteDesktopRuntime } from "@spiritagent/sessions/host/remote-runtime";
 import { spiritDataDir } from "@spiritagent/sessions/host/storage";
 import { WorkspaceToolTabsStore } from "@spiritagent/sessions/host/workspace-tool-tabs-store";
 
-import type { WorkbenchServiceContext } from "./service-context.js";
+import type { HostState, WorkbenchServiceContext } from "./service-context.js";
+import { scopeToSession } from "./session-scope.js";
 
 export interface ExtensionUiBridgePort {
   resolveExtensionUiAsset(
@@ -288,7 +288,8 @@ export class ExtensionUiTabsController {
       boundExtensionId?: string,
       boundWindowId?: string,
     ): DesktopExtensionHostAdapter => {
-      const targetWindowId = (requested?: string) => requested?.trim() || boundWindowId || "web";
+      const targetWindowId = (requested?: string) =>
+        requested?.trim() || boundWindowId || this.ctx.pages.latestWindowId() || "web";
       return {
         ...(boundExtensionId ? { boundExtensionId } : {}),
         showMessageBox: async (request) => {
@@ -463,7 +464,7 @@ export class ExtensionUiTabsController {
       request.extensionId,
       request.contributionId,
     );
-    const state = this.ctx.requireState();
+    const { state, sessionId } = this.windowView(request.windowId);
     const requestedScope = request.scope?.kind ?? contribution.defaultScope ?? "window-shared";
     const scope: DesktopWorkspaceExtensionToolTabScope =
       requestedScope === "workspace"
@@ -479,8 +480,8 @@ export class ExtensionUiTabsController {
               kind: "session",
               sessionKey:
                 request.scope?.kind === "session"
-                  ? (request.scope.sessionKey ?? this.ctx.activeBundle().id)
-                  : this.ctx.activeBundle().id,
+                  ? (request.scope.sessionKey ?? sessionId)
+                  : sessionId,
             }
           : { kind: "window-shared" };
     if (scope.kind === "workspace" && !scope.workspaceRoot) {
@@ -603,10 +604,7 @@ export class ExtensionUiTabsController {
         throw new Error(`The extension ${kind} is unavailable.`);
       }
     }
-    const context = this.extensionPageContext(
-      scope,
-      kind === "page" ? request.viewingSessionId : undefined,
-    );
+    const context = this.extensionPageContext(windowId, scope);
     if (method === "host.openExternal") {
       const url = (request.params as { url?: unknown } | undefined)?.url;
       if (typeof url !== "string") throw new Error("A URL is required.");
@@ -628,38 +626,30 @@ export class ExtensionUiTabsController {
     });
   }
 
-  private extensionPageContext(
-    scope?: DesktopWorkspaceExtensionToolTabScope,
-    viewingSessionId?: string,
-  ) {
-    const state = this.ctx.requireState();
-    if (viewingSessionId !== undefined) {
-      const bundle = this.ctx.sessionRegistry.get(viewingSessionId);
-      if (!bundle) throw new Error("The viewed session is no longer available.");
-      const { workspaceRoot, git } =
-        resolvePaneWorkspaceProjection({
-          bundle,
-          state,
-          isForegroundActive: bundle === this.ctx.activeBundle(),
-        }) ?? state;
-      return {
-        workspaceRoot,
-        sessionKey: bundle.id,
-        branch:
-          bundle.pendingGitBranch?.trim() ||
-          git.selectedBranch?.trim() ||
-          git.branch?.trim() ||
-          bundle.worktreeBranch?.trim() ||
-          "",
-      };
-    }
+  /** The session a window shows and its workspace; the desktop window shows the foreground. */
+  private windowView(windowId: string): { state: HostState; sessionId: string; branch: string } {
+    const scope = scopeToSession(this.ctx, this.ctx.pages.sessionIdForWindow(windowId));
+    const state = scope.requireState();
+    const bundle = scope.activeBundle();
+    return {
+      state,
+      sessionId: bundle.id,
+      branch:
+        bundle.pendingGitBranch?.trim() ||
+        state.git.selectedBranch?.trim() ||
+        state.git.branch?.trim() ||
+        bundle.worktreeBranch?.trim() ||
+        "",
+    };
+  }
+
+  private extensionPageContext(windowId: string, scope?: DesktopWorkspaceExtensionToolTabScope) {
+    const { state, sessionId, branch } = this.windowView(windowId);
     return {
       workspaceRoot: scope?.kind === "workspace" ? scope.workspaceRoot : state.workspaceRoot,
-      sessionKey: scope?.kind === "session" ? scope.sessionKey : this.ctx.activeBundle().id,
+      sessionKey: scope?.kind === "session" ? scope.sessionKey : sessionId,
       branch:
-        scope?.kind === "workspace" && scope.workspaceRoot !== state.workspaceRoot
-          ? ""
-          : state.git.selectedBranch?.trim() || state.git.branch?.trim() || "",
+        scope?.kind === "workspace" && scope.workspaceRoot !== state.workspaceRoot ? "" : branch,
     };
   }
 
@@ -677,25 +667,21 @@ export class ExtensionUiTabsController {
     });
   }
 
-  async queryExtensionSearch({
-    viewingSessionId,
-    ...request
-  }: CommandPayloads["queryExtensionSearch"]): Promise<DesktopExtensionSearchResult | null> {
+  async queryExtensionSearch(
+    request: CommandPayloads["queryExtensionSearch"],
+  ): Promise<DesktopExtensionSearchResult | null> {
     await this.ctx.ensureInitialized(undefined, { fastPath: true });
     return this.ctx.extensions.callDaemonExtensionRpc("host.queryExtensionSearch", {
       ...request,
-      workspaceRoot: this.extensionPageContext(undefined, viewingSessionId).workspaceRoot,
+      workspaceRoot: this.windowView(request.windowId).state.workspaceRoot,
     });
   }
 
-  async runExtensionSearchItem({
-    viewingSessionId,
-    ...request
-  }: CommandPayloads["runExtensionSearchItem"]): Promise<void> {
+  async runExtensionSearchItem(request: CommandPayloads["runExtensionSearchItem"]): Promise<void> {
     await this.ctx.ensureInitialized(undefined, { fastPath: true });
     await this.ctx.extensions.callDaemonExtensionRpc("host.runExtensionSearchItem", {
       ...request,
-      workspaceRoot: this.extensionPageContext(undefined, viewingSessionId).workspaceRoot,
+      workspaceRoot: this.windowView(request.windowId).state.workspaceRoot,
     });
   }
 

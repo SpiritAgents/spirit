@@ -138,8 +138,6 @@ export interface DesktopRuntimeCore {
   refreshSessionsSeqRef: MutableRefObject<number>;
   settingsRef: MutableRefObject<SettingsFormState>;
   busyActionRef: MutableRefObject<BusyAction>;
-  webViewingSessionId: string;
-  webViewingSessionIdRef: MutableRefObject<string>;
   sessionNavigationGenerationRef: MutableRefObject<number>;
   pendingSessionNavigationRef: MutableRefObject<PendingSessionNavigation | null>;
   pendingPaneModelSwitchesRef: MutableRefObject<Map<string, Promise<boolean>>>;
@@ -160,10 +158,6 @@ export interface DesktopRuntimeCore {
   applySessionList: (list: SessionListItem[]) => void;
   refreshSessions: () => Promise<void>;
   acknowledgeSessionAttention: (sessionId: string) => void;
-  syncWebViewingSessionId: (
-    sessionId: string | undefined,
-    options?: { allowClear?: boolean },
-  ) => void;
   stashSessionUi: (
     targetSnapshot: Pick<DesktopSnapshot, "activeSession"> | null | undefined,
   ) => void;
@@ -196,7 +190,6 @@ export interface DesktopRuntime {
   setComposerFromPlain: (text: string) => void;
   clearSharedComposerDraft: (inherited?: { sessionId: string; draft: ComposerDraftEntry }) => void;
   hostKind: "electron" | "web" | null;
-  viewingSessionId: string | null;
   pendingQuestions: DesktopSnapshot["conversation"]["pendingQuestions"] | null;
   questionDrafts: Record<string, QuestionDraft>;
   questionError: string;

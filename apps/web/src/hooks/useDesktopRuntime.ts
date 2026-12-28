@@ -11,7 +11,6 @@ import {
   type RichSegment,
 } from "@spiritagent/ui/composer";
 import { emptyModelRef } from "@spiritagent/ui/model-picker";
-import { setWebClientViewingSessionId } from "@/adapters/web";
 import type { SettingsFormState } from "@/components/settings/types";
 import { createComposerDraftStore, type ComposerDraftStore } from "@/hooks/composer-draft-store";
 import { settingsFormStateEqual } from "@/hooks/desktop-runtime-settings";
@@ -28,7 +27,6 @@ import {
 import { showDesktopErrorToast } from "@/lib/desktop-error-toast";
 import i18n, { getStoredLanguagePreference } from "@/lib/i18n";
 import { resolvePaneCanSend } from "@/lib/pane-conversation-controls";
-import { resolvePaneDesktopSnapshot } from "@/lib/pane-desktop-snapshot";
 import { patchActiveSessionSnapshotInList } from "@/lib/session-list-active-snapshot";
 import type {
   BootstrapRequest,
@@ -90,12 +88,9 @@ function copySettingsField<K extends keyof SettingsFormState>(
   target[key] = source[key];
 }
 
-function confirmedSettingsFromSnapshot(
-  effectiveNext: DesktopSnapshot,
-  next: DesktopSnapshot,
-): SettingsFormState {
+function confirmedSettingsFromSnapshot(next: DesktopSnapshot): SettingsFormState {
   return {
-    activeModel: effectiveNext.config.activeModel,
+    activeModel: next.config.activeModel,
     uiLocale: next.config.uiLocale ?? getStoredLanguagePreference(),
     translucency: parseTranslucencyPreference(next.config.translucency),
     composerPredictions: next.config.composerPredictions !== false,
@@ -117,7 +112,6 @@ function confirmedSettingsFromSnapshot(
 export function useDesktopRuntime(): DesktopRuntime {
   const { api, error: hostError, kind, ready: hostReady } = useHostApi();
   const [snapshot, setSnapshot] = useState<DesktopSnapshot | null>(null);
-  const [webViewingSessionId, setWebViewingSessionId] = useState("");
   const [runtimeError, setRuntimeErrorState] = useState("");
   const [webHostAuthRequired, setWebHostAuthRequired] = useState(false);
   const [composerDraftStore] = useState<ComposerDraftStore>(() => createComposerDraftStore());
@@ -174,7 +168,6 @@ export function useDesktopRuntime(): DesktopRuntime {
   const confirmedSettingsRef = useRef(settings);
   const snapshotRef = useRef<DesktopSnapshot | null>(null);
   const pendingNavigationPushRef = useRef<DesktopSnapshot | null>(null);
-  const webViewingSessionIdRef = useRef("");
   const mountedRef = useRef(true);
   const activeApiRef = useRef<HostApi | null>(api);
   const autoBootstrapRef = useRef<{ api: HostApi; promise: Promise<boolean> } | null>(null);
@@ -253,7 +246,6 @@ export function useDesktopRuntime(): DesktopRuntime {
     (extraKey?: string) =>
       collectProtectedSessionUiKeys({
         snapshot: snapshotRef.current,
-        webViewingSessionId: webViewingSessionIdRef.current,
         registeredPaneSessionIds: composerDraftStore.getRegisteredPaneSessionIds(),
         extraKey,
       }),
@@ -338,19 +330,6 @@ export function useDesktopRuntime(): DesktopRuntime {
     if (workspaceSwitchesRef.current.size) updateWorkspaceSwitches(new Map());
     return next;
   }, [updateWorkspaceSwitches]);
-
-  const syncWebViewingSessionId = useCallback(
-    (sessionId: string | undefined, options?: { allowClear?: boolean }) => {
-      const trimmed = sessionId?.trim() ?? "";
-      if (!trimmed && !options?.allowClear) {
-        return;
-      }
-      webViewingSessionIdRef.current = trimmed;
-      setWebClientViewingSessionId(trimmed);
-      setWebViewingSessionId(trimmed);
-    },
-    [],
-  );
 
   const clearSharedComposerDraft = useCallback<DesktopRuntime["clearSharedComposerDraft"]>(
     (inherited) => {
@@ -581,7 +560,7 @@ export function useDesktopRuntime(): DesktopRuntime {
 
   const applySessionList = useCallback(
     (list: SessionListItem[]) => {
-      reconcileSessionAttention(list, webViewingSessionIdRef.current);
+      reconcileSessionAttention(list);
       setSessionsLoadError(false);
       updateSessions(list);
     },
@@ -653,45 +632,36 @@ export function useDesktopRuntime(): DesktopRuntime {
       }
       const previous = snapshotRef.current;
       if (
+        options?.fromLocaleCommit &&
         previous &&
-        !options?.fromLocaleCommit &&
-        next.snapshotEpoch === previous.snapshotEpoch &&
-        next.snapshotRevision !== undefined &&
-        previous.snapshotRevision !== undefined &&
-        next.snapshotRevision < previous.snapshotRevision
+        (next.snapshotEpoch !== previous.snapshotEpoch ||
+          next.activeSession?.sessionId !== previous.activeSession?.sessionId ||
+          (next.snapshotRevision ?? 0) < (previous.snapshotRevision ?? 0))
       ) {
-        return;
+        // The page moved on while the locale was prepared: only the localized parts are news.
+        next = {
+          ...previous,
+          extensionsList: next.extensionsList,
+          marketplaceCatalogs: next.marketplaceCatalogs,
+          marketplaceCatalogAll: next.marketplaceCatalogAll,
+        };
       }
-      if (
-        previous &&
-        next.activeSession?.sessionId === previous.activeSession?.sessionId &&
-        next.conversation.revision < previous.conversation.revision
-      ) {
-        return;
+      if (previous && next.snapshotEpoch === previous.snapshotEpoch) {
+        // A thread loaded again counts its conversation from the start, so the conversation
+        // revision only orders snapshots without a revision of their own.
+        const isOlder =
+          next.snapshotRevision !== undefined && previous.snapshotRevision !== undefined
+            ? next.snapshotRevision < previous.snapshotRevision
+            : next.activeSession?.sessionId === previous.activeSession?.sessionId &&
+              next.conversation.revision < previous.conversation.revision;
+        if (isOlder) return;
       }
 
       if (options?.focusSessionId && options.focusSessionId === next.activeSession?.sessionId) {
         acknowledgeSessionAttention(options.focusSessionId);
-        if (isRemoteWebHostClient(api?.kind)) {
-          syncWebViewingSessionId(options.focusSessionId);
-        }
       }
 
       let effectiveNext = next;
-      if (isRemoteWebHostClient(api?.kind)) {
-        const viewingSessionId = webViewingSessionIdRef.current.trim();
-        // The event stream can publish the host's foreground before bootstrap assigns
-        // this tab its own session. Showing it would register the wrong visible pane.
-        if (!viewingSessionId && options?.fromFullPush) return;
-        if (viewingSessionId && viewingSessionId !== next.activeSession?.sessionId) {
-          // Another window may own the host's visible pane list. Only a real slice
-          // for this tab can replace its transcript, model and send readiness.
-          if (!next.paneSessions?.[viewingSessionId]) return;
-          const projected = resolvePaneDesktopSnapshot(next, viewingSessionId);
-          if (projected?.activeSession?.sessionId !== viewingSessionId) return;
-          effectiveNext = projected;
-        }
-      }
       // While a locale transition is preparing on the host, keep extension and marketplace
       // projections pinned to the previous locale until the atomic commit frame lands.
       if (!options?.fromLocaleCommit && localeSwitchInFlightRef.current > 0 && previous) {
@@ -742,7 +712,7 @@ export function useDesktopRuntime(): DesktopRuntime {
           uiLocale = current.uiLocale;
         }
 
-        const confirmedFromSnapshot = confirmedSettingsFromSnapshot(effectiveNext, next);
+        const confirmedFromSnapshot = confirmedSettingsFromSnapshot(next);
         confirmedSettingsRef.current = confirmedFromSnapshot;
 
         const nextSettings: SettingsFormState = {
@@ -795,14 +765,7 @@ export function useDesktopRuntime(): DesktopRuntime {
         void refreshSessions();
       }
     },
-    [
-      acknowledgeSessionAttention,
-      api?.kind,
-      refreshSessions,
-      setSettings,
-      syncWebViewingSessionId,
-      updateSessions,
-    ],
+    [acknowledgeSessionAttention, refreshSessions, setSettings, updateSessions],
   );
 
   const pendingQuestions = snapshot?.conversation.pendingQuestions ?? null;
@@ -918,7 +881,7 @@ export function useDesktopRuntime(): DesktopRuntime {
         }
         const payload = { ...confirmedSettingsRef.current, ...patch };
         try {
-          // A remote snapshot can show a different model from the host's foreground.
+          // The form shows the thread's model; only an explicit choice also changes the default.
           const next = await api.updateConfig(
             updateConfigFromSettingsForm(payload, patch.activeModel),
           );
@@ -926,7 +889,7 @@ export function useDesktopRuntime(): DesktopRuntime {
           if (!mountedRef.current) {
             return true;
           }
-          confirmedSettingsRef.current = confirmedSettingsFromSnapshot(next, next);
+          confirmedSettingsRef.current = confirmedSettingsFromSnapshot(next);
           if (saveSeq === settingsSaveSeqRef.current) {
             applySnapshot(next);
             setRuntimeError("");
@@ -993,8 +956,6 @@ export function useDesktopRuntime(): DesktopRuntime {
       refreshSessionsSeqRef,
       settingsRef,
       busyActionRef,
-      webViewingSessionId,
-      webViewingSessionIdRef,
       sessionNavigationGenerationRef,
       pendingSessionNavigationRef,
       pendingPaneModelSwitchesRef,
@@ -1012,7 +973,6 @@ export function useDesktopRuntime(): DesktopRuntime {
       applySessionList,
       refreshSessions,
       acknowledgeSessionAttention,
-      syncWebViewingSessionId,
       stashSessionUi,
       restoreSessionUi,
       evictSessionUi,
@@ -1039,8 +999,6 @@ export function useDesktopRuntime(): DesktopRuntime {
       setSettings,
       snapshot,
       stashSessionUi,
-      syncWebViewingSessionId,
-      webViewingSessionId,
     ],
   );
 
@@ -1086,9 +1044,6 @@ export function useDesktopRuntime(): DesktopRuntime {
         if (isStale()) {
           return false;
         }
-        if (isRemoteWebHostClient(host.kind)) {
-          syncWebViewingSessionId(next.activeSession?.sessionId);
-        }
         await refreshProviders(locale, isStale);
         if (isStale()) {
           return false;
@@ -1127,7 +1082,6 @@ export function useDesktopRuntime(): DesktopRuntime {
       restoreSessionUi,
       setBusyAction,
       setRuntimeError,
-      syncWebViewingSessionId,
     ],
   );
 
@@ -1277,9 +1231,6 @@ export function useDesktopRuntime(): DesktopRuntime {
     setComposerFromPlain,
     clearSharedComposerDraft,
     hostKind: kind,
-    viewingSessionId: isRemoteWebHostClient(kind)
-      ? webViewingSessionId || snapshot?.activeSession?.sessionId || null
-      : (snapshot?.activeSession?.sessionId ?? null),
     pendingQuestions,
     questionDrafts,
     questionError,

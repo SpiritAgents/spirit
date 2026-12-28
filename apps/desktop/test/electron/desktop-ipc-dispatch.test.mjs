@@ -95,7 +95,7 @@ describe("desktop IPC command dispatch", () => {
     await dispatch("openExtensionLink", ["not-a-record"], () => "window-7");
     await dispatch(
       "invokeExtensionPageRequest",
-      { kind: "page", viewingSessionId: "spoofed" },
+      { kind: "page", windowId: "spoofed-window" },
       () => "main",
     );
 

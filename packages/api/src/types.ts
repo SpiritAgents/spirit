@@ -56,8 +56,6 @@ export interface DesktopClientHost {
 export interface BootstrapRequest {
   workspaceRoot?: string;
   workspaceBinding?: DesktopWorkspaceBinding;
-  /** HTTP web host: bind to a background provisional session without stealing desktop foreground. */
-  isolateSession?: boolean;
   /** Desktop Web: host identity + page URL for `<basic_info>`. */
   clientHost?: DesktopClientHost;
   /** Requesting UI locale so initial extension and marketplace projections match the renderer. */
@@ -971,9 +969,42 @@ export interface SubmitUserTurnRequest {
   sessionId?: string;
 }
 
-export interface PollRequest {
-  /** Project poll snapshot for this session without switching host foreground. */
-  sessionId?: string;
+/** Request header with the URI-encoded JSON of the page's `PageState`. */
+export const PAGE_STATE_HEADER = "x-spirit-page";
+/** Response header with the URI-encoded JSON of the `PageView` that a command left. */
+export const PAGE_VIEW_HEADER = "x-spirit-page-view";
+
+/** What a browser page shows. Every page has its own view, so pages never affect each other. */
+export interface PageView {
+  /** Empty until the page has a session. */
+  sessionId: string;
+  /** Sessions of the page's split panes. */
+  paneSessionIds: string[];
+  /** Subagent call whose conversation the page shows instead of the session's own. */
+  subagentToolCallId?: string;
+}
+
+/** The view a page sends with every request. A higher `revision` replaces the view before it. */
+export interface PageState {
+  /** Unique for each page load. */
+  pageId: string;
+  /** Owner of the page's tool tabs; stays the same across reloads. */
+  windowId: string;
+  revision: number;
+  view: PageView;
+  /** Set while the page's session is empty, so a host that no longer holds it can restore it. */
+  draft?: PageDraft;
+}
+
+/** What the user chose for a session that is not stored yet. */
+export interface PageDraft {
+  workspaceRoot: string;
+  workspaceBinding: DesktopWorkspaceBinding;
+  activeModel: ModelRef;
+  approvalLevel: ApprovalLevel;
+  workLocation: WorkLocationKind;
+  /** Set when it differs from the branch that is checked out. */
+  gitBranch?: string;
 }
 
 export interface AbortConversationRequest {

@@ -99,7 +99,7 @@ export interface HostExtensionCommandContext {
   requireState(): HostExtensionState;
   isRuntimeBusy(): boolean;
   requireRuntime(): { isBusy(): boolean };
-  requireToolExecutor(): McpInspectable;
+  ensureToolExecutor(): Promise<McpInspectable>;
   toolExecutor(): McpBackgroundRefreshable | undefined;
   sharedMcpServiceForWorkspace(
     workspaceRoot: string,
@@ -259,9 +259,10 @@ export async function inspectMcpServerCommand(
 ): Promise<DesktopMcpServerInspection> {
   return ctx.runSerialized(async () => {
     await ctx.ensureInitialized();
+    const toolExecutor = await ctx.ensureToolExecutor();
     return inspectDesktopMcpServer({
       name,
-      inspect: (serverName) => ctx.requireToolExecutor().inspectMcpServer(serverName),
+      inspect: (serverName) => toolExecutor.inspectMcpServer(serverName),
     });
   });
 }

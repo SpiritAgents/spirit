@@ -1,5 +1,6 @@
 import path from "node:path";
 
+import { isEmptyModelRef } from "@spiritagent/config";
 import {
   discoverWorkspaceRoot,
   applyLlmClientVersionFromApp,
@@ -171,14 +172,21 @@ export async function ensureInitializedCommand(
     normalizeWorkspaceBinding(loadedConfig.workspaceBinding) !== workspaceBinding;
   const lastProjectChanged = loadedConfig.lastProjectWorkspaceRoot !== lastProjectWorkspaceRoot;
   const availableWorkspaces = await availableWorkspacesPromise;
-  const config = {
-    ...loadedConfig,
-    workspaceBinding,
-    ...(lastProjectWorkspaceRoot ? { lastProjectWorkspaceRoot } : {}),
-  } satisfies DesktopConfigFile;
+  // Without a requested workspace the saved choice stays: a browser page may have made it.
+  const keepSavedWorkspace =
+    sameWorkspaceAndBinding && !requestedWorkspaceRoot && !options.workspaceBinding;
+  const config: DesktopConfigFile = keepSavedWorkspace
+    ? loadedConfig
+    : {
+        ...loadedConfig,
+        workspaceBinding,
+        ...(lastProjectWorkspaceRoot ? { lastProjectWorkspaceRoot } : {}),
+      };
 
   const saveConfigPromise =
-    bindingChanged || lastProjectChanged ? saveConfig(config) : Promise.resolve();
+    !keepSavedWorkspace && (bindingChanged || lastProjectChanged)
+      ? saveConfig(config)
+      : Promise.resolve();
 
   if (sameWorkspaceAndBinding) {
     const [git] = await Promise.all([gitPromise, saveConfigPromise]);
@@ -186,7 +194,9 @@ export async function ensureInitializedCommand(
     if (!currentState) {
       return;
     }
-    currentState.config = config;
+    // The saved model is the default of new threads; the foreground thread keeps its own.
+    const { activeModel } = currentState.config;
+    currentState.config = isEmptyModelRef(activeModel) ? config : { ...config, activeModel };
     currentState.availableWorkspaces = availableWorkspaces;
     // Open views reread when the revision changes, so only a real change may raise it.
     if (!workspaceGitSnapshotsEqual(currentState.git, git)) {

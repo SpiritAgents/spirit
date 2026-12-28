@@ -122,7 +122,7 @@ export type CommandPayloads = {
   abortShell: { toolCallId: string };
   moveToBackground: { toolCallId: string };
   continueAssistantCompletion: { messageId: number };
-  poll: { sessionId?: string } | undefined;
+  poll: undefined;
   listDreamsOverview: undefined;
   replyPendingApproval: { request: ReplyPendingApprovalRequest };
   replyPendingQuestions: { request: ReplyPendingQuestionsRequest };
@@ -139,17 +139,13 @@ export type CommandPayloads = {
   };
   invokeExtensionPageRequest: import("./types.js").DesktopExtensionPageRequest & {
     windowId: string;
-    /** Web sidebar pages follow the browser's session without changing the desktop foreground. */
-    viewingSessionId?: string;
   };
   openExtensionLink: import("./types.js").DesktopExtensionOpenLinkRequest & { windowId: string };
   queryExtensionSearch: import("./types.js").DesktopExtensionSearchQueryRequest & {
     windowId: string;
-    viewingSessionId?: string;
   };
   runExtensionSearchItem: import("./types.js").DesktopExtensionSearchRunRequest & {
     windowId: string;
-    viewingSessionId?: string;
   };
   setExtensionTabChrome: {
     windowId: string;
@@ -157,12 +153,11 @@ export type CommandPayloads = {
     instanceId: string;
     patch: import("./types.js").DesktopExtensionTabChromePatch;
   };
-  resetSession:
-    | { activate?: boolean; clientHost?: import("./types.js").DesktopClientHost }
-    | undefined;
+  resetSession: { clientHost?: import("./types.js").DesktopClientHost } | undefined;
   listSessions: undefined;
   openSession: {
     sessionId: string;
+    /** `false` loads the session without showing it. */
     activate?: boolean;
     clientHost?: import("./types.js").DesktopClientHost;
   };

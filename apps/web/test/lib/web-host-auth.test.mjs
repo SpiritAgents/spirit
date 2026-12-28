@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MANAGED_GENERATED_ASSET_PROTOCOL_PREFIX } from "@spiritagent/ui/rendering/managed-generated-asset";
 
+import { PAGE_VIEW_HEADER } from "@spiritagent/api/types";
 import { createWebHostApi } from "../../src/adapters/web.ts";
 
 const storageKey = "spirit-web-host-token";
@@ -32,6 +33,16 @@ function jsonResponse(body, status = 200) {
     status,
     headers: { "Content-Type": "application/json" },
   });
+}
+
+/** The view header gives the page a session, which starts its event stream. */
+function bootstrapResponse() {
+  const response = jsonResponse({});
+  response.headers.set(
+    PAGE_VIEW_HEADER,
+    encodeURIComponent(JSON.stringify({ sessionId: "session-1", paneSessionIds: [] })),
+  );
+  return response;
 }
 
 test("consumes a query token before bootstrap and pageUrl serialization", async () => {
@@ -142,15 +153,17 @@ test("clears a rejected token and stops event-stream retries", async () => {
   window.localStorage.setItem(storageKey, "revoked-fake-token");
   const fetchMock = vi
     .fn()
+    .mockResolvedValueOnce(bootstrapResponse())
     .mockResolvedValue(jsonResponse({ code: "TOKEN_REQUIRED", error: "Unauthorized" }, 401));
   vi.stubGlobal("fetch", fetchMock);
   const onError = vi.fn();
   const api = createWebHostApi();
 
   const unsubscribe = api.subscribeDreamUpdates(() => {}, onError);
+  await api.bootstrap();
   await vi.waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
   assert.equal(window.localStorage.getItem(storageKey), null);
-  assert.equal(fetchMock.mock.calls.length, 1);
+  assert.equal(fetchMock.mock.calls.length, 2);
   assert.equal(onError.mock.calls[0][0].code, "TOKEN_REQUIRED");
   unsubscribe();
 });
@@ -198,6 +211,7 @@ test("keeps waiting through approval-required before stopping on a rotated token
   window.localStorage.setItem(storageKey, "pending-fake-token");
   const fetchMock = vi
     .fn()
+    .mockResolvedValueOnce(bootstrapResponse())
     .mockResolvedValueOnce(jsonResponse({ code: "DEVICE_APPROVAL_REQUIRED" }, 403))
     .mockResolvedValueOnce(jsonResponse({ code: "TOKEN_REQUIRED", error: "Unauthorized" }, 401));
   vi.stubGlobal("fetch", fetchMock);
@@ -205,11 +219,12 @@ test("keeps waiting through approval-required before stopping on a rotated token
   const api = createWebHostApi();
 
   const unsubscribe = api.subscribeDreamUpdates(() => {}, onError);
+  await api.bootstrap();
   await vi.advanceTimersByTimeAsync(0);
-  assert.equal(fetchMock.mock.calls.length, 1);
+  assert.equal(fetchMock.mock.calls.length, 2);
   await vi.advanceTimersByTimeAsync(1000);
   await vi.waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
-  assert.equal(fetchMock.mock.calls.length, 2);
+  assert.equal(fetchMock.mock.calls.length, 3);
   assert.equal(window.localStorage.getItem(storageKey), null);
   unsubscribe();
   vi.useRealTimers();
@@ -224,8 +239,9 @@ test("restarts the event stream on bootstrap recovery after a 401 stream exit", 
   });
   const fetchMock = vi
     .fn()
+    .mockResolvedValueOnce(bootstrapResponse())
     .mockResolvedValueOnce(jsonResponse({ code: "TOKEN_REQUIRED", error: "Unauthorized" }, 401))
-    .mockResolvedValueOnce(jsonResponse({ activeSession: { sessionId: "session-1" } }, 200))
+    .mockResolvedValueOnce(bootstrapResponse())
     .mockResolvedValueOnce(new Response(streamClosed, { status: 200 }));
   vi.stubGlobal("fetch", fetchMock);
   const onError = vi.fn();
@@ -234,6 +250,7 @@ test("restarts the event stream on bootstrap recovery after a 401 stream exit", 
   // Keep both a dream listener and workspace-tool-tabs listener mounted across auth recovery.
   const unsubDream = api.subscribeDreamUpdates(() => {}, onError);
   const unsubTools = api.subscribeWorkspaceToolTabsUpdates(() => {});
+  await api.bootstrap();
   await vi.waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
 
   window.localStorage.setItem(storageKey, "fresh-fake-token");

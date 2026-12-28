@@ -94,10 +94,7 @@ export default function App() {
   const sessionMutationBusy = runtime.busyAction === "session-mutation";
   const newThreadBusy = runtime.busyAction === "reset";
   const conversationNavigationPending = sessionNavigationBusy || runtime.layoutNavigationPending;
-  const activeSessionId =
-    runtime.hostKind === "web"
-      ? (runtime.viewingSessionId ?? snapshot?.activeSession?.sessionId ?? null)
-      : (snapshot?.activeSession?.sessionId ?? null);
+  const activeSessionId = snapshot?.activeSession?.sessionId ?? null;
   const subagentViewer = useSubagentViewer(activeSessionId, runtime.setSubagentViewerTarget);
   const subagentViewActive =
     subagentViewer.active &&

@@ -4,6 +4,8 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { brotliCompress, constants as zlibConstants, gzip } from "node:zlib";
 
+import { PAGE_STATE_HEADER, PAGE_VIEW_HEADER } from "@spiritagent/api/types";
+
 import { BadRequestError, isJsonObject } from "./payload-decoders.js";
 
 export const MIN_COMPRESS_BYTES = 1024;
@@ -143,7 +145,11 @@ export function writeCors(request: IncomingMessage, response: ServerResponse): b
 
   response.setHeader("Access-Control-Allow-Origin", origin);
   response.setHeader("Vary", "Origin");
-  response.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  response.setHeader(
+    "Access-Control-Allow-Headers",
+    `Content-Type, Authorization, ${PAGE_STATE_HEADER}`,
+  );
+  response.setHeader("Access-Control-Expose-Headers", PAGE_VIEW_HEADER);
   response.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
   return true;
 }

@@ -1,4 +1,9 @@
-import type { ChatArchive, ToolAgentActiveSkill, RuntimeEvent } from "@spiritagent/agent-core";
+import type {
+  ChatArchive,
+  RuntimeEvent,
+  RuntimeSubagentSessionSummary,
+  ToolAgentActiveSkill,
+} from "@spiritagent/agent-core";
 import type { StoredSessionKind } from "@spiritagent/api/stored-sessions";
 import type { DesktopToolRequest } from "@spiritagent/api/commands";
 import type { ApprovalLevel } from "@spiritagent/api/approval-level";
@@ -94,6 +99,8 @@ export interface SessionBundle {
   sessionKind: StoredSessionKind;
   /** Split pane the session was created for: a pane's draft, or its side chat. */
   paneId?: string;
+  /** Created for a browser page, so the foreground must not reuse it while it is empty. */
+  isPageSession?: true;
   /** True once the daemon holds a session with this ID. */
   storedInDaemon: boolean;
   persisted: PersistedSessionState;
@@ -107,6 +114,8 @@ export interface SessionBundle {
   messageTimeline: DesktopMessageTimeline;
   archiveHistory: ChatArchive["llmHistory"];
   archiveSubagentSessions: NonNullable<ChatArchive["subagentSessions"]>;
+  /** Subagents known when the session was loaded; an attached runtime has the current ones. */
+  storedChildSessions: readonly RuntimeSubagentSessionSummary[];
   approvalLevel: ApprovalLevel;
   activeModel?: ModelRef;
   pendingGitBranch?: string;
@@ -128,6 +137,8 @@ export interface SessionBundle {
   /** Provider builtin preview callIds applied in a prior drain (for deferring terminal previews). */
   responsesBuiltInPreviewSeenCallIds: Set<string>;
   runtime?: RemoteDesktopRuntime;
+  /** Why the session's runtime last failed, until it works again. */
+  runtimeError?: string;
   /** Composer subscriptions span runtime replacements for the same session. */
   readonly predictionConsumers: Set<string>;
   /** Fingerprint of host config used when `runtime` was last built for this bundle. */
@@ -183,7 +194,12 @@ export function isSessionBundleBusy(bundle: SessionBundle | undefined): boolean 
 
 export function createEmptySessionBundle(
   workspaceRoot: string,
-  options: { id?: string; paneId?: string; sessionKind?: StoredSessionKind } = {},
+  options: {
+    id?: string;
+    paneId?: string;
+    isPageSession?: true;
+    sessionKind?: StoredSessionKind;
+  } = {},
 ): SessionBundle {
   const messages: ConversationMessageSnapshot[] = [];
   const id = options.id ?? createSessionId();
@@ -193,6 +209,7 @@ export function createEmptySessionBundle(
     draft: true,
     sessionKind: options.sessionKind ?? "default",
     ...(options.paneId ? { paneId: options.paneId } : {}),
+    ...(options.isPageSession ? { isPageSession: true } : {}),
     storedInDaemon: false,
     persisted: { timeline: [], subagentTimelines: new Map(), clientState: "{}" },
     activeSession: draftActiveSession(id, options.sessionKind, options.paneId),
@@ -216,6 +233,7 @@ export function createEmptySessionBundle(
     }),
     archiveHistory: [],
     archiveSubagentSessions: [],
+    storedChildSessions: [],
     approvalLevel: "default",
     workLocation: "local",
     rewindableMessageIds: new Set(),
@@ -292,6 +310,7 @@ export function sessionBundleFromRestored(
     messageTimeline,
     archiveHistory: restored.archiveHistory,
     archiveSubagentSessions: restored.archiveSubagentSessions,
+    storedChildSessions: restored.childSessions,
     approvalLevel: restored.approvalLevel,
     ...(restored.activeModel ? { activeModel: restored.activeModel } : {}),
     workLocation: restored.workLocation ?? "local",
@@ -340,5 +359,6 @@ export function resetDraftBundle(bundle: SessionBundle): void {
   bundle.contextUsage = undefined;
   bundle.lastInputTokens = undefined;
   bundle.pendingWorktreeBootstrap = undefined;
+  bundle.runtimeError = undefined;
   bundle.queuedUserTurns = [];
 }

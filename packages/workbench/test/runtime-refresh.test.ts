@@ -333,8 +333,7 @@ test("an inactive pane refreshes its cached conversation when a prediction arriv
     assert.ok(bundle.runtime);
     const active = createEmptySessionBundle(bundle.workspaceRoot);
     vi.spyOn((service as any).sessionRegistry, "get").mockReturnValue(bundle);
-    sessions.sessionSplitContext().setVisiblePaneSessionIds([bundle.id]);
-    const pane = () => sessions.buildPaneSessionsSnapshot(active)[bundle.id];
+    const pane = () => sessions.buildPaneSessionsSnapshot(active, [bundle.id])[bundle.id];
     const initial = pane();
     assert.equal(pane(), initial);
     const prediction = { sourceTurnId: "turn", suggestion: "Continue" };

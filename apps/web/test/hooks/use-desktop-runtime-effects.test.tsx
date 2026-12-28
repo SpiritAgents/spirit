@@ -6,7 +6,6 @@ import { act, render, renderHook } from "@testing-library/react";
 import { StrictMode } from "react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
-import { setWebClientViewingSessionId } from "@/adapters/web";
 import { readComposerDraft } from "@/lib/composer-draft-store";
 import type { HostApi } from "@/host-api";
 import type { DesktopSnapshot, SessionListItem } from "@spiritagent/api/types";
@@ -166,7 +165,6 @@ async function flushMicrotasks(rounds = 6) {
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
-  setWebClientViewingSessionId("");
   mockHostApi = null;
   mockHostReady = false;
   mockBuildAskQuestionsError = null;
@@ -466,7 +464,7 @@ describe("useDesktopRuntime effect regressions", () => {
     });
   });
 
-  test("deduplicates bootstrap in remote Web Host mode when syncWebViewingSessionId triggers a mid-bootstrap re-render", async () => {
+  test("deduplicates bootstrap in remote Web Host mode when a re-render happens mid-bootstrap", async () => {
     const webSnap = makeSnapshot({ sessionId: "session-web", revision: 1 });
     const catalogDeferred = Promise.withResolvers<{ items: [] }>();
     const { api } = createMockHostApi("web", webSnap);
@@ -483,8 +481,6 @@ describe("useDesktopRuntime effect regressions", () => {
     render(<Harness />);
     await flushMicrotasks();
 
-    // syncWebViewingSessionId has already updated state while snapshot is still null.
-    expect(latest.viewingSessionId).toBe("session-web");
     expect(latest.snapshot).toBeNull();
     expect(api.bootstrap).toHaveBeenCalledTimes(1);
 

@@ -231,6 +231,19 @@ function splitDesktopCommandLine(input: string): string[] {
   return tokens;
 }
 
+function mcpServiceKey(workspaceRoot: string, workspaceBinding: DesktopWorkspaceBinding): string {
+  return `${path.resolve(workspaceRoot)}|${workspaceBinding}`;
+}
+
+/** The service of a workspace if something started it already. */
+export function loadedMcpServiceForWorkspace(
+  cache: ReadonlyMap<string, McpService>,
+  workspaceRoot: string,
+  workspaceBinding: DesktopWorkspaceBinding,
+): McpService | undefined {
+  return cache.get(mcpServiceKey(workspaceRoot, workspaceBinding));
+}
+
 export function sharedMcpServiceForWorkspace(
   cache: Map<string, McpService>,
   workspaceRoot: string,
@@ -238,14 +251,13 @@ export function sharedMcpServiceForWorkspace(
   extraConfigs?: McpExtraConfigProvider,
   options?: { autoBackgroundRefresh?: boolean },
 ): McpService {
-  const includeWorkspaceConfig = workspaceBinding === "project";
-  const key = `${path.resolve(workspaceRoot)}|${includeWorkspaceConfig ? "project" : "none"}`;
+  const key = mcpServiceKey(workspaceRoot, workspaceBinding);
   let service = cache.get(key);
   if (!service) {
     service = createHostMcpService(
       path.resolve(workspaceRoot),
       spiritDataDir(),
-      includeWorkspaceConfig,
+      workspaceBinding === "project",
       {
         ...(extraConfigs ? { extraConfigs } : {}),
         enableMcpApps: true,
@@ -274,11 +286,11 @@ export async function refreshMcpServices(services: Iterable<McpService>): Promis
  */
 export function disposeMcpServicesExcept(
   cache: Map<string, McpService>,
-  keepWorkspaceRoot?: string,
+  keepWorkspaceRoots: readonly string[],
 ): void {
-  const keepPrefix = keepWorkspaceRoot ? `${path.resolve(keepWorkspaceRoot)}|` : undefined;
+  const keepPrefixes = keepWorkspaceRoots.map((root) => `${path.resolve(root)}|`);
   for (const [key, service] of cache.entries()) {
-    if (keepPrefix !== undefined && key.startsWith(keepPrefix)) {
+    if (keepPrefixes.some((prefix) => key.startsWith(prefix))) {
       continue;
     }
     cache.delete(key);

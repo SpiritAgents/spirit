@@ -1,4 +1,8 @@
-import type { ChatArchive, SubagentSessionOrigin } from "@spiritagent/agent-core";
+import type {
+  ChatArchive,
+  RuntimeSubagentSessionSummary,
+  SubagentSessionOrigin,
+} from "@spiritagent/agent-core";
 import type { ModelRef } from "@spiritagent/config";
 
 import type { ApprovalLevel } from "./approval-level.js";
@@ -64,6 +68,8 @@ export interface StoredSessionDocument extends StoredSessionListItem {
   activeModel?: ModelRef;
   llmHistory: ChatArchive["llmHistory"];
   subagentSessions: NonNullable<ChatArchive["subagentSessions"]>;
+  /** Subagents stored as sessions of their own, linked to the tool calls that started them. */
+  childSessions: RuntimeSubagentSessionSummary[];
   desktopMessageTimeline: unknown[];
   desktopMessageTimelineRevision: number;
   /** Canonical conversation messages projected by the daemon from the timeline or LLM history. */

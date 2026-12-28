@@ -434,12 +434,12 @@ const VOID_COMMANDS = [
   "primeWorkspaceFileReferenceIndex",
   "getWorkspaceFileReferenceIndex",
   "readGitWorkingTree",
+  "poll",
 ] as const satisfies readonly VoidDesktopCommand[];
 
 const DIRECT_PAYLOAD_COMMANDS = [
   "submitUserTurn",
   "checkoutGitBranch",
-  "poll",
   "syncWorkspaceToolTabs",
   "invokeExtensionPageRequest",
   "openExtensionLink",

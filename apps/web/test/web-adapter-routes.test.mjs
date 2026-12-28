@@ -1,11 +1,8 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, test, vi } from "vitest";
 
-import {
-  coalesceConversationDeltas,
-  createWebHostApi,
-  setWebClientViewingSessionId,
-} from "../src/adapters/web.ts";
+import { coalesceConversationDeltas, createWebHostApi } from "../src/adapters/web.ts";
+import { PAGE_STATE_HEADER, PAGE_VIEW_HEADER } from "@spiritagent/api/types";
 import { applyConversationDelta } from "../src/lib/live-update.ts";
 
 const page = {
@@ -17,11 +14,84 @@ const page = {
   params: { sessionId: "session-a" },
 };
 
-function sessionSnapshot(sessionId, revision = 1) {
+const encoder = new TextEncoder();
+
+/**
+ * A host with one session per page view. `routes` answers `(body, page)` with `{ body, view }`;
+ * without a view the page stays where it is. Every `/api/events` connection is in `streams`.
+ */
+function fakeHost(routes = {}) {
+  const host = { calls: [], streams: [], bootSession: "session-a" };
+  const answer = (body, view) =>
+    Response.json(body, {
+      headers: view ? { [PAGE_VIEW_HEADER]: encodeURIComponent(JSON.stringify(view)) } : {},
+    });
+  const builtIn = {
+    "/api/bootstrap": () => ({
+      body: sessionSnapshot(host.bootSession),
+      view: { sessionId: host.bootSession, paneSessionIds: [] },
+    }),
+    "/api/sessions/open": ({ sessionId }, page) => ({
+      body: sessionSnapshot(sessionId),
+      view: { sessionId, paneSessionIds: page.view.paneSessionIds },
+    }),
+    "/api/poll": (_body, page) => ({ body: sessionSnapshot(page.view.sessionId), view: page.view }),
+    "/api/page-view": () => ({ body: { ok: true } }),
+  };
+  vi.stubGlobal("fetch", async (input, init = {}) => {
+    const url = String(input);
+    const page = JSON.parse(decodeURIComponent(init.headers[PAGE_STATE_HEADER]));
+    if (url === "/api/events") {
+      const stream = { page };
+      const body = new ReadableStream({
+        start(controller) {
+          stream.send = (frame) => controller.enqueue(encoder.encode(`${JSON.stringify(frame)}\n`));
+          stream.raw = (chunk) => controller.enqueue(chunk);
+          init.signal?.addEventListener("abort", () => {
+            stream.cancelled = true;
+            controller.error(init.signal.reason);
+          });
+        },
+      });
+      host.streams.push(stream);
+      return new Response(body);
+    }
+    const body = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
+    host.calls.push({ url, body, page });
+    const result = await (routes[url] ?? builtIn[url])(body, page);
+    return answer(result.body, result.view);
+  });
+  return host;
+}
+
+function fullFrame(seq, snapshot, page) {
+  return { kind: "full", seq, snapshot, page: { revision: page.revision, view: page.view } };
+}
+
+function deltaFrame(seq, sessionId, revision, extra = {}) {
+  return {
+    kind: "conversation-delta",
+    seq,
+    sessionId,
+    baseRevision: revision - 1,
+    revision,
+    conversationHead: {},
+    fromIndex: 0,
+    tailMessages: [],
+    totalCount: 0,
+    ...extra,
+  };
+}
+
+function sessionSnapshot(sessionId, revision = 1, messages = []) {
   return {
     sessionListRevision: 1,
+    workspaceRoot: "/project",
+    workspaceBinding: "project",
+    config: { activeModel: { providerId: "fixture", name: "model" } },
     activeSession: { sessionId },
-    conversation: { revision, messages: [] },
+    conversation: { revision, messages, approvalLevel: "default" },
+    git: { branch: "main", selectedBranch: "topic", workLocation: "worktree" },
   };
 }
 
@@ -30,7 +100,9 @@ describe("createWebHostApi extension and pending request routes", () => {
     vi.stubGlobal("window", {
       location: { href: "http://127.0.0.1:18800/" },
       history: { state: null, replaceState() {} },
+      addEventListener() {},
     });
+    vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }));
     vi.stubGlobal("localStorage", {
       getItem: () => "test-token",
       setItem() {},
@@ -39,7 +111,6 @@ describe("createWebHostApi extension and pending request routes", () => {
   });
 
   afterEach(() => {
-    setWebClientViewingSessionId("");
     vi.unstubAllGlobals();
   });
 
@@ -137,8 +208,7 @@ describe("createWebHostApi extension and pending request routes", () => {
     const api = createWebHostApi();
 
     await api.invokeExtensionAction({ id: "personal/demo", actionId: "run", params: { x: 1 } });
-    setWebClientViewingSessionId("session-b");
-    await api.invokeExtensionPageRequest({ ...page, viewingSessionId: "spoofed" });
+    await api.invokeExtensionPageRequest(page);
     await api.invokeExtensionPageRequest({
       kind: "view",
       extensionId: "personal/demo",
@@ -201,7 +271,7 @@ describe("createWebHostApi extension and pending request routes", () => {
         {
           method: "POST",
           url: "/api/extensions/page-request",
-          body: { ...page, viewingSessionId: "session-b" },
+          body: page,
         },
         {
           method: "POST",
@@ -264,362 +334,337 @@ describe("createWebHostApi extension and pending request routes", () => {
     );
   });
 
-  test.each([
-    ["session-b", 200],
-    ["session-a", 200],
-    ["session-b", 404],
-  ])(
-    "resyncs %s after navigation when the previous poll returns %i",
-    async (currentSessionId, status) => {
-      const polls = [];
-      const oldPoll = Promise.withResolvers();
-      let controller;
-      const stream = new ReadableStream({
-        start(value) {
-          controller = value;
+  test("sends the page's own view with every request and follows the moves it asked for", async () => {
+    const host = fakeHost({
+      "/api/reset": (_body, page) => ({
+        body: sessionSnapshot("draft"),
+        view: { ...page.view, sessionId: "draft" },
+      }),
+      "/api/subagent-viewer-target": ({ parentToolCallId }, page) => ({
+        body: sessionSnapshot(page.view.sessionId),
+        view: {
+          ...page.view,
+          ...(parentToolCallId ? { subagentToolCallId: parentToolCallId } : {}),
         },
-      });
-      vi.stubGlobal("fetch", async (url, init) => {
-        if (url === "/api/events") return new Response(stream);
-        const body = JSON.parse(init.body);
-        if (url === "/api/poll") {
-          polls.push(body.sessionId);
-          return polls.length === 1
-            ? oldPoll.promise
-            : Response.json(sessionSnapshot(body.sessionId, 2));
-        }
-        if (url === "/api/sessions/open") return Response.json(sessionSnapshot(body.sessionId));
-        if (url === "/api/extensions/page-request") return Response.json(body.viewingSessionId);
-        throw new Error(`Unexpected request to ${url}`);
-      });
+      }),
+    });
+    const api = createWebHostApi();
+    await api.bootstrap();
+    await api.setSubagentViewerTarget("call-1");
+    await api.poll();
+    await api.openSession("session-b");
+    await api.poll();
+    await api.resetSession();
+    await api.poll();
 
-      const api = createWebHostApi();
-      setWebClientViewingSessionId("session-a");
-      const updates = [];
-      const unsubscribe = api.subscribeDreamUpdates((update) => updates.push(update));
-      try {
-        controller.enqueue(
-          new TextEncoder().encode(`${JSON.stringify(sessionSnapshot("other"))}\n`),
-        );
-        await vi.waitFor(() => assert.deepEqual(polls, ["session-a"]));
-
-        const opened = await api.openSession("session-b");
-        setWebClientViewingSessionId(opened.activeSession.sessionId);
-        if (currentSessionId === "session-a") {
-          setWebClientViewingSessionId("session-a");
-        }
-        oldPoll.resolve(
-          status === 200
-            ? Response.json(sessionSnapshot("session-a", 99))
-            : Response.json({ error: "Session not found" }, { status }),
-        );
-        await vi.waitFor(() => assert.equal(updates.length, 1));
-
-        assert.equal(await api.invokeExtensionPageRequest(page), currentSessionId);
-        assert.deepEqual(polls, ["session-a", currentSessionId]);
-        assert.deepEqual(updates, [
-          { kind: "full", snapshot: sessionSnapshot(currentSessionId, 2) },
-        ]);
-      } finally {
-        unsubscribe();
-        controller.close();
-      }
-    },
-  );
+    assert.deepEqual(
+      host.calls.filter(({ url }) => url === "/api/poll").map(({ page }) => page.view),
+      [
+        { sessionId: "session-a", paneSessionIds: [], subagentToolCallId: "call-1" },
+        { sessionId: "session-b", paneSessionIds: [] },
+        { sessionId: "draft", paneSessionIds: [] },
+      ],
+    );
+    assert.equal(new Set(host.calls.map(({ page }) => page.pageId)).size, 1);
+    assert.equal(new Set(host.calls.map(({ page }) => page.windowId)).size, 1);
+  });
 
   test.each(["submit", "reset"])(
-    "preserves the page's viewing session when a previous %s completes after navigation",
+    "a %s that completes after a later navigation does not move the page back",
     async (operation) => {
-      const response = Promise.withResolvers();
-      vi.stubGlobal("fetch", async (url, init) => {
-        if (url === `/api/${operation}`) return response.promise;
-        if (url === "/api/extensions/page-request") {
-          return Response.json(JSON.parse(init.body).viewingSessionId);
-        }
-        throw new Error(`Unexpected request to ${url}`);
+      const release = Promise.withResolvers();
+      const host = fakeHost({
+        [`/api/${operation}`]: async (_body, page) => {
+          await release.promise;
+          const sessionId = operation === "submit" ? page.view.sessionId : "new-session";
+          return { body: sessionSnapshot(sessionId, 9), view: { ...page.view, sessionId } };
+        },
       });
       const api = createWebHostApi();
-      setWebClientViewingSessionId("session-a");
+      await api.bootstrap();
       const pending =
-        operation === "submit"
-          ? api.submitUserTurn({ sessionId: "session-a", text: "Hello" })
-          : api.resetSession();
-      setWebClientViewingSessionId("session-b");
-      const previous = sessionSnapshot(operation === "submit" ? "session-a" : "new-session");
-      response.resolve(Response.json(previous));
-      assert.deepEqual(await pending, previous);
-      assert.equal(await api.invokeExtensionPageRequest(page), "session-b");
+        operation === "submit" ? api.submitUserTurn({ text: "Hello" }) : api.resetSession();
+      await api.openSession("session-b");
+      release.resolve();
+
+      assert.deepEqual(await pending, sessionSnapshot("session-b"));
+      await api.poll();
+      assert.equal(host.calls.at(-1).page.view.sessionId, "session-b");
     },
   );
 
-  test("applies streamed /api/events full and delta updates directly without polling /api/poll", async () => {
-    const pollCalls = [];
-    const encoder = new TextEncoder();
-    let streamController;
-    const stream = new ReadableStream({
-      start(controller) {
-        streamController = controller;
+  test("a navigation replaced by a failing one does not move the page", async () => {
+    const release = Promise.withResolvers();
+    const host = fakeHost({
+      "/api/sessions/open": async ({ sessionId }, page) => {
+        if (sessionId === "missing") throw new Error("Session not found.");
+        await release.promise;
+        return { body: sessionSnapshot(sessionId), view: { ...page.view, sessionId } };
       },
     });
+    const api = createWebHostApi();
+    await api.bootstrap();
+    const replaced = api.openSession("session-b");
+    await assert.rejects(api.openSession("missing"));
+    release.resolve();
+    await replaced;
+    await api.poll();
+    assert.equal(host.calls.at(-1).page.view.sessionId, "session-a");
+  });
 
-    vi.stubGlobal("fetch", async (url, init = {}) => {
-      if (String(url).endsWith("/api/events")) {
-        return new Response(stream, {
-          status: 200,
-          headers: { "Content-Type": "application/x-ndjson" },
-        });
-      }
-      if (String(url).endsWith("/api/poll")) {
-        pollCalls.push(init.body);
-        return new Response(
-          JSON.stringify({
-            sessionListRevision: 1,
-            activeSession: { sessionId: "sess-1" },
-            conversation: { revision: 99, messages: [] },
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        );
-      }
-      return new Response(JSON.stringify({ ok: true }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
+  test.each([
+    ["earlier", [0, 1]],
+    ["later", [1, 0]],
+  ])("reopening a subagent wins when the %s answer arrives first", async (_name, arrival) => {
+    const answers = [];
+    let hold = false;
+    const host = fakeHost({
+      "/api/subagent-viewer-target": async ({ parentToolCallId }, page) => {
+        if (hold) await new Promise((resolve) => answers.push(resolve));
+        const { subagentToolCallId: _previous, ...view } = page.view;
+        return {
+          body: sessionSnapshot(view.sessionId),
+          view: { ...view, ...(parentToolCallId ? { subagentToolCallId: parentToolCallId } : {}) },
+        };
+      },
     });
+    const api = createWebHostApi();
+    await api.bootstrap();
+    await api.setSubagentViewerTarget("call-1");
+    hold = true;
+    const moves = [api.setSubagentViewerTarget(null), api.setSubagentViewerTarget("call-1")];
+    await vi.waitFor(() => assert.equal(answers.length, 2));
+    for (const index of arrival) {
+      answers[index]();
+      await moves[index];
+    }
+    await api.poll();
+    assert.equal(host.calls.at(-1).page.view.subagentToolCallId, "call-1");
+  });
 
+  test("changes to different parts of the view keep each other", async () => {
+    const release = Promise.withResolvers();
+    const host = fakeHost({
+      "/api/sessions/split/visible": async ({ sessionIds }, page) => {
+        await release.promise;
+        return {
+          body: sessionSnapshot(page.view.sessionId),
+          view: { ...page.view, paneSessionIds: sessionIds },
+        };
+      },
+    });
+    const api = createWebHostApi();
+    await api.bootstrap();
+    const panes = api.setVisiblePaneSessions({ sessionIds: ["session-a", "session-b"] });
+    await api.openSession("session-b");
+    release.resolve();
+    await panes;
+    await api.poll();
+    assert.deepEqual(host.calls.at(-1).page.view, {
+      sessionId: "session-b",
+      paneSessionIds: ["session-a", "session-b"],
+    });
+  });
+
+  test("opens the stream after the bootstrap and applies only frames of the current view", async () => {
+    const host = fakeHost();
     const api = createWebHostApi();
     const healthStates = [];
-    const unsubHealth = api.subscribeEventStreamHealth?.((healthy) => healthStates.push(healthy));
+    api.subscribeEventStreamHealth((healthy) => healthStates.push(healthy));
     const updates = [];
-    const unsubUpdates = api.subscribeDreamUpdates((update) => updates.push(update));
+    const unsubscribe = api.subscribeDreamUpdates((update) => updates.push(update));
+    assert.equal(host.streams.length, 0);
+    await api.bootstrap();
+    await vi.waitFor(() => assert.equal(healthStates.at(-1), true));
+    const [stream] = host.streams;
+    assert.equal(stream.page.view.sessionId, "session-a");
 
-    await new Promise((r) => setTimeout(r, 20));
-    streamController.enqueue(
-      encoder.encode(
-        `${JSON.stringify({
-          kind: "full",
-          seq: 1,
-          snapshot: {
-            sessionListRevision: 1,
-            activeSession: { sessionId: "sess-1" },
-            conversation: {
-              revision: 1,
-              messages: [{ id: "m1", role: "assistant", content: "hi" }],
-            },
-          },
-        })}\n`,
-      ),
-    );
-    streamController.enqueue(
-      encoder.encode(
-        `${JSON.stringify({
-          kind: "conversation-delta",
-          seq: 2,
-          sessionId: "sess-1",
-          baseRevision: 1,
-          revision: 2,
-          conversationHead: {},
-          fromIndex: 0,
-          tailMessages: [{ id: "m1", role: "assistant", content: "hi there" }],
-          totalCount: 1,
-        })}\n`,
+    stream.send(fullFrame(1, sessionSnapshot("session-a"), stream.page));
+    stream.send(deltaFrame(2, "session-a", 2));
+    await vi.waitFor(() =>
+      assert.deepEqual(
+        updates.map(({ kind }) => kind),
+        ["full", "conversation-delta"],
       ),
     );
 
-    await new Promise((r) => setTimeout(r, 30));
-    assert.equal(updates.length, 2);
-    assert.equal(updates[0].kind, "full");
-    assert.equal(updates[1].kind, "conversation-delta");
-    assert.equal(pollCalls.length, 0);
-    assert.equal(healthStates.at(-1), true);
+    await api.openSession("session-b");
+    await vi.waitFor(() => assert.equal(host.calls.at(-1).url, "/api/page-view"));
+    const moved = host.calls.at(-1).page;
+    assert.equal(moved.view.sessionId, "session-b");
+    assert.ok(moved.revision > stream.page.revision);
 
-    // Sequence gap (seq 5 after seq 2) triggers a single coalesced resync via /api/poll
-    streamController.enqueue(
-      encoder.encode(
-        `${JSON.stringify({
-          kind: "conversation-delta",
-          seq: 5,
-          sessionId: "sess-1",
-          baseRevision: 4,
-          revision: 5,
-          conversationHead: {},
-          fromIndex: 0,
-          tailMessages: [],
-          totalCount: 1,
-        })}\n`,
-      ),
-    );
-    await new Promise((r) => setTimeout(r, 40));
-    assert.equal(pollCalls.length, 1);
+    await new Promise((resolve) => setTimeout(resolve));
 
-    // Viewing sess-1: receiving a conversation-delta for a different sessionId triggers resync
-    // instead of silently dropping updates for the viewed session.
-    streamController.enqueue(
-      encoder.encode(
-        `${JSON.stringify({
-          kind: "conversation-delta",
-          seq: 6,
-          sessionId: "sess-other",
-          baseRevision: 10,
-          revision: 11,
-          conversationHead: {},
-          fromIndex: 0,
-          tailMessages: [{ id: "m11", role: "assistant", content: "other" }],
-          totalCount: 1,
-        })}\n`,
-      ),
-    );
-    await new Promise((r) => setTimeout(r, 40));
-    assert.equal(pollCalls.length, 2);
-
-    unsubUpdates();
-    unsubHealth?.();
+    // Frames sent before the host knew about the move are ignored.
+    stream.send(deltaFrame(3, "session-a", 3));
+    stream.send(fullFrame(4, sessionSnapshot("session-a", 4), stream.page));
+    stream.send(fullFrame(5, sessionSnapshot("session-b"), moved));
+    await vi.waitFor(() => assert.equal(updates.length, 3));
+    assert.equal(updates[2].snapshot.activeSession.sessionId, "session-b");
+    // The outdated frame could also mean that the host missed the move.
+    assert.equal(host.calls.filter(({ url }) => url === "/api/page-view").length, 2);
+    unsubscribe();
   });
 
-  test("triggers resync instead of applying malformed streamed delta or snapshot payloads", async () => {
-    const pollCalls = [];
-    const encoder = new TextEncoder();
-    let streamController;
-    const stream = new ReadableStream({
-      start(controller) {
-        streamController = controller;
-      },
-    });
-
-    vi.stubGlobal("fetch", async (url, init = {}) => {
-      if (String(url).endsWith("/api/events")) {
-        return new Response(stream, {
-          status: 200,
-          headers: { "Content-Type": "application/x-ndjson" },
-        });
-      }
-      if (String(url).endsWith("/api/poll")) {
-        pollCalls.push(init.body);
-        return new Response(
-          JSON.stringify({
-            sessionListRevision: 2,
-            activeSession: { sessionId: "sess-1" },
-            conversation: { revision: 2, messages: [] },
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        );
-      }
-      return new Response(JSON.stringify({ ok: true }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
-    });
-
+  test("takes the view the host streams when a session of the page is gone", async () => {
+    const host = fakeHost();
     const api = createWebHostApi();
     const updates = [];
-    const unsubUpdates = api.subscribeDreamUpdates((update) => updates.push(update));
-
-    await new Promise((r) => setTimeout(r, 20));
-    streamController.enqueue(
-      encoder.encode(
-        `${JSON.stringify({ kind: "conversation-delta", seq: 1, sessionId: "sess-1" })}\n`,
-      ),
+    const unsubscribe = api.subscribeDreamUpdates((update) => updates.push(update));
+    await api.bootstrap();
+    await vi.waitFor(() => assert.equal(host.streams.length, 1));
+    const { page } = host.streams[0];
+    host.streams[0].send(
+      fullFrame(1, sessionSnapshot("draft"), {
+        ...page,
+        view: { sessionId: "draft", paneSessionIds: [] },
+      }),
     );
-    streamController.enqueue(
-      encoder.encode(
-        `${JSON.stringify({ kind: "full", seq: 2, snapshot: { sessionListRevision: 1 } })}\n`,
-      ),
-    );
-
-    await new Promise((r) => setTimeout(r, 50));
-    assert.equal(
-      updates.some((u) => u.kind === "conversation-delta"),
-      false,
-    );
-    assert.equal(pollCalls.length >= 1, true);
-
-    unsubUpdates();
+    await vi.waitFor(() => assert.equal(updates.length, 1));
+    await api.poll();
+    assert.equal(host.calls.at(-1).page.view.sessionId, "draft");
+    unsubscribe();
   });
 
-  test("throttles /api/poll resyncs during foreign-session streaming bursts on isolated clients", async () => {
-    const pollCalls = [];
-    const encoder = new TextEncoder();
-    let streamController;
-    const stream = new ReadableStream({
-      start(controller) {
-        streamController = controller;
+  test("tells the host again about a view it missed, even if only deltas arrive", async () => {
+    let failing = true;
+    const host = fakeHost({
+      "/api/page-view": () => {
+        if (failing) throw new Error("Offline");
+        return { body: { ok: true } };
       },
     });
-
-    vi.stubGlobal("fetch", async (url, init = {}) => {
-      if (String(url).endsWith("/api/events")) {
-        return new Response(stream, {
-          status: 200,
-          headers: { "Content-Type": "application/x-ndjson" },
-        });
-      }
-      if (String(url).endsWith("/api/poll")) {
-        pollCalls.push(init.body);
-        return Response.json(sessionSnapshot("session-isolated", 5));
-      }
-      return Response.json({ ok: true });
-    });
-
     const api = createWebHostApi();
-    setWebClientViewingSessionId("session-isolated");
     const updates = [];
-    const unsub = api.subscribeDreamUpdates((update) => updates.push(update));
+    const unsubscribe = api.subscribeDreamUpdates((update) => updates.push(update));
+    await api.bootstrap();
+    await vi.waitFor(() => assert.equal(host.streams.length, 1));
+    const [stream] = host.streams;
+    stream.send(fullFrame(1, sessionSnapshot("session-a"), stream.page));
+    await vi.waitFor(() => assert.equal(updates.length, 1));
+    const syncs = () => host.calls.filter(({ url }) => url === "/api/page-view");
+    await api.openSession("session-b");
+    await vi.waitFor(() => assert.equal(syncs().length, 1));
+    await new Promise((resolve) => setTimeout(resolve));
+    failing = false;
+    stream.send(deltaFrame(2, "session-a", 2));
+    await vi.waitFor(() => assert.equal(syncs().length, 2));
+    assert.equal(syncs().at(-1).page.view.sessionId, "session-b");
+    unsubscribe();
+  });
 
-    await new Promise((r) => setTimeout(r, 15));
-    for (let i = 1; i <= 100; i += 1) {
-      streamController.enqueue(
-        encoder.encode(
-          `${JSON.stringify({
-            kind: "conversation-delta",
-            seq: i,
-            sessionId: "session-foreign",
-            baseRevision: i - 1,
-            revision: i,
-            conversationHead: {},
-            fromIndex: 0,
-            tailMessages: [],
-            tailAppend: { index: 0, messageId: "m1", contentDelta: "x" },
-            totalCount: 1,
-          })}\n`,
-        ),
-      );
-      if (i % 10 === 0) {
-        await new Promise((r) => setTimeout(r, 5));
-      }
+  test("describes the session to the host only while it is empty", async () => {
+    const host = fakeHost({
+      "/api/submit": (_body, page) => ({
+        body: sessionSnapshot("session-a", 2, [{ id: 1 }]),
+        view: page.view,
+      }),
+    });
+    const api = createWebHostApi();
+    await api.bootstrap();
+    await api.poll();
+    assert.deepEqual(host.calls.at(-1).page.draft, {
+      workspaceRoot: "/project",
+      workspaceBinding: "project",
+      activeModel: { providerId: "fixture", name: "model" },
+      approvalLevel: "default",
+      workLocation: "worktree",
+      gitBranch: "topic",
+    });
+    await api.submitUserTurn({ text: "Hello" });
+    await api.poll();
+    assert.equal(host.calls.at(-1).page.draft, undefined);
+  });
+
+  test("a hidden page gives up its connection and gets a new one when it is shown", async () => {
+    const host = fakeHost();
+    const api = createWebHostApi();
+    const health = [];
+    api.subscribeEventStreamHealth((healthy) => health.push(healthy));
+    const unsubscribe = api.subscribeDreamUpdates(() => {});
+    await api.bootstrap();
+    await vi.waitFor(() => assert.equal(health.at(-1), true));
+    const show = (state) => {
+      document.visibilityState = state;
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+    vi.useFakeTimers();
+    try {
+      show("hidden");
+      await vi.advanceTimersByTimeAsync(60_000);
+      assert.equal(host.streams[0].cancelled, true);
+      assert.equal(host.streams.length, 1);
+      assert.deepEqual(health, [false, true]);
+      show("visible");
+      await vi.advanceTimersByTimeAsync(0);
+      assert.equal(host.streams.length, 2);
+    } finally {
+      vi.useRealTimers();
+      unsubscribe();
     }
-    await new Promise((r) => setTimeout(r, 40));
+  });
 
-    // Leading-edge poll ran once; the remaining 99 foreign deltas within cooldown did not storm /api/poll.
-    assert.equal(pollCalls.length, 1);
+  test("keeps one stream when subscribers leave and come back", async () => {
+    const host = fakeHost();
+    const api = createWebHostApi();
+    await api.bootstrap();
+    const subscribe = () => api.subscribeDreamUpdates(() => {});
+    const leave = subscribe();
+    leave();
+    const unsubscribe = subscribe();
+    await vi.waitFor(() => assert.equal(host.streams.length, 1));
+    await new Promise((resolve) => setTimeout(resolve));
+    assert.equal(host.streams.filter(({ cancelled }) => !cancelled).length, 1);
+    unsubscribe();
+  });
 
-    unsub();
-    streamController.close();
+  test("a copy of an open tab gets its own tool tabs", async () => {
+    const host = fakeHost();
+    const key = "spirit-tool-tabs-window";
+    sessionStorage.setItem(key, "window-1");
+    await createWebHostApi().bootstrap();
+    assert.equal(host.calls.at(-1).page.windowId, "window-1");
+    // Duplicating a hidden tab copies the ID it left in its storage.
+    sessionStorage.setItem(key, "window-1");
+    const copy = createWebHostApi();
+    await vi.waitFor(async () => {
+      await copy.bootstrap();
+      assert.notEqual(host.calls.at(-1).page.windowId, "window-1");
+    });
+  });
+
+  test.each([
+    ["a sequence gap", deltaFrame(5, "session-a", 5)],
+    ["a malformed delta", { kind: "conversation-delta", seq: 2, sessionId: "session-a" }],
+    ["a malformed snapshot", { kind: "full", seq: 2, snapshot: { sessionListRevision: 1 } }],
+  ])("connects again after %s", async (_name, frame) => {
+    const host = fakeHost();
+    const api = createWebHostApi();
+    const updates = [];
+    const unsubscribe = api.subscribeDreamUpdates((update) => updates.push(update));
+    await api.bootstrap();
+    await vi.waitFor(() => assert.equal(host.streams.length, 1));
+    host.streams[0].send(fullFrame(1, sessionSnapshot("session-a"), host.streams[0].page));
+    host.streams[0].send(frame);
+    await vi.waitFor(() => assert.equal(host.streams.length, 2));
+    host.streams[1].send(fullFrame(1, sessionSnapshot("session-a", 7), host.streams[1].page));
+    await vi.waitFor(() => assert.equal(updates.length, 2));
+    assert.equal(updates[1].snapshot.conversation.revision, 7);
+    unsubscribe();
   });
 
   test("coalesces burst same-session conversation-delta lines in a chunk and reassembles split NDJSON frames", async () => {
-    const encoder = new TextEncoder();
-    let streamController;
-    const stream = new ReadableStream({
-      start(controller) {
-        streamController = controller;
-      },
-    });
-
-    vi.stubGlobal("fetch", async (url) => {
-      if (String(url).endsWith("/api/events")) {
-        return new Response(stream, {
-          status: 200,
-          headers: { "Content-Type": "application/x-ndjson" },
-        });
-      }
-      return Response.json({ ok: true });
-    });
-
+    const host = fakeHost();
     const api = createWebHostApi();
-    setWebClientViewingSessionId("sess-1");
     const updates = [];
     const unsub = api.subscribeDreamUpdates((update) => updates.push(update));
-
-    await new Promise((r) => setTimeout(r, 15));
+    await api.bootstrap();
+    await vi.waitFor(() => assert.equal(host.streams.length, 1));
+    const [stream] = host.streams;
+    stream.send(fullFrame(0, sessionSnapshot("session-a", 0), stream.page));
+    await vi.waitFor(() => assert.equal(updates.length, 1));
+    updates.length = 0;
 
     // Enqueue 30 contiguous tailAppend deltas in a single chunk.
     const rawDeltas = [];
@@ -628,7 +673,7 @@ describe("createWebHostApi extension and pending request routes", () => {
       const delta = {
         kind: "conversation-delta",
         seq: i,
-        sessionId: "sess-1",
+        sessionId: "session-a",
         baseRevision: i - 1,
         revision: i,
         conversationHead: { running: i < 30 },
@@ -646,7 +691,7 @@ describe("createWebHostApi extension and pending request routes", () => {
       rawDeltas.push(delta);
       ndjsonBurst += `${JSON.stringify(delta)}\n`;
     }
-    streamController.enqueue(encoder.encode(ndjsonBurst));
+    stream.raw(encoder.encode(ndjsonBurst));
 
     await vi.waitFor(() => assert.equal(updates.length, 1));
     assert.equal(updates[0].kind, "conversation-delta");
@@ -656,7 +701,7 @@ describe("createWebHostApi extension and pending request routes", () => {
     // Verify applying the single coalesced delta produces the exact same snapshot as applying all 30 sequentially.
     const baseSnapshot = {
       sessionListRevision: 1,
-      activeSession: { sessionId: "sess-1" },
+      activeSession: { sessionId: "session-a" },
       conversation: {
         revision: 0,
         running: true,
@@ -675,9 +720,10 @@ describe("createWebHostApi extension and pending request routes", () => {
     const largeLine = `${JSON.stringify({
       kind: "full",
       seq: 31,
+      page: { revision: stream.page.revision, view: stream.page.view },
       snapshot: {
         sessionListRevision: 2,
-        activeSession: { sessionId: "sess-1" },
+        activeSession: { sessionId: "session-a" },
         conversation: {
           revision: 31,
           messages: [{ id: "m1", role: "assistant", content: largeContent }],
@@ -686,7 +732,7 @@ describe("createWebHostApi extension and pending request routes", () => {
     })}\n`;
     const encodedLarge = encoder.encode(largeLine);
     for (let off = 0; off < encodedLarge.length; off += 1024) {
-      streamController.enqueue(encodedLarge.subarray(off, off + 1024));
+      stream.raw(encodedLarge.subarray(off, off + 1024));
     }
 
     await vi.waitFor(() => assert.equal(updates.length, 2));
@@ -694,7 +740,6 @@ describe("createWebHostApi extension and pending request routes", () => {
     assert.equal(updates[1].snapshot.conversation.messages[0].content.length, 32 * 1024);
 
     unsub();
-    streamController.close();
   });
 
   test("coalesceConversationDeltas merges tailMessages + tailAppend and rejects non-contiguous revisions", () => {
@@ -729,70 +774,5 @@ describe("createWebHostApi extension and pending request routes", () => {
 
     const gapped = coalesceConversationDeltas(first, { ...second, baseRevision: 99 });
     assert.equal(gapped, null);
-  });
-
-  test("retries /api/poll after a transient failure while awaitingResync so streaming recovers", async () => {
-    const encoder = new TextEncoder();
-    let streamController;
-    const stream = new ReadableStream({
-      start(controller) {
-        streamController = controller;
-      },
-    });
-
-    let pollAttempts = 0;
-    vi.stubGlobal("fetch", async (url) => {
-      if (String(url).endsWith("/api/events")) {
-        return new Response(stream, {
-          status: 200,
-          headers: { "Content-Type": "application/x-ndjson" },
-        });
-      }
-      if (String(url).endsWith("/api/poll")) {
-        pollAttempts += 1;
-        if (pollAttempts === 1) {
-          return new Response(JSON.stringify({ error: "transient failure" }), { status: 503 });
-        }
-        return Response.json(sessionSnapshot("sess-1", 5));
-      }
-      return Response.json({ ok: true });
-    });
-
-    const api = createWebHostApi();
-    setWebClientViewingSessionId("sess-1");
-    const updates = [];
-    const unsub = api.subscribeDreamUpdates((update) => updates.push(update));
-
-    await new Promise((r) => setTimeout(r, 15));
-
-    // Seed seq 1, then cause a sequence gap (seq 5) which sets awaitingResync = true.
-    streamController.enqueue(
-      encoder.encode(
-        `${JSON.stringify({ kind: "full", seq: 1, snapshot: sessionSnapshot("sess-1", 1) })}\n`,
-      ),
-    );
-    streamController.enqueue(
-      encoder.encode(
-        `${JSON.stringify({
-          kind: "conversation-delta",
-          seq: 5,
-          sessionId: "sess-1",
-          baseRevision: 4,
-          revision: 5,
-          conversationHead: {},
-          fromIndex: 0,
-          tailMessages: [],
-          totalCount: 0,
-        })}\n`,
-      ),
-    );
-
-    // First poll fails (503); automatic backoff retry succeeds and clears awaitingResync.
-    await vi.waitFor(() => assert.equal(pollAttempts, 2), { timeout: 1500 });
-    assert.equal(updates.at(-1).kind, "full");
-    assert.equal(updates.at(-1).snapshot.conversation.revision, 5);
-
-    unsub();
-    streamController.close();
   });
 });

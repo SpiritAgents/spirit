@@ -10,8 +10,6 @@ import {
 import { forkDaemonSession } from "./daemon-sessions.js";
 
 export interface ForkSessionHostContext extends SessionActivationContext {
-  isConversationBusy(): boolean;
-  isActiveSessionReadOnly(): boolean;
   notifySessionListUpdated?(): void;
 }
 
@@ -34,59 +32,72 @@ export async function persistForkSource(
   }
 }
 
+/** Copies a session in the daemon and loads the copy; the foreground does not change. */
+export async function forkSessionBundle(
+  ctx: SessionActivationContext,
+  sourceBundle: SessionBundle | undefined,
+  request: ForkSessionRequest,
+): Promise<SessionBundle> {
+  if (!sourceBundle?.activeSession) {
+    throw new Error("Session not found.");
+  }
+  if (sourceBundle.activeSession.readOnly) {
+    throw new Error(i18n.t("error.forkReadOnlySession"));
+  }
+  if (
+    isSessionBundleBusy(sourceBundle) ||
+    sourceBundle.runtime?.currentPendingApproval() !== undefined ||
+    sourceBundle.runtime?.currentPendingQuestions() !== undefined
+  ) {
+    throw new Error(i18n.t("error.runtimeBusy"));
+  }
+  await persistForkSource(ctx, sourceBundle);
+
+  const { sessionId } = await forkDaemonSession({
+    sessionId: sourceBundle.id,
+    ...(request.messageId !== undefined
+      ? {
+          anchor: {
+            messageId: request.messageId,
+            ...(request.listIndex !== undefined ? { listIndex: request.listIndex } : {}),
+          },
+        }
+      : {}),
+  });
+  const forkBundle = await ensureStoredSessionBundleRegistered(ctx, sessionId);
+  if (!forkBundle) {
+    throw new Error(i18n.t("error.hostNotInitialized"));
+  }
+  forkBundle.activeModel = sourceBundle.activeModel;
+  return forkBundle;
+}
+
 export async function forkSessionCommand(
   ctx: ForkSessionHostContext,
   request: ForkSessionRequest,
 ): Promise<DesktopSnapshot> {
   return ctx.runSerialized(async () => {
     await ctx.ensureInitialized(undefined, { fastPath: true });
-    ctx.clearSubagentViewerTarget();
 
     const targetSessionId = request.sessionId?.trim();
-    const sourceBundle = targetSessionId
-      ? ctx.sessionRegistry().get(targetSessionId)
-      : ctx.sessionRegistry().getActive();
-    if (!sourceBundle?.activeSession) {
-      throw new Error(targetSessionId ? "Session not found." : i18n.t("error.hostNotInitialized"));
-    }
+    const registry = ctx.sessionRegistry();
+    const forkBundle = await forkSessionBundle(
+      ctx,
+      targetSessionId ? registry.get(targetSessionId) : registry.getActive(),
+      request,
+    );
 
-    const isSourceForeground = ctx.sessionRegistry().getActive() === sourceBundle;
-    if (
-      sourceBundle.activeSession.readOnly ||
-      (isSourceForeground && ctx.isActiveSessionReadOnly())
-    ) {
-      throw new Error(i18n.t("error.forkReadOnlySession"));
-    }
-    if (isSessionBundleBusy(sourceBundle) || (isSourceForeground && ctx.isConversationBusy())) {
-      throw new Error(i18n.t("error.runtimeBusy"));
-    }
-    await persistForkSource(ctx, sourceBundle);
-
-    const { sessionId: forkSessionId, displayName: forkDisplayName } = await forkDaemonSession({
-      sessionId: sourceBundle.id,
-      ...(request.messageId !== undefined
-        ? {
-            anchor: {
-              messageId: request.messageId,
-              ...(request.listIndex !== undefined ? { listIndex: request.listIndex } : {}),
-            },
-          }
-        : {}),
-    });
-    const forkBundle = await ensureStoredSessionBundleRegistered(ctx, forkSessionId);
-    if (!forkBundle) {
-      throw new Error(i18n.t("error.hostNotInitialized"));
-    }
-    forkBundle.activeModel = sourceBundle.activeModel;
-
-    ctx.sessionRegistry().activate(forkBundle);
+    registry.activate(forkBundle);
     await finishSessionActivationCommand(ctx, forkBundle, { sessionStartSource: "open" });
 
     ctx.notifySessionListUpdated?.();
     ctx.setLastRuntimeError("");
     ctx.scheduleSessionExtensionWarmup({
       type: "onSessionOpened",
-      detail: { sessionId: forkBundle.id, displayName: forkDisplayName },
+      detail: {
+        sessionId: forkBundle.id,
+        displayName: forkBundle.activeSession?.displayName ?? "",
+      },
     });
     return ctx.buildSnapshot();
   });

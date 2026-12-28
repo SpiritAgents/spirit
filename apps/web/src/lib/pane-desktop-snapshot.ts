@@ -72,8 +72,10 @@ export function resolvePaneDesktopSnapshot(
     return snapshot;
   }
 
+  // The subagent viewer belongs to the foreground session; slices carry none of their own.
+  const { subagentViewer: _foregroundViewer, ...shared } = snapshot;
   return {
-    ...snapshot,
+    ...shared,
     conversation: pane.conversation,
     ...(pane.activeSession ? { activeSession: pane.activeSession } : {}),
     ...(pane.workspaceRoot ? { workspaceRoot: pane.workspaceRoot } : {}),

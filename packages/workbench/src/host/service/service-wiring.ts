@@ -9,11 +9,13 @@ import { ConversationController } from "./conversation-controller.js";
 import { ExtensionUiTabsController } from "./extension-ui-tabs-controller.js";
 import { ExtensionsMcpController } from "./extensions-mcp-controller.js";
 import { GitWorkspaceController } from "./git-workspace-controller.js";
+import { PagesController } from "./pages-controller.js";
 import { ProvidersConfigController } from "./providers-config-controller.js";
 import { RemoteControlController } from "./remote-control-controller.js";
 import { RuntimeController } from "./runtime-controller.js";
 import type { HostState, WorkbenchServiceContext } from "./service-context.js";
 import { SessionsController } from "./sessions-controller.js";
+import { WorkspaceCapabilitiesController } from "./workspace-capabilities-controller.js";
 
 export interface WorkbenchHostCore {
   readonly sessionRegistry: SessionRegistry;
@@ -32,7 +34,6 @@ export interface WorkbenchHostCore {
   activeRuntime(): RemoteDesktopRuntime | undefined;
   requireRuntime(): RemoteDesktopRuntime;
   isActiveRuntimeBusy(): boolean;
-  requireToolExecutor(): DesktopToolExecutor;
   runSerialized<T>(work: () => Promise<T>, label?: string): Promise<T>;
 }
 
@@ -44,10 +45,12 @@ export interface WorkbenchControllers {
   readonly conversation: ConversationController;
   readonly providers: ProvidersConfigController;
   readonly extensionsMcp: ExtensionsMcpController;
+  readonly workspaceCapabilities: WorkspaceCapabilitiesController;
   readonly extensionUiTabs: ExtensionUiTabsController;
   readonly gitWorkspace: GitWorkspaceController;
   readonly dreams: DreamsController;
   readonly remoteControl: RemoteControlController;
+  readonly pages: PagesController;
 }
 
 export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchControllers {
@@ -58,10 +61,12 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
     conversation: ConversationController;
     providers: ProvidersConfigController;
     extensionsMcp: ExtensionsMcpController;
+    workspaceCapabilities: WorkspaceCapabilitiesController;
     extensionUiTabs: ExtensionUiTabsController;
     gitWorkspace: GitWorkspaceController;
     dreams: DreamsController;
     remoteControl: RemoteControlController;
+    pages: PagesController;
   };
 
   const ctx: WorkbenchServiceContext = {
@@ -69,7 +74,8 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
     ensureInitialized: (workspaceRootOverride, options) =>
       controllers.bootstrap.ensureInitialized(workspaceRootOverride, options),
     runtime: {
-      refreshRuntime: (options) => controllers.runtime.refreshRuntime(options),
+      refreshRuntime: (options, bundle) => controllers.runtime.refreshRuntime(options, bundle),
+      prepareTurn: (bundle) => controllers.runtime.prepareTurn(bundle),
       refreshActiveModelTransportConfig: () =>
         controllers.runtime.refreshActiveModelTransportConfig(),
       refreshRuntimeForBundle: (bundle, options) =>
@@ -84,6 +90,12 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
       applyWebToolExposureToRuntimes: (exposure) =>
         controllers.runtime.applyWebToolExposureToRuntimes(exposure),
       refreshHostMetadata: () => controllers.runtime.refreshHostMetadata(),
+      workspaceMetadata: (workspace) => controllers.runtime.workspaceMetadata(workspace),
+      hasWorkspaceMetadata: (workspace) => controllers.runtime.hasWorkspaceMetadata(workspace),
+      loadWorkspaceMetadata: (workspace) => controllers.runtime.loadWorkspaceMetadata(workspace),
+      keepWorkspaceForSessions: () => controllers.runtime.keepWorkspaceForSessions(),
+      reloadConfig: () => controllers.runtime.reloadConfig(),
+      refreshAllWorkspaceMetadata: () => controllers.runtime.refreshAllWorkspaceMetadata(),
       runSessionStartForBundle: (bundle, source) =>
         controllers.runtime.runSessionStartForBundle(bundle, source),
       runSessionEndForBundle: (bundle, reason) =>
@@ -93,7 +105,7 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
       orchestrationFor: (bundle) => controllers.runtime.orchestrationFor(bundle),
       activeOrchestration: () => controllers.runtime.activeOrchestration(),
       deleteBundleOrchestration: (bundle) => controllers.runtime.deleteBundleOrchestration(bundle),
-      desktopMessages: () => controllers.runtime.desktopMessages(),
+      desktopMessages: (bundle) => controllers.runtime.desktopMessages(bundle),
       createMessageTimelineFromMessages: (messages, timelineSnapshot) =>
         controllers.runtime.createMessageTimelineFromMessages(messages, timelineSnapshot),
       rebuildMessageTimelineFromMessages: (bundle) =>
@@ -105,16 +117,16 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
         controllers.runtime.resetStreamingPlacementState(full, bundle),
       clearAssistantContinuationMarkers: (bundle) =>
         controllers.runtime.clearAssistantContinuationMarkers(bundle),
-      markAssistantMessageContinuable: (content) =>
-        controllers.runtime.markAssistantMessageContinuable(content),
-      latestContinuableAssistantMessage: () =>
-        controllers.runtime.latestContinuableAssistantMessage(),
-      markLatestRenderableAssistantMessageContinuableInCurrentTurn: () =>
-        controllers.runtime.markLatestRenderableAssistantMessageContinuableInCurrentTurn(),
-      markInterruptedToolsInCurrentTurn: () =>
-        controllers.runtime.markInterruptedToolsInCurrentTurn(),
-      insertUserApprovalReplyMessage: (content, pendingToolCallId) =>
-        controllers.runtime.insertUserApprovalReplyMessage(content, pendingToolCallId),
+      markAssistantMessageContinuable: (content, bundle) =>
+        controllers.runtime.markAssistantMessageContinuable(content, bundle),
+      latestContinuableAssistantMessage: (bundle) =>
+        controllers.runtime.latestContinuableAssistantMessage(bundle),
+      markLatestRenderableAssistantMessageContinuableInCurrentTurn: (bundle) =>
+        controllers.runtime.markLatestRenderableAssistantMessageContinuableInCurrentTurn(bundle),
+      markInterruptedToolsInCurrentTurn: (bundle) =>
+        controllers.runtime.markInterruptedToolsInCurrentTurn(bundle),
+      insertUserApprovalReplyMessage: (content, pendingToolCallId, bundle) =>
+        controllers.runtime.insertUserApprovalReplyMessage(content, pendingToolCallId, bundle),
       syncSubagentToolStreamingOutput: (bundle) =>
         controllers.runtime.syncSubagentToolStreamingOutput(bundle),
       refreshArchiveFromRuntime: (bundle) => controllers.runtime.refreshArchiveFromRuntime(bundle),
@@ -129,10 +141,11 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
         controllers.runtime.projectRemoteUserTurn(bundle, input),
       applyRemoteSessionTitle: (sessionId, title) =>
         controllers.runtime.applyRemoteSessionTitle(sessionId, title),
-      clearSubagentViewerTarget: () => controllers.runtime.clearSubagentViewerTarget(),
       buildSnapshot: () => controllers.runtime.buildSnapshot(),
-      buildSnapshotProjectedForBundle: (bundle) =>
-        controllers.runtime.buildSnapshotProjectedForBundle(bundle),
+      buildViewSnapshot: (view, build) => controllers.runtime.buildViewSnapshot(view, build),
+      beginSnapshotBuild: () => controllers.runtime.beginSnapshotBuild(),
+      prepareSubagentViewer: (bundle, parentToolCallId) =>
+        controllers.runtime.prepareSubagentViewer(bundle, parentToolCallId),
       emitLiveSnapshotUpdate: () => controllers.runtime.emitLiveSnapshotUpdate(),
       requestThrottledLiveSnapshotEmit: () =>
         controllers.runtime.requestThrottledLiveSnapshotEmit(),
@@ -146,12 +159,12 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
 
     sessions: {
       sessionActivationContext: () => controllers.sessions.sessionActivationContext(),
-      paneSessionScopeContext: () => controllers.sessions.paneSessionScopeContext(),
       paneWorkspaceContext: () => controllers.sessions.paneWorkspaceContext(),
       visiblePaneSessionIds: () => controllers.sessions.visiblePaneSessionIds(),
+      protectViewedSessions: () => controllers.sessions.protectViewedSessions(),
       clearPaneSessionSliceCache: () => controllers.sessions.clearPaneSessionSliceCache(),
-      buildPaneSessionsSnapshot: (activeBundle) =>
-        controllers.sessions.buildPaneSessionsSnapshot(activeBundle),
+      buildPaneSessionsSnapshot: (activeBundle, paneSessionIds) =>
+        controllers.sessions.buildPaneSessionsSnapshot(activeBundle, paneSessionIds),
       ensureVisiblePaneScopedGit: () => controllers.sessions.ensureVisiblePaneScopedGit(),
       adoptActiveModelForForeground: (modelRef) =>
         controllers.sessions.adoptActiveModelForForeground(modelRef),
@@ -201,7 +214,7 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
         controllers.extensionsMcp.callDaemonExtensionRpc(method, params),
       listInstalledExtensionsMetadata: (locale) =>
         controllers.extensionsMcp.listInstalledExtensionsMetadata(locale),
-      extensionCommandContext: () => controllers.extensionsMcp.extensionCommandContext(),
+      extensionCommandContext: (scope) => controllers.extensionsMcp.extensionCommandContext(scope),
       refreshExtensionsList: (options) => controllers.extensionsMcp.refreshExtensionsList(options),
       relocalizeExtensionsForLocale: () =>
         controllers.extensionsMcp.relocalizeExtensionsForLocale(),
@@ -246,13 +259,14 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
 
     gitWorkspace: {
       workspaceGitCommandContext: () => controllers.gitWorkspace.workspaceGitCommandContext(),
-      buildClientGitSnapshot: () => controllers.gitWorkspace.buildClientGitSnapshot(),
-      refreshGitState: (options) => controllers.gitWorkspace.refreshGitState(options),
-      runCoalescedGitRefresh: (options) => controllers.gitWorkspace.runCoalescedGitRefresh(options),
+      clientGitSnapshot: (bundle, git) => controllers.gitWorkspace.clientGitSnapshot(bundle, git),
+      refreshGitState: (options, scope) => controllers.gitWorkspace.refreshGitState(options, scope),
+      runCoalescedGitRefresh: (options, scope) =>
+        controllers.gitWorkspace.runCoalescedGitRefresh(options, scope),
       workspaceContentInvalidationFor: (workspaceRoot) =>
         controllers.gitWorkspace.workspaceContentInvalidationFor(workspaceRoot),
-      applyRecordedWorkspaceFileChange: (change) =>
-        controllers.gitWorkspace.applyRecordedWorkspaceFileChange(change),
+      applyRecordedWorkspaceFileChange: (change, bundle) =>
+        controllers.gitWorkspace.applyRecordedWorkspaceFileChange(change, bundle),
       executeWorktreeBootstrap: (bundle, userPrompt) =>
         controllers.gitWorkspace.executeWorktreeBootstrap(bundle, userPrompt),
       syncHostWorkspaceRootToActiveBundle: (bundle) =>
@@ -268,6 +282,13 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
         controllers.gitWorkspace.forgetWorkspaceInDaemon(workspaceRoot),
     },
 
+    pages: {
+      emit: () => controllers.pages.emit(),
+      viewedSessionIds: () => controllers.pages.viewedSessionIds(),
+      sessionIdForWindow: (windowId) => controllers.pages.sessionIdForWindow(windowId),
+      latestWindowId: () => controllers.pages.latestWindowId(),
+    },
+
     dreams: {
       dreamCollectorStatus: () => controllers.dreams.dreamCollectorStatus(),
       startDreamCollectorIfNeeded: () => controllers.dreams.startDreamCollectorIfNeeded(),
@@ -281,6 +302,7 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
   controllers.conversation = new ConversationController(ctx);
   controllers.providers = new ProvidersConfigController(ctx);
   controllers.extensionsMcp = new ExtensionsMcpController(ctx);
+  controllers.workspaceCapabilities = new WorkspaceCapabilitiesController(ctx);
   controllers.extensionUiTabs = new ExtensionUiTabsController(ctx, {
     resolveExtensionUiAsset: (request) =>
       controllers.extensionsMcp.resolveExtensionUiAsset(request),
@@ -293,6 +315,11 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
   controllers.bootstrap = new BootstrapController(ctx, {
     lastRelocalizedExtensionsLocale: () =>
       controllers.extensionsMcp.lastRelocalizedExtensionsLocale(),
+  });
+
+  controllers.pages = new PagesController(ctx, {
+    bootstrap: controllers.bootstrap,
+    sessions: controllers.sessions,
   });
 
   return { ctx, ...controllers };

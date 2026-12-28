@@ -32,10 +32,7 @@ export const sessionRoutes: readonly StaticApiRoute[] = [
     handler: ({ body, runHostCommand }) => {
       const obj = optionalObject(body);
       const clientHost = decodeOptionalClientHost(obj, "clientHost");
-      return runHostCommand("resetSession", {
-        activate: false,
-        ...(clientHost !== undefined ? { clientHost } : {}),
-      });
+      return runHostCommand("resetSession", clientHost !== undefined ? { clientHost } : undefined);
     },
   },
   {
@@ -47,8 +44,6 @@ export const sessionRoutes: readonly StaticApiRoute[] = [
       const clientHost = decodeOptionalClientHost(obj, "clientHost");
       return runHostCommand("openSession", {
         sessionId,
-        // HTTP clients are remote viewers; never steal the desktop foreground session.
-        activate: false,
         ...(clientHost !== undefined ? { clientHost } : {}),
       });
     },

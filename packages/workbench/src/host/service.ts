@@ -25,6 +25,7 @@ import type { DesktopToolExecutor } from "@spiritagent/sessions/host/tool-execut
 import { setDesktopNotificationsEnabledSource } from "./desktop-notifications.js";
 import { createHostInvokeDispatch } from "./host-invoke-dispatch.js";
 import { AsyncSerialQueue } from "./serial-queue.js";
+import type { PageCommandResult, PageListener } from "./service/pages-controller.js";
 import type { HostState } from "./service/service-context.js";
 import { createWorkbenchControllers, type WorkbenchControllers } from "./service/service-wiring.js";
 
@@ -41,12 +42,13 @@ export function setDesktopServerEntry(entryPath: string): void {
 }
 
 export class DesktopHostService {
-  private readonly invokeDispatch = createHostInvokeDispatch(this);
   private readonly commandQueue = new AsyncSerialQueue();
   private readonly sessionRegistry = new SessionRegistry((bundle) => {
-    void releaseSessionBundle(bundle).catch((error) => {
-      console.warn("[desktop-host] releasing a session failed", error);
-    });
+    void releaseSessionBundle(bundle)
+      .then(() => this.controllers.runtime.releaseUnusedWorkspaces())
+      .catch((error) => {
+        console.warn("[desktop-host] releasing a session failed", error);
+      });
   });
 
   private state: HostState | undefined;
@@ -85,7 +87,6 @@ export class DesktopHostService {
       activeRuntime: () => this.activeRuntime(),
       requireRuntime: () => this.requireRuntime(),
       isActiveRuntimeBusy: () => this.activeRuntime()?.isBusy() === true,
-      requireToolExecutor: () => this.requireToolExecutor(),
       runSerialized: <T>(work: () => Promise<T>, label?: string) => this.runSerialized(work, label),
     });
   }
@@ -113,14 +114,6 @@ export class DesktopHostService {
     return runtime;
   }
 
-  private requireToolExecutor(): DesktopToolExecutor {
-    const executor = this.activeBundle().toolExecutor ?? this.toolExecutor;
-    if (!executor) {
-      throw new Error(i18n.t("error.mcpExecutorNotInitialized"));
-    }
-    return executor;
-  }
-
   private runSerialized<T>(work: () => Promise<T>, _label?: string): Promise<T> {
     return this.commandQueue.enqueue(async () => {
       try {
@@ -136,7 +129,37 @@ export class DesktopHostService {
   // Lifecycle & dispatch
 
   async invoke(command: HostCommandName, payload?: unknown): Promise<unknown> {
-    return this.invokeDispatch(command, payload);
+    return createHostInvokeDispatch(this)(command, payload);
+  }
+
+  /** Runs a command of a browser page on what that page shows. */
+  invokeForPage(
+    page: Api.PageState,
+    command: HostCommandName,
+    payload?: unknown,
+  ): Promise<PageCommandResult> {
+    return this.controllers.pages.invoke(page, command, payload, (sessionId, scopedPayload) =>
+      this.forSession(sessionId).invoke(command, scopedPayload),
+    );
+  }
+
+  /** This service with the commands that act on the foreground session bound to another one. */
+  private forSession(sessionId: string): DesktopHostService {
+    const { conversation, gitWorkspace, workspaceCapabilities } = this.controllers;
+    const controllers: WorkbenchControllers = {
+      ...this.controllers,
+      conversation: conversation.forSession(sessionId),
+      gitWorkspace: gitWorkspace.forSession(sessionId),
+      workspaceCapabilities: workspaceCapabilities.forSession(sessionId),
+    };
+    return Object.create(this, { controllers: { value: controllers } }) as DesktopHostService;
+  }
+
+  openPage(page: Api.PageState, listener: PageListener): Promise<() => void> {
+    return this.controllers.pages.open(page, listener);
+  }
+  syncPage(page: Api.PageState): Promise<void> {
+    return this.controllers.pages.sync(page);
   }
 
   bootstrap(request?: Api.BootstrapRequest): Promise<Api.DesktopSnapshot> {
@@ -285,8 +308,8 @@ export class DesktopHostService {
   rewindAndSubmitMessage(request: Api.RewindAndSubmitMessageRequest): Promise<Api.DesktopSnapshot> {
     return this.controllers.conversation.rewindAndSubmitMessage(request);
   }
-  poll(request?: Api.PollRequest): Promise<Api.DesktopSnapshot> {
-    return this.controllers.conversation.poll(request);
+  poll(): Promise<Api.DesktopSnapshot> {
+    return this.controllers.conversation.poll();
   }
   setSubagentViewerTarget(parentToolCallId: string | null): Promise<Api.DesktopSnapshot> {
     return this.controllers.runtime.setSubagentViewerTarget(parentToolCallId);
@@ -305,10 +328,7 @@ export class DesktopHostService {
 
   // Sessions & split/side-chat panes
 
-  resetSession(options?: {
-    activate?: boolean;
-    clientHost?: Api.DesktopClientHost;
-  }): Promise<Api.DesktopSnapshot> {
+  resetSession(options?: { clientHost?: Api.DesktopClientHost }): Promise<Api.DesktopSnapshot> {
     return this.controllers.sessions.resetSession(options);
   }
   listSessions(): Promise<Api.SessionListItem[]> {
@@ -390,31 +410,31 @@ export class DesktopHostService {
     return this.controllers.extensionsMcp.fetchLinkPreview(request);
   }
   createSkill(request: Api.CreateSkillRequest): Promise<Api.DesktopSnapshot> {
-    return this.controllers.extensionsMcp.createSkill(request);
+    return this.controllers.workspaceCapabilities.createSkill(request);
   }
   deleteSkill(request: Api.DeleteSkillRequest): Promise<Api.DesktopSnapshot> {
-    return this.controllers.extensionsMcp.deleteSkill(request);
+    return this.controllers.workspaceCapabilities.deleteSkill(request);
   }
   createRule(request: Api.CreateRuleRequest): Promise<Api.DesktopSnapshot> {
-    return this.controllers.extensionsMcp.createRule(request);
+    return this.controllers.workspaceCapabilities.createRule(request);
   }
   deleteRule(request: Api.DeleteRuleRequest): Promise<Api.DesktopSnapshot> {
-    return this.controllers.extensionsMcp.deleteRule(request);
+    return this.controllers.workspaceCapabilities.deleteRule(request);
   }
   addMcpServer(request: Api.AddMcpServerRequest): Promise<Api.DesktopSnapshot> {
-    return this.controllers.extensionsMcp.addMcpServer(request);
+    return this.controllers.workspaceCapabilities.addMcpServer(request);
   }
   deleteMcpServer(request: Api.DeleteMcpServerRequest): Promise<Api.DesktopSnapshot> {
-    return this.controllers.extensionsMcp.deleteMcpServer(request);
+    return this.controllers.workspaceCapabilities.deleteMcpServer(request);
   }
   saveHookEntry(request: Api.SaveHookEntryRequest): Promise<Api.DesktopSnapshot> {
-    return this.controllers.extensionsMcp.saveHookEntry(request);
+    return this.controllers.workspaceCapabilities.saveHookEntry(request);
   }
   deleteHookEntry(request: Api.DeleteHookEntryRequest): Promise<Api.DesktopSnapshot> {
-    return this.controllers.extensionsMcp.deleteHookEntry(request);
+    return this.controllers.workspaceCapabilities.deleteHookEntry(request);
   }
   inspectMcpServer(name: string): Promise<Api.DesktopMcpServerInspection> {
-    return this.controllers.extensionsMcp.inspectMcpServer(name);
+    return this.controllers.workspaceCapabilities.inspectMcpServer(name);
   }
   setMcpAppSandboxUrlProvider(provider: (() => string | undefined) | undefined): void {
     this.controllers.extensionsMcp.setMcpAppSandboxUrlProvider(provider);
@@ -680,7 +700,7 @@ export class DesktopHostService {
   // Dreams
 
   listDreamsOverview(): Promise<Api.DesktopDreamOverviewItem[]> {
-    return this.controllers.dreams.listDreamsOverview();
+    return this.controllers.gitWorkspace.listDreamsOverview();
   }
 }
 
@@ -697,6 +717,18 @@ export const invokeDesktopHostCommand = (
   command: HostCommandName,
   payload?: unknown,
 ): Promise<unknown> => getDesktopHostService().invoke(command, payload);
+
+export const invokeDesktopPageCommand = (
+  page: Api.PageState,
+  command: HostCommandName,
+  payload?: unknown,
+): Promise<PageCommandResult> => getDesktopHostService().invokeForPage(page, command, payload);
+
+export const openDesktopPage = (page: Api.PageState, listener: PageListener): Promise<() => void> =>
+  getDesktopHostService().openPage(page, listener);
+
+export const syncDesktopPage = (page: Api.PageState): Promise<void> =>
+  getDesktopHostService().syncPage(page);
 
 export const setDesktopMcpAppSandboxUrlProvider = (
   provider: (() => string | undefined) | undefined,

@@ -39,12 +39,12 @@ export async function ensureLspServiceReady(service: LspService): Promise<LspSer
 
 export async function disposeLspServicesExcept(
   cache: Map<string, LspService>,
-  keepWorkspaceRoot?: string,
+  keepWorkspaceRoots: readonly string[],
 ): Promise<void> {
-  const keepKey = keepWorkspaceRoot ? path.resolve(keepWorkspaceRoot) : undefined;
+  const keepKeys = new Set(keepWorkspaceRoots.map((root) => path.resolve(root)));
   const toDispose: LspService[] = [];
   for (const [key, service] of Array.from(cache.entries())) {
-    if (keepKey !== undefined && key === keepKey) {
+    if (keepKeys.has(key)) {
       continue;
     }
     cache.delete(key);

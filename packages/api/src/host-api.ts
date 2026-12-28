@@ -190,7 +190,7 @@ export interface HostApi {
   reorderQueuedUserTurn(request: QueuedUserTurnRequest): Promise<DesktopSnapshot>;
   sendQueuedUserTurnNow(request: QueuedUserTurnRequest): Promise<DesktopSnapshot>;
   removeQueuedUserTurn(request: QueuedUserTurnRequest): Promise<DesktopSnapshot>;
-  poll(request?: import("./types.js").PollRequest): Promise<DesktopSnapshot>;
+  poll(): Promise<DesktopSnapshot>;
   setSubagentViewerTarget(parentToolCallId: string | null): Promise<DesktopSnapshot>;
   listDreamsOverview(): Promise<DesktopDreamOverviewItem[]>;
   subscribeDreamUpdates(

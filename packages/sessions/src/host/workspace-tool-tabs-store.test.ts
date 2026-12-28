@@ -643,3 +643,33 @@ test("reconcileExtensions persists once across multiple changed windows and isol
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("keeps the windows changed last and forgets untouched ones", async () => {
+  const { directory, filePath } = await fixture();
+  try {
+    const store = new WorkspaceToolTabsStore(filePath);
+    const change = async (windowId: string) => {
+      const { revision, tabs } = await store.getSnapshot(windowId);
+      const tab = { id: `files-${tabs.length}`, kind: "built-in", builtInKind: "files" } as const;
+      await store.setSnapshot({
+        windowId,
+        expectedRevision: revision,
+        tabs: [...tabs, tab],
+        activeTabId: tab.id,
+      });
+    };
+    await store.getSnapshot("untouched");
+    for (let index = 0; index < 64; index += 1) await change(`window-${index}`);
+    await change("window-0");
+    await change("latest");
+
+    const { windows } = JSON.parse(await readFile(filePath, "utf8"));
+    assert.equal(Object.keys(windows).length, 64);
+    assert.ok(windows.latest && windows["window-0"] && windows["window-2"]);
+    assert.equal(windows["window-1"], undefined);
+    assert.equal(windows.untouched, undefined);
+    assert.equal((await store.getSnapshot("window-1")).tabs.length, 1);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

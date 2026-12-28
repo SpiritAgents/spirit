@@ -21,7 +21,7 @@ import {
   type EphemeralSessionRecord,
 } from "./sessions.js";
 import type { DesktopTimelineTurnSnapshot, DesktopMessageTimeline } from "./message-timeline.js";
-import { basicInfoHostFromClientHost, sameWorkspaceRoot } from "./service-utils.js";
+import { sameWorkspaceRoot } from "./service-utils.js";
 import type { HostExtensionEvent } from "@spiritagent/extensions";
 import { cancelPendingWorktreeBootstrapOnBundle } from "./worktree-bootstrap-orchestrator.js";
 import { resolveStoredSessionWorkspaceRoot } from "./resolve-session-workspace-root.js";
@@ -69,8 +69,6 @@ export interface SessionActivationContext {
   setLastRuntimeError(error: string): void;
   scheduleSessionExtensionWarmup(event: HostExtensionEvent): void;
   buildSnapshot(): DesktopSnapshot;
-  buildSnapshotProjectedForBundle(bundle: SessionBundle): DesktopSnapshot;
-  clearSubagentViewerTarget(): void;
   runSessionEndForBundle?(
     bundle: SessionBundle,
     reason: SessionEndHookInput["reason"],
@@ -131,7 +129,6 @@ export async function ensureStoredSessionBundleRegistered(
 export async function resetSessionCommand(ctx: SessionActivationContext): Promise<DesktopSnapshot> {
   return ctx.runSerialized(async () => {
     await ctx.ensureInitialized(undefined, { fastPath: true });
-    ctx.clearSubagentViewerTarget();
 
     const state = ctx.requireState();
     const leaving = ctx.sessionRegistry().getActive();
@@ -186,8 +183,6 @@ export async function openSessionCommand(
   sessionId: string,
 ): Promise<DesktopSnapshot> {
   return ctx.runSerialized(async () => {
-    ctx.clearSubagentViewerTarget();
-
     const leaving = ctx.sessionRegistry().getActive();
     if (leaving && leaving.activeSession?.kind !== "ephemeral" && !leaving.draft) {
       cancelPendingWorktreeBootstrapOnBundle(leaving);
@@ -226,56 +221,19 @@ export async function openSessionCommand(
   });
 }
 
-/** Load or warm a session bundle without changing host foreground activation (remote web open). */
-async function registerSessionBundleForOpen(
+/** The loaded bundle of any session a page can open; the foreground does not change. */
+export async function loadSessionBundleForPage(
   ctx: SessionActivationContext,
   sessionId: string,
 ): Promise<SessionBundle> {
+  const loaded = ctx.sessionRegistry().get(sessionId);
+  if (loaded) {
+    return loaded;
+  }
   if (isEphemeralDebugSessionId(sessionId)) {
     return registerEphemeralSessionBundle(ctx, sessionId);
   }
-  const loaded = ctx.sessionRegistry().get(sessionId);
-  if (loaded) {
-    await ctx.ensureInitialized(loaded.workspaceRoot, { fastPath: true });
-    return loaded;
-  }
   return loadSessionBundle(ctx, sessionId);
-}
-
-export async function openSessionBackgroundCommand(
-  ctx: SessionActivationContext,
-  sessionId: string,
-  options?: { clientHost?: import("@spiritagent/api/types").DesktopClientHost },
-): Promise<DesktopSnapshot> {
-  return ctx.runSerialized(async () => {
-    const bundle = await registerSessionBundleForOpen(ctx, sessionId);
-    const basicInfoHost = basicInfoHostFromClientHost(options?.clientHost);
-    if (basicInfoHost) {
-      bundle.basicInfoHost = basicInfoHost;
-    }
-    ctx.setLastRuntimeError("");
-    return ctx.buildSnapshotProjectedForBundle(bundle);
-  });
-}
-
-/** Create a new empty session for remote web without changing host foreground activation. */
-export async function resetSessionBackgroundCommand(
-  ctx: SessionActivationContext,
-  options?: { clientHost?: import("@spiritagent/api/types").DesktopClientHost },
-): Promise<DesktopSnapshot> {
-  return ctx.runSerialized(async () => {
-    await ctx.ensureInitialized(undefined, { fastPath: true });
-    ctx.clearSubagentViewerTarget();
-    const state = ctx.requireState();
-    const bundle = ctx.sessionRegistry().beginNewBackground(state.workspaceRoot);
-    const basicInfoHost = basicInfoHostFromClientHost(options?.clientHost);
-    if (basicInfoHost) {
-      bundle.basicInfoHost = basicInfoHost;
-    }
-    await ctx.prepareNewSessionBundle(bundle);
-    ctx.setLastRuntimeError("");
-    return ctx.buildSnapshotProjectedForBundle(bundle);
-  });
 }
 
 export function runtimeActivationSignature(

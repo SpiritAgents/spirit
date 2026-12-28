@@ -91,7 +91,7 @@ export interface HostCommandDelegate {
   abortShell(toolCallId: string): Promise<unknown>;
   moveToBackground(toolCallId: string): Promise<unknown>;
   continueAssistantCompletion(messageId: number): Promise<unknown>;
-  poll(request?: import("@spiritagent/api/types").PollRequest): Promise<unknown>;
+  poll(): Promise<unknown>;
   listDreamsOverview(): Promise<unknown>;
   replyPendingApproval(
     request: CommandPayloads["replyPendingApproval"]["request"],
@@ -278,7 +278,7 @@ const hostCommandDispatch = {
   moveToBackground: (host, payload) => host.moveToBackground(payload.toolCallId),
   continueAssistantCompletion: (host, payload) =>
     host.continueAssistantCompletion(payload.messageId),
-  poll: (host, payload) => host.poll(payload),
+  poll: (host) => host.poll(),
   listDreamsOverview: (host) => host.listDreamsOverview(),
   replyPendingApproval: (host, payload) => host.replyPendingApproval(payload.request),
   replyPendingQuestions: (host, payload) => host.replyPendingQuestions(payload.request),
@@ -295,20 +295,11 @@ const hostCommandDispatch = {
   runExtensionSearchItem: (host, payload) => host.runExtensionSearchItem(payload),
   setExtensionTabChrome: (host, payload) => host.updateExtensionTab(payload),
   resetSession: (host, payload) =>
-    host.resetSession(
-      payload && typeof payload === "object"
-        ? {
-            ...(payload.activate === false ? { activate: false as const } : {}),
-            ...(payload.clientHost ? { clientHost: payload.clientHost } : {}),
-          }
-        : undefined,
-    ),
+    host.resetSession(payload?.clientHost ? { clientHost: payload.clientHost } : undefined),
   listSessions: (host) => host.listSessions(),
   openSession: (host, payload) =>
     host.openSession(payload.sessionId, {
-      ...(payload.activate === false || payload.activate === true
-        ? { activate: payload.activate }
-        : {}),
+      ...(payload.activate === undefined ? {} : { activate: payload.activate }),
       ...(payload.clientHost ? { clientHost: payload.clientHost } : {}),
     }),
   beginSplitPaneSession: (host, payload) => host.beginSplitPaneSession(payload.request),

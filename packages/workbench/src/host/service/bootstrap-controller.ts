@@ -23,6 +23,7 @@ export class BootstrapController {
       initialized: () => this.ctx.initialized(),
       state: () => this.ctx.state(),
       setState: (state) => {
+        this.ctx.runtime.keepWorkspaceForSessions();
         this.ctx.setState(state);
       },
       setInitialized: (initialized) => {
@@ -65,19 +66,66 @@ export class BootstrapController {
   }
 
   async bootstrap(request?: BootstrapRequest): Promise<DesktopSnapshot> {
-    const requestedLocale = request?.locale?.trim() || undefined;
+    return this.start(request, async (wasInitialized) => {
+      const requestedLocale = request?.locale?.trim();
+      if (wasInitialized && requestedLocale && i18n.language !== requestedLocale) {
+        await i18n.changeLanguage(requestedLocale);
+      }
+      await this.initialize(request);
+      const basicInfoHost = basicInfoHostFromClientHost(request?.clientHost);
+      if (basicInfoHost) this.ctx.activeBundle().basicInfoHost = basicInfoHost;
+      return () => this.ctx.runtime.buildSnapshot();
+    });
+  }
+
+  /**
+   * Starts a browser page. The host is initialized once; afterwards its workspace and language
+   * stay as they are, because other pages may be using them.
+   */
+  async bootstrapPage(
+    request: BootstrapRequest | undefined,
+    showPage: () => Promise<() => DesktopSnapshot>,
+  ): Promise<DesktopSnapshot> {
+    return this.start(request, async (wasInitialized) => {
+      if (wasInitialized) {
+        const state = this.ctx.requireState();
+        [state.availableWorkspaces] = await Promise.all([
+          this.ctx.gitWorkspace.listAvailableWorkspaces(),
+          this.ctx.runtime.reloadConfig(),
+        ]);
+      } else {
+        await this.initialize(request);
+      }
+      const buildSnapshot = await showPage();
+      const requestedLocale = request?.locale?.trim();
+      const localized =
+        requestedLocale && requestedLocale !== i18n.language
+          ? await this.ctx.extensions.projectExtensionsForLocale(requestedLocale)
+          : undefined;
+      return () => ({ ...buildSnapshot(), ...localized });
+    });
+  }
+
+  private async initialize(request: BootstrapRequest | undefined): Promise<void> {
+    await this.ensureInitialized(request?.workspaceRoot, {
+      workspaceBinding: request?.workspaceBinding,
+      deferExtensionWarmup: true,
+      ...(request?.workspaceBinding === "none" ? { preserveRecentWorkspaces: true } : {}),
+    });
+  }
+
+  private async start(
+    request: BootstrapRequest | undefined,
+    prepare: (wasInitialized: boolean) => Promise<() => DesktopSnapshot>,
+  ): Promise<DesktopSnapshot> {
     let wasInitialized = false;
     const snapshot = await this.ctx.runSerialized(async () => {
       wasInitialized = Boolean(this.ctx.state());
-      const allowLocaleChange = !wasInitialized || !request?.isolateSession;
-      if (allowLocaleChange && requestedLocale && i18n.language !== requestedLocale) {
+      const requestedLocale = request?.locale?.trim();
+      if (!wasInitialized && requestedLocale && i18n.language !== requestedLocale) {
         await i18n.changeLanguage(requestedLocale);
       }
-      await this.ensureInitialized(request?.workspaceRoot, {
-        workspaceBinding: request?.workspaceBinding,
-        deferExtensionWarmup: true,
-        ...(request?.workspaceBinding === "none" ? { preserveRecentWorkspaces: true } : {}),
-      });
+      const buildSnapshot = await prepare(wasInitialized);
       if (
         wasInitialized &&
         this.extensionsPort.lastRelocalizedExtensionsLocale() !== i18n.language
@@ -86,25 +134,7 @@ export class BootstrapController {
         this.ctx.runtime.emitLiveSnapshotUpdate();
       }
       this.ctx.dreams.startDreamCollectorMonitorIfNeeded();
-      if (request?.isolateSession) {
-        this.ctx.runtime.clearSubagentViewerTarget();
-        const state = this.ctx.requireState();
-        const bundle = this.ctx.sessionRegistry.beginNewBackground(state.workspaceRoot);
-        const basicInfoHost = basicInfoHostFromClientHost(request.clientHost);
-        if (basicInfoHost) bundle.basicInfoHost = basicInfoHost;
-        await this.ctx.runtime.prepareNewSessionBundle(bundle);
-        this.ctx.setLastRuntimeError("");
-        const projected = this.ctx.runtime.buildSnapshotProjectedForBundle(bundle);
-        if (wasInitialized && requestedLocale && requestedLocale !== i18n.language) {
-          const localized = await this.ctx.extensions.projectExtensionsForLocale(requestedLocale);
-          return { ...projected, ...localized };
-        }
-        return projected;
-      }
-      const active = this.ctx.activeBundle();
-      const basicInfoHost = basicInfoHostFromClientHost(request?.clientHost);
-      if (basicInfoHost) active.basicInfoHost = basicInfoHost;
-      return this.ctx.runtime.buildSnapshot();
+      return buildSnapshot();
     }, "bootstrap");
     await this.ctx.extensions.prepareWorkspaceToolTabsRestore();
     if (wasInitialized) {

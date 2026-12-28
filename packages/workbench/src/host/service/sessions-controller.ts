@@ -35,7 +35,6 @@ import {
   switchPaneModelCommand,
   type PaneModelHostContext,
 } from "@spiritagent/sessions/host/host-pane-model";
-import type { PaneSessionScopeHostContext } from "@spiritagent/sessions/host/host-pane-session-scope";
 import {
   checkoutPaneGitBranchCommand,
   ensureVisiblePaneScopedGitSnapshots,
@@ -48,9 +47,8 @@ import { listSessionsCommand } from "@spiritagent/sessions/host/host-workspace-g
 import { basicInfoHostFromClientHost } from "@spiritagent/sessions/host/service-utils";
 import {
   ensureStoredSessionBundleRegistered,
-  openSessionBackgroundCommand,
+  loadSessionBundleForPage,
   openSessionCommand,
-  resetSessionBackgroundCommand,
   resetSessionCommand,
   runtimeActivationSignature as computeRuntimeActivationSignature,
   type SessionActivationContext,
@@ -94,7 +92,10 @@ import {
   buildPaneSessionsSnapshot as buildPaneSessionsSnapshotHelper,
   type PaneSessionSliceCacheEntry,
 } from "../pane-sessions-snapshot.js";
-import type { WorkbenchServiceContext } from "./service-context.js";
+import { applyGitRevision } from "@spiritagent/workspace/git";
+
+import type { HostState, WorkbenchServiceContext } from "./service-context.js";
+import { scopeToSession } from "./session-scope.js";
 
 export class SessionsController {
   private visiblePaneSessionIdsState: string[] = [];
@@ -146,9 +147,6 @@ export class SessionsController {
       scheduleSessionExtensionWarmup: (event) =>
         this.ctx.extensions.scheduleExtensionWarmup({ type: "session", event }),
       buildSnapshot: () => this.ctx.runtime.buildSnapshot(),
-      buildSnapshotProjectedForBundle: (bundle) =>
-        this.ctx.runtime.buildSnapshotProjectedForBundle(bundle),
-      clearSubagentViewerTarget: () => this.ctx.runtime.clearSubagentViewerTarget(),
       runSessionEndForBundle: (bundle, reason) =>
         this.ctx.runtime.runSessionEndForBundle(bundle, reason),
       runSessionStartForBundle: async (bundle, source) => {
@@ -157,10 +155,11 @@ export class SessionsController {
     };
   }
 
-  paneSessionScopeContext(): PaneSessionScopeHostContext {
+  /** Loads sessions without switching the host to their workspace. */
+  backgroundActivationContext(): SessionActivationContext {
     return {
-      sessionRegistry: () => this.ctx.sessionRegistry,
-      syncActiveRuntimePointer: () => {},
+      ...this.sessionActivationContext(),
+      ensureInitialized: () => this.ctx.ensureInitialized(undefined, { fastPath: true }),
     };
   }
 
@@ -170,9 +169,31 @@ export class SessionsController {
       visiblePaneSessionIds: () => this.visiblePaneSessionIdsState,
       setVisiblePaneSessionIds: (sessionIds) => {
         this.visiblePaneSessionIdsState = [...sessionIds];
-        this.ctx.sessionRegistry.setProtectedSessionIds(sessionIds);
+        this.protectViewedSessions();
       },
     };
+  }
+
+  /** The split context of a page: its panes, and new sessions in `state`'s workspace and model. */
+  pageSplitContext(
+    state: () => HostState,
+    panes: { get(): readonly string[]; set(sessionIds: readonly string[]): void },
+  ): SideChatSessionHostContext {
+    return {
+      ...this.backgroundActivationContext(),
+      requireState: state,
+      visiblePaneSessionIds: panes.get,
+      setVisiblePaneSessionIds: panes.set,
+      isBundleConversationBusy: (bundle) => this.isBundleConversationBusy(bundle),
+      isBundleReadOnly: (bundle) => bundle.activeSession?.readOnly === true,
+    };
+  }
+
+  protectViewedSessions(): void {
+    this.ctx.sessionRegistry.setProtectedSessionIds([
+      ...this.visiblePaneSessionIdsState,
+      ...this.ctx.pages.viewedSessionIds(),
+    ]);
   }
 
   paneWorkspaceContext(): PaneWorkspaceHostContext {
@@ -195,6 +216,10 @@ export class SessionsController {
       adoptNoWorkspaceForForeground: (options) =>
         this.ctx.gitWorkspace.adoptNoWorkspaceBindingForActiveBundle(options),
       refreshRuntimeForBundle: (bundle) => this.ctx.runtime.refreshRuntimeForBundle(bundle),
+      setWorkspaceGit: (bundle, git) => {
+        const state = scopeToSession(this.ctx, bundle.id).requireState();
+        state.git = applyGitRevision(git, state.git.revision ?? 0);
+      },
       invalidatePaneSessionSliceCache: (sessionId) => {
         this.paneSessionSliceCache.delete(sessionId);
       },
@@ -284,22 +309,8 @@ export class SessionsController {
   }
 
   private forkSessionContext(): ForkSessionHostContext {
-    const activation = this.sessionActivationContext();
     return {
-      ...activation,
-      isConversationBusy: () => {
-        const runtime = this.ctx.activeRuntime();
-        const bundle = this.ctx.sessionRegistry.getActive();
-        if (!runtime || !bundle) {
-          return false;
-        }
-        return (
-          runtime.isBusy() ||
-          runtime.currentPendingApproval() !== undefined ||
-          runtime.currentPendingQuestions() !== undefined
-        );
-      },
-      isActiveSessionReadOnly: () => this.ctx.activeBundle().activeSession?.readOnly === true,
+      ...this.sessionActivationContext(),
       notifySessionListUpdated: () => this.ctx.runtime.notifySessionListUpdated(),
     };
   }
@@ -352,9 +363,10 @@ export class SessionsController {
 
   buildPaneSessionsSnapshot(
     activeBundle: SessionBundle,
+    paneSessionIds: readonly string[],
   ): Record<string, PaneSessionSlice> | undefined {
     return buildPaneSessionsSnapshotHelper({
-      visiblePaneSessionIds: this.visiblePaneSessionIdsState,
+      visiblePaneSessionIds: paneSessionIds,
       activeBundle,
       state: this.ctx.requireState(),
       isModelReady: (ref) => this.ctx.providers.isModelReadyForSnapshot(ref),
@@ -365,15 +377,7 @@ export class SessionsController {
     });
   }
 
-  async resetSession(options?: {
-    activate?: boolean;
-    clientHost?: DesktopClientHost;
-  }): Promise<DesktopSnapshot> {
-    if (options?.activate === false) {
-      return resetSessionBackgroundCommand(this.sessionActivationContext(), {
-        clientHost: options.clientHost,
-      });
-    }
+  async resetSession(options?: { clientHost?: DesktopClientHost }): Promise<DesktopSnapshot> {
     const snapshot = await resetSessionCommand(this.sessionActivationContext());
     const basicInfoHost = basicInfoHostFromClientHost(options?.clientHost);
     if (basicInfoHost) {
@@ -391,8 +395,9 @@ export class SessionsController {
     options?: { activate?: boolean; clientHost?: DesktopClientHost },
   ): Promise<DesktopSnapshot> {
     if (options?.activate === false) {
-      return openSessionBackgroundCommand(this.sessionActivationContext(), sessionId, {
-        clientHost: options.clientHost,
+      return this.ctx.runSerialized(async () => {
+        await loadSessionBundleForPage(this.backgroundActivationContext(), sessionId);
+        return this.ctx.runtime.buildSnapshot();
       });
     }
     const snapshot = await openSessionCommand(this.sessionActivationContext(), sessionId);
@@ -488,14 +493,18 @@ export class SessionsController {
     if (!bundle || bundle.runtime) {
       return;
     }
+    const wasActive = this.ctx.sessionRegistry.getActive() === bundle;
     this.ctx.sessionRegistry.remove(sessionId);
     const reloaded = await ensureStoredSessionBundleRegistered(
-      this.sessionActivationContext(),
+      this.backgroundActivationContext(),
       sessionId,
     );
-    if (reloaded && this.ctx.sessionRegistry.activeSessionId() === undefined) {
-      this.ctx.sessionRegistry.activate(reloaded);
-      this.ctx.runtime.emitLiveSnapshotUpdate();
+    if (!reloaded) {
+      return;
     }
+    if (wasActive && !this.ctx.sessionRegistry.hasActive()) {
+      this.ctx.sessionRegistry.activate(reloaded);
+    }
+    this.ctx.runtime.emitLiveSnapshotUpdate();
   }
 }

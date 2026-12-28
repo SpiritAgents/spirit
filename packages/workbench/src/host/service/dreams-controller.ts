@@ -1,8 +1,4 @@
-import type {
-  DesktopDreamCollectorSnapshot,
-  DesktopDreamOverviewItem,
-} from "@spiritagent/api/types";
-import { listDreamsOverviewCommand } from "@spiritagent/sessions/host/host-workspace-git-commands";
+import type { DesktopDreamCollectorSnapshot } from "@spiritagent/api/types";
 import { sameDreamCollectorSnapshot } from "@spiritagent/sessions/host/service-utils";
 
 import {
@@ -24,10 +20,6 @@ export class DreamsController {
 
   dreamCollectorStatus(): DesktopDreamCollectorSnapshot {
     return this.dreamCollectorStatusState;
-  }
-
-  async listDreamsOverview(): Promise<DesktopDreamOverviewItem[]> {
-    return listDreamsOverviewCommand(this.ctx.gitWorkspace.workspaceGitCommandContext());
   }
 
   private dreamCollectorContext(): DreamCollectorServiceContext {

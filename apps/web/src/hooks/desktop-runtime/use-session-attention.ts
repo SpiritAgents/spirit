@@ -77,7 +77,7 @@ export function useSessionAttention() {
   );
 
   const reconcileSessionAttention = useCallback(
-    (list: SessionListItem[], webViewingSessionId: string) => {
+    (list: SessionListItem[]) => {
       // Only a successful full list can retire badges for sessions that disappeared.
       const busy = new Set<string>();
       const unseen = new Set<string>();
@@ -87,10 +87,8 @@ export function useSessionAttention() {
           busy.add(sessionId);
           continue;
         }
-        // The host's active session can differ from the thread open in a Web client.
-        const active = webViewingSessionId ? webViewingSessionId === sessionId : session.isActive;
         if (
-          !active &&
+          !session.isActive &&
           !session.isBlocked &&
           (busyRef.current.has(sessionId) || unseenRef.current.has(sessionId))
         ) {

@@ -46,13 +46,14 @@ async function openRemoteThread(modelRef: StoredSessionModel = remote) {
     workspaceRoot: host.workspaceRoot,
     modelRef: { ...modelRef, selectedByThread: true },
   });
-  const viewed = await host.service.openSession(sessionId, { activate: false });
+  const page = host.page();
+  const viewed = await page.open(sessionId);
   assert.deepEqual(viewed.config.activeModel, {
     providerId: modelRef.providerId,
     name: modelRef.name,
   });
   assert.equal(host.bundle(sessionId).runtime, undefined);
-  return { host, sessionId, store, viewed };
+  return { host, page, sessionId, store, viewed };
 }
 
 test("a model chosen before the first remote turn overrides the stored thread selection", async () => {
@@ -66,7 +67,7 @@ test("a model chosen before the first remote turn overrides the stored thread se
 test.each(["remote", "foreground"])(
   "a rejected %s model switch keeps the previous binding and default until a retry succeeds",
   async (target) => {
-    const { host, sessionId: remoteId, store } = await openRemoteThread(foreground);
+    const { host, page, sessionId: remoteId, store } = await openRemoteThread(foreground);
     const sessionId = target === "remote" ? remoteId : host.snapshot.activeSession!.sessionId;
     const call = host.client.call.bind(host.client);
     let reject = true;
@@ -77,19 +78,20 @@ test.each(["remote", "foreground"])(
       }
       return call(method, params);
     };
-    const select = () => host.service.switchPaneModel({ sessionId, modelRef: remote });
+    const request = { sessionId, modelRef: remote };
+    const select = () =>
+      target === "remote"
+        ? page.invoke("switchPaneModel", { request })
+        : host.service.switchPaneModel(request);
     await assert.rejects(select, /Model change rejected/);
-    assert.deepEqual((await host.service.poll({ sessionId })).config.activeModel, foreground);
+    assert.deepEqual((await page.poll()).config.activeModel, foreground);
     assert.deepEqual((await loadConfig()).activeModel, foreground);
     await host.turn("Use the original model", sessionId);
     assert.equal(host.modelRequests[0]?.model, foreground.name);
     assert.equal(store.getSession(sessionId)?.modelRef?.name, foreground.name);
 
     assert.deepEqual((await select()).config.activeModel, remote);
-    assert.deepEqual(
-      (await loadConfig()).activeModel,
-      target === "foreground" ? remote : foreground,
-    );
+    assert.deepEqual((await loadConfig()).activeModel, remote);
     await host.turn("Use the new model", sessionId);
     assert.equal(host.modelRequests[1]?.model, remote.name);
     assert.equal(store.getSession(sessionId)?.modelRef?.name, remote.name);
@@ -97,9 +99,9 @@ test.each(["remote", "foreground"])(
 );
 
 test("a busy first attachment refuses a picker change without saving or deferring it", async () => {
-  const { host, sessionId, store } = await openRemoteThread(foreground);
+  const { host, page, sessionId, store } = await openRemoteThread(foreground);
   const { started, release } = holdReply(host);
-  const select = () => host.service.switchPaneModel({ sessionId, modelRef: remote });
+  const select = () => page.invoke("switchPaneModel", { request: { sessionId, modelRef: remote } });
   await host.client.call("session.create", { sessionId, workspaceRoot: host.workspaceRoot });
   try {
     await host.client.call("session.submitUserTurn", { sessionId, text: "Finish this request" });
@@ -107,7 +109,7 @@ test("a busy first attachment refuses a picker change without saving or deferrin
     assert.equal(host.modelRequests.length, 1);
     await assert.rejects(select);
     assert.deepEqual((await loadConfig()).activeModel, foreground);
-    assert.deepEqual((await host.service.poll({ sessionId })).config.activeModel, foreground);
+    assert.deepEqual((await page.poll()).config.activeModel, foreground);
   } finally {
     release();
   }
@@ -121,7 +123,7 @@ test("a busy first attachment refuses a picker change without saving or deferrin
   const selected = await select();
   assert.equal(selected.conversation.messages.at(-1)?.content, "Original response");
   assert.deepEqual(selected.config.activeModel, remote);
-  assert.deepEqual((await loadConfig()).activeModel, foreground);
+  assert.deepEqual((await loadConfig()).activeModel, remote);
 });
 
 test("provider edits keep the foreground binding separate from a remote default", async () => {
@@ -158,14 +160,14 @@ test("provider edits keep the foreground binding separate from a remote default"
 });
 
 test("a passive remote first turn keeps the foreground model and its send gate", async () => {
-  const { host, sessionId } = await openRemoteThread();
+  const { host, page, sessionId } = await openRemoteThread();
   await host.turn("Use the saved selection", sessionId);
   assert.equal(host.modelRequests[0]?.model, remote.name);
   const local = await host.service.poll();
   assert.equal(local.activeSession?.sessionId, host.snapshot.activeSession?.sessionId);
   assert.deepEqual(local.config.activeModel, foreground);
   assert.equal(local.config.activeApiKeyConfigured, true);
-  assert.deepEqual((await host.service.poll({ sessionId })).config.activeModel, remote);
+  assert.deepEqual((await page.poll()).config.activeModel, remote);
 });
 
 test.each([
@@ -174,22 +176,24 @@ test.each([
 ])(
   "the unavailable remote target $providerId/$name cannot borrow the foreground send gate",
   async (model) => {
-    const { host, sessionId, viewed } = await openRemoteThread(model);
+    const { host, page, sessionId, viewed } = await openRemoteThread(model);
     assert.equal(viewed.config.activeApiKeyConfigured, false);
     assert.equal((await host.service.poll()).config.activeApiKeyConfigured, true);
-    const selected = await host.service.switchPaneModel({ sessionId, modelRef: remote });
+    const selected = await page.invoke("switchPaneModel", {
+      request: { sessionId, modelRef: remote },
+    });
     assert.equal(selected.activeSession?.sessionId, sessionId);
     assert.deepEqual(selected.config.activeModel, remote);
     assert.equal(selected.config.activeApiKeyConfigured, true);
-    assert.equal((await host.service.poll({ sessionId })).config.activeApiKeyConfigured, true);
+    assert.equal((await page.poll()).config.activeApiKeyConfigured, true);
   },
 );
 
 test("a ready remote model can send without a foreground selection", async () => {
-  const { host, sessionId } = await openRemoteThread();
+  const { host, page, sessionId } = await openRemoteThread();
   const cleared = await host.service.updateConfig({ activeModel: { providerId: "", name: "" } });
   assert.equal(cleared.config.activeApiKeyConfigured, false);
-  const viewed = await host.service.poll({ sessionId });
+  const viewed = await page.poll();
   assert.equal(viewed.config.activeApiKeyConfigured, true);
   await host.turn("Send to the remote model", sessionId);
   assert.equal(host.modelRequests[0]?.model, remote.name);
@@ -199,7 +203,7 @@ test("a ready remote model can send without a foreground selection", async () =>
 });
 
 test("a rejected first submission leaves the foreground model and readiness intact", async () => {
-  const { host, sessionId } = await openRemoteThread();
+  const { host, page, sessionId } = await openRemoteThread();
   const call = host.client.call.bind(host.client);
   host.client.call = async (method, params) => {
     if (method === "session.submitUserTurn") throw new Error("Submission rejected");
@@ -209,7 +213,7 @@ test("a rejected first submission leaves the foreground model and readiness inta
     () => host.service.submitUserTurn({ sessionId, text: "Start this thread" }),
     /Submission rejected/,
   );
-  assert.equal((await host.service.poll({ sessionId })).conversation.isBusy, false);
+  assert.equal((await page.poll()).conversation.isBusy, false);
   const local = await host.service.poll();
   assert.equal(local.activeSession?.sessionId, host.snapshot.activeSession?.sessionId);
   assert.deepEqual(local.config.activeModel, foreground);
@@ -241,7 +245,7 @@ test("editing preferences before a remote turn resets only that model's thread o
 test.each(["before attach", "after attach", "before attach and a provider edit"])(
   "a remote turn started %s completes before preferences are rebound once",
   async (timing) => {
-    const { host, sessionId, store } = await openRemoteThread({
+    const { host, page, sessionId, store } = await openRemoteThread({
       ...remote,
       options: { effort: "high" },
     });
@@ -282,7 +286,7 @@ test.each(["before attach", "after attach", "before attach and a provider edit"]
       assert.equal(host.modelRequests[0]?.reasoning_effort, "high");
       assert.deepEqual(store.getSession(sessionId)?.modelRef?.options, { effort: "high" });
       await assert.rejects(() => host.service.switchPaneModel({ sessionId, modelRef: foreground }));
-      assert.deepEqual((await host.service.poll({ sessionId })).config.activeModel, remote);
+      assert.deepEqual((await page.poll()).config.activeModel, remote);
     } finally {
       release();
     }
