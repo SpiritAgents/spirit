@@ -21,6 +21,7 @@ function renderBubble(
       <ComposerChipNavigateContext.Provider value={{ isNavigable: () => true, navigate }}>
         <UserMessageBubble
           message={{ id: 1, role: "user", content, pending: false, localFileAttachments }}
+          collapseKey="thread:1"
           userBubbleClassName=""
           canStartRewind
           onRewindStart={onRewindStart}

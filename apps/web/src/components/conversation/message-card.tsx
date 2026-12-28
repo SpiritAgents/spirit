@@ -200,6 +200,7 @@ function MessageCardImpl({
   onAssistantTurnPointerLeave?: (event: ReactPointerEvent, turnStart: number) => void;
 }) {
   const { t } = useTranslation();
+  const stableId = conversationMessageStableId(message, sessionId, conversationListScopeKey);
   const rewindBrowserElementAttachments = useMemo(
     () => (rewindSelected ? segmentsToAttachments([...rewindSegments]) : []),
     [rewindSegments, rewindSelected],
@@ -236,7 +237,7 @@ function MessageCardImpl({
   const canCopy = showTurnActions && canCopyTurn;
   return (
     <div
-      id={conversationMessageStableId(message, sessionId, conversationListScopeKey)}
+      id={stableId}
       data-conversation-message-id={String(message.id)}
       data-spirit-surface="message-row"
       data-spirit-message-role={message.role}
@@ -343,6 +344,7 @@ function MessageCardImpl({
               >
                 <UserMessageBubble
                   message={message}
+                  collapseKey={stableId}
                   userBubbleClassName={userBubble}
                   canStartRewind={false}
                   queued
@@ -354,6 +356,7 @@ function MessageCardImpl({
             ) : (
               <UserMessageBubble
                 message={message}
+                collapseKey={stableId}
                 userBubbleClassName={userBubble}
                 canStartRewind={canStartRewind}
                 queued={message.queued === true}

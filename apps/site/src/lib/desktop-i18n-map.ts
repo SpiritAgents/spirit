@@ -79,7 +79,7 @@ const MESSAGE_PATHS: Record<string, string> = {
 };
 
 const DESKTOP_FALLBACK_KEYS: Record<string, string> = {
-  "threadSidebar.loadMoreThreads": "threadSidebar.loadMoreThreads",
+  "common.seeMore": "common.seeMore",
   "threadSidebar.threadBlocked": "threadSidebar.threadBlocked",
   "threadSidebar.threadCompleted": "threadSidebar.threadCompleted",
   "threadSidebar.threadActions": "threadSidebar.threadActions",

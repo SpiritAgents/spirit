@@ -78,6 +78,11 @@ export interface AsyncBlockScrollAnchorValue {
    * scroll viewport's top edge before layout shifts.
    */
   notifyAsyncBlockWillResize(element: HTMLElement | null): void;
+  /**
+   * Call when the reader opens a block that grows downward in place for `durationMs`. The list
+   * stops following a streaming reply and drops any compensation from an earlier resize.
+   */
+  notifyAsyncBlockWillGrow(element: HTMLElement, durationMs: number): void;
 }
 
 const AsyncBlockScrollAnchorContext = createContext<AsyncBlockScrollAnchorValue | null>(null);

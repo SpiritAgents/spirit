@@ -112,7 +112,7 @@ test("pruned desktop fallback messages match full desktop packs across all 11 lo
       "composer.approvalBypass",
       "composer.placeholderEmptySession",
       "composer.placeholderContinueSession",
-      "threadSidebar.loadMoreThreads",
+      "common.seeMore",
       "threadSidebar.deleteThread",
       "threadSidebar.noWorkspaceThreads",
       "error.noBranch",

@@ -49,7 +49,7 @@ export function MarketplaceCatalogSection({
               className="mt-1 flex -ms-2 w-[calc(100%+1rem)] items-center gap-1.5 rounded-md px-2 py-1.5 text-start text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 sm:w-[calc(100%+0.5rem)]"
             >
               {expanded ? (
-                t("marketplace.showLess")
+                t("common.showLess")
               ) : (
                 <>
                   <span className="flex shrink-0 -space-x-1.5">

@@ -360,6 +360,7 @@ export type ConversationListProps = {
   /** Synchronously pins to the bottom while tail-following (stream tail owns the stick semantics); called on every commit where totalSize changes */
   pinScrollToTail: () => void;
   releaseTailFollow?: () => void;
+  pauseTailFollow?: (durationMs: number) => void;
   registerSendTopAnchorResolver?: (resolver: SendTopAnchorResolver | null) => void;
   syncSendTopLayout?: () => void;
   cancelSendTop?: () => void;
@@ -409,6 +410,7 @@ export function ConversationList({
   executeChildTools,
   pinScrollToTail,
   releaseTailFollow,
+  pauseTailFollow,
   registerSendTopAnchorResolver,
   syncSendTopLayout,
   cancelSendTop,
@@ -751,25 +753,22 @@ export function ConversationList({
     return () => registerSendTopAnchorResolver(null);
   }, [registerSendTopAnchorResolver]);
 
+  const rowKeyOf = useCallback((element: HTMLElement) => {
+    const indexAttr = element.closest<HTMLElement>("[data-index]")?.getAttribute("data-index");
+    const rowIndex = Number.parseInt(indexAttr ?? "", 10);
+    return Number.isFinite(rowIndex) ? getItemKeyRef.current(rowIndex) : undefined;
+  }, []);
+
   const asyncBlockScrollAnchorValue = useMemo<AsyncBlockScrollAnchorValue>(
     () => ({
       getCachedHeight: (blockKey) => sharedAsyncBlockHeightCache.get(blockKey),
       setCachedHeight: (blockKey, heightPx) => sharedAsyncBlockHeightCache.set(blockKey, heightPx),
       notifyAsyncBlockWillResize: (element) => {
         const viewport = scrollElementRef.current;
-        if (!element || !viewport) {
+        const rowKey = element ? rowKeyOf(element) : undefined;
+        if (!element || !viewport || rowKey === undefined) {
           return;
         }
-        const rowEl = element.closest<HTMLElement>("[data-index]");
-        const indexAttr = rowEl?.getAttribute("data-index");
-        if (!indexAttr) {
-          return;
-        }
-        const rowIndex = Number.parseInt(indexAttr, 10);
-        if (!Number.isFinite(rowIndex)) {
-          return;
-        }
-        const rowKey = getItemKeyRef.current(rowIndex);
         const blockTop = element.getBoundingClientRect().top;
         const viewportTop = viewport.getBoundingClientRect().top;
         // When the async block starts above the viewport top edge (either fully above the fold or
@@ -781,8 +780,18 @@ export function ConversationList({
           expiresAt: performance.now() + ASYNC_BLOCK_RESIZE_COMPENSATION_WINDOW_MS,
         });
       },
+      notifyAsyncBlockWillGrow: (element, durationMs) => {
+        const rowKey = rowKeyOf(element);
+        if (rowKey !== undefined) {
+          pendingAsyncResizeByKeyRef.current.set(rowKey, {
+            compensate: false,
+            expiresAt: performance.now() + durationMs,
+          });
+        }
+        pauseTailFollow?.(durationMs);
+      },
     }),
-    [],
+    [pauseTailFollow, rowKeyOf],
   );
 
   const showSubagentEmptyNotice = subagentViewActive && messages.length === 0;

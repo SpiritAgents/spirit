@@ -62,6 +62,11 @@ export type UseConversationStreamScrollTailResult = {
   showScrollToBottom: boolean;
   /** Stop auto-pinning so a programmatic scroll (quote jump) is not pulled back to the tail. */
   releaseTailFollow: () => void;
+  /**
+   * Leaves the scroll position alone for `durationMs`. Following ends if the content has grown past
+   * the fold by then.
+   */
+  pauseTailFollow: (durationMs: number) => void;
   /** Prepare tail-follow state for a new send-top turn: keep tail-follow armed so once compensation is consumed, streaming smoothly follows to bottom unless the user scrolled up. */
   enterSendTopTurn: () => void;
   syncScrollToBottomVisibility: () => void;
@@ -119,10 +124,14 @@ export function useConversationStreamScrollTail({
     cancelStreamChaseRef.current = null;
   }, []);
 
-  const isStreamTailPinActive = useCallback(
-    () => isBusyRef.current || performance.now() <= postStreamSettleUntilRef.current,
-    [],
-  );
+  const tailPauseUntilRef = useRef(0);
+  const isStreamTailPinActive = useCallback(() => {
+    const now = performance.now();
+    return (
+      now > tailPauseUntilRef.current &&
+      (isBusyRef.current || now <= postStreamSettleUntilRef.current)
+    );
+  }, []);
 
   const syncScrollToBottomVisibility = useCallback(() => {
     if (stickToBottomRef.current) {
@@ -570,11 +579,20 @@ export function useConversationStreamScrollTail({
     setStickToBottom(false);
   }, [setStickToBottom]);
 
+  const pauseTailFollow = useCallback(
+    (durationMs: number) => {
+      tailPauseUntilRef.current = performance.now() + durationMs;
+      stopStreamChase();
+    },
+    [stopStreamChase],
+  );
+
   return {
     pinScrollToTail: scrollToTail,
     followingTail,
     showScrollToBottom: !followingTail && scrollToBottomAllowed,
     releaseTailFollow,
+    pauseTailFollow,
     enterSendTopTurn,
     syncScrollToBottomVisibility,
   };
