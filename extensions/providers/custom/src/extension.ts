@@ -1,3 +1,6 @@
+import { bindImageGeneration } from "@spiritagent/image-generate/provider";
+import { createOpenAiImagesPreset } from "@spiritagent/provider-openai/images";
+import { bindVideoGeneration } from "@spiritagent/video-generate/provider";
 import {
   ProviderContractError,
   type JsonObject,
@@ -12,6 +15,8 @@ import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledg
 import { createMessagesPreset } from "@spiritagent/provider/presets/messages";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
+
+import { createVideoGeneration } from "./video.js";
 
 export const CUSTOM_PROVIDER_ID = "custom";
 export type CustomProtocol = "chat-completions" | "responses" | "messages";
@@ -216,6 +221,10 @@ function createCustomInstance(ctx: ProviderInstanceContext): ProviderInstance {
   }
 
   return {
+    modelCapabilities: {
+      imageGeneration: bindImageGeneration(createOpenAiImagesPreset(ctx, presetOptions)),
+      videoGeneration: bindVideoGeneration(createVideoGeneration(ctx, presetOptions)),
+    },
     chat: {
       streamTurn(request) {
         return presetFor(request.model.protocol).chat.streamTurn(request);

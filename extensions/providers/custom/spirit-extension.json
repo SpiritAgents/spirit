@@ -46,6 +46,16 @@
             "monochrome": false
           },
           "capabilities": ["chat", "jsonSchema"],
+          "modelCapabilities": {
+            "imageGeneration": {
+              "extensionId": "built-in/image-generate",
+              "options": ["size", "count", "output_format", "response_format"]
+            },
+            "videoGeneration": {
+              "extensionId": "built-in/video-generate",
+              "options": ["duration", "resolution"]
+            }
+          },
           "models": {
             "catalog": false,
             "manual": true

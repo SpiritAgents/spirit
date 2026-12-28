@@ -1636,9 +1636,18 @@ importers:
       '@ai-sdk/openai-compatible':
         specifier: 3.0.67
         version: 3.0.67(zod@4.6.6)
+      '@spiritagent/image-generate':
+        specifier: workspace:*
+        version: link:../../image-generate
       '@spiritagent/provider':
         specifier: workspace:*
         version: link:../../../packages/provider
+      '@spiritagent/provider-openai':
+        specifier: workspace:*
+        version: link:../openai
+      '@spiritagent/video-generate':
+        specifier: workspace:*
+        version: link:../../video-generate
       ai:
         specifier: 7.0.137
         version: 7.0.137(zod@4.6.6)
