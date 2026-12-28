@@ -382,7 +382,7 @@ export function ManualModelSection({
         <table
           className="w-full table-fixed text-start wrap-anywhere"
           style={{
-            minWidth: `${50 + (supportsChat ? 11 : 0) + (showThinking ? 4 : 0) + (protocolField ? 12 : 0)}rem`,
+            minWidth: `${51 + (supportsChat ? 11 : 0) + (showThinking ? 4 : 0) + (protocolField ? 12 : 0)}rem`,
           }}
         >
           <thead
@@ -396,7 +396,7 @@ export function ManualModelSection({
               <th scope="col" className="w-40">
                 {t("settings.displayName")}
               </th>
-              <th scope="col" className="w-28">
+              <th scope="col" className="w-32">
                 {t("settings.modelOutput")}
               </th>
               <th scope="col">{t("settings.modelInput")}</th>

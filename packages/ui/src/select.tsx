@@ -54,7 +54,7 @@ export function SelectTrigger({
   return (
     <Trigger className={cn(DESKTOP_SELECT_TRIGGER, className)} {...props}>
       {children}
-      <ChevronDown aria-hidden className="size-4 opacity-60" strokeWidth={1.75} />
+      <ChevronDown aria-hidden className="size-4 shrink-0 opacity-60" strokeWidth={1.75} />
     </Trigger>
   );
 }
