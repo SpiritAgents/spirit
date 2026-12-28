@@ -1,7 +1,8 @@
 import {
-  classifyHttpStatus,
   ProviderContractError,
   type JsonObject,
+  type ProviderModelSuggestion,
+  type ModelListingMetadata,
   type ProviderImplementation,
   type ProviderInstance,
   type ProviderInstanceContext,
@@ -15,6 +16,7 @@ import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
 export const CUSTOM_PROVIDER_ID = "custom";
 export type CustomProtocol = "chat-completions" | "responses" | "messages";
 const ANTHROPIC_API_VERSION = "2023-06-01";
+const MODEL_DISCOVERY_TIMEOUT_MS = 5_000;
 
 export interface CustomProviderConfig {
   protocol: CustomProtocol;
@@ -119,6 +121,36 @@ export function readCustomProviderConfig(config: JsonObject): CustomProviderConf
   };
 }
 
+function readModelSuggestions(payload: unknown): ProviderModelSuggestion[] {
+  const list = asRecord(payload);
+  if (!Array.isArray(list?.data) || (list.object !== undefined && list.object !== "list"))
+    return [];
+
+  const seen = new Set<string>();
+  const suggestions: ProviderModelSuggestion[] = [];
+  for (const item of list.data) {
+    const model = asRecord(item);
+    if (!model || (model.object !== undefined && model.object !== "model")) continue;
+    const name = readNonEmptyString(model.id);
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+
+    const metadata: ModelListingMetadata = {};
+    if (model.object === "model") metadata.object = model.object;
+    if (
+      typeof model.created === "number" &&
+      Number.isSafeInteger(model.created) &&
+      model.created >= 0
+    ) {
+      metadata.createdAtUnixSeconds = model.created;
+    }
+    const owner = readNonEmptyString(model.owned_by);
+    if (owner) metadata.ownedBy = owner;
+    suggestions.push({ name, ...(Object.keys(metadata).length ? { metadata } : {}) });
+  }
+  return suggestions;
+}
+
 function createCustomInstance(ctx: ProviderInstanceContext): ProviderInstance {
   const parsed = readCustomProviderConfig(ctx.config);
   const resolveApiKey = async (): Promise<string | undefined> =>
@@ -130,20 +162,80 @@ function createCustomInstance(ctx: ProviderInstanceContext): ProviderInstance {
     ...(parsed.headers ? { headers: parsed.headers } : {}),
   };
 
-  const facets =
-    parsed.protocol === "responses"
-      ? createResponsesPreset(ctx, { ...presetOptions, storedState: false })
-      : parsed.protocol === "messages"
-        ? createMessagesPreset(ctx, presetOptions)
-        : createChatCompletionsPreset(ctx, presetOptions);
+  // Both SDKs fall back to process credentials for undefined keys. Pass an explicit
+  // empty key for anonymous endpoints and remove only the resulting placeholders.
+  const customHeaders = new Set(Object.keys(parsed.headers ?? {}).map((key) => key.toLowerCase()));
+  const sdkOptions = {
+    ...presetOptions,
+    apiKey: async () => (await resolveApiKey()) ?? "",
+    fetch(input: Parameters<typeof fetch>[0], init?: RequestInit) {
+      const headers = new Headers(
+        init?.headers ?? (input instanceof Request ? input.headers : undefined),
+      );
+      if (!customHeaders.has("authorization") && headers.get("authorization") === "Bearer") {
+        headers.delete("authorization");
+      }
+      if (!customHeaders.has("x-api-key") && headers.get("x-api-key") === "") {
+        headers.delete("x-api-key");
+      }
+      return ctx.fetch(input, { ...init, headers });
+    },
+  };
+
+  const presets = {
+    "chat-completions": createChatCompletionsPreset(ctx, presetOptions),
+    responses: createResponsesPreset(ctx, {
+      ...sdkOptions,
+      storedState: false,
+      buildFetch({ knobs: { effort } }, baseFetch) {
+        if (effort === undefined) return baseFetch;
+        // The SDK can discard explicit efforts based on a model ID prefix that
+        // does not describe the capabilities of the custom endpoint.
+        return (input, init) => {
+          if (typeof init?.body !== "string") return baseFetch(input, init);
+          const body = asRecord(JSON.parse(init.body));
+          const reasoning = asRecord(body?.reasoning);
+          if (!body || reasoning?.effort !== undefined) return baseFetch(input, init);
+          body.reasoning = { ...reasoning, effort };
+          return baseFetch(input, { ...init, body: JSON.stringify(body) });
+        };
+      },
+    }),
+    messages: createMessagesPreset(ctx, sdkOptions),
+  };
+
+  function presetFor(protocol: string = parsed.protocol) {
+    if (protocol === "chat-completions" || protocol === "responses" || protocol === "messages") {
+      return presets[protocol];
+    }
+    throw new ProviderContractError({
+      kind: "invalid-request",
+      retryable: false,
+      message: "Unsupported model protocol.",
+    });
+  }
 
   return {
-    chat: facets.chat,
-    jsonSchema: facets.jsonSchema,
-    describeModel(name: string) {
-      return describeModelFromKnowledge(name);
+    chat: {
+      streamTurn(request) {
+        return presetFor(request.model.protocol).chat.streamTurn(request);
+      },
     },
-    async testConnection(signal: AbortSignal): Promise<void> {
+    jsonSchema: {
+      generate(request) {
+        return presetFor(request.model.protocol).jsonSchema.generate(request);
+      },
+    },
+    describeModel(name, protocol) {
+      const profile = describeModelFromKnowledge(name);
+      // An explicit protocol takes its controls from the manual row, even for known IDs.
+      if (profile && protocol !== undefined) {
+        delete profile.thinking;
+        delete profile.effort;
+      }
+      return profile;
+    },
+    async testConnection(signal) {
       const apiKey = await resolveApiKey();
       const headers: Record<string, string> = {
         Accept: "application/json",
@@ -158,36 +250,24 @@ function createCustomInstance(ctx: ProviderInstanceContext): ProviderInstance {
         headers.Authorization = `Bearer ${apiKey}`;
       }
 
-      let response: Response;
+      // Listing is optional even when the endpoint supports inference.
+      const probe = AbortSignal.any([signal, AbortSignal.timeout(MODEL_DISCOVERY_TIMEOUT_MS)]);
       try {
-        response = await ctx.fetch(`${parsed.baseUrl}/models`, {
+        const response = await ctx.fetch(`${parsed.baseUrl}/models`, {
           method: "GET",
           headers,
-          signal,
+          signal: probe,
+          redirect: "error",
         });
-      } catch (error) {
-        throw new ProviderContractError(
-          {
-            kind: signal.aborted ? "aborted" : "network",
-            retryable: !signal.aborted,
-            message: `Failed to reach ${parsed.baseUrl}: ${error instanceof Error ? error.message : String(error)}`,
-          },
-          { cause: error },
-        );
+        if (!response.ok) {
+          await response.body?.cancel();
+          return;
+        }
+        const suggestedModels = readModelSuggestions(await response.json());
+        if (suggestedModels.length) return { suggestedModels };
+      } catch {
+        signal.throwIfAborted();
       }
-
-      // Many custom proxies do not expose GET /models (404/405); accept reachability unless auth/server fails.
-      if (response.ok || response.status === 404 || response.status === 405) {
-        return;
-      }
-      const body = await response.text().catch(() => "");
-      const { kind, retryable } = classifyHttpStatus(response.status);
-      throw new ProviderContractError({
-        kind,
-        retryable,
-        message: body.trim() || `Connection test failed with HTTP ${response.status}.`,
-        detail: { status: response.status },
-      });
     },
   };
 }
