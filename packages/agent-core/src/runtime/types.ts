@@ -519,6 +519,7 @@ export interface AgentRuntimeOptions<Config, State, ToolRequest> {
   harnessTurn?: import("./harness-turn.js").HarnessDriver<ToolRequest>;
   /** Run a single model operation as the whole turn, outside the language-model loop. */
   directToolTurn?: (submission: {
+    content: LlmMessageContent;
     input: string;
     images: readonly string[];
     files: readonly PendingWorkspaceFile[];
@@ -575,6 +576,10 @@ export interface AgentRuntimeOptions<Config, State, ToolRequest> {
    * undefined when the bytes are not an image that models accept.
    */
   persistToolOutputImage?: (base64: string) => Promise<string | undefined>;
+  persistUserMedia?: (
+    path: string,
+    kind: "image" | "video" | "audio" | "document",
+  ) => Promise<string>;
   resolveWorkspaceFilesFromInput?: (
     userInput: string,
   ) => Promise<PendingWorkspaceFile[]> | PendingWorkspaceFile[];

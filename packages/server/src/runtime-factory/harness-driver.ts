@@ -22,7 +22,7 @@ import {
   type ProviderUsage,
   type EffectiveModelKnobs,
 } from "@spiritagent/provider";
-import type { SessionUsage } from "@spiritagent/sessions/store/session-store";
+import { readHistoryMedia, type SessionUsage } from "@spiritagent/sessions/store/session-store";
 import { computeInstanceConfigHash } from "@spiritagent/provider-host";
 import { inferMimeType, type DaemonProviderRuntime } from "../provider-runtime.js";
 import type { ExtensionProviderSessionBinding } from "./provider-binding.js";
@@ -392,7 +392,7 @@ export function createHarnessDriver(options: DriverOptions): HarnessDriver<JsonV
     if (!ctx.continuation && current?.role !== "user")
       throw new Error("Expected a user message for the harness turn.");
     const prior = history.slice(0, current ? -1 : history.length);
-    const prompt = current
+    let prompt = current
       ? current.content
           .map((part) =>
             part.type === "text"
@@ -404,27 +404,23 @@ export function createHarnessDriver(options: DriverOptions): HarnessDriver<JsonV
           .filter(Boolean)
           .join("\n")
       : "Continue the previous response.";
-    const attachments = async (kind: "image" | "audio") =>
-      Promise.all(
-        (current?.content ?? []).flatMap((part) =>
-          part.type !== kind
-            ? []
-            : [
-                (async () => {
-                  const mime = inferMimeType(part.path);
-                  if (!mime.startsWith(kind + "/"))
-                    throw new Error("Unsupported " + kind + " attachment.");
-                  return (
-                    "data:" +
-                    mime +
-                    ";base64," +
-                    (await readFile(part.path, { signal })).toString("base64")
-                  );
-                })(),
-              ],
-        ),
-      );
-    const [images, audio] = await Promise.all([attachments("image"), attachments("audio")]);
+    const images: string[] = [];
+    const audio: string[] = [];
+    for (const part of current?.content ?? []) {
+      if (part.type !== "image" && part.type !== "audio") continue;
+      const mime = inferMimeType(part.path);
+      if (!mime.startsWith(part.type + "/"))
+        throw new Error("Unsupported " + part.type + " attachment.");
+      try {
+        const bytes = await readHistoryMedia(spiritDataDir, part.path, signal);
+        (part.type === "image" ? images : audio).push(
+          `data:${mime};base64,${bytes.toString("base64")}`,
+        );
+      } catch {
+        signal.throwIfAborted();
+        prompt += `\n[${part.type} unavailable: historical attachment missing or damaged]`;
+      }
+    }
     const changes = createHarnessFileChanges(workspaceRoot, options.fileChangeObserver);
     const bridge = await createHarnessMcp({
       toolExecutor,

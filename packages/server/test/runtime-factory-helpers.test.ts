@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -18,7 +19,8 @@ import {
   resolveRuntimeAttribution,
 } from "../src/runtime-factory/instructions-assembly.js";
 import { allowMessageAssets } from "../src/runtime-factory/provider-binding.js";
-import { saveToolOutputImage } from "../src/runtime-factory/tool-output-images.js";
+import { historyMedia } from "../src/runtime-factory/history-media.js";
+import { openSessionStore, closeSessionStore } from "@spiritagent/sessions/store/session-store";
 
 const tempCleanups: Array<() => Promise<void> | void> = [];
 
@@ -29,82 +31,90 @@ afterEach(async () => {
 });
 
 describe("runtime-factory extracted helpers", () => {
-  it("allowMessageAssets rewrites absolute file assets and releases handles cleanly", () => {
-    const allowed: string[] = [];
-    let released = 0;
-
+  it("keeps historical bytes scoped to a request and reports missing legacy files in place", async () => {
+    const spiritDataDir = await mkdtemp(path.join(tmpdir(), "media-"));
+    tempCleanups.push(() => rm(spiritDataDir, { recursive: true, force: true }));
+    const assets = createHostProviderAssetsAccessor(spiritDataDir);
+    const id = path.join(spiritDataDir, "source.png");
+    const bytes = Buffer.from("iVBORw0KGgo=", "base64");
+    await writeFile(id, bytes);
     const messages: ProviderMessage[] = [
-      {
-        role: "user",
-        content: [
-          { type: "text", text: "inspect" },
-          { type: "image", asset: { id: "/abs/image.png", mimeType: "image/png" } },
-          { type: "image", asset: { id: "relative/image.png" } },
-        ],
-      },
+      { role: "user", content: [{ type: "image", asset: { id, mimeType: "image/png" } }] },
       {
         role: "tool",
         content: [
           {
             type: "tool-result",
-            toolCallId: "tc-1",
+            toolCallId: "call",
             toolName: "read_file",
-            output: [{ type: "image", asset: { id: "/abs/tool-img.jpg" } }],
+            output: [{ type: "image", asset: { id: id + ".missing" } }],
           },
         ],
       },
     ];
-
-    const bound = allowMessageAssets(messages, (input) => {
-      allowed.push(input.filePath);
-      return {
-        id: `scoped://${allowed.length}`,
-        release: () => {
-          released += 1;
-        },
-      };
-    });
-
-    assert.deepEqual(allowed, ["/abs/image.png", "/abs/tool-img.jpg"]);
-    const userMsg = bound.messages[0];
-    assert.equal(userMsg?.role, "user");
-    if (userMsg?.role === "user") {
-      const part1 = userMsg.content[1];
-      const part2 = userMsg.content[2];
-      assert.equal(part1?.type === "image" ? part1.asset?.id : undefined, "scoped://1");
-      assert.equal(part2?.type === "image" ? part2.asset?.id : undefined, "relative/image.png");
-    }
-    const toolMsg = bound.messages[1];
-    assert.equal(toolMsg?.role, "tool");
-    if (toolMsg?.role === "tool") {
-      const out = toolMsg.content[0]?.output;
-      assert.ok(Array.isArray(out));
-      const outPart = out[0];
-      assert.equal(outPart?.type === "image" ? outPart.asset?.id : undefined, "scoped://2");
-    }
-
-    assert.equal(released, 0);
+    const bound = await allowMessageAssets(messages, { assets, spiritDataDir });
+    await writeFile(id, "replaced");
+    const user = bound.messages[0]!;
+    assert(user.role === "user" && user.content[0]?.type === "image");
+    const ref = user.content[0].asset!;
+    assert.deepEqual(Buffer.from((await assets.read(ref)).bytes), bytes);
+    const tool = bound.messages[1]!;
+    assert(tool.role === "tool" && Array.isArray(tool.content[0]?.output));
+    assert.equal(tool.content[0].output[0]?.type, "text");
     bound.release();
-    assert.equal(released, 2);
+    await assert.rejects(assets.read(ref), /expired/u);
+    const missing = await allowMessageAssets(messages, { assets, spiritDataDir });
+    const message = missing.messages[0];
+    assert(message?.role === "user" && message.content[0]?.type === "text");
+    missing.release();
   });
 
   it("stores tool images by signature and refuses formats models reject", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "spirit-tool-image-"));
     tempCleanups.push(() => rm(root, { recursive: true, force: true }));
     const assets = createHostProviderAssetsAccessor(root);
+    const sessionId = randomUUID();
+    openSessionStore(root).createSession({ id: sessionId, workspaceRoot: root });
+    tempCleanups.push(() => closeSessionStore(root));
+    const { persistToolOutputImage } = historyMedia(root, sessionId, assets, root);
     const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
-    const saved = await saveToolOutputImage(assets, jpeg.toString("base64"));
+    const saved = await persistToolOutputImage(jpeg.toString("base64"));
     assert.ok(saved);
     assert.equal(path.extname(saved), ".jpg");
     assert.deepEqual(await readFile(saved), jpeg);
-    assert.equal(
-      await saveToolOutputImage(assets, Buffer.from("<svg/>").toString("base64")),
-      undefined,
-    );
+    assert.equal(await persistToolOutputImage(Buffer.from("<svg/>").toString("base64")), undefined);
   });
 
-  it("allowMessageAssets uses copy-on-write and returns original references on text-only turns", () => {
-    let allowCalls = 0;
+  it("preserves audio, video and document bytes independently of their originals", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "spirit-attachments-"));
+    tempCleanups.push(() => rm(root, { recursive: true, force: true }));
+    const sessionId = randomUUID();
+    openSessionStore(root).createSession({ id: sessionId, workspaceRoot: root });
+    tempCleanups.push(() => closeSessionStore(root));
+    const { persistUserMedia } = historyMedia(
+      root,
+      sessionId,
+      createHostProviderAssetsAccessor(root),
+      root,
+    );
+    for (const [kind, name, bytes] of [
+      ["audio", "clip.mp3", Buffer.from("ID3audio")],
+      [
+        "video",
+        "sample.mp4",
+        Buffer.from("000000186674797069736f6d0000020069736f6d6d703432", "hex"),
+      ],
+      ["document", "paper.pdf", Buffer.from("%PDF-1.7")],
+    ] as const) {
+      const file = path.join(root, name);
+      await writeFile(file, bytes);
+      const snapshot = await persistUserMedia(file, kind);
+      await rm(file);
+      assert.deepEqual(await readFile(snapshot), bytes);
+    }
+  });
+
+  it("allowMessageAssets uses copy-on-write and returns original references on text-only turns", async () => {
     const messages: ProviderMessage[] = [
       { role: "user", content: [{ type: "text", text: "hello" }] },
       { role: "assistant", content: [{ type: "text", text: "world" }] },
@@ -121,12 +131,10 @@ describe("runtime-factory extracted helpers", () => {
       },
     ];
 
-    const bound = allowMessageAssets(messages, () => {
-      allowCalls += 1;
-      return { id: "unexpected", release: () => {} };
+    const bound = await allowMessageAssets(messages, {
+      assets: createHostProviderAssetsAccessor("/data"),
+      spiritDataDir: "/data",
     });
-
-    assert.equal(allowCalls, 0);
     assert.equal(bound.messages, messages);
     bound.release();
   });
