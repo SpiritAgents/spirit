@@ -553,7 +553,7 @@ export async function startStreamingRound<Config, State, ToolRequest>(
   state: State,
   pendingUserInput: string,
   turn: RuntimeTurnContext<ToolRequest>,
-  emitBeginResponse: boolean,
+  emitBeginResponse: boolean | "continuation",
 ): Promise<void> {
   ({ state, pendingUserInput } = applyDeferredUserGuidance(runtime, state, pendingUserInput, turn));
   clearPendingStreamingState(runtime);
@@ -561,9 +561,16 @@ export async function startStreamingRound<Config, State, ToolRequest>(
 
   const prepared = runtime.prepareCompaction(state, pendingUserInput, turn);
   state = prepared.state;
+  const beginResponse = () => {
+    if (!emitBeginResponse) return;
+    runtime.emitEvent({
+      kind: "begin-assistant-response",
+      ...(prepared.foreground ? { auxKind: "compacting" } : {}),
+      ...(emitBeginResponse === "continuation" ? { origin: "continuation" } : {}),
+    });
+  };
   if (prepared.foreground) {
-    if (emitBeginResponse)
-      runtime.emitEvent({ kind: "begin-assistant-response", auxKind: "compacting" });
+    beginResponse();
     runtime.startForegroundCompactionAsync({
       retryState: state,
       pendingUserInput,
@@ -591,9 +598,7 @@ export async function startStreamingRound<Config, State, ToolRequest>(
   };
   runtime.pendingStreamingRound = pending;
 
-  if (emitBeginResponse) {
-    runtime.emitEvent({ kind: "begin-assistant-response" });
-  }
+  beginResponse();
 
   const transport = runtime.options.llmTransport;
 
@@ -1168,6 +1173,7 @@ async function handlePendingStreamEventWithState<Config, State, ToolRequest>(
       if (assistantText) {
         runtime.storeCompletedTurnResult({
           kind: "completed",
+          ...(round.step.finishReason ? { finishReason: round.step.finishReason } : {}),
           assistantText,
           state: round.state,
           requestTrace: [...pending.turn.requestTrace],
@@ -1323,6 +1329,7 @@ export async function handlePendingStreamingCompletion<Config, State, ToolReques
 
   const completedResult: RuntimeTurnResult<State, ToolRequest> = {
     kind: "completed",
+    ...(round.step.finishReason ? { finishReason: round.step.finishReason } : {}),
     assistantText,
     state: round.state,
     requestTrace: [...pending.turn.requestTrace],

@@ -159,6 +159,8 @@ export type RuntimeEvent<ToolRequest> =
   | {
       kind: "begin-assistant-response";
       auxKind?: AssistantAuxKind;
+      /** Only the first segment of these operations changes the prior response on replay. */
+      origin?: "continuation" | "manual-compaction";
     }
   | {
       kind: "update-pending-assistant-thinking";
@@ -398,6 +400,7 @@ export type RuntimeApprovalDecision =
 export type RuntimeTurnResult<State, ToolRequest> =
   | {
       kind: "completed";
+      finishReason?: import("@spiritagent/provider").ProviderFinishReason;
       assistantText: string;
       state: State;
       requestTrace: JsonValue[];

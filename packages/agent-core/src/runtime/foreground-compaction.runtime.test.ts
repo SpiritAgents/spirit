@@ -40,6 +40,47 @@ function summarize(history: LlmMessage[]) {
   return { beforeLength, afterLength: 1, droppedMessages: beforeLength - 1 };
 }
 
+test.each([
+  { continuation: true, threshold: false },
+  { continuation: true, threshold: true },
+  { continuation: false, threshold: true },
+])(
+  "only the first begin identifies a continuation (continuation: $continuation, threshold: $threshold)",
+  async ({ continuation, threshold }) => {
+    let round = 0;
+    const options = createScriptedRuntimeOptions({
+      async startToolAgentRound(_, state) {
+        round++;
+        if (round === 2)
+          return toolCalls(state, [{ id: "read", name: "read_file", argumentsJson: "{}" }]);
+        const reply = finalResponse(state, round === 1 ? "Partial" : "Done");
+        if (round === 1 && threshold) reply.result.usage = highUsage;
+        return reply;
+      },
+      async compactHistory(_, history) {
+        return summarize(history);
+      },
+    });
+    const runtime = new AgentRuntime({ ...options, contextLength: 1000 });
+    await runtime.submitUserTurn("Start");
+    runtime.drainEvents();
+    if (continuation) await runtime.continueAssistantCompletionStreaming();
+    else await runtime.startUserTurnStreaming("Next");
+    assert.equal((await runtime.waitForCompletedTurnResult()).kind, "completed");
+    const begins = runtime
+      .drainEvents()
+      .filter((event) => event.kind === "begin-assistant-response");
+    assert.deepEqual(begins, [
+      {
+        kind: "begin-assistant-response",
+        ...(threshold ? { auxKind: "compacting" } : {}),
+        ...(continuation ? { origin: "continuation" } : {}),
+      },
+      { kind: "begin-assistant-response" },
+    ]);
+  },
+);
+
 test("skipped manual compaction does not finalize an existing summary again", async () => {
   const options = createScriptedRuntimeOptions({
     async compactHistory() {
@@ -284,6 +325,10 @@ test("manual compaction syncs the transcript before a failed model request", asy
   ];
   const runtime = new AgentRuntime(options, history);
   await assert.rejects(runtime.runForegroundCompaction(), /model unavailable/);
+  assert.deepEqual(
+    runtime.drainEvents().filter((event) => event.kind === "begin-assistant-response"),
+    [{ kind: "begin-assistant-response", auxKind: "compacting", origin: "manual-compaction" }],
+  );
   assert.deepEqual(runtime.history(), history);
 });
 

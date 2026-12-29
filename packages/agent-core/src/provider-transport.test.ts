@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ProviderChatCapability, ProviderTurnRequest } from "@spiritagent/provider";
+import { createProviderDemoRuntime } from "./smoke/shared/runtime.js";
 import type { LlmMessage, LlmStreamEvent } from "./ports.js";
 import {
   filterProviderStateForInstance,
@@ -33,6 +34,36 @@ function compactWithSummaryFork(
 }
 
 describe("ProviderContractLlmTransport and neutral history", () => {
+  it.each([true, false])(
+    "preserves the finish reason for partial text (streaming: %s)",
+    async (streaming) => {
+      const runtime = createProviderDemoRuntime({
+        chat: {
+          async *streamTurn() {
+            yield { type: "text-delta", delta: "Partial" };
+            yield {
+              type: "finish",
+              result: {
+                assistant: { role: "assistant", content: [{ type: "text", text: "Partial" }] },
+                usage: { inputTokens: 2, outputTokens: 1 },
+                finishReason: "length",
+              },
+            };
+          },
+        },
+      });
+      if (streaming) await runtime.startUserTurnStreaming("Explain");
+      const result = streaming
+        ? await runtime.waitForCompletedTurnResult()
+        : await runtime.submitUserTurn("Explain");
+      expect(result).toMatchObject({
+        kind: "completed",
+        assistantText: "Partial",
+        finishReason: "length",
+      });
+    },
+  );
+
   it("isolates producer-scoped providerState by instanceId across turns", () => {
     const history: LlmMessage[] = [
       {

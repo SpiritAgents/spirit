@@ -216,6 +216,7 @@ describe("SessionTurnScheduler", () => {
     h.setCompletedTurnResult({
       kind: "completed",
       assistantText: "Answer A",
+      finishReason: "length",
       toolExecutions: [],
     });
     await h.scheduler.advanceAfterPoll();
@@ -223,7 +224,12 @@ describe("SessionTurnScheduler", () => {
     assert.deepEqual(h.activeFinished, [
       {
         stopReason: "completed",
-        result: { kind: "completed", assistantText: "Answer A", toolExecutions: [] },
+        result: {
+          kind: "completed",
+          assistantText: "Answer A",
+          finishReason: "length",
+          toolExecutions: [],
+        },
         clientTurnId: "turn-a",
       },
     ]);

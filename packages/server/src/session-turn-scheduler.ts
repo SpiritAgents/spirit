@@ -15,6 +15,7 @@ export type TurnStopReason = "completed" | "failed" | "cancelled";
 export type ServerTurnResult =
   | {
       kind: "completed";
+      finishReason?: import("@spiritagent/provider").ProviderFinishReason;
       assistantText: string;
       toolExecutions: unknown[];
     }
@@ -499,6 +500,7 @@ export class SessionTurnScheduler {
           : {
               kind: "completed",
               assistantText: turnResult.assistantText,
+              ...(turnResult.finishReason ? { finishReason: turnResult.finishReason } : {}),
               toolExecutions: turnResult.toolExecutions,
             },
       );

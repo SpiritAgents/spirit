@@ -634,7 +634,7 @@ export class ProviderContractLlmTransport implements LlmTransport<
                 step:
                   calls.length > 0
                     ? { kind: "tool-calls", calls }
-                    : { kind: "final-response-ready" },
+                    : { kind: "final-response-ready", finishReason: ev.result.finishReason },
                 requestTrace: [],
                 usage: toLlmTokenUsage(ev.result.usage),
               },

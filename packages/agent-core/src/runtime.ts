@@ -1205,7 +1205,11 @@ export class AgentRuntime<Config, State, ToolRequest> {
     }
 
     this.completedManualForegroundCompactionResultStore = undefined;
-    this.emitEvent({ kind: "begin-assistant-response", auxKind: "compacting" });
+    this.emitEvent({
+      kind: "begin-assistant-response",
+      auxKind: "compacting",
+      origin: "manual-compaction",
+    });
     this.backgroundCompaction.cancel();
     this.foregroundInputTokens = undefined;
     this.startManualForegroundCompactionAsync();
@@ -1355,7 +1359,12 @@ export class AgentRuntime<Config, State, ToolRequest> {
     const state = this.options.createContinuationState
       ? this.options.createContinuationState(history)
       : this.options.createToolAgentState(history, "");
-    await this.startStreamingRound(state, pendingUserText, createTurnContext<ToolRequest>(), true);
+    await this.startStreamingRound(
+      state,
+      pendingUserText,
+      createTurnContext<ToolRequest>(),
+      "continuation",
+    );
   }
 
   hasPendingBackgroundTaskNotifications(): boolean {
@@ -2351,7 +2360,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
     state: State,
     pendingUserInput: string,
     turn: RuntimeTurnContext<ToolRequest>,
-    emitBeginResponse: boolean,
+    emitBeginResponse: boolean | "continuation",
   ): Promise<void> {
     return startStreamingRoundInternal(
       this.createStreamingContext(),
