@@ -11,7 +11,7 @@ import {
   joinWorkspaceAbsolutePath,
   normalizeWorkspaceEntryRel,
 } from "@/lib/workspace-entry-path-sync";
-import { ripgrepSubmatchToCodeUnitRange } from "@/lib/workspace-files-search";
+import { ripgrepSubmatchesToCodeUnitRanges } from "@/lib/workspace-files-search";
 import type { WorkspaceReadTextFileResult } from "@spiritagent/api/types";
 import type {
   LoadedDoc,
@@ -118,8 +118,10 @@ export function computeMonacoSearchMatchRanges(
   }
   const ranges: WorkspaceMonacoSearchMatchRange[] = [];
   for (const match of fileMatches) {
-    for (const submatch of match.submatches) {
-      const codeUnitRange = ripgrepSubmatchToCodeUnitRange(match.lineText, submatch);
+    for (const codeUnitRange of ripgrepSubmatchesToCodeUnitRanges(
+      match.lineText,
+      match.submatches,
+    )) {
       ranges.push({
         line: match.lineNumber,
         startColumn: codeUnitRange.start + 1,

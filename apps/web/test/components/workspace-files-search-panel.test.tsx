@@ -80,8 +80,8 @@ describe("WorkspaceFilesSearchPanel", () => {
         {
           relativePath: "src\\nested\\example.ts",
           lineNumber: 12,
-          lineText: "  export const greeting = 'hello world';",
-          submatches: [{ start: 15, end: 23 }],
+          lineText: "  /* 🌿 */ export const greeting = 'hello world';",
+          submatches: [{ start: 26, end: 34 }],
         },
       ],
       truncated: true,
@@ -115,7 +115,16 @@ describe("WorkspaceFilesSearchPanel", () => {
     expect(headerButton.getAttribute("title")).toBe("src/nested/example.ts");
 
     const matchButton = screen.getByRole("button", { name: /greeting/ });
-    expect(matchButton.getAttribute("title")).toBe("export const greeting = 'hello world';");
+    expect(matchButton.getAttribute("title")).toBe(
+      "/* 🌿 */ export const greeting = 'hello world';",
+    );
+
+    expect(matchButton.querySelector("mark")?.textContent).toBe("greeting");
+    fireEvent.click(matchButton);
+    expect(onOpenSearchMatch).toHaveBeenCalledWith("src\\nested\\example.ts", {
+      line: 12,
+      column: 25,
+    });
 
     fireEvent.click(headerButton);
     expect(headerButton.getAttribute("aria-expanded")).toBe("false");
