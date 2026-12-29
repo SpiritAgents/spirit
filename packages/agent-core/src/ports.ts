@@ -28,21 +28,25 @@ export interface LlmTextContentPart extends JsonObject {
 }
 
 export interface LlmImageContentPart extends JsonObject {
+  originalPath?: string;
   type: "image";
   path: string;
 }
 
 export interface LlmVideoContentPart extends JsonObject {
+  originalPath?: string;
   type: "video";
   path: string;
 }
 
 export interface LlmAudioContentPart extends JsonObject {
+  originalPath?: string;
   type: "audio";
   path: string;
 }
 
 export interface LlmDocumentContentPart extends JsonObject {
+  originalPath?: string;
   type: "document";
   path: string;
 }
@@ -270,19 +274,11 @@ export function cloneLlmMessageContent(content: readonly LlmContentPart[]): LlmM
       return cloneLlmProviderState(part) as LlmProviderToolContentPart;
     }
 
-    if (part.type === "video") {
-      return { type: "video", path: part.path };
-    }
-
-    if (part.type === "audio") {
-      return { type: "audio", path: part.path };
-    }
-
-    if (part.type === "document") {
-      return { type: "document", path: part.path };
-    }
-
-    return { type: "image", path: part.path };
+    return {
+      type: part.type,
+      path: part.path,
+      ...(part.originalPath ? { originalPath: part.originalPath } : {}),
+    };
   });
 }
 
