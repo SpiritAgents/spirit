@@ -26,7 +26,10 @@ import {
   readStringArray,
   stripTrailingSlashes,
 } from "@spiritagent/provider/helpers";
-import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
+import {
+  createResponsesPreset,
+  includeResponsesToolDefinitions,
+} from "@spiritagent/provider/presets/responses";
 import {
   classifyPresetError,
   normalizePromptCacheKey,
@@ -364,7 +367,11 @@ function createChatGptInstance(ctx: ProviderInstanceContext): ProviderInstance {
     },
     buildExtraTools: (request): ToolSet | undefined => {
       const meta = modelRuntimeMeta.get(request.model.name);
-      if (!webSearchEnabled || request.purpose !== "agent" || meta?.supportsSearchTool === false) {
+      if (
+        !webSearchEnabled ||
+        !includeResponsesToolDefinitions(request.purpose) ||
+        meta?.supportsSearchTool === false
+      ) {
         return undefined;
       }
       return {

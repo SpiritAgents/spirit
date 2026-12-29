@@ -19,7 +19,10 @@ import {
   requireCredential,
 } from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
-import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
+import {
+  createResponsesPreset,
+  includeResponsesToolDefinitions,
+} from "@spiritagent/provider/presets/responses";
 
 import { resolveMetaBaseUrl } from "./endpoints.js";
 import { createMetaResponsesFileIdFetch, rewriteMetaResponsesAssets } from "./file-upload.js";
@@ -134,7 +137,7 @@ function createMetaInstance(ctx: ProviderInstanceContext): ProviderInstance {
       },
     }),
     buildExtraTools: (request): ToolSet | undefined => {
-      if (!webSearchEnabled || request.purpose !== "agent") {
+      if (!webSearchEnabled || !includeResponsesToolDefinitions(request.purpose)) {
         return undefined;
       }
       return {
