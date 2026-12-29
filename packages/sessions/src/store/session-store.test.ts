@@ -668,6 +668,43 @@ it("avoids re-stringifying unchanged turns in replaceTimeline while detecting in
   expect((store.readTimeline(id)?.turns[5] as { content?: string })?.content).toBe("mutated-turn");
 });
 
+it("keeps usage across history replacement and removes it with its owning session", async () => {
+  const { store, dataDir } = await fixture();
+  const id = newSession(store, { updatedAtUnixMs: 10 });
+  store.saveArchive(id, archive(["Initial"]));
+  store.recordUsage(id, {
+    startedAtUnixMs: 42,
+    harness: "spirit",
+    providerId: "provider",
+    instanceId: "local",
+    model: "test-model",
+    purpose: "compaction-summary",
+    knobs: { effort: "high", serviceTier: "fast" },
+    usage: { inputTokens: 150, outputTokens: 20, reasoningTokens: 0, cacheReadTokens: 100 },
+  });
+  store.saveArchive(id, archive([]));
+  expect(query(dataDir, "SELECT * FROM session_usage")).toMatchObject([
+    {
+      session_id: id,
+      started_at: 42,
+      harness: "spirit",
+      provider_id: "provider",
+      instance_id: "local",
+      model: "test-model",
+      purpose: "compaction-summary",
+      effort: "high",
+      service_tier: "fast",
+      input_tokens: 150,
+      output_tokens: 20,
+      reasoning_tokens: 0,
+      cache_read_tokens: 100,
+      cache_write_tokens: null,
+    },
+  ]);
+  await store.deleteSession(id);
+  expect(count(dataDir, "session_usage")).toBe(0);
+});
+
 it("upgrades an existing v1 database with composite indexes idempotently and removes temp sorts", async () => {
   const dataDir = await mkdtemp(path.join(tmpdir(), "session-store-v1-upgrade-"));
   cleanups.push(() => rm(dataDir, { recursive: true, force: true }));
@@ -804,7 +841,8 @@ it("upgrades an existing v1 database with composite indexes idempotently and rem
   const reopened = new SessionStore(dataDir);
   cleanups.push(() => reopened.close());
   const version = Number(query(dataDir, "PRAGMA user_version")[0]?.user_version);
-  expect(version).toBe(3);
+  expect(version).toBe(4);
+  expect(count(dataDir, "session_usage")).toBe(0);
 
   const indexNames = new Set(
     query(dataDir, "SELECT name FROM sqlite_master WHERE type = 'index'").map((r) =>
