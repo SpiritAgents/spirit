@@ -205,7 +205,6 @@ test("approval guidance splits one response and task notices start a new interva
     { messageIndex: 2 },
     { durationMs: 9000 },
     { messageIndex: 4 },
-    { messageIndex: 5 },
     { durationMs: 11000 },
     { messageIndex: 7 },
   ]);
@@ -226,4 +225,18 @@ test("incomplete or invalid timing and unknown outcomes leave existing process r
       { messageIndex: 2 },
     ]);
   }
+});
+
+test("internal deliveries and task notices keep a single timed group and the original report", () => {
+  const rows = [
+    user(0),
+    { role: "assistant", ...tool(1) },
+    { ...user(2), sender: { kind: "internal" } },
+    ...response([tool(4, { taskNotification: {} }), thought, tool(6), text(10)], 12),
+  ];
+  expect(build(rows)).toMatchObject([
+    { messageIndex: 0 },
+    { durationMs: 10000, children: [{ kind: "process-group", messageIndices: [1, 4, 5] }] },
+    { messageIndex: 6 },
+  ]);
 });

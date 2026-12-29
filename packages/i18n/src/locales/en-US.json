@@ -1014,7 +1014,6 @@
     }
   },
   "tool": {
-    "moveToBackground": "Move to Background",
     "run": "Run",
     "create": "Create",
     "edit": "Edit",
@@ -1113,8 +1112,6 @@
     "ls_succeeded": "Listed",
     "askQuestions_running": "Asking",
     "askQuestions_succeeded": "Asked",
-    "subagent_running": "Subagent running",
-    "subagent_succeeded": "Subagent done",
     "read_running": "Reading",
     "read_succeeded": "Read",
     "use_running": "Using",

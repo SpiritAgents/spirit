@@ -11,6 +11,8 @@ import {
   type ConversationListProps,
 } from "@/components/conversation/conversation-list";
 import { buildConversationRenderItems } from "@/lib/conversation-process-groups";
+import { resolveTurnContinuePresentation } from "@/lib/conversation-continue-ui";
+import { copyTextToClipboard } from "@/lib/copy-text-to-clipboard";
 import i18n from "@/lib/i18n";
 import { ScrollArea } from "@spiritagent/ui/scroll-area";
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
@@ -19,6 +21,7 @@ import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 vi.mock("@/components/spirit-streamdown-markdown", () => ({
   SpiritStreamdownMarkdown: ({ content }: { content: string }) => <div>{content}</div>,
 }));
+vi.mock("@/lib/copy-text-to-clipboard", () => ({ copyTextToClipboard: vi.fn(async () => true) }));
 
 const messages: ConversationMessageSnapshot[] = [
   { id: 1, role: "user", content: "Session question", pending: false },
@@ -26,6 +29,8 @@ const messages: ConversationMessageSnapshot[] = [
 ];
 const runtime = {
   readWorkspaceTextFile: vi.fn<ConversationListProps["runtime"]["readWorkspaceTextFile"]>(),
+  continueAssistantCompletion:
+    vi.fn<ConversationListProps["runtime"]["continueAssistantCompletion"]>(),
 } satisfies Partial<ConversationListProps["runtime"]>;
 
 const listProps = {
@@ -63,17 +68,24 @@ const listProps = {
   onForkMessage: vi.fn(),
 } satisfies Omit<ConversationListProps, "messages" | "conversationRenderItems">;
 
-function ConversationSurface({ rows = messages }: { rows?: ConversationMessageSnapshot[] }) {
+function ConversationSurface({
+  rows = messages,
+  expanded = false,
+}: {
+  rows?: ConversationMessageSnapshot[];
+  expanded?: boolean;
+}) {
+  const items = buildConversationRenderItems(rows, "main");
   return (
     <TooltipProvider>
       <ScrollArea>
         <ConversationList
           {...listProps}
           messages={rows}
-          conversationRenderItems={rows.map((_, messageIndex) => ({
-            kind: "message" as const,
-            messageIndex,
-          }))}
+          conversationRenderItems={items}
+          turnContinue={resolveTurnContinuePresentation(rows, items)}
+          processGroupManualOpenKey={() => "group"}
+          processGroupManualOpen={{ group: expanded }}
         />
       </ScrollArea>
     </TooltipProvider>
@@ -127,7 +139,7 @@ test("remounting a conversation surface never waits a frame to populate its virt
   }
 });
 
-test("a trailing summary hosts the toolbar and forks at the last body or tool in its turn", () => {
+test("a trailing summary hosts the toolbar and forks at the last body or tool in its turn", async () => {
   const summary: ConversationMessageSnapshot = {
     id: 71,
     role: "assistant",
@@ -150,8 +162,30 @@ test("a trailing summary hosts the toolbar and forks at the last body or tool in
   fireEvent.click(summaryActions().getByRole("button", fork));
   expect(listProps.onForkMessage).toHaveBeenLastCalledWith(messages[1], 1);
   rerender(<ConversationSurface rows={[...messages, tool, summary]} />);
-  fireEvent.click(summaryActions().getByRole("button", fork));
+  fireEvent.click(screen.getByRole("button", fork));
   expect(listProps.onForkMessage).toHaveBeenLastCalledWith(tool, 2);
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+  });
+  expect(copyTextToClipboard).toHaveBeenCalledWith(
+    expect.stringMatching(/Session answer.*Read.*Checked files/s),
+  );
+
+  const settled = {
+    turnCompletedAt: new Date(2000).toISOString(),
+    turnOutcome: "stopped" as const,
+  };
+  const stoppedTool = { ...tool, ...settled };
+  const stoppedSummary = { ...summary, ...settled, canContinue: true };
+  const rows = [{ ...messages[0]!, startedAtMs: 0 }, stoppedTool, stoppedSummary];
+  for (const expanded of [false, true]) {
+    rerender(<ConversationSurface rows={rows} expanded={expanded} />);
+    expect(screen.getByRole("button", { name: "Copy" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", fork));
+    expect(listProps.onForkMessage).toHaveBeenLastCalledWith(stoppedTool, 1);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(runtime.continueAssistantCompletion).toHaveBeenLastCalledWith(stoppedSummary.id);
+  }
 
   const next = { ...messages[0]!, id: 45, content: "Next" };
   rerender(<ConversationSurface rows={[...messages, next, summary]} />);

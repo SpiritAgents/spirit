@@ -12,8 +12,7 @@ import type {
   ComposerRichInputHandle,
   RichSegment,
 } from "@spiritagent/ui/composer";
-import { MessageCard } from "@/components/conversation/message-card";
-import { MessageTurnActions } from "@/components/conversation/message-turn-actions";
+import { MessageCard, TurnActionsForMessage } from "@/components/conversation/message-card";
 import { segmentsToAttachments, segmentsToPlainText } from "@spiritagent/ui/composer";
 import { modelRefsEqual, type ModelEffortSelection } from "@spiritagent/ui/model-picker";
 import { conversationMessageStableId } from "@/lib/conversation-list-scope";
@@ -46,7 +45,6 @@ import type {
   PendingAssistantAux,
   ToolBlockSnapshot,
 } from "@spiritagent/api/types";
-import type { MoveBackgroundShortcutTarget } from "@/lib/move-background-shortcut";
 import type { PointerEvent, ReactNode, RefObject } from "react";
 import {
   memo,
@@ -86,8 +84,6 @@ const EMPTY_REWIND_LOCAL_FILE_ATTACHMENTS: readonly ComposerLocalFileAttachmentV
 const EMPTY_ACTIVE_MODEL: ModelRef = { providerId: "", name: "" };
 const sharedAsyncBlockHeightCache = createAsyncBlockHeightCache(400);
 const ASYNC_BLOCK_RESIZE_COMPENSATION_WINDOW_MS = 350;
-const NOOP_COPY = () => false;
-const NOOP_FORK = () => {};
 
 type ProcessGroupRenderItem = Extract<ConversationRenderItem, { kind: "process-group" }>;
 
@@ -95,14 +91,8 @@ type ProcessGroupRowProps = {
   renderItem: ProcessGroupRenderItem;
   messages: readonly ConversationMessageSnapshot[];
   pendingAuxState: PendingAssistantAux | undefined;
-  assistantTurnStart: number | null;
-  turnActionsHoverRevealed: boolean;
-  showProcessGroupContinue: boolean;
-  turnContinue: TurnContinuePresentation | undefined;
-  continueBusy: boolean;
   manualOpen: boolean | undefined;
   playSealAnimation: boolean;
-  moveBackgroundShortcutEligible: boolean;
   workspaceRoot: string;
   readLocalImagePreviewDataUrl: DesktopRuntime["readLocalImagePreviewDataUrl"];
   readLocalVideoPreviewUrl: DesktopRuntime["readLocalVideoPreviewUrl"];
@@ -112,55 +102,15 @@ type ProcessGroupRowProps = {
   onOpenSubagentViewer: ((toolCallId: string) => void) | undefined;
   onOpenReadFile: ((target: EditorFileTarget) => void) | undefined;
   onAbortShell: (toolCallId: string) => void;
-  onMoveToBackground: (toolCallId: string) => void;
   onProcessGroupManualOpenChange: (groupId: string, open: boolean) => void;
-  onContinueMessage: (message: ConversationMessageSnapshot) => void;
-  onAssistantTurnPointerEnter: (turnStartIndex: number) => void;
-  onAssistantTurnPointerLeave: (
-    event: PointerEvent<HTMLDivElement>,
-    turnStartIndex: number,
-  ) => void;
 };
-
-function GroupContinue({
-  turnContinue,
-  continueBusy,
-  onContinueMessage,
-  turnActionsHoverRevealed,
-}: Pick<ProcessGroupRowProps, "continueBusy" | "onContinueMessage" | "turnActionsHoverRevealed"> & {
-  turnContinue: TurnContinuePresentation;
-}) {
-  return (
-    <MessageTurnActions
-      showCopy={false}
-      onCopy={NOOP_COPY}
-      showFork={false}
-      forkBusy={false}
-      forkEnabled={false}
-      onFork={NOOP_FORK}
-      showContinueButton
-      continueTarget={turnContinue.continuableMessage}
-      continueBusy={continueBusy}
-      onContinue={onContinueMessage}
-      turnActionsAlwaysVisible={false}
-      turnActionsHoverRevealed={turnActionsHoverRevealed}
-      completedAt={turnContinue.continuableMessage.turnCompletedAt}
-    />
-  );
-}
 
 const ProcessGroupRow = memo(function ProcessGroupRow({
   renderItem,
   messages,
   pendingAuxState,
-  assistantTurnStart,
-  turnActionsHoverRevealed,
-  showProcessGroupContinue,
-  turnContinue,
-  continueBusy,
   manualOpen,
   playSealAnimation,
-  moveBackgroundShortcutEligible,
   workspaceRoot,
   readLocalImagePreviewDataUrl,
   readLocalVideoPreviewUrl,
@@ -170,32 +120,13 @@ const ProcessGroupRow = memo(function ProcessGroupRow({
   onOpenSubagentViewer,
   onOpenReadFile,
   onAbortShell,
-  onMoveToBackground,
   onProcessGroupManualOpenChange,
-  onContinueMessage,
-  onAssistantTurnPointerEnter,
-  onAssistantTurnPointerLeave,
 }: ProcessGroupRowProps) {
   const handleManualOpenChange = useCallback(
     (open: boolean) => {
       onProcessGroupManualOpenChange(renderItem.groupId, open);
     },
     [onProcessGroupManualOpenChange, renderItem.groupId],
-  );
-
-  const handlePointerEnter = useCallback(() => {
-    if (assistantTurnStart !== null) {
-      onAssistantTurnPointerEnter(assistantTurnStart);
-    }
-  }, [assistantTurnStart, onAssistantTurnPointerEnter]);
-
-  const handlePointerLeave = useCallback(
-    (event: PointerEvent<HTMLDivElement>) => {
-      if (assistantTurnStart !== null) {
-        onAssistantTurnPointerLeave(event, assistantTurnStart);
-      }
-    },
-    [assistantTurnStart, onAssistantTurnPointerLeave],
   );
 
   const renderToolBlock = useCallback(
@@ -225,54 +156,28 @@ const ProcessGroupRow = memo(function ProcessGroupRow({
   );
 
   return (
-    <div
-      id={renderItem.groupId}
-      data-spirit-surface="message-row"
-      data-spirit-message-role="assistant"
-      data-spirit-message-pending={
-        renderItem.running || renderItem.awaitingModel ? "true" : "false"
-      }
-      data-spirit-fork-turn-start={assistantTurnStart ?? undefined}
-      onPointerEnter={assistantTurnStart === null ? undefined : handlePointerEnter}
-      onPointerLeave={assistantTurnStart === null ? undefined : handlePointerLeave}
-      className="scroll-mt-4 flex w-full justify-start"
-    >
-      <div data-spirit-surface="message-assistant" className="min-w-0 w-full">
-        <ProcessCardCollapsible
-          groupId={renderItem.groupId}
-          messageIndices={renderItem.messageIndices}
-          elidedMessageIndices={renderItem.elidedMessageIndices}
-          messages={messages}
-          toolCounts={renderItem.toolCounts}
-          pendingAuxState={pendingAuxState}
-          running={renderItem.running}
-          awaitingModel={renderItem.awaitingModel}
-          failed={renderItem.failed}
-          awaitsUser={renderItem.awaitsUser}
-          activeExecuteToolCallId={renderItem.activeExecuteToolCallId}
-          onMoveToBackground={onMoveToBackground}
-          moveBackgroundShortcutEligible={moveBackgroundShortcutEligible}
-          playSealAnimation={playSealAnimation}
-          manualOpen={manualOpen}
-          onManualOpenChange={handleManualOpenChange}
-          renderToolBlock={renderToolBlock}
-          readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
-          readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
-          readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
-          readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
-          localImageBaseDir={workspaceRoot}
-          localImageAllowedRootDir={workspaceRoot}
-        />
-        {showProcessGroupContinue && turnContinue ? (
-          <GroupContinue
-            turnContinue={turnContinue}
-            continueBusy={continueBusy}
-            onContinueMessage={onContinueMessage}
-            turnActionsHoverRevealed={turnActionsHoverRevealed}
-          />
-        ) : null}
-      </div>
-    </div>
+    <ProcessCardCollapsible
+      groupId={renderItem.groupId}
+      messageIndices={renderItem.messageIndices}
+      elidedMessageIndices={renderItem.elidedMessageIndices}
+      messages={messages}
+      toolCounts={renderItem.toolCounts}
+      pendingAuxState={pendingAuxState}
+      running={renderItem.running}
+      awaitingModel={renderItem.awaitingModel}
+      failed={renderItem.failed}
+      awaitsUser={renderItem.awaitsUser}
+      playSealAnimation={playSealAnimation}
+      manualOpen={manualOpen}
+      onManualOpenChange={handleManualOpenChange}
+      renderToolBlock={renderToolBlock}
+      readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
+      readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
+      readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
+      readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
+      localImageBaseDir={workspaceRoot}
+      localImageAllowedRootDir={workspaceRoot}
+    />
   );
 }, areProcessGroupRowPropsEqual);
 
@@ -308,7 +213,6 @@ function areProcessGroupRenderItemsEqual(
     prev.awaitingModel !== next.awaitingModel ||
     prev.failed !== next.failed ||
     prev.awaitsUser !== next.awaitsUser ||
-    prev.activeExecuteToolCallId !== next.activeExecuteToolCallId ||
     !areNumberArraysEqual(prev.messageIndices, next.messageIndices) ||
     !areNumberArraysEqual(prev.elidedMessageIndices, next.elidedMessageIndices)
   ) {
@@ -331,14 +235,8 @@ function areProcessGroupRowPropsEqual(
   if (
     !areProcessGroupRenderItemsEqual(prev.renderItem, next.renderItem) ||
     prev.pendingAuxState !== next.pendingAuxState ||
-    prev.assistantTurnStart !== next.assistantTurnStart ||
-    prev.turnActionsHoverRevealed !== next.turnActionsHoverRevealed ||
-    prev.showProcessGroupContinue !== next.showProcessGroupContinue ||
-    prev.turnContinue !== next.turnContinue ||
-    prev.continueBusy !== next.continueBusy ||
     prev.manualOpen !== next.manualOpen ||
     prev.playSealAnimation !== next.playSealAnimation ||
-    prev.moveBackgroundShortcutEligible !== next.moveBackgroundShortcutEligible ||
     prev.workspaceRoot !== next.workspaceRoot ||
     prev.readLocalImagePreviewDataUrl !== next.readLocalImagePreviewDataUrl ||
     prev.readLocalVideoPreviewUrl !== next.readLocalVideoPreviewUrl ||
@@ -348,11 +246,7 @@ function areProcessGroupRowPropsEqual(
     prev.onOpenSubagentViewer !== next.onOpenSubagentViewer ||
     prev.onOpenReadFile !== next.onOpenReadFile ||
     prev.onAbortShell !== next.onAbortShell ||
-    prev.onMoveToBackground !== next.onMoveToBackground ||
-    prev.onProcessGroupManualOpenChange !== next.onProcessGroupManualOpenChange ||
-    prev.onContinueMessage !== next.onContinueMessage ||
-    prev.onAssistantTurnPointerEnter !== next.onAssistantTurnPointerEnter ||
-    prev.onAssistantTurnPointerLeave !== next.onAssistantTurnPointerLeave
+    prev.onProcessGroupManualOpenChange !== next.onProcessGroupManualOpenChange
   ) {
     return false;
   }
@@ -421,7 +315,6 @@ export type ConversationListProps = {
   onRewindDragOver: (event: import("react").DragEvent<HTMLElement>) => void;
   onRewindDrop: (event: import("react").DragEvent<HTMLElement>) => void;
   onForkMessage: (message: ConversationMessageSnapshot, listIndex: number) => void;
-  moveBackgroundShortcutTarget?: MoveBackgroundShortcutTarget;
 };
 
 export function ConversationList({
@@ -468,14 +361,15 @@ export function ConversationList({
   onRewindDragOver,
   onRewindDrop,
   onForkMessage,
-  moveBackgroundShortcutTarget,
 }: ConversationListProps) {
   const { t } = useTranslation();
   const [hoveredAssistantTurnStart, setHoveredAssistantTurnStart] = useState<number | null>(null);
   const turnIndex = useMemo(() => buildConversationTurnIndex(messages), [messages]);
   const turnActionsToolbarHostIndex = useMemo(
-    () => resolveTurnActionsToolbarHostIndex(messages, conversationRenderItems, turnIndex),
-    [conversationRenderItems, messages, turnIndex],
+    () =>
+      turnContinue?.showContinueAtIndex ??
+      resolveTurnActionsToolbarHostIndex(messages, conversationRenderItems, turnIndex),
+    [conversationRenderItems, messages, turnIndex, turnContinue],
   );
 
   const handleAssistantTurnPointerEnter = useCallback((turnStart: number) => {
@@ -508,7 +402,6 @@ export function ConversationList({
   const {
     continueAssistantCompletion,
     abortShell,
-    moveToBackground,
     reorderQueuedUserTurn,
     sendQueuedUserTurnNow,
     removeQueuedUserTurn,
@@ -528,12 +421,6 @@ export function ConversationList({
       void abortShell(toolCallId);
     },
     [abortShell],
-  );
-  const handleMoveToBackground = useCallback(
-    (toolCallId: string) => {
-      void moveToBackground(toolCallId);
-    },
-    [moveToBackground],
   );
   const handleQueueMoveUp = useCallback(
     (queueId: string) => {
@@ -953,106 +840,106 @@ export function ConversationList({
     const turnActionsHoverRevealed =
       assistantTurnStart !== null && hoveredAssistantTurnStart === assistantTurnStart;
 
-    if (renderItem.kind === "worked-group") {
-      const expanded =
-        processGroupManualOpen[processGroupManualOpenKey(renderItem.groupId)] === true;
-      const showContinue =
-        turnContinue &&
-        shouldShowContinueToolbarOnProcessGroup(
-          renderItem.messageIndices,
-          turnContinue,
-          conversationIsBusy === true,
-        );
+    const grouped = renderItem.kind !== "message";
+    const index = grouped ? renderItem.messageIndices.at(-1) : renderItem.messageIndex;
+    if (index === undefined) return null;
+    const message = messages[index];
+    if (!message) return null;
+    // Worked owns its children's toolbar even while expanded.
+    const turnActionsEligible = !insideWorked && turnIndex.turnActionsEligible[index] === 1;
+    const showContinueButton =
+      !insideWorked &&
+      (grouped
+        ? shouldShowContinueToolbarOnProcessGroup(
+            renderItem.messageIndices,
+            turnContinue,
+            conversationIsBusy,
+          )
+        : turnContinue?.showContinueAtIndex === index && !conversationIsBusy);
+    // A group without an eligible final message can still host Continue alone.
+    const showMessageActions = !grouped || turnActionsEligible;
+    const forkAnchorIndex = showMessageActions ? turnIndex.forkAnchorByIndex[index]! : -1;
+    const turnActions = {
+      listIndex: index,
+      message,
+      turnActionsEligible,
+      inActiveStreamingTurn: conversationIsBusy && index > turnIndex.activeTurnStart,
+      canCopyTurn: showMessageActions && turnIndex.canCopyTurnByIndex[index] === 1,
+      onCopyTurn: handleCopyTurn,
+      showContinueButton,
+      continueTarget: showContinueButton ? turnContinue?.continuableMessage : undefined,
+      continueBusy,
+      onContinue: handleContinueMessage,
+      conversationIsBusy,
+      forkBusy: runtime.busyAction === "fork",
+      forkAnchor: forkAnchorIndex >= 0 ? messages[forkAnchorIndex] : undefined,
+      forkAnchorIndex,
+      onForkMessage,
+      turnActionsAlwaysVisible: !conversationIsBusy && turnActionsToolbarHostIndex === index,
+      turnActionsHoverRevealed,
+    };
+    if (grouped) {
+      const manualOpen = processGroupManualOpen[processGroupManualOpenKey(renderItem.groupId)];
+      const pending =
+        renderItem.kind === "process-group" && (renderItem.running || renderItem.awaitingModel);
       return (
         <div
           id={renderItem.groupId}
           data-spirit-surface="message-row"
           data-spirit-message-role="assistant"
+          data-spirit-message-pending={pending ? "true" : "false"}
+          data-spirit-fork-turn-start={assistantTurnStart ?? undefined}
+          onPointerEnter={
+            assistantTurnStart === null
+              ? undefined
+              : () => handleAssistantTurnPointerEnter(assistantTurnStart)
+          }
+          onPointerLeave={
+            assistantTurnStart === null
+              ? undefined
+              : (event) => handleAssistantTurnPointerLeave(event, assistantTurnStart)
+          }
+          className="scroll-mt-4 flex w-full justify-start"
         >
-          <WorkedGroupCollapsible
-            group={renderItem}
-            expanded={expanded}
-            onOpenChange={(open) => onProcessGroupManualOpenChange(renderItem.groupId, open)}
-            messages={messages}
-            viewport={scrollElement}
-            renderRow={(item) => renderRow(item, true)}
-            quoteIndex={
-              quoteWorkedGroup === renderItem.groupId ? quoteTarget?.childIndex : undefined
-            }
-          />
-          {showContinue && turnContinue ? (
-            <GroupContinue
-              turnContinue={turnContinue}
-              continueBusy={continueBusy}
-              onContinueMessage={handleContinueMessage}
-              turnActionsHoverRevealed={turnActionsHoverRevealed}
-            />
-          ) : null}
+          <div data-spirit-surface="message-assistant" className="min-w-0 w-full">
+            {renderItem.kind === "worked-group" ? (
+              <WorkedGroupCollapsible
+                group={renderItem}
+                expanded={manualOpen === true}
+                onOpenChange={(open) => onProcessGroupManualOpenChange(renderItem.groupId, open)}
+                messages={messages}
+                viewport={scrollElement}
+                renderRow={(item) => renderRow(item, true)}
+                quoteIndex={
+                  quoteWorkedGroup === renderItem.groupId ? quoteTarget?.childIndex : undefined
+                }
+              />
+            ) : (
+              <ProcessGroupRow
+                renderItem={renderItem}
+                messages={messages}
+                pendingAuxState={renderItem.awaitingModel ? conversationPendingAuxState : undefined}
+                manualOpen={manualOpen ?? (insideWorked ? false : undefined)}
+                playSealAnimation={shouldPlayProcessSealAnimation(renderItem.groupId)}
+                workspaceRoot={workspaceRoot}
+                readLocalImagePreviewDataUrl={runtime.readLocalImagePreviewDataUrl}
+                readLocalVideoPreviewUrl={runtime.readLocalVideoPreviewUrl}
+                readManagedImagePreviewDataUrl={runtime.readManagedImagePreviewDataUrl}
+                readManagedVideoPreviewUrl={runtime.readManagedVideoPreviewUrl}
+                saveLocalImageAs={runtime.saveLocalImageAs}
+                onOpenSubagentViewer={onOpenSubagentViewer}
+                onOpenReadFile={onOpenReadFile}
+                onAbortShell={handleAbortShell}
+                onProcessGroupManualOpenChange={onProcessGroupManualOpenChange}
+              />
+            )}
+            <TurnActionsForMessage {...turnActions} />
+          </div>
         </div>
       );
     }
-    if (renderItem.kind === "process-group") {
-      const anchorMessage = messages[renderItem.messageIndices[0]];
-      if (!anchorMessage) {
-        return null;
-      }
-      const showProcessGroupContinue =
-        !insideWorked &&
-        shouldShowContinueToolbarOnProcessGroup(
-          renderItem.messageIndices,
-          turnContinue,
-          conversationIsBusy === true,
-        );
-      const activeExecuteToolCallId = renderItem.activeExecuteToolCallId;
-      const moveBackgroundShortcutEligibleForGroup =
-        Boolean(activeExecuteToolCallId) &&
-        moveBackgroundShortcutTarget?.eligible === true &&
-        moveBackgroundShortcutTarget.toolCallId === activeExecuteToolCallId &&
-        (moveBackgroundShortcutTarget.sessionId ?? "") === sessionId;
-      return (
-        <ProcessGroupRow
-          renderItem={renderItem}
-          messages={messages}
-          pendingAuxState={renderItem.awaitingModel ? conversationPendingAuxState : undefined}
-          assistantTurnStart={assistantTurnStart}
-          turnActionsHoverRevealed={turnActionsHoverRevealed}
-          showProcessGroupContinue={showProcessGroupContinue}
-          turnContinue={showProcessGroupContinue ? turnContinue : undefined}
-          continueBusy={continueBusy}
-          manualOpen={
-            processGroupManualOpen[processGroupManualOpenKey(renderItem.groupId)] ??
-            (insideWorked ? false : undefined)
-          }
-          playSealAnimation={shouldPlayProcessSealAnimation(renderItem.groupId)}
-          moveBackgroundShortcutEligible={moveBackgroundShortcutEligibleForGroup}
-          workspaceRoot={workspaceRoot}
-          readLocalImagePreviewDataUrl={runtime.readLocalImagePreviewDataUrl}
-          readLocalVideoPreviewUrl={runtime.readLocalVideoPreviewUrl}
-          readManagedImagePreviewDataUrl={runtime.readManagedImagePreviewDataUrl}
-          readManagedVideoPreviewUrl={runtime.readManagedVideoPreviewUrl}
-          saveLocalImageAs={runtime.saveLocalImageAs}
-          onOpenSubagentViewer={onOpenSubagentViewer}
-          onOpenReadFile={onOpenReadFile}
-          onAbortShell={handleAbortShell}
-          onMoveToBackground={handleMoveToBackground}
-          onProcessGroupManualOpenChange={onProcessGroupManualOpenChange}
-          onContinueMessage={handleContinueMessage}
-          onAssistantTurnPointerEnter={handleAssistantTurnPointerEnter}
-          onAssistantTurnPointerLeave={handleAssistantTurnPointerLeave}
-        />
-      );
-    }
-
-    const index = renderItem.messageIndex;
-    const message = messages[index];
-    if (!message) {
-      return null;
-    }
     const queuedCanMoveUp = message.queued === true && (queuedBeforeCounts[index] ?? 0) > 0;
-    const forkAnchorIndex = turnIndex.forkAnchorByIndex[index]!;
     const rewindSelected = rewindDraft?.listIndex === index;
-    const showContinueButton =
-      !insideWorked && turnContinue?.showContinueAtIndex === index && conversationIsBusy !== true;
     // Derived booleans are computed with the full aux (shouldShow… inspects adjacent rows' live
     // state); only MessageCard's pendingAuxState prop is gated by message.pending — live aux only
     // concerns the pending row itself, so non-pending rows get undefined to keep memo from being
@@ -1063,8 +950,7 @@ export function ConversationList({
         sessionId={sessionId}
         conversationListScopeKey={conversationListScopeKey}
         pendingAuxState={pendingAuxForRow}
-        listIndex={index}
-        message={message}
+        {...turnActions}
         hiddenByProcessGroup={false}
         externalRowGap
         compactAfterPrevious={false}
@@ -1083,15 +969,6 @@ export function ConversationList({
           index,
         )}
         collapseThinkingDuringToolPreview={turnIndex.hasLaterToolInTurn[index] === 1}
-        turnActionsEligible={turnIndex.turnActionsEligible[index] === 1}
-        inActiveStreamingTurn={
-          conversationIsBusy === true && turnIndex.length > 0 && index > turnIndex.activeTurnStart
-        }
-        canCopyTurn={turnIndex.canCopyTurnByIndex[index] === 1}
-        onCopyTurn={handleCopyTurn}
-        showContinueButton={showContinueButton}
-        continueTarget={showContinueButton ? turnContinue?.continuableMessage : undefined}
-        continueBusy={continueBusy}
         rewindSelected={rewindSelected}
         rewindSegments={rewindSelected ? rewindDraft.segments : EMPTY_REWIND_SEGMENTS}
         rewindLocalFileAttachments={
@@ -1111,7 +988,6 @@ export function ConversationList({
         providers={rewindSelected ? providers : undefined}
         providerCatalog={rewindSelected ? providerCatalog : undefined}
         activeModel={rewindSelected ? activeModel : EMPTY_ACTIVE_MODEL}
-        onContinue={handleContinueMessage}
         onRewindStart={onStartMessageRewind}
         onRewindSegmentsChange={handleRewindSegmentsChange}
         onRewindSubmit={onSubmitMessageRewind}
@@ -1134,30 +1010,14 @@ export function ConversationList({
         onOpenSubagentViewer={onOpenSubagentViewer}
         onOpenReadFile={onOpenReadFile}
         onAbortShell={handleAbortShell}
-        onMoveToBackground={handleMoveToBackground}
-        moveBackgroundShortcutEligible={(() => {
-          const target = moveBackgroundShortcutTarget;
-          return (
-            target?.eligible === true &&
-            target.toolCallId === message.tool?.toolCallId &&
-            (target.sessionId ?? "") === sessionId
-          );
-        })()}
         queuedCanMoveUp={queuedCanMoveUp}
         queueActionBusy={runtime.busyAction === "send"}
         onQueueMoveUp={handleQueueMoveUp}
         onQueueSendNow={handleQueueSendNow}
         onQueueDelete={handleQueueDelete}
-        conversationIsBusy={conversationIsBusy}
-        forkBusy={runtime.busyAction === "fork"}
-        forkAnchor={forkAnchorIndex >= 0 ? messages[forkAnchorIndex] : undefined}
-        forkAnchorIndex={forkAnchorIndex}
-        turnActionsAlwaysVisible={!conversationIsBusy && turnActionsToolbarHostIndex === index}
-        turnActionsHoverRevealed={turnActionsHoverRevealed}
         assistantTurnStartIndex={assistantTurnStart}
         onAssistantTurnPointerEnter={handleAssistantTurnPointerEnter}
         onAssistantTurnPointerLeave={handleAssistantTurnPointerLeave}
-        onForkMessage={onForkMessage}
       />
     );
   };
