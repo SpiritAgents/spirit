@@ -1,6 +1,11 @@
 type ToolCall = { id?: string; name: string; arguments: object };
 
-export function response(text: string, tool?: ToolCall | ToolCall[], inputTokens = 10): Response {
+export function response(
+  text: string,
+  tool?: ToolCall | ToolCall[],
+  inputTokens = 10,
+  details?: { cached: number; reasoning: number },
+): Response {
   const tools = tool ? (Array.isArray(tool) ? tool : [tool]) : [];
   const delta = tools.length
     ? {
@@ -18,7 +23,15 @@ export function response(text: string, tool?: ToolCall | ToolCall[], inputTokens
     created: 0,
     model: "fixture-model",
     choices: [{ index: 0, delta, finish_reason: tools.length ? "tool_calls" : "stop" }],
-    usage: { prompt_tokens: inputTokens, completion_tokens: 5, total_tokens: inputTokens + 5 },
+    usage: {
+      prompt_tokens: inputTokens,
+      completion_tokens: 5,
+      total_tokens: inputTokens + 5,
+      ...(details && {
+        prompt_tokens_details: { cached_tokens: details.cached },
+        completion_tokens_details: { reasoning_tokens: details.reasoning },
+      }),
+    },
   };
   return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
     headers: { "Content-Type": "text/event-stream" },

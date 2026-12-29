@@ -20,6 +20,7 @@ import {
   type ModelKnobSelection,
   type ProviderChatCapability,
   type ProviderMessage,
+  type ProviderUsage,
   type ProviderUserContentPart,
   type ResolvedModelProfile,
 } from "@spiritagent/provider";
@@ -29,11 +30,12 @@ import {
   ProviderInstanceUnavailableError,
   ProviderModelNotFoundError,
 } from "@spiritagent/provider-host";
-import type { StoredSessionModel } from "@spiritagent/sessions/store/session-store";
+import type { SessionUsage, StoredSessionModel } from "@spiritagent/sessions/store/session-store";
 import { parseManagedGeneratedAssetReference } from "@spiritagent/workspace";
 
 import type { DaemonProviderRuntime } from "../provider-runtime.js";
 import { validateThreadModel } from "../thread-model.js";
+import { updateUsage } from "./usage.js";
 
 export interface ExtensionProviderSessionBinding {
   harness?: boolean;
@@ -167,6 +169,7 @@ export function allowMessageAssets(
 }
 
 export interface ResolveProviderSessionBindingInput {
+  recordUsage?: (entry: SessionUsage) => void;
   sessionId: string;
   providerRuntime: DaemonProviderRuntime;
   modelRef?: StoredSessionModel;
@@ -401,22 +404,24 @@ export async function resolveProviderSessionBinding(
             providerRuntime.assets.allowRequestAsset(assetInput),
           );
           const latestInputTokens = getLatestInputTokens();
+          const startedAtUnixMs = Date.now();
+          const purpose =
+            req.purpose === "agent" && input.dreamCollector ? "dream-collector" : req.purpose;
+          let resolvedKnobs = req.knobs;
           const stream = providerRuntime.registry.streamChatTurn(extensionBinding.config, {
             instanceId: extensionBinding.instanceId,
             modelName: req.model.name,
-            purpose:
-              req.purpose === "agent" && input.dreamCollector ? "dream-collector" : req.purpose,
+            purpose,
             ...(req.purpose !== "utility" && (req.purpose !== "agent" || dreamKnobs)
               ? { resolvedModel: { profile: req.model.profile, knobs: req.knobs } }
               : {}),
-            ...(snapshot
-              ? {
-                  onResolvedModel: ({ profile, knobs }) => {
-                    snapshot.model = { name: req.model.name, profile };
-                    snapshot.knobs = knobs;
-                  },
-                }
-              : {}),
+            onResolvedModel: ({ profile, knobs }) => {
+              resolvedKnobs = knobs;
+              if (snapshot) {
+                snapshot.model = { name: req.model.name, profile };
+                snapshot.knobs = knobs;
+              }
+            },
             system: req.system,
             messages: bound.messages,
             tools: req.tools,
@@ -435,8 +440,11 @@ export async function resolveProviderSessionBinding(
           const ready = snapshot && pendingFork;
           if (snapshot) latest = snapshot;
           return (async function* () {
+            let usage: ProviderUsage | undefined;
             try {
               for await (const chunk of stream) {
+                if (chunk.type === "usage") usage = updateUsage(usage, chunk.usage);
+                if (chunk.type === "finish") usage = updateUsage(usage, chunk.result.usage);
                 if (ready && ready === pendingFork) {
                   ready(chunk.type === "error" ? undefined : snapshot);
                 }
@@ -464,6 +472,17 @@ export async function resolveProviderSessionBinding(
             } finally {
               if (ready && ready === pendingFork) ready();
               bound.release();
+              if (usage)
+                input.recordUsage?.({
+                  startedAtUnixMs,
+                  harness: "spirit",
+                  providerId: extensionBinding.providerId,
+                  instanceId: extensionBinding.instanceId,
+                  model: req.model.name,
+                  purpose,
+                  knobs: resolvedKnobs,
+                  usage,
+                });
             }
           })();
         },
