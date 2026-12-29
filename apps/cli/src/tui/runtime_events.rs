@@ -81,6 +81,18 @@ pub(super) fn apply_runtime_events(shell: &mut TuiShell) -> bool {
                     }
                 }
             }
+            RuntimeEvent::BackgroundCompactionCompleted(text) => {
+                // Keep any streaming response bound to its own row.
+                let idx = shell.messages.len();
+                shell
+                    .messages
+                    .push(ThreadMessage::new(MessageRole::Agent, String::new()));
+                shell
+                    .assistant_aux_by_message
+                    .entry(idx)
+                    .or_default()
+                    .compaction = Some(text);
+            }
             RuntimeEvent::UpdatePendingAssistantCompaction(compaction) => {
                 if let Some(idx) = shell.pending_assistant_msg_index {
                     let entry = shell.assistant_aux_by_message.entry(idx).or_default();

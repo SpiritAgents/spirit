@@ -78,6 +78,7 @@ pub enum RuntimeEvent {
     BeginAssistantResponse,
     UpdatePendingAssistantThinking(String),
     AssistantThinkingSegmentFinalized(String),
+    BackgroundCompactionCompleted(String),
     UpdatePendingAssistantCompaction(String),
     AssistantChunk(String),
     ReplacePendingAssistant(String),

@@ -368,7 +368,8 @@ fn row_from_assistant_message(
                     compaction: aux.compaction,
                     ..Default::default()
                 }),
-                ..base("assistant-compaction", Some("before-tools"))
+                // Standalone summaries keep their position on daemon reload.
+                ..base("assistant-compaction", None)
             });
         }
         if aux.thinking.is_some() {
@@ -922,6 +923,13 @@ mod tests {
                 }),
                 pending: false,
             },
+            ConversationMessageSnapshot {
+                aux: Some(MessageAuxSnapshot {
+                    compaction: Some("Checked files".to_string()),
+                    ..Default::default()
+                }),
+                ..snapshot(4, ConversationMessageRole::Assistant, "")
+            },
         ];
 
         let timeline = build_persisted_timeline(&messages);
@@ -934,7 +942,7 @@ mod tests {
             Some("hello")
         );
         let rows = &timeline[0].segments[0].rows;
-        assert_eq!(rows.len(), 2);
+        assert_eq!(rows.len(), 3);
         let tool = rows[0].tool.as_ref().expect("tool");
         assert_eq!(tool.parent_tool_call_id.as_deref(), Some("exec-1"));
         assert_eq!(
@@ -947,6 +955,12 @@ mod tests {
         assert_eq!(
             rows[1].aux.as_ref().and_then(|a| a.thinking.as_deref()),
             Some("Done")
+        );
+        assert_eq!(rows[2].kind, "assistant-compaction");
+        assert_eq!(rows[2].section, None);
+        assert_eq!(
+            rows[2].aux.as_ref().and_then(|a| a.compaction.as_deref()),
+            Some("Checked files")
         );
     }
 
