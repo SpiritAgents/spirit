@@ -37,6 +37,14 @@ Les catalogues de fournisseurs par instance dans `{spiritDataDir}/provider-model
 - **Modèles retirés du catalogue et conservation des préférences :** Si un catalogue amont cesse de lister un modèle, il disparaît des listes sélectionnables, tandis que ses `modelPreferences` sont conservées et automatiquement restaurées s'il revient. Les sessions existantes qui référencent ce modèle restent lisibles et affichent un message d'indisponibilité au lieu de changer silencieusement de modèle.
 - **Capacités inconnues (`unknown`)** L’interface affiche un badge pour les modèles sans profil. Les requêtes conservent les médias et omettent les options propres au modèle. Les modèles ajoutés manuellement sans profil peuvent servir au dialogue. Un profil existant doit déclarer `languageModel` pour prendre en charge le dialogue.
 
+## Compression du contexte
+
+Si la consommation en entrée et la capacité du modèle sont connues, Spirit commence à résumer en arrière-plan à 65 %. L’agent continue à travailler. Le résumé apparaît en fin de conversation même après la réponse. La requête suivante conserve les messages et résultats d’outils plus récents.
+
+À 90 % ou en cas de dépassement, la requête attend le résumé et affiche la progression. Les échecs en arrière-plan restent invisibles et un nouvel essai au premier plan reste possible. Si une mesure manque, seule une erreur de dépassement déclenche la compression automatique. `/compact` s’exécute toujours au premier plan.
+
+Pour désactiver la tâche en arrière-plan, définissez `"backgroundCompaction": false` à la racine de `config.json`. Les extensions de fournisseur peuvent définir `ModelProfile.backgroundCompaction` sur `false` par modèle.
+
 ## Réglages sémantiques unifiés
 
 {{product.name|mdx}} propose un seul jeu cohérent de réglages de modèle pour tous les fournisseurs ; chaque extension les traduit dans son format amont :

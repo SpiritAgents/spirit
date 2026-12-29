@@ -37,6 +37,14 @@ Los catálogos de proveedor por instancia en `{spiritDataDir}/provider-models/<i
 - **Modelos retirados del catálogo y conservación de preferencias:** Si un catálogo upstream deja de listar un modelo, este desaparece de las listas seleccionables, mientras que sus `modelPreferences` se conservan y restauran automáticamente si el modelo vuelve. Las sesiones existentes que referencian ese modelo siguen siendo legibles y muestran un aviso de no disponibilidad en lugar de cambiar silenciosamente de modelo.
 - **Capacidades desconocidas (`unknown`)** La interfaz marca con una insignia los modelos sin perfil. Las solicitudes conservan los archivos multimedia y omiten las opciones específicas del modelo. Los modelos añadidos manualmente sin perfil admiten el chat. Si hay un perfil, debe declarar `languageModel` para admitir el chat.
 
+## Compactación del contexto
+
+Si se conocen el uso de entrada y la capacidad del modelo, Spirit empieza a resumir en segundo plano al 65 %. El agente sigue trabajando. El resumen aparece al final del chat incluso si la respuesta ya terminó. La siguiente solicitud conserva los mensajes y resultados de herramientas posteriores.
+
+Al 90 % o si se supera el límite, la solicitud espera el resumen y muestra el progreso. Los fallos en segundo plano quedan ocultos y se puede reintentar en primer plano. Si falta algún dato, la compactación automática solo se activa al superar el límite. `/compact` siempre se ejecuta en primer plano.
+
+Para desactivar la tarea en segundo plano, establece `"backgroundCompaction": false` en la raíz de `config.json`. Las extensiones de proveedores pueden configurar `ModelProfile.backgroundCompaction` como `false` por modelo.
+
 ## Controles semánticos unificados
 
 {{product.name|mdx}} expone un único conjunto coherente de controles de modelo para todos los proveedores; cada extensión los traduce a su formato de protocolo upstream:
