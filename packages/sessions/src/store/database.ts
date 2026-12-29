@@ -156,6 +156,26 @@ const MIGRATIONS: readonly string[] = [
     resolved INTEGER NOT NULL DEFAULT 0 CHECK (resolved IN (0, 1) AND (resolved = 1 OR suggestion IS NULL))
   ) STRICT;
   `,
+  `
+  CREATE TABLE session_usage (
+    id INTEGER PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    started_at INTEGER NOT NULL,
+    harness TEXT NOT NULL,
+    provider_id TEXT NOT NULL,
+    instance_id TEXT NOT NULL,
+    model TEXT NOT NULL,
+    purpose TEXT NOT NULL,
+    effort TEXT,
+    service_tier TEXT,
+    input_tokens INTEGER NOT NULL,
+    output_tokens INTEGER NOT NULL,
+    reasoning_tokens INTEGER,
+    cache_read_tokens INTEGER,
+    cache_write_tokens INTEGER
+  ) STRICT;
+  CREATE INDEX session_usage_by_session ON session_usage (session_id, started_at);
+  `,
 ];
 
 export type SqlValue = string | number | bigint | null | Uint8Array;

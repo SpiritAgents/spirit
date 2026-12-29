@@ -9,7 +9,12 @@ import type {
 } from "@spiritagent/agent-core";
 import type { WorkLocationKind } from "@spiritagent/api/work-location";
 import type { ModelRef } from "@spiritagent/config";
-import type { EffectiveModelKnobs, ModelKnobSelection } from "@spiritagent/provider";
+import type {
+  EffectiveModelKnobs,
+  ModelKnobSelection,
+  ProviderTurnPurpose,
+  ProviderUsage,
+} from "@spiritagent/provider";
 import type { HostRecordedFileChange } from "@spiritagent/workspace";
 
 import type {
@@ -37,6 +42,18 @@ import { sessionBlobsDir, sessionFilesDir, sessionsDatabasePath } from "./paths.
 export type { StoredSessionKind, StoredSessionOrigin } from "@spiritagent/api/stored-sessions";
 
 export type StoredSessionApprovalLevel = "default" | "bypass-approval";
+
+/** One Spirit request or one provider-managed turn, independent of replayable history. */
+export interface SessionUsage {
+  startedAtUnixMs: number;
+  harness: "spirit" | "provider";
+  providerId: string;
+  instanceId: string;
+  model: string;
+  purpose: ProviderTurnPurpose;
+  knobs: EffectiveModelKnobs;
+  usage: ProviderUsage;
+}
 
 export interface StoredComposerPrediction {
   sourceTurnId: string;
@@ -586,6 +603,31 @@ export class SessionStore {
       rm(sessionBlobsDir(this.spiritDataDir, sessionId), { recursive: true, force: true }),
     ]);
     return deleted;
+  }
+
+  /** Preserve the provider's counts. Cache and reasoning details can overlap the totals. */
+  recordUsage(sessionId: string, entry: SessionUsage): void {
+    const { usage, knobs } = entry;
+    this.database.run(
+      `INSERT INTO session_usage (
+        session_id, started_at, harness, provider_id, instance_id, model, purpose, effort, service_tier,
+        input_tokens, output_tokens, reasoning_tokens, cache_read_tokens, cache_write_tokens
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      sessionId,
+      entry.startedAtUnixMs,
+      entry.harness,
+      entry.providerId,
+      entry.instanceId,
+      entry.model,
+      entry.purpose,
+      knobs.effort ?? null,
+      knobs.serviceTier ?? null,
+      usage.inputTokens,
+      usage.outputTokens,
+      usage.reasoningTokens ?? null,
+      usage.cacheReadTokens ?? null,
+      usage.cacheWriteTokens ?? null,
+    );
   }
 
   // History
