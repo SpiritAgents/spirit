@@ -508,6 +508,7 @@ describe("chatgpt provider extension", () => {
     assert.equal("service_tier" in omittedTier, false);
 
     const capturedBodies: Array<Record<string, unknown>> = [];
+    const sessionIds: unknown[] = [];
     await startApi(async (req, res) => {
       if (req.url !== "/v1/responses" || req.method !== "POST") {
         res.writeHead(404);
@@ -516,6 +517,7 @@ describe("chatgpt provider extension", () => {
       }
       const body = (await readJson(req)) as Record<string, unknown>;
       capturedBodies.push(body);
+      sessionIds.push(req.headers["session-id"]);
 
       res.writeHead(200, { "content-type": "text/event-stream" });
       const text = capturedBodies.length === 1 ? "Chat ok" : '{"title":"Fixed"}';
@@ -560,18 +562,26 @@ describe("chatgpt provider extension", () => {
 
     const instance = await createFreshInstance(false);
 
-    for await (const _ of instance.chat!.streamTurn({
-      purpose: "agent",
-      model: { name: "gpt-5.4", profile: undefined },
-      knobs: { effort: "high", serviceTier: "priority" },
-      maxOutputTokens: 2048,
-      promptCacheKey: "spirit:cache-1",
-      system: ["System instructions."],
-      messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
-      tools: [],
-      signal: new AbortController().signal,
-    })) {
-      // drain
+    for (const promptCacheKey of [
+      "spirit:cache-1",
+      "spirit:cache-1",
+      "spirit:cache-2",
+      "bad\nheader",
+      undefined,
+    ]) {
+      for await (const _ of instance.chat!.streamTurn({
+        purpose: "agent",
+        model: { name: "gpt-5.4", profile: undefined },
+        knobs: { effort: "high", serviceTier: "priority" },
+        maxOutputTokens: 2048,
+        ...(promptCacheKey ? { promptCacheKey } : {}),
+        system: ["System instructions."],
+        messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
+        tools: [],
+        signal: new AbortController().signal,
+      })) {
+        // drain
+      }
     }
 
     const schemaResult = await instance.jsonSchema!.generate({
@@ -607,7 +617,15 @@ describe("chatgpt provider extension", () => {
       );
     }
     assert.equal(capturedBodies[0]?.service_tier, "priority");
-    assert.equal("service_tier" in (capturedBodies[1] ?? {}), false);
+    assert.deepEqual(sessionIds, [
+      "spirit:cache-1",
+      "spirit:cache-1",
+      "spirit:cache-2",
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    assert.equal("service_tier" in (capturedBodies.at(-1) ?? {}), false);
     assert.equal(capturedBodies[0]?.prompt_cache_key, "spirit:cache-1");
   });
 
