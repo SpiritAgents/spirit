@@ -3,6 +3,8 @@ import type { SubagentSessionArchiveEntry } from "@spiritagent/agent-core";
 import {
   buildSubagentConversationSnapshots,
   nestedThreadCallId,
+  matchesSubagentNotices,
+  projectedTaskNoticeMatcher,
   resolveSubagentPromptFromTaskFields,
   type SubagentViewerMessage,
 } from "../subagent-viewer.js";
@@ -28,6 +30,7 @@ import {
 import { WORKTREE_BOOTSTRAP_TOOL_NAME } from "./worktree-bootstrap-card.js";
 
 interface CachedSubagentHistoryProjection {
+  noticeContents: string[];
   language: string;
   length: number;
   lastEntry: unknown;
@@ -38,6 +41,7 @@ interface CachedSubagentHistoryProjection {
 }
 
 interface CachedSubagentViewerSnapshot {
+  noticeContents: string[];
   language: string;
   session: SubagentSessionArchiveEntry;
   sessionId: string;
@@ -106,9 +110,11 @@ function projectedHasRicherProcessMetadata(
 
 function lastAssistantBodyMessage(
   messages: readonly ConversationMessageSnapshot[],
+  end = messages.length,
 ): ConversationMessageSnapshot | undefined {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
+  for (let index = end - 1; index >= 0; index -= 1) {
     const message = messages[index];
+    if (message?.tool?.taskNotification) continue;
     if (message?.role === "user") break;
     if (message?.role === "assistant" && !message.tool && message.content.trim()) {
       return message;
@@ -135,18 +141,16 @@ function appendAssistantBodyFromHistory(
     return messages;
   }
 
-  const bodyTemplate = lastAssistantBodyMessage(history);
-  const next = messages.map((entry) => ({ ...entry }));
-  next.push({
-    ...(bodyTemplate ?? {
-      id: next.length + 1,
-      role: "assistant" as const,
-      pending: false,
-    }),
-    content: text,
-    pending: false,
-  });
-  return next;
+  return appendAssistantBody(messages, text);
+}
+
+function appendAssistantBody(
+  messages: ConversationMessageSnapshot[],
+  content: string,
+): ConversationMessageSnapshot[] {
+  // History uses a different id space, and filtered timeline rows can leave gaps.
+  const id = messages.reduce((max, row) => Math.max(max, row.id), 0) + 1;
+  return [...messages, { id, role: "assistant", content, pending: false }];
 }
 
 function enrichSubagentToolBlock(input: {
@@ -269,6 +273,7 @@ function countThinkingRows(messages: readonly ConversationMessageSnapshot[]): nu
 function lastAssistantTextContent(messages: readonly ConversationMessageSnapshot[]): string {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
+    if (message?.tool?.taskNotification) continue;
     if (message?.role === "user") break;
     if (message?.role === "assistant" && typeof message.content === "string") {
       return message.content;
@@ -288,11 +293,24 @@ function patchCompletedAssistantOutput(
 
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
-    if (message?.role === "user") break;
+    if (message?.tool?.taskNotification) continue;
+    if (message?.role === "user") {
+      // A trailing internal delivery can outlive its history entry after compaction.
+      if (
+        message.sender?.kind === "internal" &&
+        lastAssistantBodyMessage(messages, index)?.content.trim() === trimmed
+      ) {
+        return messages;
+      }
+      return appendAssistantBody(messages, trimmed);
+    }
     if (message?.role !== "assistant") {
       continue;
     }
 
+    if (message.tool || (!message.content && message.aux)) {
+      return appendAssistantBody(messages, trimmed);
+    }
     const current = typeof message.content === "string" ? message.content : "";
     if (current.length >= trimmed.length) {
       return messages;
@@ -310,16 +328,56 @@ function patchCompletedAssistantOutput(
   return messages;
 }
 
+/** Older projections inserted a notice as a prompt, then replayed the intervening
+ * model calls and reasoning before the next prompt. Match only that recorded replay. */
+function withoutTaskReplays(
+  rows: readonly ConversationMessageSnapshot[],
+  notifications: SubagentSessionArchiveEntry["backgroundTaskNotifications"],
+) {
+  if (!notifications?.length) return rows;
+  const isNotice = projectedTaskNoticeMatcher(notifications);
+  const calls = new Set<string>();
+  const thoughts = new Set<string>();
+  let replay = false;
+  return rows.filter((row, index) => {
+    if (isNotice(row, index)) {
+      replay = true;
+      return false;
+    }
+    const id = row.tool?.toolCallId;
+    const thought = row.aux?.thinking;
+    if (replay) {
+      if (id && calls.has(id)) return false;
+      const next = rows[index + 1]?.tool?.toolCallId;
+      if (!row.tool && !row.content && thought && thoughts.has(thought) && next && calls.has(next))
+        return false;
+      replay = false;
+    }
+    if (row.role === "user") {
+      calls.clear();
+      thoughts.clear();
+    }
+    if (id) calls.add(id);
+    if (thought) thoughts.add(thought);
+    return true;
+  });
+}
+
 export function resolveSubagentViewerMessages(input: {
   projected?: ConversationMessageSnapshot[];
+  backgroundTaskNotifications?: SubagentSessionArchiveEntry["backgroundTaskNotifications"];
   historyMessages: ConversationMessageSnapshot[];
   isLiveSession: boolean;
   finalOutput?: string;
 }): { messages: ConversationMessageSnapshot[]; source: string } {
-  const projected = input.projected?.map((message) => ({ ...message })) ?? [];
+  const projected = withoutTaskReplays(
+    input.projected ?? [],
+    input.backgroundTaskNotifications,
+  ).map((message) => ({ ...message }));
   const history = input.historyMessages;
 
   // A restored timeline may predate turns received while the parent was disconnected.
+  // Same-owner dispatches remain turn boundaries even though the UI hides their prompts.
   const projectedTurns = projected.filter((message) => message.role === "user").length;
   const historyTurns = history.filter((message) => message.role === "user").length;
   if (projected.length && history.length && projectedTurns !== historyTurns) {
@@ -427,6 +485,7 @@ export function buildSubagentViewerSnapshot(
     session.summary.status === "running" ||
     session.summary.status === "blocked";
   const language = i18n.language ?? "";
+  const notifications = session.backgroundTaskNotifications;
   const llmHistory = session.llmHistory;
   const llmHistoryLength = llmHistory.length;
   const llmHistoryLastEntry = llmHistoryLength > 0 ? llmHistory[llmHistoryLength - 1] : undefined;
@@ -448,6 +507,7 @@ export function buildSubagentViewerSnapshot(
     cachedViewer.status === session.summary.status &&
     cachedViewer.title === session.summary.title &&
     cachedViewer.finalOutput === session.summary.finalOutput &&
+    matchesSubagentNotices(cachedViewer.noticeContents, notifications) &&
     cachedViewer.llmHistory === llmHistory &&
     cachedViewer.llmHistoryLength === llmHistoryLength &&
     cachedViewer.llmHistoryLastEntry === llmHistoryLastEntry &&
@@ -474,6 +534,7 @@ export function buildSubagentViewerSnapshot(
   let cachedHistory = subagentHistoryProjectionCache.get(llmHistory);
   if (
     !cachedHistory ||
+    !matchesSubagentNotices(cachedHistory.noticeContents, notifications) ||
     cachedHistory.language !== language ||
     cachedHistory.length !== llmHistoryLength ||
     cachedHistory.lastEntry !== llmHistoryLastEntry ||
@@ -482,6 +543,7 @@ export function buildSubagentViewerSnapshot(
     cachedHistory.mcpCatalogRevision !== mcpCatalogRevision
   ) {
     cachedHistory = {
+      noticeContents: notifications?.map(({ content }) => content) ?? [],
       language,
       length: llmHistoryLength,
       lastEntry: llmHistoryLastEntry,
@@ -492,6 +554,7 @@ export function buildSubagentViewerSnapshot(
         buildSubagentConversationSnapshots(llmHistory, {
           sessionStatus: session.summary.status,
           externalSenders: session.externalSenders,
+          backgroundTaskNotifications: session.backgroundTaskNotifications,
           enrichToolBlock: ({ toolName, phase, request, tool }) =>
             enrichSubagentToolBlock({
               toolName,
@@ -510,6 +573,7 @@ export function buildSubagentViewerSnapshot(
 
   const resolved = resolveSubagentViewerMessages({
     projected,
+    backgroundTaskNotifications: session.backgroundTaskNotifications,
     historyMessages,
     isLiveSession,
     finalOutput: session.summary.finalOutput,
@@ -542,6 +606,7 @@ export function buildSubagentViewerSnapshot(
     status: session.summary.status,
     title: session.summary.title,
     finalOutput: session.summary.finalOutput,
+    noticeContents: cachedHistory.noticeContents,
     llmHistory,
     llmHistoryLength,
     llmHistoryLastEntry,
