@@ -63,6 +63,7 @@ export type SubagentLlmHistoryEntry =
 
 export interface BuildSubagentConversationSnapshotsOptions {
   sessionStatus: SubagentViewerSessionStatus;
+  backgroundTaskNotifications?: SubagentSessionArchiveEntry["backgroundTaskNotifications"];
   externalSenders?: SubagentSessionArchiveEntry["externalSenders"];
   enrichToolBlock?: (input: {
     toolName: string;
@@ -201,6 +202,46 @@ function pushAssistantThinkingMessage(
   nextIdRef.value += 1;
 }
 
+/** Archives can replace a notice without changing the number of notices. */
+export function matchesSubagentNotices(
+  contents: readonly string[],
+  notifications: SubagentSessionArchiveEntry["backgroundTaskNotifications"],
+): boolean {
+  return (
+    contents.length === (notifications?.length ?? 0) &&
+    contents.every((content, index) => content === notifications?.[index]?.content)
+  );
+}
+
+/** Legacy projected prompts have already had their user metadata stripped. */
+export function projectedTaskNoticeMatcher(
+  notifications: SubagentSessionArchiveEntry["backgroundTaskNotifications"],
+) {
+  const notices = new Set(
+    notifications?.map(({ content }) => stripSubagentUserMessageTimestamp(content).trim()),
+  );
+  return (row: Pick<SubagentViewerMessage, "role" | "sender" | "content">, index: number) =>
+    row.role === "user" && !row.sender && index > 0 && notices.has(row.content);
+}
+
+/** Harness notices are stored as user-role input to the model, not as prompts in the viewer. */
+export function subagentPromptMatcher(
+  notifications: SubagentSessionArchiveEntry["backgroundTaskNotifications"],
+) {
+  const notices = new Set(notifications?.map((notice) => notice.content));
+  return (entry: SubagentLlmHistoryEntry) => {
+    if (entry.role !== "user") return false;
+    if (!notices.size) return true;
+    const content = entry.content;
+    return !(
+      Array.isArray(content) &&
+      content.length === 1 &&
+      content[0]?.source === "harness" &&
+      notices.has(content[0].text)
+    );
+  };
+}
+
 export function buildSubagentConversationSnapshots(
   llmHistory: ReadonlyArray<SubagentLlmHistoryEntry>,
   options: BuildSubagentConversationSnapshotsOptions,
@@ -252,7 +293,8 @@ export function buildSubagentConversationSnapshots(
     }
   }
 
-  const task = llmHistory.find((entry) => entry.role === "user");
+  const isPrompt = subagentPromptMatcher(options.backgroundTaskNotifications);
+  const task = llmHistory.find(isPrompt);
   const messages: SubagentViewerMessage[] = [];
   const nextIdRef = { value: 1 };
 
@@ -262,6 +304,7 @@ export function buildSubagentConversationSnapshots(
     }
 
     if (entry.role === "user") {
+      if (!isPrompt(entry)) continue;
       const stored = historyText(entry.content);
       const content = stripSubagentUserMessageTimestamp(stored).trim();
       if (!content) {
