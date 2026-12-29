@@ -332,7 +332,33 @@ it("checks the original managed reference against the approved path and file at 
   await expect(assets.readReferenceImage("source.png", source)).rejects.toThrow(/supported image/u);
 });
 
-it("rejects direct relative references outside the current workspace", async () => {
+it("rejects a direct reference replaced with a different valid image after capture", async () => {
+  const { manager, workspaceRoot, dataDir, waitIdle, calls } = await studio(true);
+  const { sessionId } = await manager.createSession({
+    workspaceRoot,
+    hostKind: "desktop",
+    title: "Editor",
+    modelRef: { providerId: "editor", name: "gpt-image-test" },
+  });
+  const source = path.join(workspaceRoot, "source.png");
+  await writeFile(source, png);
+  const store = openSessionStore(dataDir);
+  const save = store.saveHistoryMedia.bind(store);
+  vi.spyOn(store, "saveHistoryMedia").mockImplementationOnce(async (...args) => {
+    const snapshot = await save(...args);
+    await writeFile(snapshot, Buffer.concat([png, Buffer.from("changed")]));
+    return snapshot;
+  });
+  await manager.submitUserTurn(sessionId, { text: "Edit", explicitImages: [source] });
+  await waitIdle();
+  expect(calls).toHaveLength(0);
+  expect(store.readArchive(sessionId).llmHistory.at(-1)).toMatchObject({
+    role: "tool",
+    content: [{ type: "text", text: expect.stringContaining("Invalid history media") }],
+  });
+});
+
+it("rejects direct references that escape the workspace or have multiple hard links", async () => {
   const { manager, workspaceRoot, dataDir, waitIdle, calls, events } = await studio(true);
   const { sessionId } = await manager.createSession({
     workspaceRoot,
@@ -343,7 +369,10 @@ it("rejects direct relative references outside the current workspace", async () 
   const outside = path.join(dataDir, "outside.png");
   await writeFile(outside, png);
   await symlink(outside, path.join(workspaceRoot, "escape.png"));
-  for (const reference of [path.relative(workspaceRoot, outside), "escape.png"]) {
+  const source = path.join(workspaceRoot, "source.png");
+  await writeFile(source, png);
+  await link(source, path.join(workspaceRoot, "linked.png"));
+  for (const reference of [path.relative(workspaceRoot, outside), "escape.png", "linked.png"]) {
     await manager.submitUserTurn(sessionId, {
       text: "Edit",
       explicitWorkspaceFiles: [{ kind: "image", path: reference, attachedAtUnixMs: Date.now() }],
@@ -355,7 +384,7 @@ it("rejects direct relative references outside the current workspace", async () 
     events.flatMap(({ event }) =>
       event.kind === "tool-execution-finished" ? [event.execution.failed] : [],
     ),
-  ).toEqual([true, true]);
+  ).toEqual([true, true, true]);
 });
 
 it("rejects a connection changed between direct model binding and dispatch", async () => {
