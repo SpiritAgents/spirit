@@ -10,7 +10,6 @@ export type WorkedGroup = {
   durationMs: number;
   messageIndices: number[];
   children: ConversationProcessItem[];
-  expanded: boolean;
 };
 
 function firstIndex(item: ConversationProcessItem): number {
@@ -109,24 +108,8 @@ export function groupCompletedWork(
       durationMs,
       messageIndices,
       children,
-      expanded: false,
     });
   }
   while (cursor < items.length) result.push(items[cursor++]!);
   return result;
-}
-
-export function expandWorkedGroups(
-  items: readonly ConversationRenderItem[],
-  isOpen: (groupId: string) => boolean,
-): readonly ConversationRenderItem[] {
-  if (!items.some((item) => item.kind === "worked-group" && isOpen(item.groupId))) return items;
-  const rows: ConversationRenderItem[] = [];
-  for (const item of items) {
-    if (item.kind === "worked-group" && isOpen(item.groupId)) {
-      rows.push({ ...item, expanded: true });
-      for (const child of item.children) rows.push(child);
-    } else rows.push(item);
-  }
-  return rows;
 }

@@ -3,7 +3,9 @@
 import "./setup";
 
 import { act, render } from "@testing-library/react";
-import { memo } from "react";
+import { memo, useState } from "react";
+import { COLLAPSIBLE_CLOSE_UNMOUNT_DELAY_MS } from "@spiritagent/ui/collapsible-animation";
+import { buildConversationRenderItems } from "@/lib/conversation-process-groups";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import {
@@ -21,10 +23,6 @@ vi.mock("@/components/conversation/message-card", () => {
   });
   return { MessageCard };
 });
-
-vi.mock("@/components/process-card-collapsible", () => ({
-  ProcessCardCollapsible: () => null,
-}));
 
 vi.mock("@/components/tool-call/tool-call-collapsible", () => ({
   ToolCallCollapsible: () => null,
@@ -121,6 +119,50 @@ function createHarness() {
   };
 }
 
+function WorkedConversation({
+  count = 1,
+  quote,
+}: {
+  count?: number;
+  quote?: ConversationListProps["quoteScrollRequest"];
+}) {
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const messages: ConversationMessageSnapshot[] = [
+    { id: 0, role: "user", content: "Request", pending: false, startedAtMs: 0 },
+    ...Array.from({ length: count * 2 }, (_, index): ConversationMessageSnapshot => ({
+      id: index + 1,
+      role: "assistant",
+      pending: false,
+      startedAtMs: index + 1,
+      turnCompletedAt: new Date(10000).toISOString(),
+      turnOutcome: "completed",
+      content: index % 2 === 0 ? "Progress" : "",
+      tool:
+        index % 2 === 0
+          ? undefined
+          : {
+              toolName: "read_file",
+              phase: "succeeded",
+              headline: "Read",
+              detailLines: [],
+            },
+    })),
+  ];
+  const props = createHarness().buildProps(messages, {
+    conversationIsBusy: false,
+    conversationRenderItems: buildConversationRenderItems(messages, "main"),
+    processGroupManualOpen: open,
+    onProcessGroupManualOpenChange: (id, value) =>
+      setOpen((current) => ({ ...current, [id]: value })),
+    quoteScrollRequest: quote,
+  });
+  return (
+    <ScrollArea>
+      <ConversationList {...props} />
+    </ScrollArea>
+  );
+}
+
 describe("ConversationList scrolling", () => {
   let scrollToSpy: ReturnType<typeof vi.fn>;
 
@@ -148,6 +190,41 @@ describe("ConversationList scrolling", () => {
     } else {
       Reflect.deleteProperty(HTMLElement.prototype, "scrollTo");
     }
+  });
+
+  test("keeps Worked content mounted through collapse and a quick reversal", () => {
+    const { getByRole, getByTestId, queryByTestId, getAllByRole } = render(<WorkedConversation />);
+    const trigger = getByRole("button");
+    expect(queryByTestId("message-1")).toBeNull();
+    act(() => trigger.click());
+    const child = getByTestId("message-1");
+    const content = document.getElementById(trigger.getAttribute("aria-controls")!)!;
+    expect(content.contains(child)).toBe(true);
+    act(() => getAllByRole("button")[1]!.click());
+    act(() => trigger.click());
+    expect(content.getAttribute("aria-hidden")).toBe("true");
+    expect(child.isConnected).toBe(true);
+    act(() => trigger.click());
+    act(() => vi.advanceTimersByTime(COLLAPSIBLE_CLOSE_UNMOUNT_DELAY_MS));
+    expect(getByTestId("message-1")).toBe(child);
+    act(() => trigger.click());
+    act(() => vi.advanceTimersByTime(COLLAPSIBLE_CLOSE_UNMOUNT_DELAY_MS));
+    expect(child.isConnected).toBe(false);
+    act(() => trigger.click());
+    expect(getAllByRole("button")[1]!.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  test("opens a quoted tool deep in a Worked group without mounting the full run", async () => {
+    const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+    const { queryByTestId, getByRole } = render(
+      <WorkedConversation count={100} quote={{ messageId: 180, nonce: 1, behavior: "instant" }} />,
+    );
+    await act(async () => {});
+    expect(queryByTestId("message-99")).toBeNull();
+    expect(scroll).toHaveBeenCalledTimes(1);
+    const target = scroll.mock.contexts[0] as HTMLElement;
+    expect(target.querySelector("button")?.getAttribute("aria-expanded")).toBe("true");
+    expect(getByRole("button", { name: /worked/i }).getAttribute("aria-expanded")).toBe("true");
   });
 
   test("keeps the visible rows anchored when an image above them loads during upward scrolling", () => {

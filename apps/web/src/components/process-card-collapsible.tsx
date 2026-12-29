@@ -293,19 +293,13 @@ export function ProcessCardCollapsible({
 
 export function ProcessGroupTrigger({
   expanded,
-  onClick,
   children,
 }: {
   expanded: boolean;
-  onClick?: () => void;
   children: ReactNode;
 }) {
-  const Trigger = onClick ? "button" : AnimatedCollapseTrigger;
   return (
-    <Trigger
-      type="button"
-      aria-expanded={expanded}
-      onClick={onClick}
+    <AnimatedCollapseTrigger
       className={cn(
         "flex min-w-0 flex-1 items-center gap-1 text-start outline-none",
         "cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50",
@@ -317,6 +311,6 @@ export function ProcessGroupTrigger({
         aria-hidden
         strokeWidth={1.75}
       />
-    </Trigger>
+    </AnimatedCollapseTrigger>
   );
 }

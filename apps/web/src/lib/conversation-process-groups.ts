@@ -529,9 +529,7 @@ function messageIndexInSealedProcessGroup(
   messageIndex: number,
 ): ConversationRenderItem | undefined {
   return renderItems.find(
-    (item) =>
-      (item.kind === "process-group" || (item.kind === "worked-group" && !item.expanded)) &&
-      item.messageIndices.includes(messageIndex),
+    (item) => item.kind !== "message" && item.messageIndices.includes(messageIndex),
   );
 }
 
@@ -547,7 +545,12 @@ export function findRenderIndexForMessageId(
   messages: readonly { id: number }[],
   renderItems: readonly ConversationRenderItem[],
   messageId: number,
-): { renderIndex: number; processGroupId?: string; workedGroupId?: string } | null {
+): {
+  renderIndex: number;
+  processGroupId?: string;
+  workedGroupId?: string;
+  childIndex?: number;
+} | null {
   const messageIndex = messages.findIndex((message) => message.id === messageId);
   if (messageIndex < 0) {
     return null;
@@ -560,12 +563,19 @@ export function findRenderIndexForMessageId(
     if (item.kind === "message" && item.messageIndex === messageIndex) {
       return { renderIndex };
     }
-    if (
-      item.kind === "worked-group" &&
-      !item.expanded &&
-      item.messageIndices.includes(messageIndex)
-    ) {
-      return { renderIndex, workedGroupId: item.groupId };
+    if (item.kind === "worked-group" && item.messageIndices.includes(messageIndex)) {
+      const childIndex = item.children.findIndex((child) =>
+        child.kind === "message"
+          ? child.messageIndex === messageIndex
+          : child.messageIndices.includes(messageIndex),
+      );
+      const child = item.children[childIndex];
+      return {
+        renderIndex,
+        workedGroupId: item.groupId,
+        childIndex,
+        ...(child?.kind === "process-group" ? { processGroupId: child.groupId } : {}),
+      };
     }
     if (item.kind === "process-group" && item.messageIndices.includes(messageIndex)) {
       return { renderIndex, processGroupId: item.groupId };

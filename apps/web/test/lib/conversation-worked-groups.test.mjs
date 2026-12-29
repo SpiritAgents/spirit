@@ -2,9 +2,7 @@ import { expect, test } from "vitest";
 import {
   buildConversationRenderItems,
   findRenderIndexForMessageId,
-  isMessageHiddenByProcessGroup,
 } from "../../src/lib/conversation-process-groups.ts";
-import { expandWorkedGroups } from "../../src/lib/conversation-worked-groups.ts";
 import { resolveTurnContinuePresentation } from "../../src/lib/conversation-continue-ui.ts";
 import { collectExecuteChildTools } from "../../src/lib/execute-tool-group.ts";
 
@@ -41,14 +39,19 @@ test("the first report chunk ends wall time, not the last tool or EOS", () => {
     { messageIndex: 6 },
     { messageIndex: 7 },
   ]);
-  const target = findRenderIndexForMessageId(messages, items, 4);
-  expect(target.workedGroupId).toBe(items[1].groupId);
-  const expanded = expandWorkedGroups(items, (id) => id === target.workedGroupId);
-  expect(expanded.filter((item) => item.kind === "process-group")).toHaveLength(2);
-  expect(isMessageHiddenByProcessGroup(expanded, 3)).toBe(false);
-  const nested = findRenderIndexForMessageId(messages, expanded, 4);
-  expect(expanded[nested.renderIndex].groupId).toBe(nested.processGroupId);
-  expect(findRenderIndexForMessageId(messages, expanded, 3)).toEqual({ renderIndex: 4 });
+  const group = items[1];
+  expect(group.children.filter((item) => item.kind === "process-group")).toHaveLength(2);
+  expect(findRenderIndexForMessageId(messages, items, 4)).toEqual({
+    renderIndex: 1,
+    workedGroupId: group.groupId,
+    childIndex: 3,
+    processGroupId: group.children[3].groupId,
+  });
+  expect(findRenderIndexForMessageId(messages, items, 3)).toEqual({
+    renderIndex: 1,
+    workedGroupId: group.groupId,
+    childIndex: 2,
+  });
 });
 
 test("even one tool group folds with or without a final report; text and reasoning alone do not", () => {
@@ -112,12 +115,11 @@ test("finishing a follow-up does not close work opened during that reply", () =>
   }));
   const openId = worked(sent)[0].groupId;
   const completed = build([...sent, ...response([tool(6), text(7)], 9)]);
-  expect(expandWorkedGroups(completed, (id) => id === openId)).toMatchObject([
+  expect(completed).toMatchObject([
     { messageIndex: 0 },
-    { kind: "worked-group", expanded: true, durationMs: 5000 },
-    { kind: "process-group", messageIndices: [1] },
+    { kind: "worked-group", groupId: openId, durationMs: 5000 },
     { messageIndex: 2 },
-    { kind: "worked-group", expanded: false, durationMs: 2000 },
+    { kind: "worked-group", durationMs: 2000 },
     { messageIndex: 4 },
   ]);
 });
@@ -143,12 +145,11 @@ test("a late hidden child of an earlier background task keeps the next work expa
   const openId = worked(messages)[1].groupId;
   const child = { ...response([tool(8, { parentToolCallId: "parent" })], 3)[0], id: 5 };
   const updated = [...messages.slice(0, 2), child, ...messages.slice(2)];
-  expect(expandWorkedGroups(build(updated), (id) => id === openId)).toMatchObject([
+  expect(build(updated)).toMatchObject([
     { messageIndex: 0 },
-    { kind: "worked-group", expanded: false, messageIndices: [1] },
+    { kind: "worked-group", messageIndices: [1] },
     { messageIndex: 3 },
-    { kind: "worked-group", expanded: true, messageIndices: [4] },
-    { kind: "process-group", messageIndices: [4] },
+    { kind: "worked-group", groupId: openId, messageIndices: [4] },
     { messageIndex: 5 },
   ]);
 });

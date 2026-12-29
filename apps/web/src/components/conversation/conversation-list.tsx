@@ -1,7 +1,8 @@
 import { useTranslation } from "react-i18next";
 
-import { durationText } from "@/lib/delay-tool-display";
-import { ProcessCardCollapsible, ProcessGroupTrigger } from "@/components/process-card-collapsible";
+import { WorkedGroupCollapsible } from "./worked-group";
+import { rangeWithQuote, useMeasureConversationRow } from "./conversation-row-virtualization";
+import { ProcessCardCollapsible } from "@/components/process-card-collapsible";
 import { ToolCallDiffHostProvider } from "@/components/tool-call-diff-host-context";
 import { ExecuteChildToolsProvider } from "@/components/tool-call/execute-child-tools-context";
 import { GeneratedImagePreviewHost } from "@/components/tool-call/generated-media-tool-card";
@@ -120,31 +121,6 @@ type ProcessGroupRowProps = {
     turnStartIndex: number,
   ) => void;
 };
-
-function WorkedGroupTrigger({
-  group,
-  onOpenChange,
-}: {
-  group: Extract<ConversationRenderItem, { kind: "worked-group" }>;
-  onOpenChange: ProcessGroupRowProps["onProcessGroupManualOpenChange"];
-}) {
-  const { t, i18n } = useTranslation();
-  const locale = i18n.resolvedLanguage ?? i18n.language;
-  const duration = useMemo(
-    () => durationText(group.durationMs / 1000, locale),
-    [group.durationMs, locale],
-  );
-  return (
-    <ProcessGroupTrigger
-      expanded={group.expanded}
-      onClick={() => onOpenChange(group.groupId, !group.expanded)}
-    >
-      <span className="min-w-0 truncate text-[13px] font-normal tracking-wide text-muted-foreground">
-        {t("process.workedFor", { duration })}
-      </span>
-    </ProcessGroupTrigger>
-  );
-}
 
 function GroupContinue({
   turnContinue,
@@ -669,6 +645,20 @@ export function ConversationList({
     [conversationRenderItems, messages],
   );
 
+  const quoteTarget = useMemo(
+    () =>
+      quoteScrollRequest
+        ? findRenderIndexForMessageId(
+            messages,
+            conversationRenderItems,
+            quoteScrollRequest.messageId,
+          )
+        : null,
+    [messages, conversationRenderItems, quoteScrollRequest],
+  );
+  const quoteGroupIndex = quoteTarget?.workedGroupId ? quoteTarget.renderIndex : undefined;
+  const rangeExtractor = useMemo(() => rangeWithQuote(quoteGroupIndex), [quoteGroupIndex]);
+
   const lastPinnedTotalSizeRef = useRef(-1);
   const suppressTailPinRef = useRef(false);
   const syncSendTopLayoutRef = useRef(syncSendTopLayout);
@@ -679,6 +669,7 @@ export function ConversationList({
   // oxlint-disable-next-line react/incompatible-library -- TanStack Virtual returns functions that React Compiler cannot safely memoize.
   const virtualizer = useVirtualizer({
     count: conversationRenderItems.length,
+    rangeExtractor,
     getScrollElement: () => scrollElement,
     getItemKey,
     estimateSize,
@@ -873,49 +864,22 @@ export function ConversationList({
     virtualizerRef.current.containerRef(el);
   }, []);
 
-  // Reference-stable row ref so React only invokes measurement on mount/unmount rather than
-  // tearing down and re-running measureElement on every streaming delta or scroll frame.
-  const measureRowElement = useCallback((el: HTMLDivElement | null) => {
-    const instance = virtualizerRef.current;
-    instance.measureElement(el);
-    // For rows mounting mid-scroll that have never been measured, virtual-core defers to
-    // ResizeObserver; take a one-shot height reading on initial mount so upward scroll does not
-    // jump before paint.
-    if (el && instance.isScrolling) {
-      const index = instance.indexFromElement(el);
-      if (index >= 0) {
-        const key = getItemKeyRef.current(index);
-        if (!instance.itemSizeCache.has(key)) {
-          instance.resizeItem(index, el.offsetHeight);
-        }
-      }
-    }
-  }, []);
+  const measureRowElement = useMeasureConversationRow(virtualizer);
 
   const notifyQuoteScrollHandled = useEffectEvent(() => {
     onQuoteScrollHandled?.();
   });
 
-  // Opening a Worked row inserts the original virtual rows. Resolve their actual index
-  // after that commit, without restarting the scroll on unrelated streaming updates.
-  const quoteTarget = useMemo(
-    () =>
-      quoteScrollRequest
-        ? findRenderIndexForMessageId(
-            messages,
-            conversationRenderItems,
-            quoteScrollRequest.messageId,
-          )
-        : null,
-    [messages, conversationRenderItems, quoteScrollRequest],
-  );
   const quoteWorkedGroup = quoteTarget?.workedGroupId;
+  const quoteNeedsOpen =
+    quoteWorkedGroup !== undefined &&
+    !processGroupManualOpen[processGroupManualOpenKey(quoteWorkedGroup)];
   const runQuoteScroll = useEffectEvent(() => {
     if (!quoteScrollRequest) {
       return undefined;
     }
     const found = quoteTarget;
-    if (found?.workedGroupId) {
+    if (found?.workedGroupId && quoteNeedsOpen) {
       onProcessGroupManualOpenChange(found.workedGroupId, true);
       return;
     }
@@ -929,16 +893,40 @@ export function ConversationList({
     suppressTailPinRef.current = true;
     cancelSendTop?.();
     releaseTailFollow?.();
-    virtualizer.scrollToIndex(found.renderIndex, {
-      align: "start",
-      behavior: quoteScrollRequest.behavior,
-    });
-    const delayMs = quoteScrollRequest.behavior === "smooth" ? 450 : 50;
-    const timer = window.setTimeout(() => {
-      suppressTailPinRef.current = false;
-      notifyQuoteScrollHandled();
-    }, delayMs);
+    const { behavior } = quoteScrollRequest;
+    let timer: number;
+    let cancelled = false;
+    const scroll = () => {
+      if (cancelled) return;
+      if (found.childIndex !== undefined) {
+        const child = sizingRef.current?.querySelector<HTMLElement>(
+          `[data-index="${found.renderIndex}"] [data-worked-index="${found.childIndex}"]`,
+        );
+        child?.scrollIntoView({ block: "start", behavior });
+      } else {
+        virtualizer.scrollToIndex(found.renderIndex, { align: "start", behavior });
+      }
+      timer = window.setTimeout(
+        () => {
+          suppressTailPinRef.current = false;
+          notifyQuoteScrollHandled();
+        },
+        behavior === "smooth" ? 450 : 50,
+      );
+    };
+    // Wait until the outer disclosure no longer clips the target. Scrolling while
+    // clipped would scroll the overflow-hidden content instead of the viewport.
+    if (found.childIndex !== undefined) {
+      const group = sizingRef.current?.querySelector(
+        `[data-index="${found.renderIndex}"] [data-slot="animated-collapse-content"]`,
+      );
+      const animations = group?.getAnimations?.() ?? [];
+      void Promise.allSettled(animations.map((animation) => animation.finished)).then(scroll);
+    } else {
+      scroll();
+    }
     return () => {
+      cancelled = true;
       window.clearTimeout(timer);
       suppressTailPinRef.current = false;
     };
@@ -950,10 +938,12 @@ export function ConversationList({
       return;
     }
     return runQuoteScroll();
-  }, [quoteScrollNonce, quoteWorkedGroup]);
+  }, [quoteScrollNonce, quoteNeedsOpen]);
 
-  const renderRow = (renderIndex: number): ReactNode => {
-    const renderItem = conversationRenderItems[renderIndex];
+  const renderRow = (
+    renderItem: ConversationRenderItem | undefined,
+    insideWorked = false,
+  ): ReactNode => {
     if (!renderItem) {
       return null;
     }
@@ -966,8 +956,9 @@ export function ConversationList({
       assistantTurnStart !== null && hoveredAssistantTurnStart === assistantTurnStart;
 
     if (renderItem.kind === "worked-group") {
+      const expanded =
+        processGroupManualOpen[processGroupManualOpenKey(renderItem.groupId)] === true;
       const showContinue =
-        !renderItem.expanded &&
         turnContinue &&
         shouldShowContinueToolbarOnProcessGroup(
           renderItem.messageIndices,
@@ -981,9 +972,17 @@ export function ConversationList({
           data-spirit-surface="message-row"
           data-spirit-message-role="assistant"
         >
-          <div className="group flex min-w-0 items-center gap-2 py-0.5">
-            <WorkedGroupTrigger group={renderItem} onOpenChange={onProcessGroupManualOpenChange} />
-          </div>
+          <WorkedGroupCollapsible
+            group={renderItem}
+            expanded={expanded}
+            onOpenChange={(open) => onProcessGroupManualOpenChange(renderItem.groupId, open)}
+            messages={messages}
+            viewport={scrollElement}
+            renderRow={(item) => renderRow(item, true)}
+            quoteIndex={
+              quoteWorkedGroup === renderItem.groupId ? quoteTarget?.childIndex : undefined
+            }
+          />
           {showContinue && turnContinue ? (
             <GroupContinue
               turnContinue={turnContinue}
@@ -1000,12 +999,14 @@ export function ConversationList({
       if (!anchorMessage) {
         return null;
       }
-      const showProcessGroupContinue = shouldShowContinueToolbarOnProcessGroup(
-        renderItem.messageIndices,
-        turnContinue,
-        conversationIsBusy === true,
-        activeSessionReadOnly,
-      );
+      const showProcessGroupContinue =
+        !insideWorked &&
+        shouldShowContinueToolbarOnProcessGroup(
+          renderItem.messageIndices,
+          turnContinue,
+          conversationIsBusy === true,
+          activeSessionReadOnly,
+        );
       const activeExecuteToolCallId = renderItem.activeExecuteToolCallId;
       const moveBackgroundShortcutEligibleForGroup =
         Boolean(activeExecuteToolCallId) &&
@@ -1022,7 +1023,10 @@ export function ConversationList({
           showProcessGroupContinue={showProcessGroupContinue}
           turnContinue={showProcessGroupContinue ? turnContinue : undefined}
           continueBusy={continueBusy}
-          manualOpen={processGroupManualOpen[processGroupManualOpenKey(renderItem.groupId)]}
+          manualOpen={
+            processGroupManualOpen[processGroupManualOpenKey(renderItem.groupId)] ??
+            (insideWorked ? false : undefined)
+          }
           playSealAnimation={shouldPlayProcessSealAnimation(renderItem.groupId)}
           moveBackgroundShortcutEligible={moveBackgroundShortcutEligibleForGroup}
           workspaceRoot={workspaceRoot}
@@ -1052,6 +1056,7 @@ export function ConversationList({
     const forkAnchorIndex = turnIndex.forkAnchorByIndex[index]!;
     const rewindSelected = rewindDraft?.listIndex === index;
     const showContinueButton =
+      !insideWorked &&
       turnContinue?.showContinueAtIndex === index &&
       !activeSessionReadOnly &&
       conversationIsBusy !== true;
@@ -1223,7 +1228,7 @@ export function ConversationList({
                       : undefined),
                   }}
                 >
-                  {renderRow(virtualItem.index)}
+                  {renderRow(conversationRenderItems[virtualItem.index])}
                 </div>
               ))}
             </div>
