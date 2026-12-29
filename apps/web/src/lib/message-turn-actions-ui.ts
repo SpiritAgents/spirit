@@ -4,7 +4,10 @@ import {
   displayableCompactionText,
   isStandaloneCompactionMessage,
 } from "@/lib/conversation-compaction-ui";
-import { isAssistantBodyTextMessage } from "@/lib/conversation-process-groups";
+import {
+  isAssistantBodyTextMessage,
+  isHiddenConversationMessage,
+} from "@/lib/conversation-process-groups";
 import type { ConversationRenderItem } from "@/lib/conversation-process-groups";
 import { resolveTurnContinuePresentation } from "@/lib/conversation-continue-ui";
 import { isStandaloneThinkingMessage } from "@/lib/conversation-thinking-ui";
@@ -88,6 +91,11 @@ export function buildConversationTurnIndex(
 
   for (let index = 0; index < n; index += 1) {
     const message = messages[index];
+    if (isHiddenConversationMessage(message)) {
+      turnStartByIndex[index] = currentTurnStart;
+      forkAnchorByIndex[index] = forkAnchor;
+      continue;
+    }
     if (!message || message.role === "user") {
       forkAnchor = -1;
     } else if (isForkableForkAnchor(message)) {
@@ -136,6 +144,7 @@ export function buildConversationTurnIndex(
     hasLaterAssistantInTurn[index] = seenLaterAssistant ? 1 : 0;
     hasLaterBodyInTurn[index] = seenLaterBody ? 1 : 0;
     hasLaterToolInTurn[index] = seenLaterTool ? 1 : 0;
+    if (isHiddenConversationMessage(message)) continue;
     if (!seenLaterAssistant && isTurnActionsEligibleMessage(message)) {
       turnActionsEligible[index] = 1;
       if (lastTurnActionsListIndex === null) {
@@ -296,7 +305,7 @@ export function lastUserMessageIndexBefore(
   messageIndex: number,
 ): number {
   for (let index = messageIndex; index >= 0; index -= 1) {
-    if (messages[index]?.role === "user") {
+    if (messages[index]?.role === "user" && !isHiddenConversationMessage(messages[index])) {
       return index;
     }
   }
@@ -310,6 +319,7 @@ export function hasLaterAssistantMessagesInTurn(
 ): boolean {
   for (let index = messageIndex + 1; index < messages.length; index += 1) {
     const message = messages[index];
+    if (isHiddenConversationMessage(message)) continue;
     if (!message || message.role === "user") {
       break;
     }
@@ -342,6 +352,7 @@ export function findLastAssistantBodyTextIndexInTurn(
   let lastIndex: number | null = null;
   for (let index = turnStart + 1; index < messages.length; index += 1) {
     const message = messages[index];
+    if (isHiddenConversationMessage(message)) continue;
     if (!message || message.role === "user") {
       break;
     }
@@ -373,6 +384,7 @@ export function findLastAssistantTurnActionsListIndex(
   let seenLaterAssistant = false;
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
+    if (isHiddenConversationMessage(message)) continue;
     if (!message || message.role === "user") {
       seenLaterAssistant = false;
       continue;

@@ -2,16 +2,9 @@ import { ChevronRight } from "@spiritagent/icons/chevron-right";
 import { useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import {
-  ExecuteToolExpandedBody,
-  MoveToBackgroundButton,
-  ToolCallSummaryRow,
-} from "@/components/minimal-tool-call-card";
+import { ExecuteToolExpandedBody, ToolCallSummaryRow } from "@/components/minimal-tool-call-card";
 import { useExecuteChildTools } from "@/components/tool-call/execute-child-tools-context";
-import {
-  TOOL_CARD_EXPAND_CHEVRON_CLASS,
-  TOOL_CARD_HOVER_REVEAL_CLASS,
-} from "@/components/tool-call/tool-call-chrome";
+import { TOOL_CARD_EXPAND_CHEVRON_CLASS } from "@/components/tool-call/tool-call-chrome";
 import { AnimatedCollapse, AnimatedCollapseContent } from "@spiritagent/ui/animated-collapse";
 import {
   executeGroupAwaitsUser,
@@ -27,19 +20,14 @@ import { cn } from "@spiritagent/ui/cn";
 import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
 /**
- * Standalone Code Mode `execute` card (used for backgrounded execute tasks and rare concurrently
- * running foreground executes). Renders its inner tool calls when present, or execution output
+ * An active background task renders its inner tool calls when present, or execution output
  * when no visible inner calls exist.
  */
 export function ExecuteToolGroup({
   tool,
-  onMoveToBackground,
-  moveBackgroundShortcutEligible,
   renderChildTool,
 }: {
   tool: ToolBlockSnapshot;
-  onMoveToBackground?: (toolCallId: string) => void;
-  moveBackgroundShortcutEligible?: boolean;
   renderChildTool: (child: ToolBlockSnapshot) => ReactNode;
 }) {
   const { t } = useTranslation();
@@ -82,10 +70,6 @@ export function ExecuteToolGroup({
   }, [hasChildren, visibleChildren, t]);
 
   const toolCallId = tool.toolCallId?.trim() ?? "";
-  const moveToBackground =
-    onMoveToBackground && toolCallId && !tool.backgroundTask && tool.phase === "running"
-      ? onMoveToBackground
-      : undefined;
 
   const summaryContent = (
     <span className="min-w-0 overflow-hidden">
@@ -121,16 +105,6 @@ export function ExecuteToolGroup({
         ) : (
           <div className="flex min-w-0 flex-1 items-center gap-1">{summaryContent}</div>
         )}
-        {moveToBackground ? (
-          <div className="flex shrink-0 items-center gap-0.5">
-            <MoveToBackgroundButton
-              toolCallId={toolCallId}
-              onMoveToBackground={moveToBackground}
-              showShortcut={moveBackgroundShortcutEligible === true}
-              className={TOOL_CARD_HOVER_REVEAL_CLASS}
-            />
-          </div>
-        ) : null}
       </div>
       {expandable ? (
         <AnimatedCollapseContent className="min-w-0">

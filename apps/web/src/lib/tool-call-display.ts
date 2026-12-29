@@ -7,7 +7,11 @@ import {
   shellExpandableDetailLines,
   shellHasExpandableContent,
 } from "@/lib/shell-tool-display";
-import { EXECUTE_TOOL_NAME, executeToolHasExpandableOutput } from "@/lib/execute-tool-group";
+import {
+  EXECUTE_TOOL_NAME,
+  executeGroupFailed,
+  executeToolHasExpandableOutput,
+} from "@/lib/execute-tool-group";
 import {
   isSkillMarkdownPath,
   lineRangeForReadFile,
@@ -377,7 +381,7 @@ export function getToolCallSummaryParts(tool: ToolBlockSnapshot): ToolCallSummar
 
   const verbKey = TOOL_VERB_KEY_MAP[tool.toolName];
   if (verbKey) {
-    const ctx = phaseToVerbContext(tool.phase);
+    const ctx = tool.toolName === "subagent" ? undefined : phaseToVerbContext(tool.phase);
     const beforeItems =
       tool.toolName === "todo_write"
         ? resolveTodoWriteBeforeSnapshot(tool.todoWriteBeforeTodos, [])
@@ -434,6 +438,11 @@ export function getToolCallSummaryParts(tool: ToolBlockSnapshot): ToolCallSummar
   };
 }
 
+export function toolCallShowsFailureSuffix(tool: ToolBlockSnapshot): boolean {
+  if (tool.taskNotification) return false;
+  return tool.toolName === EXECUTE_TOOL_NAME ? executeGroupFailed(tool) : tool.phase === "failed";
+}
+
 export function formatToolCallSummaryPlainText(tool: ToolBlockSnapshot): string {
   const summary = getToolCallSummaryParts(tool);
   let text: string;
@@ -447,7 +456,7 @@ export function formatToolCallSummaryPlainText(tool: ToolBlockSnapshot): string 
   if (summary.resultDetail) {
     text = `${text} ${summary.resultDetail}`;
   }
-  if (tool.phase === "failed" && !tool.taskNotification) {
+  if (toolCallShowsFailureSuffix(tool)) {
     text = `${text} ${i18n.t("settings.failed")}`;
   }
   return text;

@@ -303,28 +303,6 @@ export function useSessionRuntime({
     [api, applySnapshot, setRuntimeError],
   );
 
-  const moveToBackground = useCallback(
-    async (toolCallId: string): Promise<boolean> => {
-      if (!api) {
-        return false;
-      }
-      const trimmed = toolCallId.trim();
-      if (!trimmed) {
-        return false;
-      }
-      try {
-        const next = await api.moveToBackground(trimmed);
-        applySnapshot(next);
-        setRuntimeError("");
-        return true;
-      } catch (error) {
-        setRuntimeError(describeError(error));
-        return false;
-      }
-    },
-    [api, applySnapshot, setRuntimeError],
-  );
-
   const setSubagentViewerTarget = useCallback(
     async (parentToolCallId: string | null, signal?: AbortSignal): Promise<boolean> => {
       if (!api) {
@@ -1040,7 +1018,6 @@ export function useSessionRuntime({
     sendMessage,
     abortConversation,
     abortShell,
-    moveToBackground,
     setSubagentViewerTarget,
     setApprovalLevel,
     continueAssistantCompletion,

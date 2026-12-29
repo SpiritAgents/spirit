@@ -42,7 +42,7 @@ test("isProcessEligibleMetaMessage accepts tools and standalone thinking", () =>
       pending: false,
       aux: { compaction: "compacted context" },
     }),
-    false,
+    true,
   );
   assert.equal(
     isProcessEligibleMetaMessage({
@@ -226,17 +226,17 @@ test("buildConversationRenderItems supports body then tools then body in one tur
   const items = buildConversationRenderItems(messages, scopeKey);
   assert.deepEqual(
     items.map((item) => item.kind),
-    ["message", "message", "process-group", "message", "message"],
+    ["message", "message", "process-group", "message"],
   );
   const group = items[2];
   assert.equal(group.kind, "process-group");
   if (group.kind !== "process-group") {
     return;
   }
-  assert.deepEqual(group.messageIndices, [2]);
+  assert.deepEqual(group.messageIndices, [2, 3]);
   assert.deepEqual(group.toolCounts, { ...emptyProcessToolCounts(), explore: 1 });
   assert.equal(isMessageHiddenByProcessGroup(items, 2), true);
-  assert.equal(isMessageHiddenByProcessGroup(items, 3), false);
+  assert.equal(isMessageHiddenByProcessGroup(items, 3), true);
 });
 
 test("buildConversationRenderItems keeps sealed thinking-only rows as messages", () => {
@@ -394,22 +394,11 @@ test("buildConversationRenderItems keeps todo_write outside process groups", () 
   const items = buildConversationRenderItems(messages, scopeKey);
   assert.deepEqual(
     items.map((item) => item.kind),
-    ["message", "process-group", "message", "process-group", "message"],
+    ["message", "process-group", "message"],
   );
-  assert.equal(isMessageHiddenByProcessGroup(items, 3), false);
-  assert.equal(isMessageHiddenByProcessGroup(items, 5), true);
-  const firstGroup = items[1];
-  const secondGroup = items[3];
-  assert.equal(firstGroup.kind, "process-group");
-  assert.equal(secondGroup.kind, "process-group");
-  if (firstGroup.kind !== "process-group" || secondGroup.kind !== "process-group") {
-    return;
-  }
-  assert.deepEqual(firstGroup.messageIndices, [1, 2]);
-  assert.equal(firstGroup.toolCounts.explore, 1);
-  assert.deepEqual(secondGroup.messageIndices, [4, 5]);
-  assert.equal(secondGroup.toolCounts.edit, 1);
-  assert.equal(secondGroup.toolCounts.explore, 1);
+  assert.deepEqual(items[1].messageIndices, [1, 2, 4, 5]);
+  assert.equal(items[1].toolCounts.explore, 2);
+  assert.equal(items[1].toolCounts.edit, 1);
 });
 
 test("subagent tool cards stay outside process groups and run counts", () => {
@@ -489,7 +478,7 @@ test("generated media stays outside every group, whichever execute produced it",
 
   assert.deepEqual(layout(settled, settled), [0, "group:1", 2, 4, "group:5,6", 7]);
   assert.deepEqual(layout(settled, background), [0, "group:1", 2, 4, 5, 7]);
-  assert.deepEqual(layout(running, running), [0, "group:1", 2, 3, 4, 5, 7]);
+  assert.deepEqual(layout(running, running), [0, "group:1", 2, "group:3", 4, "group:5,6", 7]);
 });
 
 test("replayed MCP arguments determine the initial media frame size across orientations and result counts", () => {
@@ -563,7 +552,7 @@ test("background task notifications stay outside process groups and run counts",
 
   assert.deepEqual(
     items.map((item) => item.kind),
-    ["message", "process-group", "message", "message"],
+    ["message", "process-group", "message"],
   );
   const group = items[1];
   assert.equal(group.kind, "process-group");
@@ -729,7 +718,6 @@ test("live foreground executes retain streaming reasoning in the same group", ()
   }
   assert.equal(liveGroup.sealed, false);
   assert.equal(liveGroup.running, true);
-  assert.equal(liveGroup.activeExecuteToolCallId, "exec-2");
   assert.equal(liveGroup.toolCounts.explore, 2);
 
   const thinkingNext = [
@@ -757,7 +745,6 @@ test("live foreground executes retain streaming reasoning in the same group", ()
   assert.equal(withPendingThinking[1].groupId, liveGroup.groupId);
   assert.deepEqual(withPendingThinking[1].messageIndices, [1, 2, 3, 4, 5, 6]);
   assert.equal(withPendingThinking[1].awaitingModel, true);
-  assert.equal(withPendingThinking[1].activeExecuteToolCallId, undefined);
 });
 
 test("backgrounded execute stays standalone, splits foreground groups, and absorbs later inner calls", () => {
@@ -805,7 +792,7 @@ test("backgrounded execute stays standalone, splits foreground groups, and absor
   );
 });
 
-test("concurrently running foreground executes stay standalone until at most one remains running", () => {
+test("concurrent foreground executes stay grouped through completion", () => {
   const messages = [
     { id: 1, role: "user", content: "Parallel", pending: false },
     toolMessage(2, { toolName: "execute", toolCallId: "exec-a", phase: "running" }),
@@ -825,10 +812,10 @@ test("concurrently running foreground executes stay standalone until at most one
   const bothRunning = buildConversationRenderItems(messages, scopeKey);
   assert.deepEqual(
     bothRunning.map((item) => (item.kind === "message" ? item.messageIndex : item.kind)),
-    [0, 1, 2],
+    [0, "process-group"],
   );
-
-  // Once exec-a finishes in the foreground, only exec-b is running so both merge cleanly.
+  assert.equal(bothRunning[1].running, true);
+  assert.equal(bothRunning[1].toolCounts.explore, 2);
   const oneRunning = messages.map((message) =>
     message.id === 2 ? { ...message, tool: { ...message.tool, phase: "succeeded" } } : message,
   );
@@ -840,7 +827,6 @@ test("concurrently running foreground executes stay standalone until at most one
   const group = merged[1];
   assert.equal(group.kind, "process-group");
   if (group.kind === "process-group") {
-    assert.equal(group.activeExecuteToolCallId, "exec-b");
     assert.equal(group.toolCounts.explore, 2);
   }
 });
@@ -872,9 +858,7 @@ test("unwrapped foreground execute surfaces inner subagent and mcpApp inline and
   assert.equal(leadingGroup.kind, "process-group");
   assert.equal(trailingGroup.kind, "process-group");
   if (leadingGroup.kind === "process-group" && trailingGroup.kind === "process-group") {
-    assert.equal(leadingGroup.activeExecuteToolCallId, undefined);
     assert.equal(leadingGroup.running, undefined);
-    assert.equal(trailingGroup.activeExecuteToolCallId, "exec-1");
     assert.equal(trailingGroup.running, true);
   }
 });
@@ -937,44 +921,6 @@ test("failed foreground execute is not elided and marks the process group failed
   if (group.kind === "process-group") {
     assert.equal(group.failed, true);
     assert.equal(group.elidedMessageIndices, undefined);
-  }
-});
-
-test("activeExecuteToolCallId is emitted only when foreground execute phase is running", () => {
-  for (const phase of ["preview", "pending-approval"]) {
-    const messages = [
-      { id: 1, role: "user", content: "Run", pending: false },
-      toolMessage(2, { toolName: "execute", toolCallId: "exec-1", phase }),
-      toolMessage(3, {
-        toolName: "read_file",
-        toolCallId: "exec-1#cm1",
-        parentToolCallId: "exec-1",
-      }),
-    ];
-    const items = buildConversationRenderItems(messages, scopeKey);
-    const group = items[1];
-    assert.equal(group?.kind, "process-group");
-    if (group?.kind === "process-group") {
-      assert.equal(group.running, true);
-      assert.equal(group.activeExecuteToolCallId, undefined);
-    }
-  }
-
-  const runningMessages = [
-    { id: 1, role: "user", content: "Run", pending: false },
-    toolMessage(2, { toolName: "execute", toolCallId: "exec-1", phase: "running" }),
-    toolMessage(3, {
-      toolName: "read_file",
-      toolCallId: "exec-1#cm1",
-      parentToolCallId: "exec-1",
-    }),
-  ];
-  const runningItems = buildConversationRenderItems(runningMessages, scopeKey);
-  const runningGroup = runningItems[1];
-  assert.equal(runningGroup?.kind, "process-group");
-  if (runningGroup?.kind === "process-group") {
-    assert.equal(runningGroup.running, true);
-    assert.equal(runningGroup.activeExecuteToolCallId, "exec-1");
   }
 });
 
@@ -1067,7 +1013,7 @@ test("multi-turn precomputed sealing keeps earlier turn lone thinking and final 
   );
 });
 
-test("internal messages are not rendered but still separate turns", () => {
+test("internal messages leave surrounding narration and external senders intact", () => {
   const user = (id, content, sender) => ({ id, role: "user", content, pending: false, sender });
   const answer = (id, content) => ({ id, role: "assistant", content, pending: false });
   const messages = [
@@ -1081,4 +1027,63 @@ test("internal messages are not rendered but still separate turns", () => {
     buildConversationRenderItems(messages, scopeKey).map((item) => item.messageIndex),
     [0, 1, 3, 4],
   );
+});
+
+test("an unfinished response keeps consecutive reasoning together across internal deliveries", () => {
+  const thought = (id) => ({
+    id,
+    role: "assistant",
+    content: "",
+    pending: false,
+    aux: { thinking: "Inspect state" },
+  });
+  const items = buildConversationRenderItems(
+    [
+      thought(1),
+      { id: 2, role: "user", sender: { kind: "internal" }, content: "Update" },
+      thought(3),
+      ...Array.from({ length: 7 }, (_, i) => thought(i + 4)),
+    ],
+    scopeKey,
+  );
+  assert.equal(items.length, 1);
+  assert.equal(items[0].kind, "process-group");
+  assert.equal(items[0].messageIndices.length, 9);
+});
+
+test("historical task completion updates the handoff without replaying calls after the report", async () => {
+  const { reconcileConversationHistory } = await import("../../src/lib/conversation-history.ts");
+  const task = { id: "task", toolCallId: "run", status: "running", outputPath: "output.log" };
+  const execute = toolMessage(1, {
+    toolName: "execute",
+    toolCallId: "run",
+    backgroundTask: task,
+    outputExcerpt: "ok",
+  });
+  const rows = [
+    execute,
+    toolMessage(2, { toolName: "shell", parentToolCallId: "run" }),
+    { id: 3, role: "user", sender: { kind: "internal" }, content: "Update" },
+    toolMessage(4, {
+      toolName: "execute",
+      taskNotification: {},
+      backgroundTask: { ...task, status: "completed" },
+    }),
+    toolMessage(5, { toolName: "grep" }),
+    { id: 6, role: "assistant", content: "Report" },
+    { ...execute, id: 7 },
+    { id: 8, role: "user", content: "Next" },
+    { ...execute, id: 9, tool: { ...execute.tool, backgroundTask: undefined } },
+  ];
+  const messages = reconcileConversationHistory(rows);
+  assert.equal(task.status, "running");
+  assert.equal(messages[0].tool.backgroundTask.status, "completed");
+  assert.deepEqual(
+    messages.map((m) => m.id),
+    [1, 2, 3, 4, 5, 6, 8, 9],
+  );
+  const items = buildConversationRenderItems(messages, scopeKey);
+  assert.deepEqual(items[0].messageIndices, [0, 1, 4]);
+  assert.equal(items[0].running, undefined);
+  assert.equal(items[1].messageIndex, 5);
 });

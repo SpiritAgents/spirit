@@ -67,7 +67,6 @@ function createStableHarness() {
     busyAction: "",
     continueAssistantCompletion: vi.fn(),
     abortShell: vi.fn(),
-    moveToBackground: vi.fn(),
     reorderQueuedUserTurn: vi.fn(),
     sendQueuedUserTurnNow: vi.fn(),
     removeQueuedUserTurn: vi.fn(),
