@@ -1,9 +1,13 @@
 #!/usr/bin/env node
+import { existsSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
 
+import { getLlmFetch } from "@spiritagent/agent-core";
+import { runCacheEval, type CacheEvalTarget } from "./cache.js";
 import { generateEvalDiff } from "./diff.js";
-import { EVAL_MODELS } from "./models.js";
+import { EVAL_MODELS, resolveModelSpec } from "./models.js";
 import { generateEvalReportAndCharts } from "./report.js";
 import { runEvalMatrix, type EvalRunnerOptions } from "./runner.js";
 import { verifySandboxPreflight } from "./sandbox.js";
@@ -22,6 +26,11 @@ async function main(): Promise<void> {
 
   if (first === "--help" || first === "-h" || first === "help") {
     printHelp();
+    return;
+  }
+
+  if (first === "cache") {
+    await cacheCommand(argv.slice(1));
     return;
   }
 
@@ -197,9 +206,64 @@ function printCatalog(): void {
   }
 }
 
+const cacheUsage =
+  "pnpm run eval -- cache --model <provider>:<model>[@effort] [--instance <id>] [--live]";
+
+async function cacheCommand(args: string[]) {
+  const { values } = parseArgs({
+    args,
+    options: {
+      model: { type: "string" },
+      instance: { type: "string" },
+      live: { type: "boolean", default: false },
+      help: { type: "boolean", short: "h" },
+    },
+  });
+  if (values.help) {
+    console.log(cacheUsage);
+    console.log(
+      "Runs offline by default. --live uses one managed login and sends four billable requests.",
+    );
+    return;
+  }
+  if (!values.model) throw new Error(cacheUsage);
+  const spec = resolveModelSpec(values.model);
+  if (!/^[a-z0-9-]+$/.test(spec.providerId) || !spec.modelName?.trim()) throw new Error(cacheUsage);
+  const adapter = path.join(
+    defaultRepoRoot,
+    "extensions/providers",
+    spec.providerId,
+    "scripts/eval-cache.mjs",
+  );
+  if (!existsSync(adapter)) throw new Error("This provider has no cache eval adapter.");
+  let completed = 0;
+  try {
+    // Provider warnings can contain request details outside the controlled JSON output.
+    Object.assign(globalThis, { AI_SDK_LOG_WARNINGS: false });
+    const { createCacheEvalTarget } = await import(pathToFileURL(adapter).href);
+    const target: CacheEvalTarget = await createCacheEvalTarget({
+      instanceId: values.instance ?? spec.providerId,
+      effort: spec.effort,
+      live: values.live,
+      transport: getLlmFetch(),
+    });
+    for await (const row of runCacheEval(target, spec.modelName, values.live ? 5200 : 0)) {
+      process.stdout.write(JSON.stringify({ live: values.live, ...row }) + "\n");
+      completed++;
+    }
+  } catch {
+    // SDK errors may contain request headers, bodies or model output.
+    console.error(
+      `Cache eval stopped after ${completed} completed samples. Check the model, adapter and login.`,
+    );
+    process.exitCode = 1;
+  }
+}
+
 function printHelp(): void {
   console.log("Usage:");
   console.log("  pnpm run eval -- [run options]");
+  console.log("  " + cacheUsage);
   console.log("  pnpm run eval:diff -- <baselineDir> <candidateDir> [diff options]");
   console.log("  pnpm run eval:report -- <outputDir>");
   console.log("  pnpm run eval -- list | preflight");

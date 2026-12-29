@@ -21,7 +21,10 @@ import {
 } from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createOpenAiImagesPreset } from "./images.js";
-import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
+import {
+  createResponsesPreset,
+  includeResponsesToolDefinitions,
+} from "@spiritagent/provider/presets/responses";
 
 export const OPENAI_PROVIDER_ID = "openai";
 export const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1";
@@ -91,7 +94,7 @@ function createOpenAiInstance(ctx: ProviderInstanceContext): ProviderInstance {
     storedState: false,
     reasoningSummary: "auto",
     buildExtraTools: (request): ToolSet | undefined => {
-      if (!parsed.webSearchEnabled || request.purpose !== "agent") {
+      if (!parsed.webSearchEnabled || !includeResponsesToolDefinitions(request.purpose)) {
         return undefined;
       }
       return {
