@@ -20,12 +20,11 @@ import {
   type ResolvedModelCapability,
 } from "@spiritagent/provider";
 import { computeInstanceConfigHash, resolveCatalogModel } from "@spiritagent/provider-host";
-import type { StoredSessionModel } from "@spiritagent/sessions/store/session-store";
 import {
-  buildManagedGeneratedAssetRef,
-  parseManagedGeneratedAssetReference,
-  resolveWorkspaceFileReferencePath,
-} from "@spiritagent/workspace";
+  readHistoryMedia,
+  type StoredSessionModel,
+} from "@spiritagent/sessions/store/session-store";
+import { buildManagedGeneratedAssetRef, detectSupportedImageFile } from "@spiritagent/workspace";
 import type { DaemonProviderRuntime } from "../provider-runtime.js";
 
 type Artifact = LlmImageContentPart | LlmVideoContentPart;
@@ -39,12 +38,22 @@ interface ModelToolCall {
   attachAssets?: (assets: Artifact[]) => void;
 }
 
-type CapabilityRuntime = Pick<DaemonProviderRuntime, "readExtensionConfigOrEmpty" | "assets"> & {
+type CapabilityRuntime = Pick<
+  DaemonProviderRuntime,
+  "readExtensionConfigOrEmpty" | "assets" | "spiritDataDir"
+> & {
   registry: Pick<
     DaemonProviderRuntime["registry"],
     "inspectInstances" | "refreshCatalog" | "invokeModelCapability"
   >;
 };
+
+async function readSnapshotImage(dataDir: string, file: string, signal?: AbortSignal) {
+  const bytes = await readHistoryMedia(dataDir, file, signal);
+  const image = detectSupportedImageFile(file, bytes);
+  if (!image) throw new Error("Reference images must be supported image files.");
+  return { bytes, mimeType: image.mimeType, filename: path.basename(file) };
+}
 
 /** The daemon binds both direct turns and MCP calls to the current catalog and the original arguments. */
 export async function invokeModelTool(
@@ -111,8 +120,10 @@ export async function invokeModelTool(
     const references: ProviderAssetRef[] = [];
     for (const { reference, approved } of paths) {
       call.signal?.throwIfAborted();
-      // Snapshot only the explicitly approved images. The provider never receives a local path.
-      const image = await runtime.assets.readReferenceImage(reference, approved, call.signal);
+      // Direct turns already captured the authorized file. Bind exactly the verified bytes.
+      const image = binding
+        ? await readSnapshotImage(runtime.spiritDataDir, approved, call.signal)
+        : await runtime.assets.readReferenceImage(reference, approved, call.signal);
       const handle = runtime.assets.allowRequestAsset(image);
       releases.push(handle.release);
       references.push({ id: handle.id, mimeType: image.mimeType, filename: image.filename });
@@ -171,12 +182,9 @@ export function directModelTurn(
   runtime: CapabilityRuntime,
   model: StoredSessionModel,
   operation: ResolvedModelCapability,
-  {
-    workspaceRoot,
-    expectedInstanceHash,
-  }: { workspaceRoot: string; expectedInstanceHash: string | undefined },
+  { expectedInstanceHash }: { expectedInstanceHash: string | undefined },
 ): DirectTurn {
-  return ({ input, images, files }) => {
+  return ({ input, images, files, content }) => {
     const referencePaths = [...new Set([...images, ...files.map((file) => file.path)])];
     const argument = operation.referenceImages?.argument;
     const args = {
@@ -209,13 +217,15 @@ export function directModelTurn(
         ) {
           throw new Error("The selected model does not support these attachments.");
         }
-        const approved = await Promise.all(
-          referencePaths.map(async (file) =>
-            parseManagedGeneratedAssetReference(file)
-              ? file
-              : (await resolveWorkspaceFileReferencePath(workspaceRoot, file)).absolutePath,
-          ),
-        );
+        // Dispatch exactly the bytes authorized at submission, even if the source changed.
+        const approved = referencePaths.map((file) => {
+          const snapshot = content.find(
+            (part) => part.type === "image" && part.originalPath === file,
+          );
+          if (snapshot?.type !== "image")
+            throw new Error("Missing or invalid authorized reference image.");
+          return snapshot.path;
+        });
         const parts: Artifact[] = [];
         const output = await invokeModelTool(
           runtime,
@@ -223,7 +233,7 @@ export function directModelTurn(
             extensionId: operation.extensionId,
             server,
             toolName,
-            args,
+            args: argument && approved.length ? { ...args, [argument]: approved } : args,
             signal,
             ...(argument ? { resolvedPaths: { [argument]: approved } } : {}),
             attachAssets: (assets) => parts.push(...assets),

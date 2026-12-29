@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -804,4 +804,26 @@ it("uses a native title and localizes approval even before the first tool update
   await f.complete();
   expect(await title).toBe("Inspect docs");
   expect(f.requests).toHaveLength(0);
+});
+
+it("replays submitted media after a provider switch and deletion of the source", async () => {
+  const f = await setup();
+  const file = join(f.spiritDataDir, "diagram.png");
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+    "base64",
+  );
+  await writeFile(file, png);
+  f.run.mockImplementationOnce(async (_config, _id, req) => {
+    expect(req.images).toEqual(["data:image/png;base64," + png.toString("base64")]);
+    req.emit({ type: "text-delta", delta: "Reviewed." });
+    return { stopReason: "end_turn" };
+  });
+  await f.runtime.startUserTurnStreaming("Review", [file]);
+  expect(await f.complete()).toBe("Reviewed.");
+  await unlink(file);
+  await f.switchTo(false);
+  await f.runtime.startUserTurnStreaming("Continue");
+  expect(await f.complete()).toBe("A second answer.");
+  expect(f.requests.at(-1)).toContain(png.toString("base64"));
 });
