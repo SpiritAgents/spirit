@@ -10,6 +10,14 @@ function processGroupIds(renderItems: readonly ConversationRenderItem[]): {
   const allGroupIds: string[] = [];
   const sealedGroupIds = new Set<string>();
   for (const item of renderItems) {
+    // Opening a past Worked disclosure must not replay the live seal animation or reset
+    // manual expansion. Track the original groups even while their rows are hidden.
+    if (item.kind === "worked-group") {
+      for (const child of item.children) {
+        if (child.kind === "process-group") allGroupIds.push(child.groupId);
+      }
+      continue;
+    }
     if (item.kind !== "process-group") {
       continue;
     }

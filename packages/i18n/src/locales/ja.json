@@ -1148,6 +1148,7 @@
     "collapseDetails": "ツールの詳細を折りたたむ"
   },
   "process": {
+    "workedFor": "作業時間：{{duration}}",
     "separator": ", ",
     "andMore": "他にも",
     "explored_one": "1 件探索",

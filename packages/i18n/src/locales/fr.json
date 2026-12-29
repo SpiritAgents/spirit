@@ -1148,6 +1148,7 @@
     "collapseDetails": "Réduire les détails de l’outil"
   },
   "process": {
+    "workedFor": "Travail effectué en {{duration}}",
     "separator": ", ",
     "andMore": "et plus",
     "explored_one": "1 exploré",

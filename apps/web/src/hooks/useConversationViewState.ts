@@ -5,6 +5,7 @@ import type { TFunction } from "i18next";
 import { resolveDoodle, resolveDoodleVariantForSession } from "@/lib/doodle";
 import { resolveWorkspaceDisplayLabel } from "@spiritagent/ui/chrome/workspace-display-label";
 import { resolveConversationListScopeKey } from "@/lib/conversation-list-scope";
+import { expandWorkedGroups } from "@/lib/conversation-worked-groups";
 import { buildConversationRenderItems } from "@/lib/conversation-process-groups";
 import {
   EMPTY_EXECUTE_CHILD_TOOLS,
@@ -309,7 +310,7 @@ export function useConversationViewState({
       !effectiveLongConversationListDemoActive &&
       snapshot?.conversation.isBusy === true;
   const pendingAuxKind = conversationPendingAuxState?.kind;
-  const conversationRenderItems = useMemo(
+  const collapsedItems = useMemo(
     () =>
       buildConversationRenderItems(messages, conversationListScopeKey, {
         executeChildTools,
@@ -326,9 +327,18 @@ export function useConversationViewState({
     remountEpochTracker.commit(historyLength, conversationListRemountEpoch);
   }, [conversationListRemountEpoch, historyLength, remountEpochTracker]);
 
+  const [processGroupManualOpen, setProcessGroupManualOpen] = useState<Record<string, boolean>>({});
+  const conversationRenderItems = useMemo(
+    () =>
+      expandWorkedGroups(
+        collapsedItems,
+        (id) => processGroupManualOpen[processGroupManualOpenKey(id)] === true,
+      ),
+    [collapsedItems, processGroupManualOpen, processGroupManualOpenKey],
+  );
   const shouldPlayProcessSealAnimation = useProcessSealAnimationGate({
     conversationViewKey,
-    renderItems: conversationRenderItems,
+    renderItems: collapsedItems,
     subagentViewActive,
     compactionDemoActive: effectiveCompactionDemoActive,
     longConversationListDemoActive: effectiveLongConversationListDemoActive,
@@ -343,7 +353,6 @@ export function useConversationViewState({
     planResetKey: conversationListRemountEpoch,
   });
 
-  const [processGroupManualOpen, setProcessGroupManualOpen] = useState<Record<string, boolean>>({});
   const turnContinue = useMemo(
     () =>
       effectiveCompactionDemoActive ||

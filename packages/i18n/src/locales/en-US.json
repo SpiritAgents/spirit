@@ -1148,6 +1148,7 @@
     "collapseDetails": "Collapse Tool Details"
   },
   "process": {
+    "workedFor": "Worked for {{duration}}",
     "separator": ", ",
     "andMore": "and more",
     "explored_one": "1 Explored",

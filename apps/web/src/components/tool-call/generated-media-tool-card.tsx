@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 import { toolCallPhaseShowsShimmer } from "@spiritagent/sessions/lib/tool-call-shimmer";
@@ -29,6 +29,73 @@ type PreviewActions = {
   saveLocalImageAs: SaveLocalImageAs;
 };
 
+type GeneratedImage = { path: string; src: string };
+const GeneratedImagePreviewContext = createContext<((image: GeneratedImage) => void) | null>(null);
+
+// The selected image outlives its virtual row, including when completed work folds.
+export function GeneratedImagePreviewHost({
+  children,
+  scopeKey = "",
+  saveLocalImageAs,
+}: {
+  children: ReactNode;
+  scopeKey?: string;
+  saveLocalImageAs: SaveLocalImageAs;
+}) {
+  const [image, setImage] = useState<(GeneratedImage & { scopeKey: string }) | null>(null);
+  const openImage = useCallback(
+    (next: GeneratedImage) => setImage({ ...next, scopeKey }),
+    [scopeKey],
+  );
+  // Reset only the dialog, not the virtual list, when the conversation changes.
+  if (image && image.scopeKey !== scopeKey) setImage(null);
+  return (
+    <GeneratedImagePreviewContext.Provider value={openImage}>
+      {children}
+      {image ? (
+        <GeneratedImageDialog
+          image={image}
+          saveLocalImageAs={saveLocalImageAs}
+          onClose={() => setImage(null)}
+        />
+      ) : null}
+    </GeneratedImagePreviewContext.Provider>
+  );
+}
+
+function GeneratedImageDialog({
+  image,
+  saveLocalImageAs,
+  onClose,
+}: {
+  image: GeneratedImage;
+  saveLocalImageAs: SaveLocalImageAs;
+  onClose: () => void;
+}) {
+  const [saving, setSaving] = useState(false);
+  const saveImage = async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      await saveLocalImageAs(image.path);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <LocalImagePreviewDialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      previewDataUrl={image.src}
+      onSave={saveImage}
+      saving={saving}
+    />
+  );
+}
+
 function GeneratedAssetPreview({
   path,
   artifact,
@@ -38,8 +105,7 @@ function GeneratedAssetPreview({
   readLocalImagePreviewDataUrl,
   readLocalVideoPreviewUrl,
   readManagedVideoPreviewUrl,
-  saveLocalImageAs,
-}: PreviewActions & {
+}: Omit<PreviewActions, "saveLocalImageAs"> & {
   path: string;
   artifact: Artifact;
   aspectRatio: number;
@@ -57,8 +123,7 @@ function GeneratedAssetPreview({
   // while this read is pending, including when our read eventually returns no data.
   const [ownPreview, setOwnPreview] = useState<string | null>();
   const src = (read && readCachedLocalFilePreviewDataUrl(path)) || ownPreview;
-  const [viewerOpen, setViewerOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const openImage = useContext(GeneratedImagePreviewContext);
   useEffect(() => {
     if (!read || readCachedLocalFilePreviewDataUrl(path)) return;
     let cancelled = false;
@@ -76,16 +141,6 @@ function GeneratedAssetPreview({
       cancelled = true;
     };
   }, [path, read]);
-
-  const saveImage = async () => {
-    if (saving) return;
-    setSaving(true);
-    try {
-      await saveLocalImageAs(path);
-    } finally {
-      setSaving(false);
-    }
-  };
 
   const frame =
     "relative w-full overflow-hidden rounded-md border border-border/45 bg-muted/20 transition-colors duration-200 motion-reduce:transition-none";
@@ -122,49 +177,42 @@ function GeneratedAssetPreview({
     );
   }
   return (
-    <>
-      <button
-        type="button"
-        style={{ aspectRatio }}
-        className={cn(
-          frame,
-          "group/image-card cursor-zoom-in outline-none hover:border-border/70 focus-visible:ring-2 focus-visible:ring-ring/50",
-        )}
-        aria-label={t("app.viewLargeImage")}
-        onClick={() => setViewerOpen(true)}
-      >
-        <img
-          src={src}
-          alt=""
-          className="size-full object-contain transition-transform duration-300 group-hover/image-card:scale-[1.015] motion-reduce:transition-none motion-reduce:group-hover/image-card:scale-100"
-          draggable={false}
-        />
-      </button>
-      <LocalImagePreviewDialog
-        open={viewerOpen}
-        onOpenChange={setViewerOpen}
-        previewDataUrl={src}
-        onSave={saveImage}
-        saving={saving}
+    <button
+      type="button"
+      style={{ aspectRatio }}
+      className={cn(
+        frame,
+        "group/image-card cursor-zoom-in outline-none hover:border-border/70 focus-visible:ring-2 focus-visible:ring-ring/50",
+      )}
+      aria-label={t("app.viewLargeImage")}
+      onClick={() => openImage?.({ path, src })}
+    >
+      <img
+        src={src}
+        alt=""
+        className="size-full object-contain transition-transform duration-300 group-hover/image-card:scale-[1.015] motion-reduce:transition-none motion-reduce:group-hover/image-card:scale-100"
+        draggable={false}
       />
-    </>
+    </button>
   );
 }
 
 export function GeneratedMediaToolCard({
   tool,
+  saveLocalImageAs,
   ...actions
 }: PreviewActions & {
   tool: ToolBlockSnapshot;
 }) {
   const { t } = useTranslation();
+  const hasPreviewHost = useContext(GeneratedImagePreviewContext) !== null;
   const { artifact } = tool;
   if (!artifact) return null;
   const headline = getToolCallSummaryParts(tool).headline;
   const progress = getToolCallSummaryParts({ ...tool, phase: "running" }).headline;
   const { assets, aspectRatio } = generatedMediaLayout(tool);
   const failed = tool.phase === "failed";
-  return (
+  const card = (
     <div className="w-full max-w-[min(28rem,100%)] py-1" role="group" aria-label={headline}>
       {assets.length ? (
         <div className={cn("grid gap-2", assets.length > 1 ? "grid-cols-2" : "grid-cols-1")}>
@@ -203,5 +251,13 @@ export function GeneratedMediaToolCard({
         </div>
       ) : null}
     </div>
+  );
+  // Standalone tool cards have no conversation list to own the dialog.
+  return artifact === "image" && !hasPreviewHost ? (
+    <GeneratedImagePreviewHost saveLocalImageAs={saveLocalImageAs}>
+      {card}
+    </GeneratedImagePreviewHost>
+  ) : (
+    card
   );
 }

@@ -1175,6 +1175,7 @@
     "collapseDetails": "طي تفاصيل الأداة"
   },
   "process": {
+    "workedFor": "استغرق العمل {{duration}}",
     "separator": "، ",
     "andMore": "والمزيد",
     "explored_zero": "تم استكشاف {{count}}",

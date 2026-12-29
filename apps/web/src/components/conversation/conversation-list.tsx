@@ -1,8 +1,10 @@
 import { useTranslation } from "react-i18next";
 
-import { ProcessCardCollapsible } from "@/components/process-card-collapsible";
+import { durationText } from "@/lib/delay-tool-display";
+import { ProcessCardCollapsible, ProcessGroupTrigger } from "@/components/process-card-collapsible";
 import { ToolCallDiffHostProvider } from "@/components/tool-call-diff-host-context";
 import { ExecuteChildToolsProvider } from "@/components/tool-call/execute-child-tools-context";
+import { GeneratedImagePreviewHost } from "@/components/tool-call/generated-media-tool-card";
 import { ToolCallCollapsible } from "@/components/tool-call/tool-call-collapsible";
 import type {
   ComposerLocalFileAttachmentView,
@@ -119,6 +121,58 @@ type ProcessGroupRowProps = {
   ) => void;
 };
 
+function WorkedGroupTrigger({
+  group,
+  onOpenChange,
+}: {
+  group: Extract<ConversationRenderItem, { kind: "worked-group" }>;
+  onOpenChange: ProcessGroupRowProps["onProcessGroupManualOpenChange"];
+}) {
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage ?? i18n.language;
+  const duration = useMemo(
+    () => durationText(group.durationMs / 1000, locale),
+    [group.durationMs, locale],
+  );
+  return (
+    <ProcessGroupTrigger
+      expanded={group.expanded}
+      onClick={() => onOpenChange(group.groupId, !group.expanded)}
+    >
+      <span className="min-w-0 truncate text-[13px] font-normal tracking-wide text-muted-foreground">
+        {t("process.workedFor", { duration })}
+      </span>
+    </ProcessGroupTrigger>
+  );
+}
+
+function GroupContinue({
+  turnContinue,
+  continueBusy,
+  onContinueMessage,
+  turnActionsHoverRevealed,
+}: Pick<ProcessGroupRowProps, "continueBusy" | "onContinueMessage" | "turnActionsHoverRevealed"> & {
+  turnContinue: TurnContinuePresentation;
+}) {
+  return (
+    <MessageTurnActions
+      showCopy={false}
+      onCopy={NOOP_COPY}
+      showFork={false}
+      forkBusy={false}
+      forkEnabled={false}
+      onFork={NOOP_FORK}
+      showContinueButton
+      continueTarget={turnContinue.continuableMessage}
+      continueBusy={continueBusy}
+      onContinue={onContinueMessage}
+      turnActionsAlwaysVisible={false}
+      turnActionsHoverRevealed={turnActionsHoverRevealed}
+      completedAt={turnContinue.continuableMessage.turnCompletedAt}
+    />
+  );
+}
+
 const ProcessGroupRow = memo(function ProcessGroupRow({
   renderItem,
   messages,
@@ -234,20 +288,11 @@ const ProcessGroupRow = memo(function ProcessGroupRow({
           localImageAllowedRootDir={workspaceRoot}
         />
         {showProcessGroupContinue && turnContinue ? (
-          <MessageTurnActions
-            showCopy={false}
-            onCopy={NOOP_COPY}
-            showFork={false}
-            forkBusy={false}
-            forkEnabled={false}
-            onFork={NOOP_FORK}
-            showContinueButton
-            continueTarget={turnContinue.continuableMessage}
+          <GroupContinue
+            turnContinue={turnContinue}
             continueBusy={continueBusy}
-            onContinue={onContinueMessage}
-            turnActionsAlwaysVisible={false}
+            onContinueMessage={onContinueMessage}
             turnActionsHoverRevealed={turnActionsHoverRevealed}
-            completedAt={turnContinue.continuableMessage.turnCompletedAt}
           />
         ) : null}
       </div>
@@ -606,7 +651,7 @@ export function ConversationList({
       if (!item) {
         return index;
       }
-      if (item.kind === "process-group") {
+      if (item.kind !== "message") {
         return item.groupId;
       }
       const message = messages[item.messageIndex];
@@ -851,15 +896,29 @@ export function ConversationList({
     onQuoteScrollHandled?.();
   });
 
+  // Opening a Worked row inserts the original virtual rows. Resolve their actual index
+  // after that commit, without restarting the scroll on unrelated streaming updates.
+  const quoteTarget = useMemo(
+    () =>
+      quoteScrollRequest
+        ? findRenderIndexForMessageId(
+            messages,
+            conversationRenderItems,
+            quoteScrollRequest.messageId,
+          )
+        : null,
+    [messages, conversationRenderItems, quoteScrollRequest],
+  );
+  const quoteWorkedGroup = quoteTarget?.workedGroupId;
   const runQuoteScroll = useEffectEvent(() => {
     if (!quoteScrollRequest) {
       return undefined;
     }
-    const found = findRenderIndexForMessageId(
-      messages,
-      conversationRenderItems,
-      quoteScrollRequest.messageId,
-    );
+    const found = quoteTarget;
+    if (found?.workedGroupId) {
+      onProcessGroupManualOpenChange(found.workedGroupId, true);
+      return;
+    }
     if (!found) {
       onQuoteScrollHandled?.();
       return undefined;
@@ -891,7 +950,7 @@ export function ConversationList({
       return;
     }
     return runQuoteScroll();
-  }, [quoteScrollNonce]);
+  }, [quoteScrollNonce, quoteWorkedGroup]);
 
   const renderRow = (renderIndex: number): ReactNode => {
     const renderItem = conversationRenderItems[renderIndex];
@@ -906,6 +965,36 @@ export function ConversationList({
     const turnActionsHoverRevealed =
       assistantTurnStart !== null && hoveredAssistantTurnStart === assistantTurnStart;
 
+    if (renderItem.kind === "worked-group") {
+      const showContinue =
+        !renderItem.expanded &&
+        turnContinue &&
+        shouldShowContinueToolbarOnProcessGroup(
+          renderItem.messageIndices,
+          turnContinue,
+          conversationIsBusy === true,
+          activeSessionReadOnly,
+        );
+      return (
+        <div
+          id={renderItem.groupId}
+          data-spirit-surface="message-row"
+          data-spirit-message-role="assistant"
+        >
+          <div className="group flex min-w-0 items-center gap-2 py-0.5">
+            <WorkedGroupTrigger group={renderItem} onOpenChange={onProcessGroupManualOpenChange} />
+          </div>
+          {showContinue && turnContinue ? (
+            <GroupContinue
+              turnContinue={turnContinue}
+              continueBusy={continueBusy}
+              onContinueMessage={handleContinueMessage}
+              turnActionsHoverRevealed={turnActionsHoverRevealed}
+            />
+          ) : null}
+        </div>
+      );
+    }
     if (renderItem.kind === "process-group") {
       const anchorMessage = messages[renderItem.messageIndices[0]];
       if (!anchorMessage) {
@@ -1085,7 +1174,7 @@ export function ConversationList({
     pinScrollToTail();
   }, [virtualTotalSize, pinScrollToTail]);
 
-  return (
+  const list = (
     <div
       data-spirit-surface="conversation-list-shell"
       // overflow-x-hidden would create a vertical scroll container while rows are measured.
@@ -1142,5 +1231,13 @@ export function ConversationList({
         </ExecuteChildToolsProvider>
       </ToolCallDiffHostProvider>
     </div>
+  );
+  return (
+    <GeneratedImagePreviewHost
+      scopeKey={`${sessionId}:${conversationListScopeKey}`}
+      saveLocalImageAs={runtime.saveLocalImageAs}
+    >
+      {list}
+    </GeneratedImagePreviewHost>
   );
 }

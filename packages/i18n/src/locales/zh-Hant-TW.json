@@ -1148,6 +1148,7 @@
     "collapseDetails": "收合工具詳情"
   },
   "process": {
+    "workedFor": "已工作 {{duration}}",
     "separator": "、",
     "andMore": "等",
     "explored_one": "1 次探索",
