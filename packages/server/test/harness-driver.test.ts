@@ -970,4 +970,14 @@ it("replays submitted media after a provider switch and deletion of the source",
   await f.runtime.startUserTurnStreaming("Continue");
   expect(await f.complete()).toBe("A second answer.");
   expect(f.requests.at(-1)).toContain(png.toString("base64"));
+  await f.switchTo(true);
+  f.run.mockImplementationOnce(async (_config, _id, req) => {
+    const history = req.getHistory();
+    expect(history).toContain(JSON.stringify({ type: "image" }));
+    expect(history).not.toContain(f.spiritDataDir);
+    req.emit({ type: "text-delta", delta: "Ready." });
+    return { stopReason: "end_turn" };
+  });
+  await f.runtime.startUserTurnStreaming("Resume");
+  expect(await f.complete()).toBe("Ready.");
 });
