@@ -15,6 +15,7 @@ import type { HostToolRequest } from "@spiritagent/api/tools";
 import type { HostDreamScope, HostDreamSourceSessionRef } from "@spiritagent/automations/dreams";
 import { appendLspDiagnosticsAfterWriteIfNeeded, LspService } from "@spiritagent/lsp";
 import type { ResolvedModelProfile } from "@spiritagent/provider";
+import { openSessionStore } from "@spiritagent/sessions/store/session-store";
 import { createSessionTodoStore } from "@spiritagent/sessions/store/todo-store";
 import { createNoopMcpAdapter, NodeHostToolService } from "@spiritagent/tools";
 import type { HostFileChangeObserver } from "@spiritagent/workspace/file-rewind";
@@ -180,6 +181,8 @@ export async function setupRuntimeToolExecutor(
     { workspaceRoot, spiritDataDir },
     {
       threadId: input.threadId,
+      persistMedia: (bytes, extension) =>
+        openSessionStore(spiritDataDir).saveHistoryMedia(sessionId, bytes, extension),
       mcp: createNoopMcpAdapter(),
       stores: {
         createTodoStore: (scope) =>
