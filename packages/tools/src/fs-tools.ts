@@ -388,7 +388,10 @@ async function readTextFileSlice(
 }
 
 export async function executeReadFile(
-  ctx: Pick<ToolServiceContext, "workspaceRoot" | "spiritDataDir" | "getModelCompatibilityProfile">,
+  ctx: Pick<
+    ToolServiceContext,
+    "workspaceRoot" | "spiritDataDir" | "getModelCompatibilityProfile" | "persistMedia"
+  >,
   inputPath: string,
   offset?: number,
   limit?: number,
@@ -423,7 +426,15 @@ export async function executeReadFile(
   try {
     const image = detectSupportedImageFile(canonical, sniff);
     if (image) {
-      return createImageToolOutput(ctx, target.displayPath, canonical, image.mimeType);
+      const output = createImageToolOutput(ctx, target.displayPath, canonical, image.mimeType);
+      const part = output.content.find((item) => item.type === "image");
+      if (part && ctx.persistMedia) {
+        const bytes = await fh.readFile();
+        if (!detectSupportedImageFile(canonical, bytes))
+          throw new Error("Media changed while reading.");
+        part.path = await ctx.persistMedia(bytes, image.extension);
+      }
+      return output;
     }
 
     if (hasSupportedImageExtension(canonical)) {
@@ -432,7 +443,15 @@ export async function executeReadFile(
 
     const video = detectSupportedVideoFile(canonical, sniff);
     if (video) {
-      return createVideoToolOutput(ctx, target.displayPath, canonical, video.mimeType);
+      const output = createVideoToolOutput(ctx, target.displayPath, canonical, video.mimeType);
+      const part = output.content.find((item) => item.type === "video");
+      if (part && ctx.persistMedia) {
+        const bytes = await fh.readFile();
+        if (!detectSupportedVideoFile(canonical, bytes))
+          throw new Error("Media changed while reading.");
+        part.path = await ctx.persistMedia(bytes, video.extension);
+      }
+      return output;
     }
 
     if (hasSupportedVideoExtension(canonical)) {

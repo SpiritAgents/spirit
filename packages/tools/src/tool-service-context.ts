@@ -16,6 +16,8 @@ import type { HostFileChangeObserver } from "@spiritagent/workspace/file-rewind"
 import type { WebFetchDnsLookup } from "./web-fetch/index.js";
 
 export interface ToolServiceContext {
+  /** Freeze media before a later tool call can replace or remove its source. */
+  readonly persistMedia?: ((bytes: Uint8Array, extension: string) => Promise<string>) | undefined;
   readonly context: InstructionDiscoveryContext;
   readonly workspaceRoot: string;
   readonly spiritDataDir: string;
