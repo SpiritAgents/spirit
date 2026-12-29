@@ -26,9 +26,13 @@ import {
   readStringArray,
   stripTrailingSlashes,
 } from "@spiritagent/provider/helpers";
-import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
+import {
+  createResponsesPreset,
+  includeResponsesToolDefinitions,
+} from "@spiritagent/provider/presets/responses";
 import {
   classifyPresetError,
+  normalizePromptCacheKey,
   streamAiSdkJsonSchema,
 } from "@spiritagent/provider/presets/stream-bridge";
 
@@ -333,6 +337,12 @@ function createChatGptInstance(ctx: ProviderInstanceContext): ProviderInstance {
     baseUrl,
     apiKey: () => credentialManager.getAccessToken(),
     fetch: authRetryFetch,
+    buildHeaders: (request) => {
+      // The sign-in endpoint routes by session-id even when prompt_cache_key is set.
+      const key =
+        "promptCacheKey" in request ? normalizePromptCacheKey(request.promptCacheKey) : undefined;
+      return key && /^[!-~]+$/.test(key) ? { "session-id": key } : undefined;
+    },
     buildFetch: (request, baseFetch) =>
       createStatelessStreamingResponsesFetch(
         baseFetch,
@@ -357,7 +367,11 @@ function createChatGptInstance(ctx: ProviderInstanceContext): ProviderInstance {
     },
     buildExtraTools: (request): ToolSet | undefined => {
       const meta = modelRuntimeMeta.get(request.model.name);
-      if (!webSearchEnabled || request.purpose !== "agent" || meta?.supportsSearchTool === false) {
+      if (
+        !webSearchEnabled ||
+        !includeResponsesToolDefinitions(request.purpose) ||
+        meta?.supportsSearchTool === false
+      ) {
         return undefined;
       }
       return {

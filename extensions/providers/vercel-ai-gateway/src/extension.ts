@@ -28,7 +28,10 @@ import {
 } from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { resolveMessagesThinkingOption } from "@spiritagent/provider/presets/messages";
-import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
+import {
+  createResponsesPreset,
+  includeResponsesToolDefinitions,
+} from "@spiritagent/provider/presets/responses";
 
 import {
   createVercelGatewayImageCapability,
@@ -347,7 +350,7 @@ function createVercelGatewayInstance(ctx: ProviderInstanceContext): ProviderInst
     },
     buildProviderOptions: buildVercelGatewayProviderOptions,
     buildExtraTools: (request): ToolSet | undefined => {
-      if (!parsed.perplexitySearchEnabled || request.purpose !== "agent") {
+      if (!parsed.perplexitySearchEnabled || !includeResponsesToolDefinitions(request.purpose)) {
         return undefined;
       }
       return {
