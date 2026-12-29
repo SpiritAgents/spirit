@@ -1281,11 +1281,10 @@ export class AgentRuntime<Config, State, ToolRequest> {
     if (this.isBusy()) {
       throw new Error("A response or approval is already being processed; please wait.");
     }
-    this.lastSubmittedUserInputStore = userInput;
 
     this.completedTurnResultStore = undefined;
     try {
-      const images = explicitImages.length ? explicitImages : this.pendingImagePathsStore;
+      const images = [...(explicitImages.length ? explicitImages : this.pendingImagePathsStore)];
       const state = await this.prepareSubmittedUserTurn(
         userInput,
         explicitImages,
@@ -1299,7 +1298,12 @@ export class AgentRuntime<Config, State, ToolRequest> {
       if (this.options.directToolTurn) {
         this.startDirectToolTurn(
           state,
-          this.options.directToolTurn({ input: userInput, images, files: explicitWorkspaceFiles }),
+          this.options.directToolTurn({
+            content: this.historyStore.at(-1)!.content,
+            input: userInput,
+            images,
+            files: explicitWorkspaceFiles,
+          }),
         );
         return;
       }
@@ -1323,11 +1327,10 @@ export class AgentRuntime<Config, State, ToolRequest> {
     if (this.isBusy()) {
       throw new Error("A response or approval is already being processed; please wait.");
     }
-    this.lastSubmittedUserInputStore = userInput;
 
     this.completedTurnResultStore = undefined;
     try {
-      const images = explicitImages.length ? explicitImages : this.pendingImagePathsStore;
+      const images = [...(explicitImages.length ? explicitImages : this.pendingImagePathsStore)];
       const state = await this.prepareSubmittedUserTurn(
         userInput,
         explicitImages,
@@ -1343,6 +1346,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
         this.startDirectToolTurn(
           state,
           this.options.directToolTurn({
+            content: this.historyStore.at(-1)!.content,
             input: userInput,
             images: threadMessage ? [] : images,
             files: threadMessage ? [] : explicitWorkspaceFiles,
@@ -2075,9 +2079,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
       set pendingUserTurnStore(value) {
         runtime.pendingUserTurnStore = value;
       },
-      takePendingImages: () => runtime.takePendingImages(),
-      takePendingMcpResources: () => runtime.takePendingMcpResources(),
-      takePendingMcpAppModelContexts: () => runtime.takePendingMcpAppModelContexts(),
+      stagePendingDraft: (explicitImages) => runtime.stagePendingDraft(explicitImages),
       recordContextMessage: (role, content) => runtime.recordContextMessage(role, content),
     };
   }
@@ -2386,16 +2388,20 @@ export class AgentRuntime<Config, State, ToolRequest> {
     explicitWorkspaceFiles: PendingWorkspaceFile[] = [],
     activeSkillsForTurn: ToolAgentActiveSkill[] = [],
     threadMessage?: ThreadMessage,
+    commitMcpPrompt?: () => void,
   ): Promise<State> {
     this.codeMode.clearPerTurnCaches();
-    return prepareSubmittedUserTurnInternal(
+    const state = await prepareSubmittedUserTurnInternal(
       this.createContextRuntime(),
       userInput,
       explicitImages,
       explicitWorkspaceFiles,
       activeSkillsForTurn,
       threadMessage,
+      commitMcpPrompt,
     );
+    this.lastSubmittedUserInputStore = userInput;
+    return state;
   }
 
   private completeSubmitPromptDenied(error: SubmitPromptHookDeniedError): void {
@@ -2443,18 +2449,21 @@ export class AgentRuntime<Config, State, ToolRequest> {
       throw new Error("The MCP prompt did not return usable messages");
     }
 
-    this.historyStore = repairMissingToolResultsInHistory(this.historyStore);
     const turn = createTurnContext<ToolRequest>();
-    turn.pendingMcpPromptStart = this.historyStore.length;
-    this.historyStore.push(...promptMessages);
+    const commitMcpPrompt = () => {
+      this.historyStore = repairMissingToolResultsInHistory(this.historyStore);
+      turn.pendingMcpPromptStart = this.historyStore.length;
+      this.historyStore.push(...promptMessages);
+    };
 
     const trimmedUserMessage = userMessage?.trim();
     let userTurn: string;
     let state: State;
     if (trimmedUserMessage) {
       userTurn = trimmedUserMessage;
-      state = await this.prepareSubmittedUserTurn(userTurn, []);
+      state = await this.prepareSubmittedUserTurn(userTurn, [], [], [], undefined, commitMcpPrompt);
     } else {
+      commitMcpPrompt();
       const promptUserMessage = [...promptMessages]
         .reverse()
         .find(
@@ -2798,21 +2807,32 @@ export class AgentRuntime<Config, State, ToolRequest> {
     };
   }
 
-  private takePendingImages(): string[] {
-    const images = [...this.pendingImagePathsStore];
-    this.pendingImagePathsStore = [];
-    return images;
-  }
-
-  private takePendingMcpResources(): PendingMcpResource[] {
-    const resources = [...this.pendingMcpResourcesStore];
-    this.pendingMcpResourcesStore = [];
-    return resources;
-  }
-
-  private takePendingMcpAppModelContexts(): import("./tool-agent.js").ToolAgentMcpAppContext[] {
-    const contexts = [...this.pendingMcpAppContextsStore.values()];
-    this.pendingMcpAppContextsStore.clear();
-    return contexts;
+  private stagePendingDraft(explicitImages: string[]) {
+    const pendingImages = explicitImages.length ? undefined : this.pendingImagePathsStore;
+    const pendingResources = this.pendingMcpResourcesStore;
+    const images = [...(pendingImages ?? explicitImages)];
+    const resources = [...pendingResources];
+    const appContexts = [...this.pendingMcpAppContextsStore.values()];
+    return {
+      images,
+      resources,
+      appContexts,
+      // New attachments or app updates can arrive while the host snapshots media.
+      consumeAttachments: () => {
+        if (this.pendingImagePathsStore === pendingImages) {
+          this.pendingImagePathsStore = pendingImages.slice(images.length);
+        }
+        if (this.pendingMcpResourcesStore === pendingResources) {
+          this.pendingMcpResourcesStore = pendingResources.slice(resources.length);
+        }
+      },
+      consumeAppContexts: () => {
+        for (const context of appContexts) {
+          if (this.pendingMcpAppContextsStore.get(context.appId) === context) {
+            this.pendingMcpAppContextsStore.delete(context.appId);
+          }
+        }
+      },
+    };
   }
 }
