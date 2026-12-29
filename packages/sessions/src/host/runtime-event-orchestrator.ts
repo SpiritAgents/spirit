@@ -375,6 +375,7 @@ export class DesktopRuntimeEventOrchestrator {
       if (event.kind === "background-task-notification") {
         const runtime = this.options.runtime();
         const tool = backgroundTaskNotificationTool(event, (key, options) => i18n.t(key, options));
+        timeline.updateBackgroundTask(event.task, event.output ? () => event.output : undefined);
         timeline.upsertToolMessage(tool.toolCallId!, tool);
         if (runtime?.isBusy()) {
           // Task notices precede begin-assistant-response, so the notified turn needs the same
@@ -387,16 +388,12 @@ export class DesktopRuntimeEventOrchestrator {
         continue;
       }
       if (event.kind === "background-task-changed" || event.kind === "background-task-output") {
-        const existing = this.findExistingToolSnapshot(event.task.toolCallId);
-        if (!existing?.backgroundTask || existing.backgroundTask.id !== event.task.id) continue;
-        const tool: ToolBlockSnapshot = {
-          ...existing,
-          backgroundTask: event.task,
-          ...(event.kind === "background-task-output"
-            ? { backgroundTaskOutput: appendBackgroundTaskOutput(existing, event.chunk) }
-            : {}),
-        };
-        timeline.upsertToolMessage(event.task.toolCallId, tool);
+        timeline.updateBackgroundTask(
+          event.task,
+          event.kind === "background-task-output"
+            ? (existing) => appendBackgroundTaskOutput(existing, event.chunk)
+            : undefined,
+        );
         continue;
       }
       if (event.kind === "begin-assistant-response") {
@@ -902,11 +899,16 @@ export class DesktopRuntimeEventOrchestrator {
     source: "event" | "turn-result",
   ): void {
     const timeline = this.options.messageTimeline();
+    const delivered =
+      source === "turn-result" && executions.length
+        ? timeline.completedToolIdsBeforeInternalDeliveries()
+        : undefined;
     for (const execution of executions) {
       this.activeArtifactTools.delete(execution.toolCallId);
       const callId = execution.toolCallId || `tool:${execution.toolName}`;
       const existingSnapshot = this.findExistingToolSnapshot(callId);
       if (source === "turn-result") {
+        if (!existingSnapshot && delivered?.has(callId)) continue;
         if (existingSnapshot?.phase === "succeeded" || existingSnapshot?.phase === "failed") {
           continue;
         }

@@ -83,7 +83,6 @@ function useHarnessShortcuts({
     disabled,
     runtime: {
       abortConversation: vi.fn(),
-      moveToBackground: vi.fn(),
     } as unknown as DesktopRuntime,
     activeSurfaceRef,
     conversationAbortShortcutEligibleRef: abortEligibleRef,

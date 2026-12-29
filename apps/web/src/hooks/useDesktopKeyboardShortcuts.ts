@@ -35,7 +35,6 @@ import { resolveUiLayoutZoomShortcutAction } from "@/lib/ui-layout-scale";
 import type { WorkspaceToolTab } from "@/lib/workspace-tool-tabs";
 import type { AppSurface } from "@/hooks/useAppSurfaceNavigation";
 import type { ConversationAbortShortcutTargetRef } from "@/lib/conversation-abort-shortcut";
-import type { MoveBackgroundShortcutTargetRef } from "@/lib/move-background-shortcut";
 
 export type UiLayoutScaleShortcutApi = {
   zoomIn: () => void;
@@ -64,7 +63,6 @@ export type UseDesktopKeyboardShortcutsOptions = {
   activeSurfaceRef: MutableRefObject<AppSurface>;
   conversationAbortShortcutEligibleRef: MutableRefObject<boolean>;
   conversationAbortShortcutTargetRef?: ConversationAbortShortcutTargetRef;
-  moveBackgroundShortcutTargetRef?: MoveBackgroundShortcutTargetRef;
   threadSidebarChromeApiRef: MutableRefObject<ThreadSidebarChromeApi | null>;
   handleNewThread: () => void;
   handleSelectSession: (sessionId: string) => void;
@@ -84,7 +82,6 @@ export function useDesktopKeyboardShortcuts({
   activeSurfaceRef,
   conversationAbortShortcutEligibleRef,
   conversationAbortShortcutTargetRef,
-  moveBackgroundShortcutTargetRef,
   threadSidebarChromeApiRef,
   handleNewThread,
   handleSelectSession,
@@ -160,17 +157,6 @@ export function useDesktopKeyboardShortcuts({
     }
 
     if (!event.altKey && isModShortcutPressed(event) && event.key.toLowerCase() === "b") {
-      const backgroundTarget = moveBackgroundShortcutTargetRef?.current;
-      if (
-        activeSurfaceRef.current === "conversation" &&
-        backgroundTarget?.eligible &&
-        backgroundTarget.toolCallId
-      ) {
-        event.preventDefault();
-        event.stopPropagation();
-        void runtime.moveToBackground(backgroundTarget.toolCallId);
-        return;
-      }
       event.preventDefault();
       event.stopPropagation();
       runGlobalShortcut("toggle-sidebar");

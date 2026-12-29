@@ -3,12 +3,11 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode
 
 import { useTranslation } from "react-i18next";
 
-import { MoveToBackgroundButton } from "@/components/minimal-tool-call-card";
-import { AssistantThinkingCollapsible } from "@/components/conversation/conversation-thinking-collapsibles";
 import {
-  TOOL_CARD_EXPAND_CHEVRON_CLASS,
-  TOOL_CARD_HOVER_REVEAL_CLASS,
-} from "@/components/tool-call/tool-call-chrome";
+  AssistantThinkingCollapsible,
+  AssistantCompactionCollapsible,
+} from "@/components/conversation/conversation-thinking-collapsibles";
+import { TOOL_CARD_EXPAND_CHEVRON_CLASS } from "@/components/tool-call/tool-call-chrome";
 import type {
   ReadLocalImagePreview,
   ReadLocalVideoPreview,
@@ -18,7 +17,7 @@ import {
   AnimatedCollapseContent,
   AnimatedCollapseTrigger,
 } from "@spiritagent/ui/animated-collapse";
-import { isForegroundExecuteTool } from "@/lib/execute-tool-group";
+import { EXECUTE_TOOL_NAME } from "@/lib/execute-tool-group";
 import { toolCardFileNameDetailClass } from "@/lib/file-tool-lsp-diagnostics-display";
 import { formatProcessGroupSummary } from "@/lib/process-summary-format";
 import type { ProcessToolCounts } from "@/lib/process-tool-category";
@@ -47,9 +46,6 @@ export function ProcessCardCollapsible({
   awaitingModel = false,
   failed = false,
   awaitsUser = false,
-  activeExecuteToolCallId,
-  onMoveToBackground,
-  moveBackgroundShortcutEligible,
   manualOpen,
   onManualOpenChange,
   playSealAnimation = false,
@@ -71,9 +67,6 @@ export function ProcessCardCollapsible({
   awaitingModel?: boolean;
   failed?: boolean;
   awaitsUser?: boolean;
-  activeExecuteToolCallId?: string;
-  onMoveToBackground?: (toolCallId: string) => void;
-  moveBackgroundShortcutEligible?: boolean;
   manualOpen?: boolean;
   onManualOpenChange?(open: boolean): void;
   playSealAnimation?: boolean;
@@ -99,8 +92,8 @@ export function ProcessCardCollapsible({
   );
   const hasNonElidedExecute = useMemo(
     () =>
-      renderableIndices.some((messageIndex) =>
-        isForegroundExecuteTool(messages[messageIndex]?.tool),
+      renderableIndices.some(
+        (messageIndex) => messages[messageIndex]?.tool?.toolName === EXECUTE_TOOL_NAME,
       ),
     [messages, renderableIndices],
   );
@@ -176,8 +169,6 @@ export function ProcessCardCollapsible({
 
   const interactive = renderableIndices.length > 0;
   const expanded = interactive && (manualOpenValue || autoExpanded || autoOpenedForApproval);
-  const moveToBackground =
-    onMoveToBackground && activeExecuteToolCallId ? onMoveToBackground : undefined;
 
   if (!summary) {
     return null;
@@ -220,16 +211,6 @@ export function ProcessCardCollapsible({
         ) : (
           <div className="flex min-w-0 flex-1 items-center gap-1">{headerLabel}</div>
         )}
-        {moveToBackground && activeExecuteToolCallId ? (
-          <div className="flex shrink-0 items-center gap-0.5">
-            <MoveToBackgroundButton
-              toolCallId={activeExecuteToolCallId}
-              onMoveToBackground={moveToBackground}
-              showShortcut={moveBackgroundShortcutEligible === true}
-              className={TOOL_CARD_HOVER_REVEAL_CLASS}
-            />
-          </div>
-        ) : null}
       </div>
       {interactive ? (
         <AnimatedCollapseContent className="min-w-0">
@@ -267,9 +248,21 @@ export function ProcessCardCollapsible({
                   />
                 ) : null;
 
+              const compactionNode = message.aux?.compaction?.trim() ? (
+                <AssistantCompactionCollapsible
+                  message={message}
+                  pendingAuxState={pendingAuxState}
+                  readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
+                  readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
+                  readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
+                  readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
+                  localImageBaseDir={localImageBaseDir}
+                  localImageAllowedRootDir={localImageAllowedRootDir}
+                />
+              ) : null;
               const toolNode = message.tool ? renderToolBlock(message, messageIndex) : null;
 
-              if (!thinkingNode && !toolNode) {
+              if (!thinkingNode && !compactionNode && !toolNode) {
                 return null;
               }
 
@@ -280,6 +273,7 @@ export function ProcessCardCollapsible({
                   className={thinkingNode && toolNode ? "space-y-3" : undefined}
                 >
                   {thinkingNode}
+                  {compactionNode}
                   {toolNode}
                 </div>
               );
