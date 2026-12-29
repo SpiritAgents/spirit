@@ -30,8 +30,12 @@ import {
   ProviderInstanceUnavailableError,
   ProviderModelNotFoundError,
 } from "@spiritagent/provider-host";
-import type { SessionUsage, StoredSessionModel } from "@spiritagent/sessions/store/session-store";
-import { parseManagedGeneratedAssetReference } from "@spiritagent/workspace";
+import {
+  readHistoryMedia,
+  type SessionUsage,
+  type StoredSessionModel,
+} from "@spiritagent/sessions/store/session-store";
+import { detectSupportedImageFile } from "@spiritagent/workspace";
 
 import type { DaemonProviderRuntime } from "../provider-runtime.js";
 import { validateThreadModel } from "../thread-model.js";
@@ -51,121 +55,81 @@ export interface ExtensionProviderSessionBinding {
   webFetchEnabled: boolean;
 }
 
-export interface AllowRequestAssetInput {
-  filePath: string;
-  mimeType?: string;
-  filename?: string;
-}
-
-export interface AllowRequestAssetHandle {
-  id: string;
-  release: () => void;
-}
-
-const NOOP_RELEASE = (): void => {};
-
-export function allowMessageAssets(
+/** Read each file once per request. Bind those exact bytes so deletion between
+ * validation and provider serialization cannot invalidate an entire turn. */
+export async function allowMessageAssets(
   messages: readonly ProviderMessage[],
-  allowRequestAsset: (input: AllowRequestAssetInput) => AllowRequestAssetHandle,
-): { messages: ProviderMessage[]; release: () => void } {
-  let releases: Array<() => void> | undefined;
-  const allowAssetPart = (part: ProviderUserContentPart): ProviderUserContentPart => {
-    if (part.type === "text" || !part.asset) {
-      return part;
-    }
-    const asset = part.asset;
-    const targetId = asset.id.trim();
-    if (!targetId || parseManagedGeneratedAssetReference(targetId) || !path.isAbsolute(targetId)) {
-      return part;
-    }
-    const handle = allowRequestAsset({
-      filePath: targetId,
-      ...(asset.mimeType ? { mimeType: asset.mimeType } : {}),
-      ...(asset.filename ? { filename: asset.filename } : {}),
-    });
-    releases ??= [];
-    releases.push(handle.release);
-    return {
-      ...part,
-      asset: {
-        ...asset,
-        id: handle.id,
-      },
-    };
+  runtime: Pick<DaemonProviderRuntime, "spiritDataDir" | "assets">,
+  signal?: AbortSignal,
+): Promise<{ messages: ProviderMessage[]; release: () => void }> {
+  const releases: Array<() => void> = [];
+  const release = () => {
+    for (const dispose of releases) dispose();
   };
+  const files = new Map<string, Uint8Array | undefined>();
+  async function bind(parts: readonly ProviderUserContentPart[]) {
+    let updated: ProviderUserContentPart[] | undefined;
+    for (const [index, part] of parts.entries()) {
+      if (part.type === "text" || !part.asset) continue;
+      const id = part.asset.id.trim();
+      if (!id) continue;
+      if (!files.has(id)) {
+        try {
+          const bytes = path.isAbsolute(id)
+            ? await readHistoryMedia(runtime.spiritDataDir, id, signal)
+            : (await runtime.assets.read(part.asset)).bytes;
+          files.set(id, bytes);
+        } catch {
+          signal?.throwIfAborted();
+          files.set(id, undefined);
+        }
+      }
+      const bytes = files.get(id);
+      updated ??= parts.slice();
+      // A legacy screenshot can have been replaced with a non-image at the same path.
+      if (
+        !bytes?.length ||
+        (part.type === "image" && path.isAbsolute(id) && !detectSupportedImageFile(id, bytes))
+      ) {
+        updated[index] = {
+          type: "text",
+          text: `[${part.type} unavailable: historical attachment missing or damaged]`,
+        };
+        continue;
+      }
+      const handle = runtime.assets.allowRequestAsset({
+        bytes,
+        ...(part.asset.mimeType ? { mimeType: part.asset.mimeType } : {}),
+        filename: part.asset.filename || path.basename(id),
+      });
+      releases.push(handle.release);
+      updated[index] = { ...part, asset: { ...part.asset, id: handle.id } };
+    }
+    return updated;
+  }
 
   let rewritten: ProviderMessage[] | undefined;
-  for (let i = 0; i < messages.length; i += 1) {
-    const message = messages[i]!;
-    let nextMessage: ProviderMessage = message;
-    if (message.role === "user") {
-      let nextContent: ProviderUserContentPart[] | undefined;
-      for (let j = 0; j < message.content.length; j += 1) {
-        const part = message.content[j]!;
-        const updated = allowAssetPart(part);
-        if (updated !== part) {
-          if (!nextContent) {
-            nextContent = message.content.slice();
-          }
-          nextContent[j] = updated;
+  try {
+    for (const [index, message] of messages.entries()) {
+      if (message.role === "user") {
+        if (!message.content.some((part) => part.type !== "text" && part.asset)) continue;
+        const content = await bind(message.content);
+        if (content) (rewritten ??= messages.slice())[index] = { ...message, content };
+      } else if (message.role === "tool") {
+        let content: typeof message.content | undefined;
+        for (const [position, result] of message.content.entries()) {
+          if (!Array.isArray(result.output)) continue;
+          const output = await bind(result.output);
+          if (output) (content ??= message.content.slice())[position] = { ...result, output };
         }
-      }
-      if (nextContent) {
-        nextMessage = { ...message, content: nextContent };
-      }
-    } else if (message.role === "tool") {
-      let nextToolContent: typeof message.content | undefined;
-      for (let j = 0; j < message.content.length; j += 1) {
-        const toolResult = message.content[j]!;
-        if (!Array.isArray(toolResult.output)) {
-          continue;
-        }
-        let nextOutput: ProviderUserContentPart[] | undefined;
-        for (let k = 0; k < toolResult.output.length; k += 1) {
-          const part = toolResult.output[k]!;
-          const updated = allowAssetPart(part);
-          if (updated !== part) {
-            if (!nextOutput) {
-              nextOutput = toolResult.output.slice();
-            }
-            nextOutput[k] = updated;
-          }
-        }
-        if (nextOutput) {
-          if (!nextToolContent) {
-            nextToolContent = message.content.slice();
-          }
-          nextToolContent[j] = { ...toolResult, output: nextOutput };
-        }
-      }
-      if (nextToolContent) {
-        nextMessage = { ...message, content: nextToolContent };
+        if (content) (rewritten ??= messages.slice())[index] = { ...message, content };
       }
     }
-    if (nextMessage !== message) {
-      if (!rewritten) {
-        rewritten = messages.slice();
-      }
-      rewritten[i] = nextMessage;
-    }
+    return { messages: rewritten ?? (messages as ProviderMessage[]), release };
+  } catch (error) {
+    release();
+    throw error;
   }
-
-  if (!rewritten) {
-    return {
-      messages: messages as ProviderMessage[],
-      release: NOOP_RELEASE,
-    };
-  }
-
-  const activeReleases = releases ?? [];
-  return {
-    messages: rewritten,
-    release: () => {
-      for (let i = 0; i < activeReleases.length; i += 1) {
-        activeReleases[i]!();
-      }
-    },
-  };
 }
 
 export interface ResolveProviderSessionBindingInput {
@@ -400,48 +364,49 @@ export async function resolveProviderSessionBinding(
                   ...(req.promptCacheKey ? { promptCacheKey: req.promptCacheKey } : {}),
                 }
               : undefined;
-          const bound = allowMessageAssets(req.messages, (assetInput) =>
-            providerRuntime.assets.allowRequestAsset(assetInput),
-          );
           const latestInputTokens = getLatestInputTokens();
           const startedAtUnixMs = Date.now();
           const purpose =
             req.purpose === "agent" && input.dreamCollector ? "dream-collector" : req.purpose;
           let resolvedKnobs = req.knobs;
-          const stream = providerRuntime.registry.streamChatTurn(extensionBinding.config, {
-            instanceId: extensionBinding.instanceId,
-            modelName: req.model.name,
-            purpose,
-            ...(req.purpose !== "utility" && (req.purpose !== "agent" || dreamKnobs)
-              ? { resolvedModel: { profile: req.model.profile, knobs: req.knobs } }
-              : {}),
-            onResolvedModel: ({ profile, knobs }) => {
-              resolvedKnobs = knobs;
-              if (snapshot) {
-                snapshot.model = { name: req.model.name, profile };
-                snapshot.knobs = knobs;
-              }
-            },
-            system: req.system,
-            messages: bound.messages,
-            tools: req.tools,
-            ...(req.maxOutputTokens !== undefined ? { maxOutputTokens: req.maxOutputTokens } : {}),
-            ...(req.promptCacheKey !== undefined ? { promptCacheKey: req.promptCacheKey } : {}),
-            ...(latestInputTokens !== undefined ? { lastInputTokens: latestInputTokens } : {}),
-            ...(req.purpose === "utility"
-              ? { knobsOverride: {} }
-              : targetRef?.options !== undefined
-                ? { knobsOverride: extensionBinding.selection }
-                : {}),
-            signal: req.signal,
-          });
           // Wait for the first provider event before reusing a submitted prefix. This
           // pins the resolved model and lets the foreground request populate the cache.
           const ready = snapshot && pendingFork;
           if (snapshot) latest = snapshot;
           return (async function* () {
             let usage: ProviderUsage | undefined;
+            let bound: Awaited<ReturnType<typeof allowMessageAssets>> | undefined;
             try {
+              bound = await allowMessageAssets(req.messages, providerRuntime, req.signal);
+              const stream = providerRuntime.registry.streamChatTurn(extensionBinding.config, {
+                instanceId: extensionBinding.instanceId,
+                modelName: req.model.name,
+                purpose,
+                ...(req.purpose !== "utility" && (req.purpose !== "agent" || dreamKnobs)
+                  ? { resolvedModel: { profile: req.model.profile, knobs: req.knobs } }
+                  : {}),
+                onResolvedModel: ({ profile, knobs }) => {
+                  resolvedKnobs = knobs;
+                  if (snapshot) {
+                    snapshot.model = { name: req.model.name, profile };
+                    snapshot.knobs = knobs;
+                  }
+                },
+                system: req.system,
+                messages: bound.messages,
+                tools: req.tools,
+                ...(req.maxOutputTokens !== undefined
+                  ? { maxOutputTokens: req.maxOutputTokens }
+                  : {}),
+                ...(req.promptCacheKey !== undefined ? { promptCacheKey: req.promptCacheKey } : {}),
+                ...(latestInputTokens !== undefined ? { lastInputTokens: latestInputTokens } : {}),
+                ...(req.purpose === "utility"
+                  ? { knobsOverride: {} }
+                  : targetRef?.options !== undefined
+                    ? { knobsOverride: extensionBinding.selection }
+                    : {}),
+                signal: req.signal,
+              });
               for await (const chunk of stream) {
                 if (chunk.type === "usage") usage = updateUsage(usage, chunk.usage);
                 if (chunk.type === "finish") usage = updateUsage(usage, chunk.result.usage);
@@ -471,7 +436,7 @@ export async function resolveProviderSessionBinding(
               }
             } finally {
               if (ready && ready === pendingFork) ready();
-              bound.release();
+              bound?.release();
               if (usage)
                 input.recordUsage?.({
                   startedAtUnixMs,
