@@ -19,7 +19,10 @@ import {
   type HarnessOperation,
   type HarnessTool,
   type HarnessTurnResult,
+  type ProviderUsage,
+  type EffectiveModelKnobs,
 } from "@spiritagent/provider";
+import type { SessionUsage } from "@spiritagent/sessions/store/session-store";
 import { computeInstanceConfigHash } from "@spiritagent/provider-host";
 import { inferMimeType, type DaemonProviderRuntime } from "../provider-runtime.js";
 import type { ExtensionProviderSessionBinding } from "./provider-binding.js";
@@ -30,6 +33,7 @@ import {
 } from "@spiritagent/sessions/store/todo-store";
 import { applyHarnessEdits, createHarnessFileChanges } from "./harness-file-changes.js";
 import { createHarnessMcp } from "./harness-mcp.js";
+import { updateUsage } from "./usage.js";
 
 import type { NodeHostToolService } from "@spiritagent/tools";
 type ApprovalService = Pick<
@@ -37,6 +41,7 @@ type ApprovalService = Pick<
   "authorize" | "describeApproval" | "rememberApproval"
 >;
 interface DriverOptions {
+  recordUsage(entry: SessionUsage): void;
   fileChangeObserver?: HostFileChangeObserver;
   onTitle?(title?: string): void;
   service: ApprovalService;
@@ -464,6 +469,9 @@ export function createHarnessDriver(options: DriverOptions): HarnessDriver<JsonV
     let instructions: string;
     let plans = Promise.resolve();
     let planError: unknown;
+    let usage: ProviderUsage | undefined;
+    let knobs: EffectiveModelKnobs | undefined;
+    const startedAtUnixMs = Date.now();
     try {
       // Appended instructions are part of the native transcript. Replaying a changed
       // policy on top of the old one leaves both active in append-only agents.
@@ -474,15 +482,16 @@ export function createHarnessDriver(options: DriverOptions): HarnessDriver<JsonV
       signal.throwIfAborted();
       let fullHistory: string | undefined;
       const tokens = options.getLatestInputTokens();
+      knobs = resolveEffectiveKnobs({
+        profile: binding.profile,
+        selection: binding.selection,
+        ...(tokens !== undefined ? { lastInputTokens: tokens } : {}),
+      });
       result = await providerRuntime.registry.runHarnessTurn(binding.config, binding.instanceId, {
         threadId: sessionId,
         cwd: workspaceRoot,
         model: binding.modelName,
-        knobs: resolveEffectiveKnobs({
-          profile: binding.profile,
-          selection: binding.selection,
-          ...(tokens !== undefined ? { lastInputTokens: tokens } : {}),
-        }),
+        knobs,
         getHistory: () => (fullHistory ??= renderHarnessHistory(prior)),
         ...(resume ? { resume } : {}),
         prompt,
@@ -519,6 +528,8 @@ export function createHarnessDriver(options: DriverOptions): HarnessDriver<JsonV
           return decision;
         },
         emit(event, presentation) {
+          // The cancellation reply can still carry the final measured turn totals.
+          if (event.type === "usage") usage = updateUsage(usage, event.usage);
           if (signal.aborted) return;
           switch (event.type) {
             case "session-title":
@@ -643,6 +654,17 @@ export function createHarnessDriver(options: DriverOptions): HarnessDriver<JsonV
         prefix.extend(prior, prior.length, resume?.delta ?? fullHistory);
       }
     } finally {
+      if (usage && knobs)
+        options.recordUsage({
+          startedAtUnixMs,
+          harness: "provider",
+          providerId: binding.providerId,
+          instanceId: binding.instanceId,
+          model: binding.modelName,
+          purpose: "agent",
+          knobs,
+          usage,
+        });
       options.onTitle?.();
       await Promise.all([bridge.dispose(), changes.flush(), plans]);
     }
