@@ -87,7 +87,7 @@ import {
   type RuntimePromptContextDeps,
 } from "./runtime-factory/state-export.js";
 import { setupRuntimeToolExecutor } from "./runtime-factory/tool-executor-setup.js";
-import { saveToolOutputImage } from "./runtime-factory/tool-output-images.js";
+import { historyMedia } from "./runtime-factory/history-media.js";
 
 export type ServerRuntimeTransportConfig = ProviderRuntimeConfig;
 export type ServerHostRuntime = AgentRuntime<
@@ -844,7 +844,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
               providerRuntime,
               providerSession.modelRef,
               extensionBinding.directOperation,
-              { workspaceRoot, expectedInstanceHash: providerSession.modelRef.instanceHash },
+              { expectedInstanceHash: providerSession.modelRef.instanceHash },
             ),
           }
         : {
@@ -867,7 +867,13 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
         transcriptWriter.appendSession({ messages, sessionId }),
       persistToolOutputArchive: async (input) =>
         persistToolOutputArchive(spiritDataDir, { ...input, sessionId }),
-      persistToolOutputImage: (base64) => saveToolOutputImage(providerRuntime.assets, base64),
+      ...historyMedia(
+        spiritDataDir,
+        sessionId,
+        providerRuntime.assets,
+        workspaceRoot,
+        !!extensionBinding?.directOperation,
+      ),
       config: transportConfig,
       ...(transportConfig.profile?.contextLength
         ? { contextLength: transportConfig.profile.contextLength }
