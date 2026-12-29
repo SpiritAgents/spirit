@@ -1020,7 +1020,6 @@
     }
   },
   "tool": {
-    "moveToBackground": "移至背景",
     "run": "執行",
     "create": "建立",
     "edit": "編輯",
@@ -1119,8 +1118,6 @@
     "ls_succeeded": "列出",
     "askQuestions_running": "提問",
     "askQuestions_succeeded": "提問",
-    "subagent_running": "子智慧體",
-    "subagent_succeeded": "子智慧體",
     "read_running": "讀取",
     "read_succeeded": "讀取",
     "use_running": "使用",

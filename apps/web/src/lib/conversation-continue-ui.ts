@@ -8,7 +8,7 @@ export type TurnContinuePresentation = {
 
 function lastUserMessageIndex(messages: readonly ConversationMessageSnapshot[]): number {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (messages[index]?.role === "user") {
+    if (messages[index]?.role === "user" && messages[index]?.sender?.kind !== "internal") {
       return index;
     }
   }
@@ -46,37 +46,28 @@ function lastVisibleRenderItemAnchorAfter(
 export function resolveTurnContinuePresentation(
   messages: readonly ConversationMessageSnapshot[],
   renderItems?: readonly ConversationRenderItem[],
+  sourceMessages: readonly ConversationMessageSnapshot[] = messages,
 ): TurnContinuePresentation | undefined {
-  let continuableMessage: ConversationMessageSnapshot | undefined;
   const lastUser = lastUserMessageIndex(messages);
-  if (lastUser < 0) {
+  if (lastUser < 0 || lastUser === messages.length - 1) {
     return undefined;
   }
 
-  let lastIndexInTurn = lastUser;
-  for (let index = lastUser + 1; index < messages.length; index += 1) {
-    const message = messages[index];
-    if (!message) {
-      continue;
-    }
-    lastIndexInTurn = index;
-    if (message.canContinue === true) {
-      continuableMessage = message;
+  // The host validates the target id even when replay deduplication hid that row.
+  const sourceLastUser =
+    sourceMessages === messages ? lastUser : lastUserMessageIndex(sourceMessages);
+  for (let index = sourceMessages.length - 1; index > sourceLastUser; index -= 1) {
+    const message = sourceMessages[index];
+    if (message?.canContinue === true) {
+      return {
+        continuableMessage: message,
+        showContinueAtIndex:
+          (renderItems ? lastVisibleRenderItemAnchorAfter(renderItems, lastUser) : undefined) ??
+          messages.length - 1,
+      };
     }
   }
-
-  if (!continuableMessage) {
-    return undefined;
-  }
-
-  const showContinueAtIndex =
-    (renderItems ? lastVisibleRenderItemAnchorAfter(renderItems, lastUser) : undefined) ??
-    lastIndexInTurn;
-
-  return {
-    continuableMessage,
-    showContinueAtIndex,
-  };
+  return undefined;
 }
 
 export function shouldShowContinueToolbarOnProcessGroup(

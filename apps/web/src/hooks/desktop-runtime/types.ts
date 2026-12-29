@@ -291,7 +291,6 @@ export interface DesktopRuntime {
   mcpAppUpdateModelContext: (request: McpAppUpdateModelContextRequest) => Promise<{ ok: true }>;
   abortConversation: (request?: AbortConversationRequest) => Promise<boolean>;
   abortShell: (toolCallId: string) => Promise<boolean>;
-  moveToBackground: (toolCallId: string) => Promise<boolean>;
   setSubagentViewerTarget: (
     parentToolCallId: string | null,
     signal?: AbortSignal,

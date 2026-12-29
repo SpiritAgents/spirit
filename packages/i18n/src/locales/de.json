@@ -1020,7 +1020,6 @@
     }
   },
   "tool": {
-    "moveToBackground": "In den Hintergrund verschieben",
     "run": "Ausführen",
     "create": "Erstellen",
     "edit": "Bearbeiten",
@@ -1119,8 +1118,6 @@
     "ls_succeeded": "Gelistet",
     "askQuestions_running": "Frage",
     "askQuestions_succeeded": "Gefragt",
-    "subagent_running": "Sub-Agent läuft",
-    "subagent_succeeded": "Sub-Agent fertig",
     "read_running": "Lese",
     "read_succeeded": "Gelesen",
     "use_running": "Benutze",

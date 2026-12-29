@@ -14,7 +14,7 @@ import {
   isElidedForegroundExecuteMessage,
 } from "@/lib/execute-tool-group";
 import i18n from "@/lib/i18n";
-import { toolHasExpandableContent } from "@/lib/tool-call-display";
+import { formatToolCallSummaryPlainText, toolHasExpandableContent } from "@/lib/tool-call-display";
 import type { ConversationMessageSnapshot, ToolBlockSnapshot } from "@spiritagent/api/types";
 
 vi.mock("@/components/shell-tool-xterm-output", () => ({
@@ -135,25 +135,82 @@ test("a group the user opened stays open after an inner approval resolves", () =
 const noopMedia = async () => null;
 const noopSave = async () => false;
 
-function renderGroupWithRealChildren(
-  children: readonly ToolBlockSnapshot[],
-  onOpenSubagentViewer?: (toolCallId: string) => void,
-) {
+function backgroundExecute(status: "running" | "failed"): ToolBlockSnapshot {
+  return {
+    ...executeTool,
+    phase: "succeeded",
+    backgroundTask: {
+      version: 1,
+      id: "bg-1",
+      runtimeId: "rt-1",
+      toolCallId: "exec-1",
+      kind: "execute",
+      status,
+      ...(status === "failed" ? { endedAtUnixMs: 2 } : {}),
+      input: CODE,
+      argumentsJson: "{}",
+      owner: { id: "owner-1", pid: 1 },
+      ownerSessionId: "session-1",
+      background: true,
+      outputPath: "",
+      startedAtUnixMs: 1,
+      updatedAtUnixMs: 2,
+      elapsedMs: 1,
+    },
+  };
+}
+
+function renderGroupWithRealChildren(children: readonly ToolBlockSnapshot[]) {
+  const background = backgroundExecute("running");
   return render(
     <TooltipProvider>
       <ExecuteChildToolsProvider value={new Map([["exec-1", children]])}>
         <ToolCallCollapsible
-          tool={executeTool}
+          tool={background}
           readLocalImagePreviewDataUrl={noopMedia}
           readLocalVideoPreviewUrl={noopMedia}
           readManagedVideoPreviewUrl={noopMedia}
           saveLocalImageAs={noopSave}
-          onOpenSubagentViewer={onOpenSubagentViewer}
         />
       </ExecuteChildToolsProvider>
     </TooltipProvider>,
   );
 }
+
+test("a failed background execute keeps its failure on the individual card and in copied text", () => {
+  const failed: ToolBlockSnapshot = {
+    ...backgroundExecute("failed"),
+    backgroundTaskOutput: { text: "saved output", truncated: false },
+  };
+  const succeeded: ToolBlockSnapshot = {
+    ...executeTool,
+    toolCallId: "exec-2",
+    phase: "succeeded",
+    outputExcerpt: "done",
+  };
+  render(
+    <TooltipProvider>
+      {[failed, succeeded].map((tool) => (
+        <ToolCallCollapsible
+          key={tool.toolCallId}
+          tool={tool}
+          readLocalImagePreviewDataUrl={noopMedia}
+          readLocalVideoPreviewUrl={noopMedia}
+          readManagedVideoPreviewUrl={noopMedia}
+          saveLocalImageAs={noopSave}
+        />
+      ))}
+    </TooltipProvider>,
+  );
+  const failure = i18n.t("settings.failed");
+  const copied = formatToolCallSummaryPlainText(failed);
+  expect(copied).toContain(failure);
+  const button = screen.getByRole("button", { name: copied });
+  fireEvent.click(button);
+  expect(screen.getByText("saved output")).toBeTruthy();
+  expect(formatToolCallSummaryPlainText(succeeded)).not.toContain(failure);
+  expect(failed.phase).toBe("succeeded");
+});
 
 test("inner todo_write never renders a card or counts in execute group stats", () => {
   renderGroupWithRealChildren([
@@ -174,8 +231,18 @@ test("expanding subagent output and opening its viewer are separate actions", ()
     outputExcerpt: "Found two issues",
   };
   const openViewer = vi.fn();
-  renderGroupWithRealChildren([subagent], openViewer);
-  fireEvent.click(screen.getByRole("button", { expanded: false }));
+  render(
+    <TooltipProvider>
+      <ToolCallCollapsible
+        tool={subagent}
+        readLocalImagePreviewDataUrl={noopMedia}
+        readLocalVideoPreviewUrl={noopMedia}
+        readManagedVideoPreviewUrl={noopMedia}
+        saveLocalImageAs={noopSave}
+        onOpenSubagentViewer={openViewer}
+      />
+    </TooltipProvider>,
+  );
 
   fireEvent.click(screen.getByRole("button", { name: /\S/, expanded: false }));
   screen.getByRole("button", { name: i18n.t("tool.collapseDetails"), expanded: true });
