@@ -49,6 +49,71 @@ import type {
   ProviderPickerCatalogRow,
 } from "@spiritagent/ui/model-picker";
 
+type TurnActionProps = {
+  showContinueButton: boolean;
+  continueTarget?: ConversationMessageSnapshot;
+  continueBusy: boolean;
+  onContinue(message: ConversationMessageSnapshot): void;
+  turnActionsEligible: boolean;
+  inActiveStreamingTurn: boolean;
+  canCopyTurn: boolean;
+  onCopyTurn(listIndex: number): boolean | Promise<boolean> | void;
+  conversationIsBusy?: boolean;
+  forkBusy?: boolean;
+  forkAnchor?: ConversationMessageSnapshot;
+  forkAnchorIndex?: number;
+  onForkMessage?: (message: ConversationMessageSnapshot, listIndex: number) => void;
+  turnActionsAlwaysVisible?: boolean;
+  turnActionsHoverRevealed?: boolean;
+};
+
+export function TurnActionsForMessage({
+  message,
+  listIndex,
+  showContinueButton,
+  continueTarget,
+  continueBusy,
+  onContinue,
+  turnActionsEligible,
+  inActiveStreamingTurn,
+  canCopyTurn,
+  onCopyTurn,
+  conversationIsBusy = false,
+  forkBusy = false,
+  forkAnchor,
+  forkAnchorIndex = -1,
+  onForkMessage,
+  turnActionsAlwaysVisible = false,
+  turnActionsHoverRevealed = false,
+}: TurnActionProps & {
+  message: ConversationMessageSnapshot;
+  listIndex: number;
+}) {
+  if (inActiveStreamingTurn || (!turnActionsEligible && !(showContinueButton && continueTarget))) {
+    return null;
+  }
+  const showForkAction =
+    forkAnchor !== undefined && forkAnchorIndex >= 0 && isForkableAssistantMessage(forkAnchor);
+  const canFork = showForkAction && !conversationIsBusy && !forkBusy;
+  return (
+    <MessageTurnActions
+      showCopy={canCopyTurn}
+      onCopy={() => onCopyTurn(listIndex)}
+      showFork={showForkAction && Boolean(onForkMessage)}
+      forkBusy={forkBusy}
+      forkEnabled={canFork}
+      onFork={() => forkAnchor && onForkMessage?.(forkAnchor, forkAnchorIndex)}
+      showContinueButton={showContinueButton}
+      continueTarget={continueTarget}
+      continueBusy={continueBusy}
+      onContinue={onContinue}
+      turnActionsAlwaysVisible={turnActionsAlwaysVisible}
+      turnActionsHoverRevealed={turnActionsHoverRevealed}
+      completedAt={message.turnCompletedAt ?? continueTarget?.turnCompletedAt}
+    />
+  );
+}
+
 function MessageCardImpl({
   sessionId,
   conversationListScopeKey,
@@ -56,9 +121,6 @@ function MessageCardImpl({
   listIndex,
   compactAfterPrevious,
   tightenAfterPreviousMeta,
-  showContinueButton,
-  continueTarget,
-  continueBusy,
   rewindSegments,
   rewindLocalFileAttachments,
   rewindSelected,
@@ -70,7 +132,6 @@ function MessageCardImpl({
   providers,
   providerCatalog,
   activeModel,
-  onContinue,
   onRewindSegmentsChange,
   onRewindStart,
   onRewindSubmit,
@@ -88,10 +149,6 @@ function MessageCardImpl({
   showThinkingCollapsible: showThinkingCollapsibleEligible,
   thinkingReasoningLive,
   collapseThinkingDuringToolPreview,
-  turnActionsEligible,
-  inActiveStreamingTurn,
-  canCopyTurn,
-  onCopyTurn,
   readManagedImagePreviewDataUrl,
   readManagedVideoPreviewUrl,
   readLocalImagePreviewDataUrl,
@@ -100,27 +157,19 @@ function MessageCardImpl({
   onOpenSubagentViewer,
   onOpenReadFile,
   onAbortShell,
-  onMoveToBackground,
-  moveBackgroundShortcutEligible,
   queuedCanMoveUp = false,
   queueActionBusy = false,
   onQueueMoveUp,
   onQueueSendNow,
   onQueueDelete,
-  conversationIsBusy = false,
-  forkBusy = false,
-  forkAnchor,
-  forkAnchorIndex = -1,
-  onForkMessage,
-  turnActionsAlwaysVisible = false,
-  turnActionsHoverRevealed = false,
   workspaceRoot = "",
   assistantTurnStartIndex = null,
   onAssistantTurnPointerEnter,
   onAssistantTurnPointerLeave,
   hiddenByProcessGroup = false,
   externalRowGap = false,
-}: {
+  ...turnActions
+}: TurnActionProps & {
   sessionId: string;
   conversationListScopeKey: string;
   /** Passed only when this row's message.pending is true; live aux only concerns pending rows, preventing other rows from re-rendering with each streaming delta */
@@ -131,18 +180,11 @@ function MessageCardImpl({
   showThinkingCollapsible: boolean;
   thinkingReasoningLive: boolean;
   collapseThinkingDuringToolPreview: boolean;
-  turnActionsEligible: boolean;
-  inActiveStreamingTurn: boolean;
-  canCopyTurn: boolean;
-  onCopyTurn(listIndex: number): boolean | Promise<boolean> | void;
   hiddenByProcessGroup?: boolean;
   /** Removes pb-3 / negative-margin collapsing when the row gap is carried by the virtual row's paddingTop. */
   externalRowGap?: boolean;
   compactAfterPrevious: boolean;
   tightenAfterPreviousMeta: boolean;
-  showContinueButton: boolean;
-  continueTarget?: ConversationMessageSnapshot;
-  continueBusy: boolean;
   rewindSegments: readonly import("@spiritagent/ui/composer").RichSegment[];
   rewindLocalFileAttachments: readonly ComposerLocalFileAttachmentView[];
   rewindSelected: boolean;
@@ -154,7 +196,6 @@ function MessageCardImpl({
   providers?: readonly ProviderEntryMeta[];
   providerCatalog?: readonly ProviderPickerCatalogRow[];
   activeModel: ModelRef;
-  onContinue(message: ConversationMessageSnapshot): void;
   onRewindSegmentsChange(segments: import("@spiritagent/ui/composer").RichSegment[]): void;
   onRewindStart(message: ConversationMessageSnapshot, listIndex: number): void;
   onRewindSubmit(): void;
@@ -182,20 +223,11 @@ function MessageCardImpl({
   onOpenSubagentViewer?: (toolCallId: string) => void;
   onOpenReadFile?: (target: EditorFileTarget) => void;
   onAbortShell?: (toolCallId: string) => void;
-  onMoveToBackground?: (toolCallId: string) => void;
-  moveBackgroundShortcutEligible?: boolean;
   queuedCanMoveUp?: boolean;
   queueActionBusy?: boolean;
   onQueueMoveUp?(queueId: string): void;
   onQueueSendNow?(queueId: string): void;
   onQueueDelete?(queueId: string): void;
-  conversationIsBusy?: boolean;
-  forkBusy?: boolean;
-  forkAnchor?: ConversationMessageSnapshot;
-  forkAnchorIndex?: number;
-  onForkMessage?: (message: ConversationMessageSnapshot, listIndex: number) => void;
-  turnActionsAlwaysVisible?: boolean;
-  turnActionsHoverRevealed?: boolean;
   workspaceRoot?: string;
   assistantTurnStartIndex?: number | null;
   onAssistantTurnPointerEnter?: (turnStart: number) => void;
@@ -218,17 +250,6 @@ function MessageCardImpl({
   const showThinkingCollapsible = !hiddenByProcessGroup && showThinkingCollapsibleEligible;
   const showCompactionCollapsible =
     !hiddenByProcessGroup && shouldShowAssistantCompactionCollapsible(message, pendingAuxState);
-  const showTurnActions =
-    !hiddenByProcessGroup &&
-    !inActiveStreamingTurn &&
-    (turnActionsEligible || (showContinueButton && Boolean(continueTarget)));
-  const showForkAction =
-    showTurnActions &&
-    forkAnchor !== undefined &&
-    forkAnchorIndex >= 0 &&
-    isForkableAssistantMessage(forkAnchor);
-  const canFork = showForkAction && !conversationIsBusy && !forkBusy;
-  const canCopy = showTurnActions && canCopyTurn;
   return (
     <div
       id={stableId}
@@ -401,28 +422,12 @@ function MessageCardImpl({
               onOpenSubagentViewer={onOpenSubagentViewer}
               onOpenReadFile={onOpenReadFile}
               onAbortShell={onAbortShell}
-              onMoveToBackground={onMoveToBackground}
-              moveBackgroundShortcutEligible={moveBackgroundShortcutEligible}
             />
           ) : null}
         </div>
-        {showTurnActions ? (
-          <MessageTurnActions
-            showCopy={canCopy}
-            onCopy={() => onCopyTurn(listIndex)}
-            showFork={showForkAction && Boolean(onForkMessage)}
-            forkBusy={forkBusy}
-            forkEnabled={canFork}
-            onFork={() => forkAnchor && onForkMessage?.(forkAnchor, forkAnchorIndex)}
-            showContinueButton={showContinueButton}
-            continueTarget={continueTarget}
-            continueBusy={continueBusy}
-            onContinue={onContinue}
-            turnActionsAlwaysVisible={turnActionsAlwaysVisible}
-            turnActionsHoverRevealed={turnActionsHoverRevealed}
-            completedAt={message.turnCompletedAt}
-          />
-        ) : null}
+        {!hiddenByProcessGroup && (
+          <TurnActionsForMessage message={message} listIndex={listIndex} {...turnActions} />
+        )}
       </div>
     </div>
   );

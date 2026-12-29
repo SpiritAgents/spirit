@@ -1014,7 +1014,6 @@
     }
   },
   "tool": {
-    "moveToBackground": "バックグラウンドに移動",
     "run": "実行",
     "create": "作成",
     "edit": "編集",
@@ -1113,8 +1112,6 @@
     "ls_succeeded": "リスト表示完了",
     "askQuestions_running": "質問中",
     "askQuestions_succeeded": "質問完了",
-    "subagent_running": "サブエージェント実行中",
-    "subagent_succeeded": "サブエージェント完了",
     "read_running": "読み取り中",
     "read_succeeded": "読み取り完了",
     "use_running": "使用中",

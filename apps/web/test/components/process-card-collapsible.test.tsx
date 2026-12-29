@@ -60,10 +60,7 @@ function makeToolCounts(overrides: Partial<ProcessToolCounts> = {}): ProcessTool
   };
 }
 
-function renderMergedGroup(
-  messages: ConversationMessageSnapshot[],
-  onMoveToBackground?: (toolCallId: string) => void,
-) {
+function renderMergedGroup(messages: ConversationMessageSnapshot[]) {
   const view = (
     nextMessages: ConversationMessageSnapshot[],
     pendingAuxState?: PendingAssistantAux,
@@ -88,8 +85,6 @@ function renderMergedGroup(
           pendingAuxState={pendingAuxState}
           failed={nextGroup.failed}
           awaitsUser={nextGroup.awaitsUser}
-          activeExecuteToolCallId={nextGroup.activeExecuteToolCallId}
-          onMoveToBackground={onMoveToBackground}
           renderToolBlock={(message) => <p>{message.tool?.headline}</p>}
           readManagedImagePreviewDataUrl={noopPreview}
           readManagedVideoPreviewUrl={noopPreview}
@@ -194,35 +189,6 @@ test("merged foreground executes summarize and expand their children together", 
   expect(screen.getByText("Ran pnpm test")).toBeTruthy();
 });
 
-test("live merged process group exposes a single Move to Background button bound to the active execute", () => {
-  const onMoveToBackground = vi.fn();
-  const messages: ConversationMessageSnapshot[] = [
-    { id: 1, role: "user", content: "Work", pending: false },
-    toolMessage(2, { toolName: "execute", toolCallId: "exec-1", phase: "succeeded" }),
-    toolMessage(3, {
-      toolName: "read_file",
-      toolCallId: "exec-1#cm1",
-      parentToolCallId: "exec-1",
-      headline: "Read a.ts",
-    }),
-    toolMessage(4, { toolName: "execute", toolCallId: "exec-2", phase: "running" }),
-    toolMessage(5, {
-      toolName: "shell",
-      toolCallId: "exec-2#cm1",
-      parentToolCallId: "exec-2",
-      phase: "running",
-      headline: "Running tests",
-    }),
-  ];
-
-  renderMergedGroup(messages, onMoveToBackground);
-
-  const moveButton = screen.getByRole("button", { name: "Move to Background" });
-  fireEvent.click(moveButton);
-  expect(onMoveToBackground).toHaveBeenCalledTimes(1);
-  expect(onMoveToBackground).toHaveBeenCalledWith("exec-2");
-});
-
 test("live merged process group auto-opens for pending approval and closes once answered", () => {
   const base: ConversationMessageSnapshot[] = [
     { id: 1, role: "user", content: "Run", pending: false },
@@ -261,32 +227,6 @@ test("live merged process group auto-opens for pending approval and closes once 
     }),
   ]);
   expect(screen.getByRole("button", { expanded: false })).toBeTruthy();
-});
-
-test("preview and pending-approval foreground executes do not expose Move to Background until running", () => {
-  const onMoveToBackground = vi.fn();
-  const base = (phase: ToolBlockSnapshot["phase"]): ConversationMessageSnapshot[] => [
-    { id: 1, role: "user", content: "Work", pending: false },
-    toolMessage(2, { toolName: "execute", toolCallId: "exec-1", phase }),
-    toolMessage(3, {
-      toolName: "read_file",
-      toolCallId: "exec-1#cm1",
-      parentToolCallId: "exec-1",
-      headline: "Read a.ts",
-    }),
-  ];
-
-  const { rerender } = renderMergedGroup(base("preview"), onMoveToBackground);
-  expect(screen.queryByRole("button", { name: "Move to Background" })).toBeNull();
-
-  rerender(base("pending-approval"));
-  expect(screen.queryByRole("button", { name: "Move to Background" })).toBeNull();
-
-  rerender(base("running"));
-  const moveButton = screen.getByRole("button", { name: "Move to Background" });
-  fireEvent.click(moveButton);
-  expect(onMoveToBackground).toHaveBeenCalledTimes(1);
-  expect(onMoveToBackground).toHaveBeenCalledWith("exec-1");
 });
 
 test("pending approval arriving during seal-collapse window keeps the process group open", () => {

@@ -1,3 +1,4 @@
+import { isHiddenConversationMessage } from "@/lib/conversation-process-groups";
 import { displayableCompactionText } from "@/lib/conversation-compaction-ui";
 import { lastUserMessageIndexBefore } from "@/lib/message-turn-actions-ui";
 import { formatToolCallSummaryPlainText } from "@/lib/tool-call-display";
@@ -11,6 +12,7 @@ export function assistantTurnMessageIndices(
   const indices: number[] = [];
   for (let index = turnStart + 1; index < messages.length; index += 1) {
     const message = messages[index];
+    if (isHiddenConversationMessage(message)) continue;
     if (!message || message.role === "user") {
       break;
     }

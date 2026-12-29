@@ -45,7 +45,6 @@ import {
 } from "@/lib/desktop-shell";
 import type { FocusedPaneComposerControls } from "@/lib/focused-pane-composer-controls";
 import { tryHandleMarkdownWorkspaceLink } from "@/lib/markdown-workspace-link";
-import type { MoveBackgroundShortcutTarget } from "@/lib/move-background-shortcut";
 import { applyUiLayoutScale, UI_LAYOUT_SCALE_ROOT_ID } from "@/lib/ui-layout-scale";
 import { desktopComposerLabels } from "@/lib/ui-labels";
 import { cn } from "@spiritagent/ui/cn";
@@ -111,15 +110,6 @@ export default function App() {
   const conversationAbortShortcutTargetRef = useRef<ConversationAbortShortcutTarget>({
     eligible: false,
   });
-  const moveBackgroundShortcutTargetRef = useRef<MoveBackgroundShortcutTarget>({
-    eligible: false,
-  });
-  const handleMoveBackgroundShortcutTargetChange = useCallback(
-    (target: MoveBackgroundShortcutTarget) => {
-      moveBackgroundShortcutTargetRef.current = target;
-    },
-    [],
-  );
 
   const { dismissForNewThread: dismissWorkspaceToolsForNewThread } =
     useWorkspaceToolsChromeActions();
@@ -219,7 +209,6 @@ export default function App() {
     activeSurfaceRef: surfaceNav.activeSurfaceRef,
     conversationAbortShortcutEligibleRef: conversation.conversationAbortShortcutEligibleRef,
     conversationAbortShortcutTargetRef,
-    moveBackgroundShortcutTargetRef,
     threadSidebarChromeApiRef: surfaceNav.threadSidebarChromeApiRef,
     handleNewThread,
     handleSelectSession,
@@ -416,9 +405,6 @@ export default function App() {
                             onFontChange={setFont}
                             composerControlsRef={composerControlsRef}
                             conversationAbortShortcutTargetRef={conversationAbortShortcutTargetRef}
-                            onMoveBackgroundShortcutTargetChange={
-                              handleMoveBackgroundShortcutTargetChange
-                            }
                             registerBeginSideChat={registerBeginSideChat}
                             onNewThread={handleNewThread}
                             onNewThreadInWorkspace={handleNewThreadInWorkspace}

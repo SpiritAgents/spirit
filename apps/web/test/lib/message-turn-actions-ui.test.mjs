@@ -324,3 +324,23 @@ test("actions move from the final answer to its trailing background summary", ()
   assert.equal(index.lastTurnActionsListIndex, 2);
   assert.equal(findLastAssistantTurnActionsListIndex(messages), 2);
 });
+
+test("hidden deliveries keep the toolbar and copied turn on the visible answer", async () => {
+  const { formatAssistantTurnCopyText } = await import("../../src/lib/message-turn-copy.ts");
+  const messages = [
+    { role: "user", content: "Prompt" },
+    { role: "assistant", content: "Starting" },
+    { role: "user", sender: { kind: "internal" }, content: "Private update" },
+    { role: "assistant", content: "Done" },
+    {
+      role: "assistant",
+      content: "",
+      tool: { taskNotification: {}, toolName: "execute", phase: "succeeded" },
+    },
+  ];
+  const index = buildConversationTurnIndex(messages);
+  assert.equal(index.lastTurnActionsListIndex, 3);
+  assert.equal(index.turnStartByIndex[3], 0);
+  assert.equal(findLastAssistantTurnActionsListIndex(messages), 3);
+  assert.equal(formatAssistantTurnCopyText(messages, 3), "Starting\n\nDone");
+});
