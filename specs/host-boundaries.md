@@ -25,8 +25,8 @@ in the corresponding platform adapter.
   semantics (`apply_patch` vs `create_file` / `edit_file` is driven by the
   resolved model profile's `applyPatch` flag)
 - MCP protocol handling and MCP tool, resource, and prompt semantics
-- Agent runtime, turn orchestration, compaction (via `chat.streamTurn` with
-  `purpose: "utility"`), neutral history with producer-instance-namespaced
+- Agent runtime, turn orchestration, foreground compaction (a read-only
+  `compaction-summary` request fork), neutral history with producer-instance-namespaced
   `providerState`, streaming, and tool rounds
 
 It does not scan workspaces or user directories, access keyrings, persist Host
@@ -157,7 +157,7 @@ A thread selection persists on the recipient. Before a message can switch
 the recipient's provider or connection, the Daemon requires confirmation
 bound to both endpoints and checks the selection again at delivery. A
 background task cannot grant that confirmation. Auxiliary requests fork
-the answering model and its options. Title, prediction, and worktree
+the answering model and its options. Summary, title, prediction, and worktree
 sampling retain the request prefix and never execute tools. Dream
 collectors keep their own instructions and restricted tools. An unavailable
 source cannot redirect these jobs to another provider.

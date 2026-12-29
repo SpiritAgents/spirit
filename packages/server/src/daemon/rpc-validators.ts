@@ -502,8 +502,28 @@ function parseLlmContentPart(raw: unknown, field: string): LlmContentPart {
   const obj = requirePlainRecord(raw, field);
   const type = obj["type"];
   switch (type) {
-    case "text":
-      return { type: "text", text: requireStringField(obj, "text", `${field}.text`) };
+    case "text": {
+      const text = requireStringField(obj, "text", `${field}.text`);
+      const userTextStart = obj["userTextStart"];
+      if (
+        userTextStart !== undefined &&
+        (typeof userTextStart !== "number" ||
+          !Number.isInteger(userTextStart) ||
+          userTextStart < 0 ||
+          userTextStart > text.length ||
+          obj["source"] !== undefined)
+      ) {
+        throw new JsonRpcInvalidParamsError(`invalid ${field}.userTextStart`);
+      }
+      return {
+        type: "text",
+        text,
+        ...(userTextStart !== undefined ? { userTextStart } : {}),
+        ...(obj["source"] === "harness" || obj["source"] === "compacted-user"
+          ? { source: obj["source"] }
+          : {}),
+      };
+    }
     case "reasoning":
       return { type: "reasoning", text: requireStringField(obj, "text", `${field}.text`) };
     case "image":

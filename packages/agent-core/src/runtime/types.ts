@@ -124,6 +124,7 @@ export interface DeferredUserGuidance {
   additionalContexts?: readonly string[];
   userMessage: string;
   contentForLlm: string;
+  userTextStart?: number;
   historyContent?: LlmMessageContent;
 }
 
@@ -157,6 +158,7 @@ export type RuntimeEvent<ToolRequest> =
     }
   | {
       kind: "begin-assistant-response";
+      auxKind?: AssistantAuxKind;
     }
   | {
       kind: "update-pending-assistant-thinking";
@@ -175,6 +177,7 @@ export type RuntimeEvent<ToolRequest> =
   | {
       kind: "update-pending-assistant-compaction";
       text: string;
+      finalized?: true;
     }
   | {
       kind: "assistant-chunk";
@@ -481,7 +484,7 @@ export type RuntimeManualToolCommandStartResult<_State, ToolRequest> =
       request?: ToolRequest;
     };
 
-export type RuntimeManualHistoryCompactionResult =
+export type RuntimeManualForegroundCompactionResult =
   | {
       kind: "completed";
       result: RuntimeCompactionRecord;
@@ -525,13 +528,16 @@ export interface AgentRuntimeOptions<Config, State, ToolRequest> {
   appendUserLlmMessage?: (state: State, message: LlmMessage) => State;
   extractAssistantText: (state: State) => string | undefined;
   truncateStateForContextRetry?: (state: State) => RuntimeStatePreparationResult<State>;
-  truncateHistoryForCompaction?: (history: LlmMessage[]) => RuntimeHistoryPreparationResult;
-  rebuildRetryStateAfterCompaction?: (
+  truncateHistoryForForegroundCompaction?: (
+    history: LlmMessage[],
+  ) => RuntimeHistoryPreparationResult;
+  rebuildRetryStateAfterForegroundCompaction?: (
     history: LlmMessage[],
     pendingUserInput: string,
     retryState: State,
   ) => State;
-  maxAutoCompactRetries?: number;
+  maxForegroundOverflowRetries?: number;
+  contextLength?: number;
   onEvent?: (event: RuntimeEvent<ToolRequest>) => void;
   hookRunner?: HookRunner;
   hookSessionContext?: HookSessionContext;
@@ -564,7 +570,11 @@ export interface RuntimeTurnContext<ToolRequest> {
   requestTrace: JsonValue[];
   toolExecutions: RuntimeToolExecution<ToolRequest>[];
   compactions: RuntimeCompactionRecord[];
-  autoCompactAttempts: number;
+  foregroundOverflowRetries: number;
+  /** MCP examples can include assistant messages that have not reached the model yet. */
+  pendingMcpPromptStart?: number;
+  /** Held outside history until a usable reply incorporates any provider tool results. */
+  emptyAssistantRetry?: LlmMessage;
   deferredUserGuidances: DeferredUserGuidance[];
 }
 
@@ -647,7 +657,6 @@ export interface PendingStreamingRound<State, ToolRequest> {
   receivedStreamEvent: boolean;
   streamEnded: boolean;
   streamConsumerFinished: boolean;
-  emptyAssistantRetries: number;
   cancel: (() => void) | undefined;
 }
 
@@ -657,7 +666,6 @@ export interface PendingToolAgentRound<State, ToolRequest> {
   turn: RuntimeTurnContext<ToolRequest>;
   completion: ToolAgentRoundCompletion<State> | undefined;
   completionHandled: boolean;
-  emptyAssistantRetries: number;
 }
 
 export interface PendingToolCallBackgroundToolExecution<State, ToolRequest> {
@@ -713,12 +721,16 @@ export type PendingBackgroundToolExecution<State, ToolRequest> =
   | PendingToolCallBackgroundToolExecution<State, ToolRequest>
   | PendingManualBackgroundToolExecution<ToolRequest>;
 
-export interface PendingAutoHistoryCompaction<State, ToolRequest> {
+export type ForegroundCompactionTrigger =
+  | { kind: "threshold" }
+  | { kind: "overflow"; error: string };
+
+export interface PendingAutoForegroundCompaction<State, ToolRequest> {
   kind: "auto-retry";
   pendingUserInput: string;
   retryState: State;
   turn: RuntimeTurnContext<ToolRequest>;
-  originalError: string;
+  trigger: ForegroundCompactionTrigger;
   toolTruncationApplied: boolean;
   resumeAsStreaming: boolean;
   streamingEmitBeginResponse: boolean;
@@ -728,7 +740,7 @@ export interface PendingAutoHistoryCompaction<State, ToolRequest> {
   abortController?: AbortController;
 }
 
-export interface PendingManualHistoryCompaction {
+export interface PendingManualForegroundCompaction {
   kind: "manual";
   compactedHistory: LlmMessage[] | undefined;
   result: RuntimeCompactionRecord | undefined;
@@ -736,9 +748,9 @@ export interface PendingManualHistoryCompaction {
   abortController?: AbortController;
 }
 
-export type PendingHistoryCompaction<State, ToolRequest> =
-  | PendingAutoHistoryCompaction<State, ToolRequest>
-  | PendingManualHistoryCompaction;
+export type PendingForegroundCompaction<State, ToolRequest> =
+  | PendingAutoForegroundCompaction<State, ToolRequest>
+  | PendingManualForegroundCompaction;
 
 export interface StartBackgroundToolExecutionOptions<State, ToolRequest> {
   pendingUserInput: string;
@@ -790,11 +802,11 @@ export interface ProcessToolCallsAsyncOptions<State, ToolRequest> {
   earlyToolExecutions?: Map<string, PendingEarlyToolExecution<ToolRequest>>;
 }
 
-export interface StartHistoryCompactionOptions<State, ToolRequest> {
+export interface StartForegroundCompactionOptions<State, ToolRequest> {
   retryState: State;
   pendingUserInput: string;
   turn: RuntimeTurnContext<ToolRequest>;
-  originalError: string;
+  trigger: ForegroundCompactionTrigger;
   toolTruncationApplied: boolean;
   resumeAsStreaming?: boolean;
   streamingEmitBeginResponse?: boolean;

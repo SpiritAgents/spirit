@@ -119,13 +119,20 @@ export async function prepareSubmittedUserTurn<Config, State, ToolRequest>(
   );
   runtime.historyStore.push({
     role: "user",
-    content: createLlmMessageContentFromTextAndImages(
-      contentForLlm,
-      [...imagePaths],
-      [...videoPaths],
-      [...audioPaths],
-      [...documentPaths],
-    ),
+    content: [
+      {
+        type: "text",
+        text: contentForLlm,
+        userTextStart: contentForLlm.length - userInput.length,
+      },
+      ...createLlmMessageContentFromTextAndImages(
+        "",
+        [...imagePaths],
+        [...videoPaths],
+        [...audioPaths],
+        [...documentPaths],
+      ),
+    ],
   });
   runtime.pendingUserTurnStore = userInput;
   return runtime.options.createToolAgentState(runtime.historyStore, userInput);

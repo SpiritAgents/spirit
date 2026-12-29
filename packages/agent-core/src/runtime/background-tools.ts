@@ -37,7 +37,6 @@ export interface BackgroundToolsRuntime<Config, State, ToolRequest> {
     state: State,
     pendingUserInput: string,
     turn: RuntimeTurnContext<ToolRequest>,
-    emptyAssistantRetries?: number,
   ): void;
   startStreamingRound(
     state: State,

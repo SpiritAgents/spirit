@@ -116,7 +116,7 @@ function createBackgroundFixture() {
     requestTrace: [],
     toolExecutions: [],
     compactions: [],
-    autoCompactAttempts: 0,
+    foregroundOverflowRetries: 0,
     deferredUserGuidances: [],
   };
   const state: TestState = { messages: [] };

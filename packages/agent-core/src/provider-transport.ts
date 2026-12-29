@@ -1,3 +1,5 @@
+import { buildCompactionMessage, sampleCompactionSummary } from "./compaction-summary.js";
+import type { ForkRequestContext } from "./request-fork.js";
 import type {
   EffectiveModelKnobs,
   ProviderAssetRef,
@@ -18,14 +20,10 @@ import {
   isJsonObject as isProviderJsonObject,
 } from "@spiritagent/provider";
 
-import { describeError } from "./errors.js";
-import {
-  includesCompactSummaryBlock,
-  unwrapCompactSummaryBlock,
-  wrapCompactSummaryBlock,
-} from "./llm-context-block.js";
+import { boundedErrorMessage, describeError } from "./errors.js";
+import { includesCompactSummaryBlock, unwrapCompactSummaryBlock } from "./llm-context-block.js";
 import type {
-  CompactHistoryManualContext,
+  ForegroundCompactionContext,
   JsonObject,
   JsonValue,
   LlmContentPart,
@@ -44,11 +42,7 @@ import {
   extractStoredProviderToolParts,
   llmMessageTextContent,
 } from "./ports.js";
-import {
-  buildCompactHistoryPromptMessages,
-  isJsonObject,
-  type ToolAgentState,
-} from "./tool-agent.js";
+import { isJsonObject, type ToolAgentState } from "./tool-agent.js";
 
 /** Configuration passed to `ProviderContractLlmTransport` for a single session runtime. */
 export interface ProviderRuntimeConfig {
@@ -130,16 +124,6 @@ function parseArgumentsObject(argumentsJson: string): JsonObject {
   } catch {
     return {};
   }
-}
-
-const MAX_ERROR_MESSAGE_CHARS = 2_000;
-
-/** Request failures are shown and saved in the thread, so they must not carry request payloads. */
-function boundedErrorMessage(message: string): string {
-  const omitted = message.length - MAX_ERROR_MESSAGE_CHARS;
-  return omitted > 0
-    ? `${message.slice(0, MAX_ERROR_MESSAGE_CHARS)}… [${omitted} characters omitted]`
-    : message;
 }
 
 const IMAGE_MIME_TYPES: ReadonlyMap<string, string> = new Map([
@@ -436,85 +420,6 @@ export function findCompactSummaryTextInHistory(
   return undefined;
 }
 
-/**
- * Host-owned, cancellable compaction orchestration built directly on `ProviderChatCapability`
- * (`purpose: "utility"`, `tools: []`).
- */
-export async function compactHistoryWithProviderChat(
-  config: ProviderRuntimeConfig,
-  history: LlmMessage[],
-  onProgress?: (chunk: string) => void,
-  context?: CompactHistoryManualContext,
-): Promise<{
-  droppedMessages: number;
-  beforeLength: number;
-  afterLength: number;
-}> {
-  const beforeLength = history.length;
-  if (beforeLength === 0) {
-    return { droppedMessages: 0, beforeLength: 0, afterLength: 0 };
-  }
-
-  const promptMessages = buildCompactHistoryPromptMessages(
-    history,
-    context?.transcriptDirPath !== undefined
-      ? { transcriptDirPath: context.transcriptDirPath }
-      : undefined,
-  );
-  const converted = llmMessagesToProviderMessages(promptMessages, {
-    currentInstanceId: config.instanceId,
-    ...(config.resolveAssetRef ? { resolveAssetRef: config.resolveAssetRef } : {}),
-  });
-  const system: string[] = [];
-  const providerMessages: ProviderMessage[] = [];
-  for (const item of converted) {
-    if (item.role === "system") {
-      if (item.content.trim().length > 0) {
-        system.push(item.content);
-      }
-    } else {
-      providerMessages.push(item);
-    }
-  }
-
-  const signal = context?.signal ?? new AbortController().signal;
-  let summaryText = "";
-
-  for await (const event of config.chat.streamTurn({
-    purpose: "utility",
-    model: { name: config.model, profile: config.profile },
-    knobs: {},
-    system,
-    messages: providerMessages,
-    tools: [],
-    signal,
-  })) {
-    if (event.type === "text-delta") {
-      summaryText += event.delta;
-      onProgress?.(event.delta);
-    } else if (event.type === "error") {
-      throw new Error(boundedErrorMessage(event.error.message));
-    }
-  }
-
-  const trimmedSummary = summaryText.trim();
-  if (!trimmedSummary) {
-    throw new Error("Compaction returned an empty summary.");
-  }
-
-  const wrapped = wrapCompactSummaryBlock(trimmedSummary);
-  history.splice(0, history.length, {
-    role: "user",
-    content: [{ type: "text", text: wrapped }],
-  });
-
-  return {
-    droppedMessages: Math.max(0, beforeLength - history.length),
-    beforeLength,
-    afterLength: history.length,
-  };
-}
-
 export function stateMessagesToNeutral(state: ToolAgentState): {
   system: string[];
   messages: LlmMessage[];
@@ -614,6 +519,12 @@ export class ProviderContractLlmTransport implements LlmTransport<
   ToolAgentState
 > {
   private lastInputTokens: number | undefined;
+
+  constructor(
+    private readonly createSummaryFork?: (
+      history: readonly LlmMessage[],
+    ) => Promise<ForkRequestContext>,
+  ) {}
 
   async startToolAgentRound(
     config: ProviderRuntimeConfig,
@@ -800,13 +711,29 @@ export class ProviderContractLlmTransport implements LlmTransport<
     };
   }
 
-  compactHistoryManual(
+  async compactForeground(
     config: ProviderRuntimeConfig,
     history: LlmMessage[],
     onProgress?: (message: string) => void,
-    context?: CompactHistoryManualContext,
+    context?: ForegroundCompactionContext,
   ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {
-    return compactHistoryWithProviderChat(config, history, onProgress, context);
+    const beforeLength = history.length;
+    if (beforeLength < 2) return { beforeLength, afterLength: beforeLength, droppedMessages: 0 };
+    if (!this.createSummaryFork) throw new Error("A summary fork is unavailable.");
+    const signal = context?.signal ?? new AbortController().signal;
+    const fork = await this.createSummaryFork(history);
+    // A rejected prefix needs space for the summary instruction. The read-only
+    // fork can omit tool definitions without changing the resumed agent's tools.
+    const summary = await sampleCompactionSummary(
+      config.chat,
+      context?.overflow ? { ...fork, tools: [] } : fork,
+      signal,
+      onProgress,
+    );
+    signal.throwIfAborted();
+    const message = buildCompactionMessage(history, summary, context?.transcriptDirPath);
+    history.splice(0, beforeLength, message);
+    return { beforeLength, afterLength: 1, droppedMessages: beforeLength - 1 };
   }
 }
 

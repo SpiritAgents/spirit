@@ -2,8 +2,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    ask_questions::AskQuestionsRequest, ports::ArchivedLlmMessage, session::PendingMcpResource,
-    view::PendingAssistantAux,
+    ask_questions::AskQuestionsRequest,
+    ports::ArchivedLlmMessage,
+    session::PendingMcpResource,
+    view::{AssistantAuxKind, PendingAssistantAux},
 };
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -471,13 +473,20 @@ pub(crate) struct BridgeLlmTokenUsage {
 #[serde(tag = "kind")]
 pub(crate) enum BridgeRuntimeEvent {
     #[serde(rename = "begin-assistant-response")]
-    BeginAssistantResponse,
+    BeginAssistantResponse {
+        #[serde(rename = "auxKind", skip_serializing_if = "Option::is_none")]
+        aux_kind: Option<AssistantAuxKind>,
+    },
     #[serde(rename = "update-pending-assistant-thinking")]
     UpdatePendingAssistantThinking { text: String },
     #[serde(rename = "assistant-thinking-segment-finalized")]
     AssistantThinkingSegmentFinalized { text: String },
     #[serde(rename = "update-pending-assistant-compaction")]
-    UpdatePendingAssistantCompaction { text: String },
+    UpdatePendingAssistantCompaction {
+        text: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        finalized: bool,
+    },
     #[serde(rename = "assistant-chunk")]
     AssistantChunk { text: String },
     #[serde(rename = "replace-pending-assistant")]

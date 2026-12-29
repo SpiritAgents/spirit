@@ -19,6 +19,10 @@ export interface LlmToolCall {
 
 export interface LlmTextContentPart extends JsonObject {
   type: "text";
+  /** Local provenance only. This field is never sent to providers. */
+  source?: "harness" | "compacted-user";
+  /** UTF-16 offset of the submitted text after any host metadata. Local only. */
+  userTextStart?: number;
   text: string;
 }
 
@@ -246,7 +250,12 @@ export function createLlmMessageContentFromTextAndImages(
 export function cloneLlmMessageContent(content: readonly LlmContentPart[]): LlmMessageContent {
   return content.map((part) => {
     if (part.type === "text") {
-      return { type: "text", text: part.text };
+      return {
+        type: "text",
+        text: part.text,
+        ...(part.source ? { source: part.source } : {}),
+        ...(part.userTextStart !== undefined ? { userTextStart: part.userTextStart } : {}),
+      };
     }
 
     if (part.type === "reasoning") {
@@ -708,7 +717,8 @@ export interface ToolExecutor<
   getMcpPrompt(name: string, prompt: string, argsJson?: string): Promise<JsonValue>;
 }
 
-export interface CompactHistoryManualContext {
+export interface ForegroundCompactionContext {
+  overflow?: boolean;
   transcriptDirPath?: string;
   signal?: AbortSignal;
 }
@@ -724,11 +734,11 @@ export interface LlmTransport<Config, State = JsonValue> {
     state: State,
     tools: readonly ToolDefinition[],
   ): Promise<StartedToolAgentRound<State>>;
-  compactHistoryManual(
+  compactForeground(
     config: Config,
     history: LlmMessage[],
     onProgress?: (message: string) => void,
-    context?: CompactHistoryManualContext,
+    context?: ForegroundCompactionContext,
   ): Promise<{
     droppedMessages: number;
     beforeLength: number;

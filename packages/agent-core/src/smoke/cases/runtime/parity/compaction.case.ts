@@ -1,3 +1,4 @@
+import { CONTEXT_INJECTION_MAX_BYTES } from "../../../../context-budget.js";
 import {
   AgentRuntime,
   CompactExecutor,
@@ -9,8 +10,8 @@ import {
   createScriptedState,
   extractScriptedAssistantText,
   flushMicrotasks,
-  rebuildScriptedStateAfterCompaction,
-  truncateScriptedHistoryForCompaction,
+  rebuildScriptedStateAfterForegroundCompaction,
+  truncateScriptedHistoryForForegroundCompaction,
   truncateScriptedStateForContextRetry,
   type RuntimeEvent,
   type RuntimeParityCaseResult,
@@ -18,7 +19,7 @@ import {
   type ScriptedState,
   type ScriptedToolRequest,
 } from "./harness.js";
-import { truncateHistoryForCompaction } from "../../../../tool-agent.js";
+import { truncateHistoryForForegroundCompaction } from "../../../../tool-agent.js";
 
 export async function runCompactionCase(): Promise<RuntimeParityCaseResult> {
   const pollingCompactEvents: RuntimeEvent<ScriptedToolRequest>[] = [];
@@ -33,8 +34,8 @@ export async function runCompactionCase(): Promise<RuntimeParityCaseResult> {
       appendUserMessage: appendScriptedUserMessage,
       extractAssistantText: extractScriptedAssistantText,
       truncateStateForContextRetry: truncateScriptedStateForContextRetry,
-      truncateHistoryForCompaction: truncateScriptedHistoryForCompaction,
-      rebuildRetryStateAfterCompaction: rebuildScriptedStateAfterCompaction,
+      truncateHistoryForForegroundCompaction: truncateScriptedHistoryForForegroundCompaction,
+      rebuildRetryStateAfterForegroundCompaction: rebuildScriptedStateAfterForegroundCompaction,
     },
     [
       {
@@ -79,9 +80,9 @@ export async function runCompactionCase(): Promise<RuntimeParityCaseResult> {
       appendUserMessage: appendScriptedUserMessage,
       extractAssistantText: extractScriptedAssistantText,
       truncateStateForContextRetry: truncateScriptedStateForContextRetry,
-      truncateHistoryForCompaction: truncateScriptedHistoryForCompaction,
-      rebuildRetryStateAfterCompaction: rebuildScriptedStateAfterCompaction,
-      maxAutoCompactRetries: 2,
+      truncateHistoryForForegroundCompaction: truncateScriptedHistoryForForegroundCompaction,
+      rebuildRetryStateAfterForegroundCompaction: rebuildScriptedStateAfterForegroundCompaction,
+      maxForegroundOverflowRetries: 2,
       onEvent: (event) => pollingCompactEvents.push(event),
     },
     [
@@ -159,8 +160,8 @@ export async function runCompactionCase(): Promise<RuntimeParityCaseResult> {
       appendUserMessage: appendScriptedUserMessage,
       extractAssistantText: extractScriptedAssistantText,
       truncateStateForContextRetry: truncateScriptedStateForContextRetry,
-      truncateHistoryForCompaction: truncateScriptedHistoryForCompaction,
-      rebuildRetryStateAfterCompaction: rebuildScriptedStateAfterCompaction,
+      truncateHistoryForForegroundCompaction: truncateScriptedHistoryForForegroundCompaction,
+      rebuildRetryStateAfterForegroundCompaction: rebuildScriptedStateAfterForegroundCompaction,
       hookSessionContext: {
         sessionId: "smoke-compact-transcript",
         conversationPath: null,
@@ -197,7 +198,7 @@ export async function runCompactionCase(): Promise<RuntimeParityCaseResult> {
     ],
   );
 
-  const transcriptRecord = await transcriptRuntime.compactHistory();
+  const transcriptRecord = await transcriptRuntime.runForegroundCompaction();
   if (transcriptRecord.transcriptDirPath !== transcriptDirPath) {
     throw new Error("transcript smoke did not record the transcript directory path.");
   }
@@ -219,8 +220,8 @@ export async function runCompactionCase(): Promise<RuntimeParityCaseResult> {
       appendToolResultMessage: appendScriptedToolResult,
       appendUserMessage: appendScriptedUserMessage,
       extractAssistantText: extractScriptedAssistantText,
-      truncateHistoryForCompaction,
-      rebuildRetryStateAfterCompaction: rebuildScriptedStateAfterCompaction,
+      truncateHistoryForForegroundCompaction,
+      rebuildRetryStateAfterForegroundCompaction: rebuildScriptedStateAfterForegroundCompaction,
       hookSessionContext: {
         sessionId: "smoke-tool-archive",
         conversationPath: null,
@@ -240,13 +241,13 @@ export async function runCompactionCase(): Promise<RuntimeParityCaseResult> {
       {
         role: "tool",
         toolCallId: "call-archive-tool",
-        content: createLlmMessageContentFromText("z".repeat(20_000)),
+        content: createLlmMessageContentFromText("z".repeat(CONTEXT_INJECTION_MAX_BYTES + 1)),
       },
     ],
   );
 
-  const toolOutputArchiveRecord = await toolOutputArchiveRuntime.compactHistory();
-  if (!persistedToolOutput || persistedToolOutput.length !== 20_000) {
+  const toolOutputArchiveRecord = await toolOutputArchiveRuntime.runForegroundCompaction();
+  if (!persistedToolOutput || persistedToolOutput.length !== CONTEXT_INJECTION_MAX_BYTES + 1) {
     throw new Error("tool output archive smoke did not persist the full tool output.");
   }
   if (toolOutputArchiveRecord.beforeLength < 2) {

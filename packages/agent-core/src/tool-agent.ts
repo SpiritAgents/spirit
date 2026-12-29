@@ -56,135 +56,6 @@ export const TOOL_OUTPUT_ARCHIVE_READ_FILE_GUIDANCE =
 
 export const TOOL_OUTPUT_TRUNCATION_LABEL = "[tool output truncated for context retry]";
 
-const SESSION_TRANSCRIPT_EXAMPLE_DIR_PATH =
-  "/path/to/sessions/01234567-89ab-4cde-8f01-23456789abcd";
-
-const COMPACT_HISTORY_OUTPUT_TEMPLATE_WITHOUT_TRANSCRIPT = `[Session Overview]
-<Summarize the current task and overall progress in 1–2 sentences>
-
-[User Messages]
-<Full verbatim text of user message 1, one message per line>
-<Full verbatim text of user message 2, one message per line>
-<Full verbatim text of user message 3, one message per line>
-(List every user message from the input conversation, one per line, in chronological order)
-
-[Goals and Constraints]
-- <User goals or priorities>
-- <Hard constraints: tech stack, paths, style, etc.>
-- <Explicit prohibitions or must-follow rules>
-
-[Confirmed Facts]
-- <Conclusions verified by tools or mutually confirmed>
-- <Key files, configs, command output highlights>
-
-[Failed Attempts]
-- <Approaches tried but proven infeasible or incorrect, and why>
-
-[Open Items]
-- <Remaining work, questions awaiting user confirmation, blockers>`;
-
-const COMPACT_HISTORY_TRANSCRIPT_OUTPUT_SECTION = `[Transcript]
-<the transcript directory absolute path on this line>
-${SESSION_TRANSCRIPT_READ_FILE_GUIDANCE}`;
-
-const COMPACT_HISTORY_OUTPUT_TEMPLATE = `${COMPACT_HISTORY_OUTPUT_TEMPLATE_WITHOUT_TRANSCRIPT}
-
-${COMPACT_HISTORY_TRANSCRIPT_OUTPUT_SECTION}`;
-
-const SESSION_TRANSCRIPT_HARD_REQUIREMENT = `6. The [Transcript] section must contain exactly three lines: the section title, then the transcript directory absolute path alone on the next line, then this exact guidance sentence on the following line: ${SESSION_TRANSCRIPT_READ_FILE_GUIDANCE} Do not output only the path.`;
-
-export const COMPACT_HISTORY_TRIGGER_USER_PROMPT =
-  "Output the compaction summary now. Follow the system message template exactly; do not call tools or ask questions.";
-
-function buildCompactHistorySystemPromptCore(includeTranscriptSection: boolean): string {
-  const hardRequirements = [
-    "1. Output must strictly follow the section titles, order, and hierarchy in the output template; do not add, remove, or rename sections.",
-    "2. The [User Messages] section must include every user message from the conversation above: one message per line, in order of appearance, preserving original wording; do not omit, merge, paraphrase, or rewrite. You may append [images attached] / [videos attached] annotations only when a message is extremely long.",
-    "3. For sections other than [User Messages], summarize in concise bullet points, preserving decision rationale and verifiable details; avoid vague repetition.",
-    "4. Omit small talk, thanks, repeated explanations, and low-information back-and-forth confirmations.",
-    "5. Output only the summary body; do not wrap it in markdown code fences; do not add explanations, preambles, or closings.",
-    ...(includeTranscriptSection ? [SESSION_TRANSCRIPT_HARD_REQUIREMENT] : []),
-  ];
-
-  return [
-    "Compact the conversation in the messages that follow into a reusable system summary for later turns.",
-    "",
-    "Hard requirements:",
-    ...hardRequirements,
-    "",
-    "When summarizing, preserve: user goals, key constraints, verified conclusions, failed attempts, and open items.",
-    "",
-    "Output template:",
-    "",
-    includeTranscriptSection
-      ? COMPACT_HISTORY_OUTPUT_TEMPLATE
-      : COMPACT_HISTORY_OUTPUT_TEMPLATE_WITHOUT_TRANSCRIPT,
-  ].join("\n");
-}
-
-export function buildCompactHistorySystemPrompt(transcriptDirPath?: string): string {
-  const normalizedPath = transcriptDirPath?.trim();
-  if (!normalizedPath) {
-    return buildCompactHistorySystemPromptCore(false);
-  }
-
-  return [
-    buildCompactHistorySystemPromptCore(true),
-    "",
-    "Example [Transcript] section shape (use the real transcript directory path from below, not this placeholder path):",
-    "",
-    "[Transcript]",
-    SESSION_TRANSCRIPT_EXAMPLE_DIR_PATH,
-    SESSION_TRANSCRIPT_READ_FILE_GUIDANCE,
-    "",
-    `Transcript directory path for this compaction (use this exact path on the transcript line): ${normalizedPath}`,
-  ].join("\n");
-}
-
-export interface BuildCompactHistoryPromptMessagesOptions {
-  transcriptDirPath?: string;
-}
-
-function cloneLlmHistoryMessages(history: readonly LlmMessage[]): LlmMessage[] {
-  return history.map((message) => ({
-    role: message.role,
-    content: cloneLlmMessageContent(message.content),
-    ...(message.toolCallId !== undefined ? { toolCallId: message.toolCallId } : {}),
-    ...(message.toolCalls !== undefined
-      ? {
-          toolCalls: message.toolCalls.map((toolCall) => ({
-            id: toolCall.id,
-            name: toolCall.name,
-            argumentsJson: toolCall.argumentsJson,
-          })),
-        }
-      : {}),
-    ...(message.providerState !== undefined
-      ? { providerState: cloneLlmProviderState(message.providerState) }
-      : {}),
-  }));
-}
-
-/** Compaction request: instruction system + native history + trigger user (no flattened replay). */
-export function buildCompactHistoryPromptMessages(
-  history: LlmMessage[],
-  options: BuildCompactHistoryPromptMessagesOptions = {},
-): LlmMessage[] {
-  return [
-    {
-      role: "system",
-      content: createLlmMessageContentFromText(
-        buildCompactHistorySystemPrompt(options.transcriptDirPath),
-      ),
-    },
-    ...cloneLlmHistoryMessages(history),
-    {
-      role: "user",
-      content: createLlmMessageContentFromText(COMPACT_HISTORY_TRIGGER_USER_PROMPT),
-    },
-  ];
-}
-
 export type ToolAgentInstructionScope = "workspace" | "user" | "extension";
 
 export interface ToolAgentEnabledRule {
@@ -618,7 +489,7 @@ export function truncateToolAgentStateForContextRetry(state: ToolAgentState): {
   };
 }
 
-export function truncateHistoryForCompaction(history: LlmMessage[]): {
+export function truncateHistoryForForegroundCompaction(history: LlmMessage[]): {
   history: LlmMessage[];
   changed: boolean;
 } {
@@ -1338,21 +1209,28 @@ function isLowSurrogate(codeUnit: number): boolean {
   return codeUnit >= 0xdc00 && codeUnit <= 0xdfff;
 }
 
-/** Fast check whether `text` exceeds `CONTEXT_INJECTION_MAX_BYTES` in UTF-8 without encoding the string. */
-export function exceedsContextInjectionByteLimit(text: string): boolean {
+/** Check a UTF-8 byte limit without allocating the encoded string. */
+export function exceedsContextInjectionByteLimit(
+  text: string,
+  maxBytes = CONTEXT_INJECTION_MAX_BYTES,
+): boolean {
   // Every UTF-16 code unit encodes to at most 3 UTF-8 bytes (surrogate pairs use 2 units -> 4 bytes).
-  if (text.length * 3 <= CONTEXT_INJECTION_MAX_BYTES) {
+  if (text.length * 3 <= maxBytes) {
     return false;
   }
-  return Buffer.byteLength(text, "utf8") > CONTEXT_INJECTION_MAX_BYTES;
+  return Buffer.byteLength(text, "utf8") > maxBytes;
 }
 
-export function buildContextRetryExcerpt(text: string, archivePath?: string): string | undefined {
-  if (text.length * 3 <= CONTEXT_INJECTION_MAX_BYTES) {
+export function buildContextRetryExcerpt(
+  text: string,
+  archivePath?: string,
+  maxBytes = CONTEXT_INJECTION_MAX_BYTES,
+): string | undefined {
+  if (text.length * 3 <= maxBytes) {
     return undefined;
   }
   const totalBytes = Buffer.byteLength(text, "utf8");
-  if (totalBytes <= CONTEXT_INJECTION_MAX_BYTES) {
+  if (totalBytes <= maxBytes) {
     return undefined;
   }
 
@@ -1362,7 +1240,7 @@ export function buildContextRetryExcerpt(text: string, archivePath?: string): st
     ? `\nFull output archived at: ${archivePath.trim()}\n${TOOL_OUTPUT_ARCHIVE_READ_FILE_GUIDANCE}`
     : "";
   const overhead = Buffer.byteLength(label, "utf8") + Buffer.byteLength(archiveHint, "utf8") + 160;
-  const usable = Math.max(CONTEXT_INJECTION_MAX_BYTES - overhead, 256);
+  const usable = Math.max(maxBytes - overhead, 256);
   const headBytes = Math.floor(
     (usable * TOOL_TRUNCATION_HEAD_RATIO_NUM) / TOOL_TRUNCATION_HEAD_RATIO_DEN,
   );

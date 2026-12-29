@@ -125,7 +125,12 @@ describe("xai provider extension", () => {
       .map((e) => e.delta)
       .join("");
     assert.equal(text, "Grok online.");
-    for (const purpose of ["session-title", "worktree-naming", "composer-prediction"] as const) {
+    for (const purpose of [
+      "session-title",
+      "worktree-naming",
+      "compaction-summary",
+      "composer-prediction",
+    ] as const) {
       const events: ProviderStreamEvent[] = [];
       for await (const event of instance.chat!.streamTurn({ ...request, purpose }))
         events.push(event);
@@ -140,7 +145,7 @@ describe("xai provider extension", () => {
     for await (const event of instance.chat!.streamTurn({ ...request, purpose: "dream-collector" }))
       collectorEvents.push(event);
     assert.equal(collectorEvents[0]?.type, "error");
-    assert.equal(responseBodies.length, 4);
+    assert.equal(responseBodies.length, 5);
   });
 
   it("blocks local function tools via pre-guard when webSearchEnabled is false", async () => {

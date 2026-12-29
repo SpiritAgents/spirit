@@ -123,7 +123,7 @@ test("startBackgroundToolExecutionAsync emits tool-execution-output-chunk for sh
     requestTrace: [],
     toolExecutions: [],
     compactions: [],
-    autoCompactAttempts: 0,
+    foregroundOverflowRetries: 0,
     deferredUserGuidances: [],
   };
 

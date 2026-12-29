@@ -615,8 +615,7 @@ export class RemoteDesktopRuntime {
   private pendingAssistantTextStore = "";
   private thinkingTextStore = "";
   private compactionTextStore = "";
-  /** True after begin-assistant-response until remove-pending / turn completed. */
-  private liveReasoningAwaitingDetail = false;
+  private pendingAuxKind: PendingAssistantAux["kind"] | undefined;
   private thinkingSpinnerIndexStore = 0;
   private archiveMessages: ChatArchive["messages"];
   private archiveAssistantAux: ChatArchive["assistantAux"];
@@ -827,7 +826,7 @@ export class RemoteDesktopRuntime {
     await this.client.call("session.continueAssistantCompletion", { sessionId: this.sessionId });
   }
 
-  async startManualHistoryCompaction(): Promise<void> {
+  async startManualForegroundCompaction(): Promise<void> {
     await this.awaitMutations();
     this.snapshot = { ...this.snapshot, isBusy: true };
     await this.client.call("session.compactHistory", { sessionId: this.sessionId });
@@ -935,7 +934,7 @@ export class RemoteDesktopRuntime {
     return result;
   }
 
-  takeCompletedManualHistoryCompactionResult(): undefined {
+  takeCompletedManualForegroundCompactionResult(): undefined {
     return undefined;
   }
 
@@ -989,7 +988,7 @@ export class RemoteDesktopRuntime {
       !this.snapshot.hasPendingApproval &&
       !this.snapshot.hasPendingQuestions
     ) {
-      this.liveReasoningAwaitingDetail = true;
+      this.pendingAuxKind ??= "thinking";
     }
   }
 
@@ -1011,7 +1010,7 @@ export class RemoteDesktopRuntime {
 
   /**
    * Daemon pushes session.snapshot only at approval/turn boundaries, not on
-   * begin-assistant-response. Synthesize the live Thinking… aux locally so
+   * begin-assistant-response. Use the initial response kind locally so
    * empty pending assistant rows stay visible until thinking chunks arrive.
    */
   private synthesizeLocalPendingAux(
@@ -1043,11 +1042,11 @@ export class RemoteDesktopRuntime {
       };
     }
 
-    if (!this.liveReasoningAwaitingDetail) {
+    if (!this.pendingAuxKind || (snapshotAux?.kind === "compacting" && snapshotAux.detailText)) {
       return undefined;
     }
 
-    const kind = snapshotAux?.kind === "compacting" ? "compacting" : "thinking";
+    const kind = snapshotAux?.kind === "compacting" ? "compacting" : this.pendingAuxKind;
     return {
       kind,
       statusText: kind === "thinking" ? `${frame} Thinking…` : `${frame} Compacting…`,
@@ -1160,6 +1159,17 @@ export class RemoteDesktopRuntime {
     if (method === "runtime.event") {
       const event = params["event"] as RuntimeEvent<DesktopToolRequest>;
       if (event) {
+        // Only live events supersede a snapshot. Replaying a previous turn's
+        // terminal event must not discard a newer in-progress summary.
+        if (
+          this.snapshot.pendingAuxState?.kind === "compacting" &&
+          ((event.kind === "update-pending-assistant-compaction" &&
+            (event.finalized || !event.text)) ||
+            event.kind === "assistant-response-completed" ||
+            event.kind === "remove-pending-assistant")
+        ) {
+          this.snapshot = { ...this.snapshot, pendingAuxState: undefined };
+        }
         const sequence =
           typeof params["presentationSequence"] === "number"
             ? params["presentationSequence"]
@@ -1317,7 +1327,7 @@ export class RemoteDesktopRuntime {
         this.pendingAssistantTextStore = "";
         this.thinkingTextStore = "";
         this.compactionTextStore = "";
-        this.liveReasoningAwaitingDetail = true;
+        this.pendingAuxKind = event.auxKind ?? "thinking";
         break;
       case "assistant-chunk":
         this.pendingAssistantTextStore += event.text;
@@ -1333,13 +1343,18 @@ export class RemoteDesktopRuntime {
         this.thinkingTextStore = "";
         break;
       case "remove-pending-assistant":
-        this.liveReasoningAwaitingDetail = false;
+        this.pendingAuxKind = undefined;
         break;
       case "assistant-response-completed":
-        this.liveReasoningAwaitingDetail = false;
+        this.pendingAuxKind = undefined;
         break;
       case "update-pending-assistant-compaction":
-        this.compactionTextStore = event.text;
+        this.compactionTextStore = event.finalized ? "" : event.text;
+        if (event.finalized || !event.text) {
+          // Only automatic compaction has a user turn waiting to resume.
+          this.pendingAuxKind =
+            event.finalized && this.snapshot.pendingUserTurn !== undefined ? "thinking" : undefined;
+        }
         break;
       case "approval-requested":
         this.snapshot = {
@@ -1374,7 +1389,7 @@ export class RemoteDesktopRuntime {
       }
       return;
     }
-    this.liveReasoningAwaitingDetail = false;
+    this.pendingAuxKind = undefined;
     this.snapshot = { ...this.snapshot, isBusy: false };
     const result = params.result;
     if (result?.kind === "completed") {

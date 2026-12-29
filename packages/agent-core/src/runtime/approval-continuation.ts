@@ -46,7 +46,6 @@ export interface ApprovalContinuationRuntime<Config, State, ToolRequest> {
     state: State,
     pendingUserInput: string,
     turn: RuntimeTurnContext<ToolRequest>,
-    emptyAssistantRetries?: number,
   ): void;
   appendToolResultMessageWithOutputTruncation(
     state: State,

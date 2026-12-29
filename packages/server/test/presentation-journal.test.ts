@@ -260,3 +260,15 @@ it("falls back cleanly to llmHistory across Desktop -> CLI -> Desktop when non-U
     "assistant:CLI reply 2",
   ]);
 });
+
+it("replays the foreground placeholder and completed summary without partial deltas", () => {
+  const journal = new PresentationJournal();
+  const begin = { kind: "begin-assistant-response", auxKind: "compacting" } as const;
+  const progress = { kind: "update-pending-assistant-compaction", text: "Working" } as const;
+  const final = { ...progress, text: "Completed summary", finalized: true } as const;
+  for (const event of [begin, progress, final]) journal.append({ kind: "runtime", event });
+  expect(journal.snapshot().entries).toEqual([
+    { kind: "runtime", sequence: 1, event: begin },
+    { kind: "runtime", sequence: 3, event: final },
+  ]);
+});

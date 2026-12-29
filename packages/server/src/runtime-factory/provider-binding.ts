@@ -188,7 +188,10 @@ export interface ResolvedProviderSession {
   unconfiguredReason?: string;
   unconfiguredError?: Error;
   transportConfig: ProviderRuntimeConfig;
-  needsRebind(config: ExtensionSpiritConfigFile | undefined): Promise<boolean>;
+  needsRebind(
+    config: ExtensionSpiritConfigFile | undefined,
+    fork?: ForkRequestContext,
+  ): Promise<boolean>;
   lastAgentRequest: () => ForkRequestContext | undefined;
   clearAgentRequest(): void;
   nextAgentRequest(signal: AbortSignal): Promise<ForkRequestContext | undefined>;
@@ -508,7 +511,7 @@ export async function resolveProviderSessionBinding(
     ...(unconfiguredReason ? { unconfiguredReason } : {}),
     ...(unconfiguredError ? { unconfiguredError } : {}),
     transportConfig,
-    async needsRebind(config) {
+    async needsRebind(config, fork) {
       if (!extensionBinding || !targetRef || !instance) return false;
       const next = config?.providers.find((entry) => entry.id === targetRef.providerId);
       const revision = providerRuntime.stateRevision;
@@ -534,7 +537,9 @@ export async function resolveProviderSessionBinding(
         !provider ||
         !model ||
         !evaluateProviderModelReadiness([provider], targetRef).ready ||
-        !isDeepStrictEqual(model.profile, extensionBinding.profile) ||
+        // A provider can first describe the model when resolving the parent
+        // request. Validate the fork against that actual request profile.
+        !isDeepStrictEqual(model.profile, fork ? fork.model.profile : extensionBinding.profile) ||
         !isDeepStrictEqual(
           resolveDirectModelCapability(model.profile, provider.modelCapabilities),
           extensionBinding.directOperation,
@@ -545,8 +550,10 @@ export async function resolveProviderSessionBinding(
         )
       )
         return true;
-      checkedRevision = revision;
-      checkedInstance = next;
+      if (!fork) {
+        checkedRevision = revision;
+        checkedInstance = next;
+      }
       return false;
     },
     lastAgentRequest: () => latest,

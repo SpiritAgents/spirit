@@ -40,7 +40,7 @@ export {
   type AuthorizationDecision,
   type ChatArchive,
   type ChatRole,
-  type CompactHistoryManualContext,
+  type ForegroundCompactionContext,
   type JsonObject,
   type JsonPrimitive,
   type JsonValue,
@@ -157,7 +157,7 @@ export {
   extractLastAssistantText,
   finalAssistantHistoryMessageFromState,
   mergeEnabledExtensionSystemPrompts,
-  truncateHistoryForCompaction,
+  truncateHistoryForForegroundCompaction,
   truncateToolAgentStateForContextRetry,
   type ToolAgentActiveSkill,
   type ToolAgentActiveSkillResourceEntry,
@@ -178,9 +178,9 @@ export {
   continueToolAgentStateFromHistory,
   llmHistoryToStateMessages,
   llmMessageToStateMessage,
-  rebuildToolAgentStateAfterCompaction,
+  rebuildToolAgentStateAfterForegroundCompaction,
   startToolAgentStateFromHistory,
-  type RebuildToolAgentStateAfterCompactionOptions,
+  type RebuildToolAgentStateAfterForegroundCompactionOptions,
   type StartToolAgentStateOptions,
   type ToolAgentHistoryStateOptions,
 } from "./tool-agent-helpers.js";
@@ -192,7 +192,6 @@ export {
 } from "./llm-fetch.js";
 export { runInLlmRetryObservationContext } from "./llm-retry.js";
 export {
-  compactHistoryWithProviderChat,
   exportNeutralHistory,
   filterProviderStateForInstance,
   findCompactSummaryTextInHistory,

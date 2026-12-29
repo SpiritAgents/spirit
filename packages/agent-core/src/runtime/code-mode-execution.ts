@@ -26,7 +26,11 @@ import {
 } from "../ports.js";
 import { parseShellToolResult } from "../shell-tool-result.js";
 import { TOOL_CALL_TOOL_NAME } from "../tool-gateway/definitions.js";
-import { createTurnContext, formatApprovalRejectionText } from "./helpers.js";
+import {
+  createTurnContext,
+  enqueueDeferredUserGuidance,
+  formatApprovalRejectionText,
+} from "./helpers.js";
 import type {
   SessionTaskContext,
   SessionTaskManager,
@@ -39,7 +43,6 @@ import type { CodeModeRuntimeState } from "./state/code-mode-state.js";
 import { gateToolCall } from "./tool-gate.js";
 import { buildRuntimeToolExecution } from "./turn-machine.js";
 import type { AgentRuntimeOptions, RuntimeApprovalDecision, RuntimeEvent } from "./types.js";
-import { formatUserMessageContentForLlm } from "./user-turn-timestamp.js";
 
 const NESTED_AGENTS_INNER_TOOLS = new Set([
   "read_file",
@@ -123,16 +126,8 @@ export function createCodeModeRuntimeHost<Config, State, ToolRequest>(
       return runtime.options;
     },
     recordContextMessage: (role, content) => runtime.recordContextMessage(role, content),
-    enqueueUserGuidance: (userMessage) => {
-      const trimmed = userMessage.trim();
-      if (!trimmed) {
-        return;
-      }
-      runtime.codeMode.deferredUserGuidances.push({
-        userMessage: trimmed,
-        contentForLlm: formatUserMessageContentForLlm(trimmed),
-      });
-    },
+    enqueueUserGuidance: (userMessage) =>
+      enqueueDeferredUserGuidance(runtime.codeMode, userMessage),
     recordNestedAgentsNotifications: (outerToolCallId, notifications) =>
       runtime.recordNestedAgentsNotifications(outerToolCallId, notifications),
     get backgroundTasks() {

@@ -93,7 +93,7 @@ export function createScriptedRuntimeOptions(
       async startToolAgentRound() {
         throw new Error("Unexpected model round");
       },
-      async compactHistoryManual() {
+      async compactForeground() {
         throw new Error("Unexpected compaction");
       },
       ...transport,
@@ -424,7 +424,7 @@ export function truncateScriptedStateForContextRetry(state: ScriptedState): {
   };
 }
 
-export function truncateScriptedHistoryForCompaction(history: LlmMessage[]): {
+export function truncateScriptedHistoryForForegroundCompaction(history: LlmMessage[]): {
   history: LlmMessage[];
   changed: boolean;
 } {
@@ -490,7 +490,7 @@ export function truncateScriptedHistoryForCompaction(history: LlmMessage[]): {
   };
 }
 
-export function rebuildScriptedStateAfterCompaction(
+export function rebuildScriptedStateAfterForegroundCompaction(
   history: LlmMessage[],
   userInput: string,
   retryState: ScriptedState,

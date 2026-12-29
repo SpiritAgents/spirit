@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { buildToolAgentHostPrompt, buildToolAgentMessages } from "./tool-agent.js";
-import { rebuildToolAgentStateAfterCompaction } from "./tool-agent-helpers.js";
+import { rebuildToolAgentStateAfterForegroundCompaction } from "./tool-agent-helpers.js";
 
 test("a bare session sends only the host prompt before conversation history", () => {
   const historyMessages = [{ role: "user", content: "Hello" }];
@@ -79,7 +79,7 @@ test("buildToolAgentMessages orders static sections before volatile sections", (
   }
 });
 
-test("rebuildToolAgentStateAfterCompaction preserves host UI guidance before dynamic blocks", () => {
+test("rebuildToolAgentStateAfterForegroundCompaction preserves host UI guidance before dynamic blocks", () => {
   const initialMessages = buildToolAgentMessages({
     historyMessages: [],
     model: "test-model",
@@ -91,14 +91,13 @@ test("rebuildToolAgentStateAfterCompaction preserves host UI guidance before dyn
     steps: 2,
   };
 
-  const rebuilt = rebuildToolAgentStateAfterCompaction({
+  const rebuilt = rebuildToolAgentStateAfterForegroundCompaction({
     history: [
       {
         role: "system",
         content: [{ type: "text", text: "<compact_summary>summary</compact_summary>" }],
       },
     ],
-    userInput: "hello",
     retryState,
     model: "test-model",
     basicInfo: { workspaceRoot: "/repo", gitBranch: "main" },

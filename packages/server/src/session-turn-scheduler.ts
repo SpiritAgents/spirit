@@ -505,7 +505,7 @@ export class SessionTurnScheduler {
       return;
     }
 
-    const compactionResult = runtime.takeCompletedManualHistoryCompactionResult();
+    const compactionResult = runtime.takeCompletedManualForegroundCompactionResult();
     if (compactionResult && this.turnActive) {
       if (compactionResult.kind === "failed") {
         await this.finishTurn(this.generation, "failed", {

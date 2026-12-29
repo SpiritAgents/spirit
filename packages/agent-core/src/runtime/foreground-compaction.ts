@@ -1,5 +1,6 @@
+import { findLastMatchingIndex } from "../tool-agent.js";
 import { MANUAL_COMPACTION_SKIPPED_STATUS } from "../compaction-ui-status.js";
-import type { CompactHistoryManualContext, LlmMessage } from "../ports.js";
+import type { ForegroundCompactionContext, LlmMessage } from "../ports.js";
 import { findCompactSummaryTextInHistory } from "../provider-transport.js";
 import { resolveHookSessionContext } from "../hooks/integration.js";
 import {
@@ -7,33 +8,34 @@ import {
   prepareToolOutputTruncationForToolAgentState,
 } from "../tool-output-truncation.js";
 
-import { cloneHistory, renderError } from "./helpers.js";
+import { buildToolContinuationStateFromHistory, cloneHistory, renderError } from "./helpers.js";
 import type {
   AgentRuntimeOptions,
-  PendingHistoryCompaction,
-  PendingManualHistoryCompaction,
-  PendingAutoHistoryCompaction,
+  PendingForegroundCompaction,
+  PendingManualForegroundCompaction,
+  PendingAutoForegroundCompaction,
   RuntimeCompactionRecord,
   RuntimeEvent,
-  RuntimeManualHistoryCompactionResult,
+  RuntimeManualForegroundCompactionResult,
   RuntimeTurnContext,
   RuntimeTurnResult,
-  StartHistoryCompactionOptions,
+  StartForegroundCompactionOptions,
 } from "./types.js";
 
-export interface CompactionRuntime<Config, State, ToolRequest> {
+export interface ForegroundCompactionRuntime<Config, State, ToolRequest> {
   options: AgentRuntimeOptions<Config, State, ToolRequest>;
   historyStore: LlmMessage[];
   compactionTextStore: string;
-  pendingHistoryCompaction: PendingHistoryCompaction<State, ToolRequest> | undefined;
-  completedManualHistoryCompactionResultStore: RuntimeManualHistoryCompactionResult | undefined;
+  pendingForegroundCompaction: PendingForegroundCompaction<State, ToolRequest> | undefined;
+  completedManualForegroundCompactionResultStore:
+    | RuntimeManualForegroundCompactionResult
+    | undefined;
   emitEvent(event: RuntimeEvent<ToolRequest>): void;
   completeTurn(result: RuntimeTurnResult<State, ToolRequest>): void;
   startToolAgentRoundAsync(
     state: State,
     pendingUserInput: string,
     turn: RuntimeTurnContext<ToolRequest>,
-    emptyAssistantRetries?: number,
   ): void;
   startStreamingRound(
     state: State,
@@ -41,7 +43,9 @@ export interface CompactionRuntime<Config, State, ToolRequest> {
     turn: RuntimeTurnContext<ToolRequest>,
     emitBeginResponse: boolean,
   ): Promise<void>;
-  takeCompletedManualHistoryCompactionResult(): RuntimeManualHistoryCompactionResult | undefined;
+  takeCompletedManualForegroundCompactionResult():
+    | RuntimeManualForegroundCompactionResult
+    | undefined;
   isBusy(): boolean;
   poll(): Promise<void>;
   notifyStateChange(): void;
@@ -50,9 +54,9 @@ export interface CompactionRuntime<Config, State, ToolRequest> {
   syncSessionTranscriptFromHistory(history?: readonly LlmMessage[]): Promise<string | undefined>;
 }
 
-function failAutoCompactionTurn<Config, State, ToolRequest>(
-  runtime: CompactionRuntime<Config, State, ToolRequest>,
-  pending: PendingAutoHistoryCompaction<State, ToolRequest>,
+function failForegroundCompactionTurn<Config, State, ToolRequest>(
+  runtime: ForegroundCompactionRuntime<Config, State, ToolRequest>,
+  pending: PendingAutoForegroundCompaction<State, ToolRequest>,
   error: string,
 ): void {
   const hadCompactionText = runtime.compactionTextStore.length > 0;
@@ -92,10 +96,10 @@ function buildCompactionRecord(
 }
 
 function shouldPrepareToolOutputTruncation<Config, State, ToolRequest>(
-  runtime: CompactionRuntime<Config, State, ToolRequest>,
+  runtime: ForegroundCompactionRuntime<Config, State, ToolRequest>,
 ): boolean {
   return (
-    runtime.options.truncateHistoryForCompaction !== undefined ||
+    runtime.options.truncateHistoryForForegroundCompaction !== undefined ||
     runtime.options.persistToolOutputArchive !== undefined
   );
 }
@@ -131,16 +135,21 @@ export async function prepareStateForContextRetryAsync<Config, State, ToolReques
   return { state: prepared.state as State, changed: prepared.changed };
 }
 
-async function prepareHistoryForCompaction<Config, State, ToolRequest>(
-  runtime: CompactionRuntime<Config, State, ToolRequest>,
+async function prepareHistoryForForegroundCompaction<Config, State, ToolRequest>(
+  runtime: ForegroundCompactionRuntime<Config, State, ToolRequest>,
   archiveSourceHistory: LlmMessage[],
+  overflow: boolean,
 ): Promise<LlmMessage[]> {
-  if (!shouldPrepareToolOutputTruncation(runtime)) {
+  if (!overflow && !shouldPrepareToolOutputTruncation(runtime)) {
     return cloneHistory(archiveSourceHistory);
   }
 
+  // A batch can overflow even if each result fits the normal injection limit.
+  // Share 4 KiB across recovery excerpts, with room for each archive reference.
+  const toolCount = overflow ? archiveSourceHistory.filter((m) => m.role === "tool").length : 0;
   const sessionId = resolveHookSessionContext(runtime.options).sessionId;
   const prepareOptions = {
+    ...(toolCount ? { maxBytes: Math.max(1024, Math.floor(4096 / toolCount)) } : {}),
     ...(sessionId !== undefined ? { sessionId } : {}),
     ...(runtime.options.persistToolOutputArchive !== undefined
       ? { persistArchive: runtime.options.persistToolOutputArchive }
@@ -153,41 +162,33 @@ async function prepareHistoryForCompaction<Config, State, ToolRequest>(
   return cloneHistory(prepared.history);
 }
 
-export async function compactHistoryImmediate<Config, State, ToolRequest>(
-  runtime: CompactionRuntime<Config, State, ToolRequest>,
-): Promise<RuntimeCompactionRecord> {
-  const archiveSourceHistory = cloneHistory(runtime.historyStore);
-  const transcriptDirPath = await runtime.syncSessionTranscriptFromHistory(archiveSourceHistory);
-  const historyForCompaction = await prepareHistoryForCompaction(runtime, archiveSourceHistory);
-  runtime.historyStore = cloneHistory(historyForCompaction);
+const FOREGROUND_COMPACTION_THRESHOLD = 0.9;
 
-  const compactionContext: CompactHistoryManualContext | undefined =
-    transcriptDirPath !== undefined ? { transcriptDirPath } : undefined;
-
-  const result = await runtime.options.llmTransport.compactHistoryManual(
-    runtime.options.config,
-    runtime.historyStore,
-    undefined,
-    compactionContext,
+export function shouldStartForegroundCompaction(
+  inputTokens?: number,
+  contextLength?: number,
+): boolean {
+  return (
+    inputTokens !== undefined &&
+    Number.isFinite(inputTokens) &&
+    contextLength !== undefined &&
+    Number.isFinite(contextLength) &&
+    contextLength > 0 &&
+    inputTokens >= contextLength * FOREGROUND_COMPACTION_THRESHOLD
   );
-  if (result.droppedMessages > 0) {
-    runtime.options.nestedAgentsTracker?.resetForCompaction();
-  }
-  const summary = findCompactSummaryTextInHistory(runtime.historyStore);
-  return buildCompactionRecord(result, summary, transcriptDirPath);
 }
 
-export function startHistoryCompactionAsync<Config, State, ToolRequest>(
-  runtime: CompactionRuntime<Config, State, ToolRequest>,
-  input: StartHistoryCompactionOptions<State, ToolRequest>,
+export function startForegroundCompactionAsync<Config, State, ToolRequest>(
+  runtime: ForegroundCompactionRuntime<Config, State, ToolRequest>,
+  input: StartForegroundCompactionOptions<State, ToolRequest>,
 ): void {
   runtime.compactionTextStore = "";
-  const pending: PendingAutoHistoryCompaction<State, ToolRequest> = {
+  const pending: PendingAutoForegroundCompaction<State, ToolRequest> = {
     kind: "auto-retry",
     pendingUserInput: input.pendingUserInput,
     retryState: input.retryState,
     turn: input.turn,
-    originalError: input.originalError,
+    trigger: input.trigger,
     toolTruncationApplied: input.toolTruncationApplied,
     resumeAsStreaming: input.resumeAsStreaming ?? false,
     streamingEmitBeginResponse: input.streamingEmitBeginResponse ?? true,
@@ -195,76 +196,64 @@ export function startHistoryCompactionAsync<Config, State, ToolRequest>(
     result: undefined,
     failure: undefined,
   };
-  runtime.pendingHistoryCompaction = pending;
-
-  void (async () => {
-    try {
-      const archiveSourceHistory = cloneHistory(runtime.historyStore);
-      const historyForCompaction = await prepareHistoryForCompaction(runtime, archiveSourceHistory);
-      runtime.historyStore = cloneHistory(historyForCompaction);
-      launchHistoryCompaction(runtime, pending, historyForCompaction, archiveSourceHistory);
-    } catch (error: unknown) {
-      if (runtime.pendingHistoryCompaction !== pending) {
-        return;
-      }
-      pending.failure = renderError(error);
-      runtime.notifyStateChange();
-    }
-  })();
+  launchForegroundCompaction(runtime, pending);
 }
 
-export function startManualHistoryCompactionAsync<Config, State, ToolRequest>(
-  runtime: CompactionRuntime<Config, State, ToolRequest>,
+export function startManualForegroundCompactionAsync<Config, State, ToolRequest>(
+  runtime: ForegroundCompactionRuntime<Config, State, ToolRequest>,
 ): void {
   runtime.compactionTextStore = "";
-  const pending: PendingManualHistoryCompaction = {
+  const pending: PendingManualForegroundCompaction = {
     kind: "manual",
     compactedHistory: undefined,
     result: undefined,
     failure: undefined,
   };
-  runtime.pendingHistoryCompaction = pending;
-
-  void (async () => {
-    try {
-      const archiveSourceHistory = cloneHistory(runtime.historyStore);
-      const historyForCompaction = await prepareHistoryForCompaction(runtime, archiveSourceHistory);
-      runtime.historyStore = cloneHistory(historyForCompaction);
-      launchHistoryCompaction(runtime, pending, historyForCompaction, archiveSourceHistory);
-    } catch (error: unknown) {
-      if (runtime.pendingHistoryCompaction !== pending) {
-        return;
-      }
-      pending.failure = renderError(error);
-      runtime.notifyStateChange();
-    }
-  })();
+  launchForegroundCompaction(runtime, pending);
 }
 
-export function launchHistoryCompaction<Config, State, ToolRequest>(
-  runtime: CompactionRuntime<Config, State, ToolRequest>,
-  pending: PendingHistoryCompaction<State, ToolRequest>,
-  history: LlmMessage[],
-  archiveSourceHistory: LlmMessage[],
+function launchForegroundCompaction<Config, State, ToolRequest>(
+  runtime: ForegroundCompactionRuntime<Config, State, ToolRequest>,
+  pending: PendingForegroundCompaction<State, ToolRequest>,
 ): void {
-  runtime.pendingHistoryCompaction = pending;
+  runtime.pendingForegroundCompaction = pending;
   const abortController = new AbortController();
   pending.abortController = abortController;
 
   void (async () => {
     try {
-      const transcriptDirPath =
-        await runtime.syncSessionTranscriptFromHistory(archiveSourceHistory);
-      const compactionContext: CompactHistoryManualContext = {
+      // Unsent prompts, attachments and injected context must survive as native
+      // messages. Complete tool batches belong to the summarized prefix.
+      const source = runtime.historyStore;
+      const cut =
+        pending.kind === "manual"
+          ? source.length
+          : (pending.turn.pendingMcpPromptStart ??
+            findLastMatchingIndex(
+              source,
+              (message) => message.role === "assistant" || message.role === "tool",
+            ) + 1);
+      const archiveSourceHistory = source.slice(0, cut);
+      const overflow = pending.kind === "auto-retry" && pending.trigger.kind === "overflow";
+      const history = await prepareHistoryForForegroundCompaction(
+        runtime,
+        archiveSourceHistory,
+        overflow,
+      );
+      abortController.signal.throwIfAborted();
+      const transcriptDirPath = await runtime.syncSessionTranscriptFromHistory(source);
+      abortController.signal.throwIfAborted();
+      const compactionContext: ForegroundCompactionContext = {
+        overflow,
         ...(transcriptDirPath !== undefined ? { transcriptDirPath } : {}),
         signal: abortController.signal,
       };
 
-      const result = await runtime.options.llmTransport.compactHistoryManual(
+      const result = await runtime.options.llmTransport.compactForeground(
         runtime.options.config,
         history,
         (chunk) => {
-          if (runtime.pendingHistoryCompaction !== pending || !chunk) {
+          if (runtime.pendingForegroundCompaction !== pending || !chunk) {
             return;
           }
 
@@ -277,16 +266,20 @@ export function launchHistoryCompaction<Config, State, ToolRequest>(
         compactionContext,
       );
 
-      if (runtime.pendingHistoryCompaction !== pending) {
+      if (runtime.pendingForegroundCompaction !== pending) {
         return;
       }
 
-      const summary = findCompactSummaryTextInHistory(history);
-      pending.compactedHistory = cloneHistory(history);
+      const summary =
+        result.droppedMessages > 0 ? findCompactSummaryTextInHistory(history) : undefined;
+      if (pending.kind === "auto-retry" && pending.turn.pendingMcpPromptStart !== undefined) {
+        pending.turn.pendingMcpPromptStart = history.length;
+      }
+      pending.compactedHistory = [...history, ...source.slice(cut)];
       pending.result = buildCompactionRecord(result, summary, transcriptDirPath);
       runtime.notifyStateChange();
     } catch (error: unknown) {
-      if (runtime.pendingHistoryCompaction === pending) {
+      if (runtime.pendingForegroundCompaction === pending) {
         pending.failure = renderError(error);
         runtime.notifyStateChange();
       }
@@ -294,24 +287,26 @@ export function launchHistoryCompaction<Config, State, ToolRequest>(
   })();
 }
 
-export async function pollPendingHistoryCompaction<Config, State, ToolRequest>(
-  runtime: CompactionRuntime<Config, State, ToolRequest>,
+export async function pollPendingForegroundCompaction<Config, State, ToolRequest>(
+  runtime: ForegroundCompactionRuntime<Config, State, ToolRequest>,
 ): Promise<void> {
-  const pending = runtime.pendingHistoryCompaction;
+  const pending = runtime.pendingForegroundCompaction;
   if (!pending || (pending.result === undefined && pending.failure === undefined)) {
     return;
   }
 
-  runtime.pendingHistoryCompaction = undefined;
+  runtime.pendingForegroundCompaction = undefined;
   if (pending.kind === "manual") {
     if (pending.failure !== undefined) {
+      if (runtime.compactionTextStore)
+        runtime.emitEvent({ kind: "update-pending-assistant-compaction", text: "" });
       runtime.emitEvent({
         kind: "replace-pending-assistant",
         text: `Compaction failed: ${pending.failure}`,
       });
       runtime.emitEvent({ kind: "assistant-response-completed" });
       runtime.compactionTextStore = "";
-      runtime.completedManualHistoryCompactionResultStore = {
+      runtime.completedManualForegroundCompactionResultStore = {
         kind: "failed",
         error: `Compaction failed: ${pending.failure}`,
       };
@@ -327,7 +322,7 @@ export async function pollPendingHistoryCompaction<Config, State, ToolRequest>(
       });
       runtime.emitEvent({ kind: "assistant-response-completed" });
       runtime.compactionTextStore = "";
-      runtime.completedManualHistoryCompactionResultStore = {
+      runtime.completedManualForegroundCompactionResultStore = {
         kind: "failed",
         error: "Compaction failed: no valid result was produced",
       };
@@ -338,9 +333,10 @@ export async function pollPendingHistoryCompaction<Config, State, ToolRequest>(
     if (result.droppedMessages > 0) {
       runtime.options.nestedAgentsTracker?.resetForCompaction();
     }
-    if (!runtime.compactionTextStore.trim() && result.summary?.trim()) {
+    if (result.summary?.trim()) {
       runtime.compactionTextStore = result.summary;
       runtime.emitEvent({
+        finalized: true,
         kind: "update-pending-assistant-compaction",
         text: runtime.compactionTextStore,
       });
@@ -355,18 +351,22 @@ export async function pollPendingHistoryCompaction<Config, State, ToolRequest>(
     });
     runtime.emitEvent({ kind: "assistant-response-completed" });
     runtime.compactionTextStore = "";
-    runtime.completedManualHistoryCompactionResultStore = {
+    runtime.completedManualForegroundCompactionResultStore = {
       kind: "completed",
       result,
     };
     return;
   }
 
+  const reason =
+    pending.trigger.kind === "overflow"
+      ? pending.trigger.error
+      : "Foreground compaction threshold reached";
   if (pending.failure !== undefined) {
-    failAutoCompactionTurn(
+    failForegroundCompactionTurn(
       runtime,
       pending,
-      `Context compaction failed: ${pending.failure} | Original error: ${pending.originalError}`,
+      `Context compaction failed: ${pending.failure} | ${reason}`,
     );
     return;
   }
@@ -374,10 +374,10 @@ export async function pollPendingHistoryCompaction<Config, State, ToolRequest>(
   const result = pending.result;
   const compactedHistory = pending.compactedHistory;
   if (!result || !compactedHistory) {
-    failAutoCompactionTurn(
+    failForegroundCompactionTurn(
       runtime,
       pending,
-      `Context compaction failed: no valid result was produced | Original error: ${pending.originalError}`,
+      `Context compaction failed: no valid result was produced | ${reason}`,
     );
     return;
   }
@@ -389,32 +389,43 @@ export async function pollPendingHistoryCompaction<Config, State, ToolRequest>(
   pending.turn.compactions.push(result);
 
   if (result.droppedMessages === 0 && !pending.toolTruncationApplied) {
-    failAutoCompactionTurn(
+    failForegroundCompactionTurn(
       runtime,
       pending,
-      `Context limit detected, but history cannot be compacted further. Original error: ${pending.originalError}`,
+      `Context limit detected, but history cannot be compacted further. ${reason}`,
     );
     return;
   }
 
-  if (!runtime.compactionTextStore.trim() && result.summary?.trim()) {
+  if (result.summary?.trim()) {
     runtime.compactionTextStore = result.summary;
     runtime.emitEvent({
+      finalized: true,
       kind: "update-pending-assistant-compaction",
       text: runtime.compactionTextStore,
     });
   }
 
-  const nextState =
-    result.droppedMessages === 0
-      ? pending.retryState
-      : runtime.options.rebuildRetryStateAfterCompaction
-        ? runtime.options.rebuildRetryStateAfterCompaction(
-            runtime.historyStore,
-            pending.pendingUserInput,
-            pending.retryState,
-          )
-        : runtime.options.createToolAgentState(runtime.historyStore, pending.pendingUserInput);
+  let nextState = pending.retryState;
+  if (result.droppedMessages > 0) {
+    const retry = pending.turn.emptyAssistantRetry;
+    const history = retry ? [...runtime.historyStore, retry] : runtime.historyStore;
+    if (runtime.options.rebuildRetryStateAfterForegroundCompaction) {
+      nextState = runtime.options.rebuildRetryStateAfterForegroundCompaction(
+        history,
+        pending.pendingUserInput,
+        pending.retryState,
+      );
+    } else if (retry) {
+      nextState = buildToolContinuationStateFromHistory(
+        runtime.options,
+        history,
+        pending.pendingUserInput,
+      );
+    } else {
+      nextState = runtime.options.createToolAgentState(history, pending.pendingUserInput);
+    }
+  }
 
   if (pending.resumeAsStreaming) {
     await runtime.startStreamingRound(
@@ -429,11 +440,11 @@ export async function pollPendingHistoryCompaction<Config, State, ToolRequest>(
   runtime.startToolAgentRoundAsync(nextState, pending.pendingUserInput, pending.turn);
 }
 
-export async function waitForCompletedManualHistoryCompactionResult<Config, State, ToolRequest>(
-  runtime: CompactionRuntime<Config, State, ToolRequest>,
-): Promise<RuntimeManualHistoryCompactionResult> {
+export async function waitForCompletedManualForegroundCompactionResult<Config, State, ToolRequest>(
+  runtime: ForegroundCompactionRuntime<Config, State, ToolRequest>,
+): Promise<RuntimeManualForegroundCompactionResult> {
   while (true) {
-    const existing = runtime.takeCompletedManualHistoryCompactionResult();
+    const existing = runtime.takeCompletedManualForegroundCompactionResult();
     if (existing) {
       return existing;
     }
@@ -445,7 +456,7 @@ export async function waitForCompletedManualHistoryCompactionResult<Config, Stat
     const observedVersion = runtime.stateChangeVersion();
     await runtime.poll();
 
-    const result = runtime.takeCompletedManualHistoryCompactionResult();
+    const result = runtime.takeCompletedManualForegroundCompactionResult();
     if (result) {
       return result;
     }

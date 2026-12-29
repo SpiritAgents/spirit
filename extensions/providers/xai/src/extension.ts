@@ -135,6 +135,7 @@ function createXaiInstance(ctx: ProviderInstanceContext): ProviderInstance {
         // These samples consume text only. Keeping local tool definitions
         // would require enabling a provider-side search in the fork.
         if (
+          request.purpose === "compaction-summary" ||
           request.purpose === "composer-prediction" ||
           request.purpose === "session-title" ||
           request.purpose === "worktree-naming"

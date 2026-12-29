@@ -13,7 +13,7 @@ import {
   createScriptedState,
   extractScriptedAssistantText,
   flushMicrotasks,
-  truncateScriptedHistoryForCompaction,
+  truncateScriptedHistoryForForegroundCompaction,
   type RuntimeEvent,
   type RuntimeParityCaseResult,
   type ScriptedToolRequest,
@@ -156,7 +156,7 @@ export async function runManualToolsCase(): Promise<RuntimeParityCaseResult> {
   }
 
   const manualCompactionTransport = new ProgressManualCompactionTransport();
-  const manualCompactionRuntime = new AgentRuntime(
+  const manualForegroundCompactionRuntime = new AgentRuntime(
     {
       config: undefined,
       llmTransport: manualCompactionTransport,
@@ -165,7 +165,7 @@ export async function runManualToolsCase(): Promise<RuntimeParityCaseResult> {
       appendToolResultMessage: appendScriptedToolResult,
       appendUserMessage: appendScriptedUserMessage,
       extractAssistantText: extractScriptedAssistantText,
-      truncateHistoryForCompaction: truncateScriptedHistoryForCompaction,
+      truncateHistoryForForegroundCompaction: truncateScriptedHistoryForForegroundCompaction,
       onEvent: (event) => manualCompactionEvents.push(event),
     },
     [
@@ -190,14 +190,14 @@ export async function runManualToolsCase(): Promise<RuntimeParityCaseResult> {
     ],
   );
 
-  await manualCompactionRuntime.startManualHistoryCompaction();
+  await manualForegroundCompactionRuntime.startManualForegroundCompaction();
   await flushMicrotasks(4);
-  await manualCompactionRuntime.poll();
-  const manualCompactionAux = manualCompactionRuntime.pendingAuxState();
+  await manualForegroundCompactionRuntime.poll();
+  const manualCompactionAux = manualForegroundCompactionRuntime.pendingAuxState();
   if (!manualCompactionAux || manualCompactionAux.kind !== "compacting") {
     throw new Error("manual compaction smoke did not expose the compacting aux state.");
   }
-  if (manualCompactionRuntime.takeCompletedManualHistoryCompactionResult()) {
+  if (manualForegroundCompactionRuntime.takeCompletedManualForegroundCompactionResult()) {
     throw new Error(
       "manual compaction smoke should not produce a result before compaction finishes.",
     );
@@ -207,9 +207,9 @@ export async function runManualToolsCase(): Promise<RuntimeParityCaseResult> {
   let manualCompactionCompleted;
   for (let index = 0; index < 8; index += 1) {
     await flushMicrotasks(4);
-    await manualCompactionRuntime.poll();
+    await manualForegroundCompactionRuntime.poll();
     manualCompactionCompleted =
-      manualCompactionRuntime.takeCompletedManualHistoryCompactionResult();
+      manualForegroundCompactionRuntime.takeCompletedManualForegroundCompactionResult();
     if (manualCompactionCompleted) {
       break;
     }
@@ -221,7 +221,7 @@ export async function runManualToolsCase(): Promise<RuntimeParityCaseResult> {
   ) {
     throw new Error("manual compaction smoke did not get an effective compaction result.");
   }
-  const drainedManualCompactionEvents = manualCompactionRuntime.drainEvents();
+  const drainedManualCompactionEvents = manualForegroundCompactionRuntime.drainEvents();
   if (!drainedManualCompactionEvents.some((event) => event.kind === "begin-assistant-response")) {
     throw new Error("manual compaction smoke is missing the begin event.");
   }

@@ -8,12 +8,10 @@ import {
   cloneLlmMessageContent,
   createLlmMessageContentFromText,
   createLlmMessageContentFromTextAndImages,
-  createTextLlmMessage,
   llmMessageImagePaths,
   llmMessageVideoPaths,
   type JsonValue,
   type LlmMessage,
-  type LlmMessageContent,
   type ToolExecutionOutput,
 } from "../ports.js";
 
@@ -35,7 +33,7 @@ export function createTurnContext<ToolRequest>(): RuntimeTurnContext<ToolRequest
     requestTrace: [],
     toolExecutions: [],
     compactions: [],
-    autoCompactAttempts: 0,
+    foregroundOverflowRetries: 0,
     deferredUserGuidances: [],
   };
 }
@@ -91,20 +89,20 @@ export function formatApprovalRejectionText(
     : "[denied by user] tool call rejected by user approval policy";
 }
 
-export function enqueueDeferredUserGuidance<ToolRequest>(
-  turn: RuntimeTurnContext<ToolRequest>,
+export function enqueueDeferredUserGuidance(
+  turn: { deferredUserGuidances: DeferredUserGuidance[] },
   userMessage: string,
-  historyContent?: LlmMessageContent,
 ): void {
   const trimmed = userMessage.trim();
   if (!trimmed) {
     return;
   }
 
+  const contentForLlm = formatUserMessageContentForLlm(trimmed);
   turn.deferredUserGuidances.push({
     userMessage: trimmed,
-    contentForLlm: formatUserMessageContentForLlm(trimmed),
-    ...(historyContent ? { historyContent: cloneLlmMessageContent(historyContent) } : {}),
+    contentForLlm,
+    userTextStart: contentForLlm.length - trimmed.length,
   });
 }
 
@@ -122,15 +120,15 @@ export function enqueueDeferredToolOutputGuidance<ToolRequest>(
   const guidanceMessage =
     output.summaryText.trim() ||
     `[tool output] ${toolName} returned ${imagePaths.length > 0 && videoPaths.length > 0 ? "media" : imagePaths.length > 0 ? "images" : "videos"}.`;
-  enqueueDeferredUserGuidance(
-    turn,
-    guidanceMessage,
-    createLlmMessageContentFromTextAndImages(
-      formatUserMessageContentForLlm(guidanceMessage),
-      imagePaths,
-      videoPaths,
-    ),
-  );
+  const contentForLlm = formatUserMessageContentForLlm(guidanceMessage);
+  turn.deferredUserGuidances.push({
+    userMessage: guidanceMessage,
+    contentForLlm,
+    historyContent: [
+      { type: "text", text: contentForLlm, source: "harness" },
+      ...createLlmMessageContentFromTextAndImages("", imagePaths, videoPaths),
+    ],
+  });
 }
 
 export const MISSING_TOOL_RESULT_PLACEHOLDER =
@@ -282,12 +280,19 @@ export function applyDeferredUserGuidance<State, ToolRequest>(
       });
       requiresStateRebuild = true;
     }
-    const historyContent = item.historyContent
-      ? cloneLlmMessageContent(item.historyContent)
-      : createLlmMessageContentFromText(item.contentForLlm);
     const historyMessage: LlmMessage = {
       role: "user",
-      content: historyContent,
+      content: item.historyContent
+        ? cloneLlmMessageContent(item.historyContent)
+        : [
+            {
+              type: "text",
+              text: item.contentForLlm,
+              ...(item.userTextStart !== undefined
+                ? { userTextStart: item.userTextStart }
+                : { source: "harness" }),
+            },
+          ],
     };
 
     runtime.historyStore.push(historyMessage);
@@ -473,15 +478,20 @@ export function promptMessagesFromValue(value: JsonValue): LlmMessage[] {
     throw new Error("MCP prompt returned an invalid format: missing messages");
   }
 
-  return messages.map((message) => {
+  return messages.map((message): LlmMessage => {
     if (!isJsonObject(message)) {
       throw new Error("MCP prompt message has an invalid format");
     }
 
-    return createTextLlmMessage(
-      normalizePromptRole(typeof message.role === "string" ? message.role : "user"),
-      promptContentToText(message.content),
-    );
+    const role = normalizePromptRole(typeof message.role === "string" ? message.role : "user");
+    const text = promptContentToText(message.content);
+    return {
+      role,
+      content:
+        role === "user" && text
+          ? [{ type: "text", text, source: "harness" }]
+          : createLlmMessageContentFromText(text),
+    };
   });
 }
 
