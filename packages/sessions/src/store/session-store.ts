@@ -29,6 +29,8 @@ import type {
 } from "@spiritagent/api/stored-sessions";
 import type { HostTodoRecord } from "@spiritagent/api/tools";
 
+import { releaseHistoryMedia, saveHistoryMedia } from "./history-media.js";
+export { readHistoryMedia } from "./history-media.js";
 import { SessionDatabase, type SqlRow, type SqlValue } from "./database.js";
 import {
   captureIdentitySnapshot,
@@ -585,6 +587,10 @@ export class SessionStore {
       .map((row) => String(row.id));
   }
 
+  saveHistoryMedia(sessionId: string, bytes: Uint8Array, extension: string): Promise<string> {
+    return saveHistoryMedia(this.database, this.spiritDataDir, sessionId, bytes, extension);
+  }
+
   /** Removes the session's rows and its files. Resolves to false for an unknown session. */
   async deleteSession(sessionId: string): Promise<boolean> {
     assertSessionId(sessionId);
@@ -592,10 +598,15 @@ export class SessionStore {
     if (hooks && hooks.size > 0) {
       await Promise.all([...hooks].map((hook) => hook().catch(() => {})));
     }
-    const deleted = this.database.transaction(() => {
+    const { deleted, files } = this.database.transaction(() => {
+      const files = this.database
+        .all("SELECT path FROM session_media WHERE session_id = ?", sessionId)
+        .map((row) => String(row.path));
       this.database.run("DELETE FROM session_leases WHERE session_id = ?", sessionId);
-      return this.database.run("DELETE FROM sessions WHERE id = ?", sessionId).changes > 0;
+      const deleted = this.database.run("DELETE FROM sessions WHERE id = ?", sessionId).changes > 0;
+      return { deleted, files };
     });
+    releaseHistoryMedia(this.database, this.spiritDataDir, files);
     this.historyChainCache.clear();
     this.backgroundTaskVersion += 1;
     await Promise.all([
