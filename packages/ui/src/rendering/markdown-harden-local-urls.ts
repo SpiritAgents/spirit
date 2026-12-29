@@ -1,6 +1,7 @@
 import type { Root } from "hast";
 import type { Plugin } from "unified";
 
+import { classifyMarkdownImageSrc } from "./markdown-local-image-src.js";
 import { isMarkdownLocalPathUrl, prefixBareRelativeMarkdownUrl } from "./markdown-local-url.js";
 
 type HastElement = {
@@ -48,7 +49,16 @@ export const preserveLocalMarkdownUrlsBeforeHarden: Plugin<[], Root> = () => {
         stashProperty(element, "href");
       }
       if (element.tagName === "img") {
-        stashProperty(element, "src");
+        const src = element.properties?.src;
+        if (typeof src !== "string" || classifyMarkdownImageSrc(src) === "invalid") {
+          // Harden replaces missing sources with text and rewrites network paths as local.
+          // Keep the image and its alt text for the unavailable card, discarding the URL.
+          preservedLocalUrls.set(element, { src: "" });
+          element.properties ??= {};
+          element.properties.src = "./";
+        } else {
+          stashProperty(element, "src");
+        }
       }
     });
   };

@@ -51,36 +51,20 @@ test("streamdown sanitize schema keeps spirit video src", () => {
   assert.equal(video.properties.src, ref);
 });
 
-test("streamdown sanitize schema keeps https image src and strips http", () => {
-  const httpsRef = "https://example.com/a.png";
-  const httpRef = "http://example.com/a.png";
-  const httpsTree = {
-    type: "root",
-    children: [
-      {
-        type: "element",
-        tagName: "img",
-        properties: { src: httpsRef, alt: "remote" },
-        children: [],
-      },
-    ],
-  };
-  const httpTree = {
-    type: "root",
-    children: [
-      {
-        type: "element",
-        tagName: "img",
-        properties: { src: httpRef, alt: "insecure" },
-        children: [],
-      },
-    ],
-  };
-
-  const httpsSafe = sanitize(httpsTree, streamdownSanitizeSchema);
-  assert.equal(httpsSafe.children[0].properties.src, httpsRef);
-  const httpSafe = sanitize(httpTree, streamdownSanitizeSchema);
-  assert.equal(httpSafe.children[0].properties.src, undefined);
+test("streamdown sanitize schema strips remote image and video URLs", () => {
+  for (const tagName of ["img", "video"]) {
+    for (const src of ["https://example.com/media", "http://example.com/media"]) {
+      const safe = sanitize(
+        {
+          type: "root",
+          children: [{ type: "element", tagName, properties: { src }, children: [] }],
+        },
+        streamdownSanitizeSchema,
+      );
+      assert.equal(safe.children[0].tagName, tagName);
+      assert.equal(safe.children[0].properties.src, undefined);
+    }
+  }
 });
 
 test("streamdown sanitize schema keeps relative image src", () => {
@@ -99,65 +83,6 @@ test("streamdown sanitize schema keeps relative image src", () => {
 
   const safe = sanitize(tree, streamdownSanitizeSchema);
   assert.equal(safe.children[0].properties.src, ref);
-});
-
-test("streamdown sanitize schema keeps picture link structure and https media", () => {
-  const actionHref = "https://example.com/action?ref=pr-review";
-  const badgeSrc = "https://example.com/assets/badge-dark.png";
-  const tree = {
-    type: "root",
-    children: [
-      {
-        type: "element",
-        tagName: "a",
-        properties: {
-          href: actionHref,
-          target: "_blank",
-          rel: "noopener noreferrer",
-        },
-        children: [
-          {
-            type: "element",
-            tagName: "picture",
-            properties: {},
-            children: [
-              {
-                type: "element",
-                tagName: "source",
-                properties: {
-                  media: "(prefers-color-scheme: dark)",
-                  srcset: badgeSrc,
-                },
-                children: [],
-              },
-              {
-                type: "element",
-                tagName: "img",
-                properties: {
-                  alt: "Apply fix",
-                  width: 115,
-                  height: 28,
-                  src: badgeSrc,
-                },
-                children: [],
-              },
-            ],
-          },
-        ],
-      },
-    ],
-  };
-
-  const safe = sanitize(tree, streamdownSanitizeSchema);
-  const link = safe.children[0];
-  assert.equal(link.tagName, "a");
-  assert.equal(link.properties.href, actionHref);
-  const picture = link.children[0];
-  assert.equal(picture.tagName, "picture");
-  assert.equal(picture.children[0].tagName, "source");
-  assert.equal(picture.children[0].properties.srcset, badgeSrc);
-  assert.equal(picture.children[1].tagName, "img");
-  assert.equal(picture.children[1].properties.src, badgeSrc);
 });
 
 test("streamdown sanitize schema keeps sup footnotes and drops html comments", () => {

@@ -37,10 +37,11 @@ test("parseMarkdownImageSrcSet skips invalid descriptors and handles HTML whites
   assert.deepEqual(parseMarkdownImageSrcSet(""), []);
 });
 
-test("isBlockedRemoteMarkdownMediaSrc detects clear-text http and protocol-relative urls", () => {
-  assert.equal(isBlockedRemoteMarkdownMediaSrc("https://example.com/a.png"), false);
+test("isBlockedRemoteMarkdownMediaSrc detects network URLs and UNC paths", () => {
+  assert.equal(isBlockedRemoteMarkdownMediaSrc("  hTtPs://example.com/a.png "), true);
   assert.equal(isBlockedRemoteMarkdownMediaSrc("http://example.com/a.png"), true);
   assert.equal(isBlockedRemoteMarkdownMediaSrc("//cdn.example.com/a.png"), true);
+  assert.equal(isBlockedRemoteMarkdownMediaSrc(String.raw`\\server\share\a.png`), true);
   assert.equal(isBlockedRemoteMarkdownMediaSrc("./docs/a.png"), false);
   assert.equal(
     isBlockedRemoteMarkdownMediaSrc(`${product.urlProtocol}://generated/image/a.png`),
@@ -48,7 +49,7 @@ test("isBlockedRemoteMarkdownMediaSrc detects clear-text http and protocol-relat
   );
 });
 
-test("classifyMarkdownImageSrc classifies managed remote local and invalid", () => {
+test("classifyMarkdownImageSrc classifies managed, local and invalid sources", () => {
   assert.equal(
     classifyMarkdownImageSrc(`${product.urlProtocol}://generated/image/abc.png`),
     "managed",
@@ -57,7 +58,7 @@ test("classifyMarkdownImageSrc classifies managed remote local and invalid", () 
     classifyMarkdownImageSrc(`${product.urlProtocol}://generated/video/abc.mp4`),
     "managed",
   );
-  assert.equal(classifyMarkdownImageSrc("https://example.com/a.png"), "remote");
+  assert.equal(classifyMarkdownImageSrc("https://example.com/a.png"), "invalid");
   assert.equal(classifyMarkdownImageSrc("http://example.com/a.png"), "invalid");
   assert.equal(classifyMarkdownImageSrc("//cdn.example.com/a.png"), "invalid");
   assert.equal(classifyMarkdownImageSrc("./docs/a.png"), "local");

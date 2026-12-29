@@ -14,24 +14,21 @@ export const MANAGED_GENERATED_ASSET_SANITIZE_PROTOCOL = product.urlProtocol;
 
 const streamdownExtraTagNames = ["video", "picture", "source", "sup", "sub"] as const;
 
-/**
- * Markdown media may load product-managed assets, relative/absolute local
- * paths (no scheme), and remote https. Clear-text http is not on the allowlist.
- */
+/** Only host readers may resolve local paths and managed media references. */
 export const streamdownSanitizeSchema: Schema = {
   ...defaultSchema,
   tagNames: [...new Set([...(defaultSchema.tagNames ?? []), ...streamdownExtraTagNames])],
   protocols: {
     ...defaultSchema.protocols,
     href: [...(defaultSchema.protocols?.href ?? []), "tel"],
-    src: [MANAGED_GENERATED_ASSET_SANITIZE_PROTOCOL, "https"],
-    srcset: [MANAGED_GENERATED_ASSET_SANITIZE_PROTOCOL, "https"],
+    src: [MANAGED_GENERATED_ASSET_SANITIZE_PROTOCOL],
   },
   attributes: {
     ...defaultSchema.attributes,
     code: [...(defaultSchema.attributes?.code ?? []), "metastring"],
     video: [...(defaultSchema.attributes?.video ?? []), "src", "controls"],
-    source: [...(defaultSchema.attributes?.source ?? []), "media", "srcset"],
+    // The default schema keeps srcSet. MarkdownImageSource checks each candidate separately.
+    source: [...(defaultSchema.attributes?.source ?? []), "media"],
     img: [...(defaultSchema.attributes?.img ?? []), "alt", "width", "height", "src"],
   },
 };
