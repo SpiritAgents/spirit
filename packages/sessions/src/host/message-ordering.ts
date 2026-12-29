@@ -377,7 +377,7 @@ export function toolCallSummaryCopyForRequest(
             ? record.task.trim()
             : "";
       return {
-        headline: i18n.t("tool.subagent", tOpts),
+        headline: i18n.t("tool.subagent"),
         headlineDetail: task
           ? truncateSummaryDetail(task, SUBAGENT_TASK_PREVIEW_MAX)
           : i18n.t("tool.unspecifiedTask"),

@@ -1014,7 +1014,6 @@
     }
   },
   "tool": {
-    "moveToBackground": "백그라운드로 이동",
     "run": "실행",
     "create": "생성",
     "edit": "편집",
@@ -1113,8 +1112,6 @@
     "ls_succeeded": "목록 생성됨",
     "askQuestions_running": "질문 중",
     "askQuestions_succeeded": "질문함",
-    "subagent_running": "Subagent 실행 중",
-    "subagent_succeeded": "Subagent 완료",
     "read_running": "읽는 중",
     "read_succeeded": "읽음",
     "use_running": "사용 중",

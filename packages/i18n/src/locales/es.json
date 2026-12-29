@@ -1014,7 +1014,6 @@
     }
   },
   "tool": {
-    "moveToBackground": "Mover a segundo plano",
     "run": "Ejecutar",
     "create": "Crear",
     "edit": "Editar",
@@ -1113,8 +1112,6 @@
     "ls_succeeded": "Listado",
     "askQuestions_running": "Preguntando",
     "askQuestions_succeeded": "Preguntado",
-    "subagent_running": "Subagente ejecutándose",
-    "subagent_succeeded": "Subagente finalizado",
     "read_running": "Leyendo",
     "read_succeeded": "Leído",
     "use_running": "Usando",
