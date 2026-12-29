@@ -15,6 +15,7 @@ import { DaemonProviderRuntime } from "../src/provider-runtime.js";
 import { createServerRuntime, type ServerRuntimeOptions } from "../src/runtime-factory.js";
 import * as instructions from "../src/runtime-factory/instructions-assembly.js";
 import { response } from "./model-responses.js";
+import { readUsage } from "./daemon-data.js";
 import { sessionFixture } from "./session-fixture.js";
 
 async function setup(
@@ -94,6 +95,7 @@ async function setup(
   });
   return {
     run,
+    spiritDataDir,
     requests,
     events,
     usage,
@@ -132,6 +134,7 @@ it("preserves usage details and suggestions without requiring a native session",
   const f = await setup();
   const contextWindow = { used: 21, size: 512 };
   f.run.mockImplementation(async (_config, _id, req) => {
+    req.emit({ type: "usage", usage: { inputTokens: 12, outputTokens: 1, cacheWriteTokens: 3 } });
     req.emit({
       type: "usage",
       usage: {
@@ -151,6 +154,7 @@ it("preserves usage details and suggestions without requiring a native session",
     suggestion: "Check the next file",
   });
   expect(f.usage).toEqual([
+    { inputTokens: 12, outputTokens: 1, totalTokens: 13 },
     {
       inputTokens: 12,
       outputTokens: 5,
@@ -158,6 +162,50 @@ it("preserves usage details and suggestions without requiring a native session",
       reasoningTokens: 2,
       cachedInputTokens: 4,
       contextWindow,
+    },
+  ]);
+  expect(readUsage(f.spiritDataDir)).toMatchObject([
+    {
+      harness: "provider",
+      model: "fixture-model",
+      input_tokens: 12,
+      output_tokens: 5,
+      reasoning_tokens: 2,
+      cache_read_tokens: 4,
+      cache_write_tokens: 3,
+    },
+  ]);
+});
+
+it("ignores context-only updates and preserves measured work when a native turn fails", async () => {
+  const f = await setup();
+  f.run.mockImplementationOnce(async (_config, _id, req) => {
+    req.emit({
+      type: "usage",
+      usage: { inputTokens: 0, outputTokens: 0, contextWindow: { used: 125, size: 256 } },
+    });
+    req.emit({ type: "text-delta", delta: "Ready." });
+    return { stopReason: "end_turn" };
+  });
+  await f.runtime.startUserTurnStreaming("Prepare");
+  await f.complete();
+  expect(readUsage(f.spiritDataDir)).toEqual([]);
+  f.run.mockImplementationOnce(async (_config, _id, req) => {
+    req.emit({
+      type: "usage",
+      usage: { inputTokens: 72, outputTokens: 2, cacheReadTokens: 32, cacheWriteTokens: 0 },
+    });
+    throw new Error("Interrupted");
+  });
+  await f.runtime.startUserTurnStreaming("Continue");
+  await f.runtime.waitForCompletedTurnResult();
+  expect(readUsage(f.spiritDataDir)).toMatchObject([
+    {
+      input_tokens: 72,
+      output_tokens: 2,
+      cache_read_tokens: 32,
+      cache_write_tokens: 0,
+      reasoning_tokens: null,
     },
   ]);
 });

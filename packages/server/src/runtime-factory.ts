@@ -51,6 +51,7 @@ import {
 import { RuntimeSessionStore } from "@spiritagent/sessions/store/runtime-session-store";
 import {
   openSessionStore,
+  type SessionUsage,
   type StoredRequestSource,
   type StoredSessionKind,
   type StoredSessionModel,
@@ -664,7 +665,16 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
     }
 
     let latestInputTokens = options.initialLastInputTokens;
+    const recordUsage = (entry: SessionUsage) => {
+      try {
+        openSessionStore(spiritDataDir).recordUsage(sessionId, entry);
+      } catch (error) {
+        // Accounting failures must not turn a completed, billable request into a retry.
+        log(`[runtime-factory] failed to record session usage: ${String(error)}`);
+      }
+    };
     const providerSession = await resolveProviderSessionBinding({
+      recordUsage,
       sessionId,
       providerRuntime,
       ...(isDreamCollector
@@ -810,6 +820,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       ...(extensionBinding?.harness
         ? {
             harnessTurn: createHarnessDriver({
+              recordUsage,
               onTitle: (title) => publishTitle?.(title),
               service: wiredExecutor.service,
               ...(wiredExecutor.fileChangeObserver
