@@ -343,6 +343,7 @@ export async function* streamVertexTurn(options: {
     request,
     model,
     messages,
+    ...(request.purpose === "composer-prediction" ? { toolChoice: "none" } : {}),
     ...(providerOptions ? { providerOptions } : {}),
     defaultErrorMessage: "Google Vertex AI request failed.",
     extractProviderState: extractVertexProviderState,
