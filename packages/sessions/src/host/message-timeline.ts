@@ -503,6 +503,24 @@ export class DesktopMessageTimeline {
     );
   }
 
+  // A late summary belongs to the latest turn. Never reopen a completed
+  // segment or clear the active response's pending auxiliary state.
+  appendBackgroundCompaction(text: string): void {
+    if (!text.trim()) return;
+    const segment = this.turns.at(-1)?.segments.at(-1) ?? this.ensureActiveSegment();
+    this.markTurnMutated(this.turnById(segment.turnId));
+    segment.rows.push(
+      this.createRow({
+        turnId: segment.turnId,
+        segmentId: segment.segmentId,
+        kind: "assistant-compaction",
+        content: text,
+        pending: false,
+        aux: { compaction: text },
+      }),
+    );
+  }
+
   finalizeCompactionSegment(text: string): ConversationMessageSnapshot | undefined {
     if (!text.trim()) {
       return undefined;

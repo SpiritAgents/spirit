@@ -115,25 +115,29 @@ export function orderedSegments(turn: DesktopTimelineTurn): readonly DesktopTime
   return segments;
 }
 
-function segmentRowsNeedInsertionOrder(segment: DesktopTimelineSegment): boolean {
-  let lastAfterToolsTextIndex = -1;
-  for (let index = 0; index < segment.rows.length; index += 1) {
-    const row = segment.rows[index];
-    if (row?.kind === "assistant-text" && row.section === "after-tools" && row.content.trim()) {
-      lastAfterToolsTextIndex = index;
-    }
-    if (lastAfterToolsTextIndex >= 0 && row?.kind === "tool" && index > lastAfterToolsTextIndex) {
-      return true;
-    }
+export function orderedSegmentRows(segment: DesktopTimelineSegment): DesktopTimelineRow[] {
+  // A background summary stays where it completed. Order the rows on each
+  // side independently so late-finalized thinking keeps its section.
+  const ordered: DesktopTimelineRow[] = [];
+  let start = 0;
+  for (const [index, row] of segment.rows.entries()) {
+    if (row.kind !== "assistant-compaction" || row.section) continue;
+    ordered.push(...orderRowSpan(segment.rows.slice(start, index)), row);
+    start = index + 1;
   }
-  return false;
+  const tail = orderRowSpan(segment.rows.slice(start));
+  return start === 0 ? tail : ordered.concat(tail);
 }
 
-export function orderedSegmentRows(segment: DesktopTimelineSegment): DesktopTimelineRow[] {
-  if (segmentRowsNeedInsertionOrder(segment)) {
-    return [...segment.rows];
+function orderRowSpan(rows: DesktopTimelineRow[]): DesktopTimelineRow[] {
+  let hasPostToolAnswer = false;
+  for (const row of rows) {
+    if (row.kind === "assistant-text" && row.section === "after-tools" && row.content.trim()) {
+      hasPostToolAnswer = true;
+    }
+    if (hasPostToolAnswer && row.kind === "tool") return rows;
   }
-  return [...segment.rows].sort((left, right) => {
+  return rows.sort((left, right) => {
     const leftSection = left.section ? ROW_SECTION_ORDER[left.section] : 0;
     const rightSection = right.section ? ROW_SECTION_ORDER[right.section] : 0;
     if (leftSection !== rightSection) {

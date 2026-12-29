@@ -110,6 +110,8 @@ function MessageCardImpl({
   conversationIsBusy = false,
   activeSessionReadOnly = false,
   forkBusy = false,
+  forkAnchor,
+  forkAnchorIndex = -1,
   onForkMessage,
   turnActionsAlwaysVisible = false,
   turnActionsHoverRevealed = false,
@@ -191,6 +193,8 @@ function MessageCardImpl({
   conversationIsBusy?: boolean;
   activeSessionReadOnly?: boolean;
   forkBusy?: boolean;
+  forkAnchor?: ConversationMessageSnapshot;
+  forkAnchorIndex?: number;
   onForkMessage?: (message: ConversationMessageSnapshot, listIndex: number) => void;
   turnActionsAlwaysVisible?: boolean;
   turnActionsHoverRevealed?: boolean;
@@ -222,14 +226,16 @@ function MessageCardImpl({
     (turnActionsEligible || (showContinueButton && Boolean(continueTarget)));
   const showForkAction =
     showTurnActions &&
+    forkAnchor !== undefined &&
+    forkAnchorIndex >= 0 &&
     canShowForkMessage({
-      message,
+      message: forkAnchor,
       activeSessionReadOnly,
     });
   const canFork =
     showForkAction &&
     canForkMessage({
-      message,
+      message: forkAnchor,
       conversationBusy: conversationIsBusy,
       activeSessionReadOnly,
       forkBusy,
@@ -419,7 +425,7 @@ function MessageCardImpl({
             showFork={showForkAction && Boolean(onForkMessage)}
             forkBusy={forkBusy}
             forkEnabled={canFork}
-            onFork={() => onForkMessage?.(message, listIndex)}
+            onFork={() => forkAnchor && onForkMessage?.(forkAnchor, forkAnchorIndex)}
             showContinueButton={showContinueButton}
             continueTarget={continueTarget}
             continueBusy={continueBusy}

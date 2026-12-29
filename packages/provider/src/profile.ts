@@ -166,6 +166,8 @@ export interface ModelProfile {
   description?: string;
   capabilities: ModelCapability[];
   contextLength?: number;
+  /** Set false when this model cannot run a concurrent summary fork. */
+  backgroundCompaction?: boolean;
   outputLimit?: number;
   effort?: ModelEffortProfile;
   thinking?: ModelThinkingProfile;

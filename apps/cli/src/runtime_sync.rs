@@ -149,6 +149,10 @@ impl RuntimeSyncState {
                     self.events
                         .push_back(RuntimeEvent::AssistantThinkingSegmentFinalized(text));
                 }
+                BridgeRuntimeEvent::BackgroundCompactionCompleted { text } => {
+                    self.events
+                        .push_back(RuntimeEvent::BackgroundCompactionCompleted(text));
+                }
                 BridgeRuntimeEvent::UpdatePendingAssistantCompaction { text, finalized } => {
                     // Automatic compaction resumes the same response without another begin event.
                     self.pending_aux_state = if finalized {
@@ -963,6 +967,26 @@ mod tests {
             }
         }
         other
+    }
+
+    #[test]
+    fn background_compaction_preserves_pending_response_state() {
+        let mut sync = RuntimeSyncState::new();
+        sync.apply_bridge_events(vec![
+            serde_json::from_value(json!({"kind":"begin-assistant-response","auxKind":"thinking"}))
+                .unwrap(),
+            serde_json::from_value(
+                json!({"kind":"background-compaction-completed","text":"Ready"}),
+            )
+            .unwrap(),
+        ]);
+        assert_eq!(
+            sync.pending_aux_state.as_ref().unwrap().kind,
+            AssistantAuxKind::Thinking
+        );
+        assert!(
+            matches!(sync.events.back(),Some(RuntimeEvent::BackgroundCompactionCompleted(text)) if text=="Ready")
+        );
     }
 
     #[test]

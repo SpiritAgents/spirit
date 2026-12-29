@@ -481,6 +481,8 @@ pub(crate) enum BridgeRuntimeEvent {
     UpdatePendingAssistantThinking { text: String },
     #[serde(rename = "assistant-thinking-segment-finalized")]
     AssistantThinkingSegmentFinalized { text: String },
+    #[serde(rename = "background-compaction-completed")]
+    BackgroundCompactionCompleted { text: String },
     #[serde(rename = "update-pending-assistant-compaction")]
     UpdatePendingAssistantCompaction {
         text: String,

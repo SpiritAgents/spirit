@@ -308,7 +308,7 @@ describe("event-driven wait loops and cached contexts (CORE-06)", () => {
         await sleep(15);
         return finalResponse(state, "turn-ok");
       },
-      async compactForeground(_config, history) {
+      async compactHistory(_config, history) {
         await sleep(15);
         return { droppedMessages: 0, beforeLength: history.length, afterLength: history.length };
       },
@@ -351,7 +351,7 @@ describe("event-driven wait loops and cached contexts (CORE-06)", () => {
     }>();
     const runtimeAbort = new AgentRuntime(
       createScriptedRuntimeOptions({
-        compactForeground: () => never.promise,
+        compactHistory: () => never.promise,
       }),
       [{ role: "user", content: createLlmMessageContentFromText("hello") }],
     );
@@ -365,7 +365,7 @@ describe("event-driven wait loops and cached contexts (CORE-06)", () => {
 
     const runtimeFail = new AgentRuntime(
       createScriptedRuntimeOptions({
-        async compactForeground() {
+        async compactHistory() {
           await sleep(15);
           throw new Error("compaction boom");
         },

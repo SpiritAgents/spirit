@@ -17,9 +17,9 @@ import {
 } from "../test-support/scripted-runtime-harness.js";
 import {
   finalAssistantHistoryMessageFromState,
-  truncateHistoryForForegroundCompaction,
+  truncateHistoryForCompaction,
 } from "../tool-agent.js";
-import { rebuildToolAgentStateAfterForegroundCompaction } from "../tool-agent-helpers.js";
+import { rebuildToolAgentStateAfterCompaction } from "../tool-agent-helpers.js";
 import type { SessionTranscriptMessage } from "../transcript.js";
 
 const overflow = {
@@ -42,7 +42,7 @@ function summarize(history: LlmMessage[]) {
 
 test("skipped manual compaction does not finalize an existing summary again", async () => {
   const options = createScriptedRuntimeOptions({
-    async compactForeground() {
+    async compactHistory() {
       return { beforeLength: 1, afterLength: 1, droppedMessages: 0 };
     },
   });
@@ -86,14 +86,14 @@ test.each(["threshold", "overflow"])(
         }
         return finalResponse(state, "Done");
       },
-      async compactForeground(_, history) {
+      async compactHistory(_, history) {
         prefixes.push(history.map((message) => message.role));
         return summarize(history);
       },
     });
     options.toolExecutor.getMcpPrompt = async () => ({ messages: prompt });
-    options.rebuildRetryStateAfterForegroundCompaction = (history, _, retryState) =>
-      rebuildToolAgentStateAfterForegroundCompaction({ history, retryState, model: "test" });
+    options.rebuildRetryStateAfterCompaction = (history, _, retryState) =>
+      rebuildToolAgentStateAfterCompaction({ history, retryState, model: "test" });
     const runtime = new AgentRuntime({ ...options, contextLength: 1000 });
     await runtime.submitUserTurn("Start");
     if (trigger === "threshold") {
@@ -120,7 +120,7 @@ test("an overflow after threshold compaction keeps the full MCP prompt out of bo
       if (attempts === 1) response.result.usage = highUsage;
       return response;
     },
-    async compactForeground(_, history) {
+    async compactHistory(_, history) {
       prefixes.push(history.length);
       if (history.length === 1) return { beforeLength: 1, afterLength: 1, droppedMessages: 0 };
       return summarize(history);
@@ -162,14 +162,14 @@ test.each([true, false])(
         if (attempts === 2) return overflow;
         return finalResponse(state, "");
       },
-      async compactForeground(_, history) {
+      async compactHistory(_, history) {
         assert.equal(attempts, 2);
         return summarize(history);
       },
     });
     options.finalAssistantHistoryMessageFromState = finalAssistantHistoryMessageFromState;
-    options.rebuildRetryStateAfterForegroundCompaction = (history, _, retryState) =>
-      rebuildToolAgentStateAfterForegroundCompaction({ history, retryState, model: "test" });
+    options.rebuildRetryStateAfterCompaction = (history, _, retryState) =>
+      rebuildToolAgentStateAfterCompaction({ history, retryState, model: "test" });
     const runtime = new AgentRuntime({ ...options, contextLength: 1000 }, [
       { role: "user", content: createLlmMessageContentFromText("Start") },
       { role: "assistant", content: createLlmMessageContentFromText("Ready") },
@@ -213,7 +213,7 @@ test("a context retry after approval archives the full tool output and sends an 
       if (round === 2) return overflow;
       return finalResponse(state, "done");
     },
-    async compactForeground(_config, messages, _onChunk, context) {
+    async compactHistory(_config, messages, _onChunk, context) {
       assert.equal(context?.transcriptDirPath, transcriptDir);
       assert.deepEqual(
         transcript.flatMap((message) => message.toolCalls ?? []).map((call) => call.id),
@@ -234,7 +234,7 @@ test("a context retry after approval archives the full tool output and sends an 
     transcript = messages;
     return transcriptDir;
   };
-  options.truncateHistoryForForegroundCompaction = truncateHistoryForForegroundCompaction;
+  options.truncateHistoryForCompaction = truncateHistoryForCompaction;
   options.persistToolOutputArchive = async ({ toolCallId, content }) => {
     if (toolCallId !== read.id) return undefined;
     archived = content;
@@ -252,7 +252,7 @@ test("a context retry after approval archives the full tool output and sends an 
 
 test("manual compaction reports transcript sync failures and continues without a transcript path", async () => {
   const options = createScriptedRuntimeOptions({
-    async compactForeground(_config, history, _onChunk, context) {
+    async compactHistory(_config, history, _onChunk, context) {
       assert.equal(context?.transcriptDirPath, undefined);
       return { droppedMessages: 0, beforeLength: history.length, afterLength: history.length };
     },
@@ -273,7 +273,7 @@ test("manual compaction reports transcript sync failures and continues without a
 test("manual compaction syncs the transcript before a failed model request", async () => {
   const transcriptDirPath = "/sessions/test/transcript";
   const options = createScriptedRuntimeOptions({
-    async compactForeground(_config, _history, _onChunk, context) {
+    async compactHistory(_config, _history, _onChunk, context) {
       assert.equal(context?.transcriptDirPath, transcriptDirPath);
       throw new Error("model unavailable");
     },
@@ -298,7 +298,7 @@ test("streaming overflow clears partial compaction progress before ending a fail
         completion: Promise.resolve(overflow),
       };
     },
-    async compactForeground(_config, _history, onChunk) {
+    async compactHistory(_config, _history, onChunk) {
       onChunk?.("Summarizing earlier turns…");
       throw new Error("compaction service unavailable");
     },
@@ -338,7 +338,7 @@ test("overflow reported at stream completion ends the turn when compaction makes
     async startToolAgentRoundStreaming() {
       return { eventStream: streamFromEvents([]), completion: Promise.resolve(overflow) };
     },
-    async compactForeground(_config, history) {
+    async compactHistory(_config, history) {
       return { droppedMessages: 0, beforeLength: history.length, afterLength: history.length };
     },
   });
@@ -367,7 +367,7 @@ test("non-streaming auto-compaction failure clears the pending turn and compacti
   const runtime = new AgentRuntime(
     createScriptedRuntimeOptions({
       startToolAgentRound: async () => overflow,
-      async compactForeground(_config, _history, onChunk) {
+      async compactHistory(_config, _history, onChunk) {
         onChunk?.("Compacting…");
         throw new Error("model unavailable");
       },
@@ -391,7 +391,7 @@ test("missing usage waits for overflow and retries only once even if the retry o
       if (calls === 1) return finalResponse(state, "Ready.");
       return overflow;
     },
-    async compactForeground(_, history) {
+    async compactHistory(_, history) {
       attempts++;
       const beforeLength = history.length;
       history.splice(0, beforeLength, {
@@ -411,13 +411,13 @@ test("missing usage waits for overflow and retries only once even if the retry o
 
 test("failed foreground sampling leaves even oversized tool results untouched", async () => {
   const options = createScriptedRuntimeOptions({
-    async compactForeground(_, history) {
+    async compactHistory(_, history) {
       assert.ok(llmMessageTextContent(history[0]!.content).length < 65536);
       throw new Error("Invalid summary");
     },
   });
   const output = "x".repeat(65536);
-  const runtime = new AgentRuntime({ ...options, truncateHistoryForForegroundCompaction }, [
+  const runtime = new AgentRuntime({ ...options, truncateHistoryForCompaction }, [
     { role: "tool", toolCallId: "call", content: createLlmMessageContentFromText(output) },
   ]);
   await assert.rejects(runtime.runForegroundCompaction(), /Invalid summary/);

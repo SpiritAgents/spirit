@@ -49,7 +49,7 @@ export interface StartToolAgentStateOptions extends ToolAgentHistoryStateOptions
   userInput: string;
 }
 
-export interface RebuildToolAgentStateAfterForegroundCompactionOptions extends ToolAgentHistoryStateOptions {
+export interface RebuildToolAgentStateAfterCompactionOptions extends ToolAgentHistoryStateOptions {
   retryState: ToolAgentState;
 }
 
@@ -182,8 +182,8 @@ export function appendUserLlmMessage(state: ToolAgentState, message: LlmMessage)
   };
 }
 
-export function rebuildToolAgentStateAfterForegroundCompaction(
-  options: RebuildToolAgentStateAfterForegroundCompactionOptions,
+export function rebuildToolAgentStateAfterCompaction(
+  options: RebuildToolAgentStateAfterCompactionOptions,
 ): ToolAgentState {
   const { retryState } = options;
   const preservedSpiritSystemMessage = findSpiritSystemMessageContent(retryState.messages);

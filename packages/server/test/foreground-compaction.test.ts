@@ -1,11 +1,18 @@
-import { expect, test } from "vitest";
+import { randomUUID } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { setLlmFetchTransportOverrideForTests } from "@spiritagent/agent-core";
+import { openSessionStore } from "@spiritagent/sessions/store/session-store";
+import { createServerRuntime } from "../src/runtime-factory.js";
 import { scriptedRuntime } from "./runtime-fixture.js";
-import { sessionFixture } from "./session-fixture.js";
+import { sessionFixture, sessionManager } from "./session-fixture.js";
 import { response } from "./model-responses.js";
 
-function fixture(contextLength?: number, name = "draft") {
+function fixture(contextLength?: number, name = "draft", disabled?: "user" | "model") {
   return sessionFixture({
     schemaVersion: 1,
+    ...(disabled === "user" ? { backgroundCompaction: false } : {}),
     providers: [
       {
         id: "fixture",
@@ -15,7 +22,14 @@ function fixture(contextLength?: number, name = "draft") {
         credentials: { apiKey: { value: "fixture-key" } },
         manualModels: [
           contextLength
-            ? { name, profile: { capabilities: ["languageModel"], contextLength } }
+            ? {
+                name,
+                profile: {
+                  capabilities: ["languageModel"],
+                  ...(disabled === "model" ? { backgroundCompaction: false } : {}),
+                  contextLength,
+                },
+              }
             : { name },
         ],
       },
@@ -35,14 +49,87 @@ test("a summary can fork a model first described when the provider handled the p
   expect(requests).toHaveLength(2);
 });
 
+test.each(["provider", "user"])(
+  "a late %s opt-out skips background work and preserves the next foreground summary",
+  async (source) => {
+    const { dataDir, workspaceRoot } = await fixture(10000);
+    const { providerRuntime } = sessionManager(dataDir);
+    const config = await providerRuntime.readExtensionConfigOrEmpty();
+    const result = await createServerRuntime({
+      sessionId: randomUUID(),
+      workspaceRoot,
+      spiritDataDir: dataDir,
+      providerRuntime,
+      hostKind: "cli",
+      approvalLevel: "default",
+      onEvent: () => {},
+    });
+    onTestFinished(() => result.dispose());
+    const configPath = path.join(dataDir, "config.json");
+    if (source === "provider") {
+      // The manual model has a known capacity before its provider is first activated.
+      const { instance } = await providerRuntime.registry.getInstance(config, "fixture");
+      vi.spyOn(instance, "describeModel").mockImplementation((name) => ({
+        name,
+        capabilities: ["languageModel"],
+        backgroundCompaction: false,
+      }));
+    } else {
+      await writeFile(configPath, JSON.stringify({ ...config, backgroundCompaction: false }));
+      expect(await result.refreshTurnConfig()).toBe(false);
+    }
+    const requests: string[] = [];
+    const replies = [
+      response("First reply", undefined, 6500),
+      response("Second reply", undefined, 9000),
+      response(JSON.stringify({ summary: "Both drafts reviewed." })),
+      response("Third reply", undefined, 6500),
+      response(JSON.stringify({ summary: "Third draft prepared." })),
+    ];
+    setLlmFetchTransportOverrideForTests(async (_, init) => {
+      requests.push(String(init?.body));
+      return replies.shift()!;
+    });
+    const { runtime } = result;
+    await runtime.submitUserTurn("First draft");
+    await runtime.submitUserTurn("Second draft");
+    if (source === "user") {
+      await writeFile(configPath, JSON.stringify(config));
+      expect(await result.refreshTurnConfig()).toBe(false);
+    }
+    const third = await runtime.submitUserTurn("Third draft");
+    expect(third.kind).toBe("completed");
+    expect(third.compactions).toHaveLength(1);
+    expect(requests[2]).toContain("Second reply");
+    expect(requests[3]).toContain("Both drafts reviewed.");
+    if (source === "user") {
+      const store = openSessionStore(dataDir);
+      await expect
+        .poll(() => store.readPresentation(result.sessionId).entries.at(-1))
+        .toMatchObject({
+          kind: "runtime",
+          event: {
+            kind: "background-compaction-completed",
+            text: expect.stringContaining("Third draft prepared."),
+          },
+        });
+      expect(store.readArchive(result.sessionId).llmHistory).toEqual(runtime.history());
+      expect(requests[4]).toContain("Third reply");
+    }
+  },
+);
+
 test("foreground compaction forks the previous request before sending the next user turn", async () => {
-  const { runtime, requests, events } = await scriptedRuntime(await fixture(10000), [
-    response("First reply", undefined, 8999),
-    response("Second reply", undefined, 9000),
-    JSON.stringify({ summary: "Reviewed the draft." }),
-    "Done",
-    "Next",
-  ]);
+  const { runtime, requests, events } = await scriptedRuntime(
+    await fixture(10000, "draft", "user"),
+    [
+      response("First reply", undefined, 8999),
+      response("Second reply", undefined, 9000),
+      JSON.stringify({ summary: "Reviewed the draft." }),
+      "Done",
+      "Next",
+    ],
+  );
   for (const input of ["First prompt", "Second prompt", "Pending edit", "Another edit"]) {
     await runtime.startUserTurnStreaming(input);
     expect((await runtime.waitForCompletedTurnResult()).kind).toBe("completed");
@@ -63,12 +150,17 @@ test("foreground compaction forks the previous request before sending the next u
   expect(updates.at(-1)?.text).toContain("Second prompt");
 });
 
-test("compacts between a tool batch and continuation without replaying the batch", async () => {
-  const { runtime, requests } = await scriptedRuntime(await fixture(10000), [
+test("changing the background setting does not interrupt foreground compaction after a tool batch", async () => {
+  const session = await fixture(10000);
+  const { runtime, requests } = await scriptedRuntime(session, [
     response("", { id: "probe", name: "execute", arguments: { code: "return 42" } }, 9500),
     JSON.stringify({ summary: "The probe returned 42." }),
     "Finished",
   ]);
+  // Simulate an edit after the turn's config refresh, before the summary validates the fork.
+  const configPath = path.join(session.dataDir, "config.json");
+  const config = JSON.parse(await readFile(configPath, "utf8"));
+  await writeFile(configPath, JSON.stringify({ ...config, backgroundCompaction: false }));
   const result = await runtime.submitUserTurn("Check the value");
   expect(result.kind).toBe("completed");
   expect(result.compactions).toHaveLength(1);
@@ -98,7 +190,7 @@ test("overflow keeps pending file context out of the summary fork and restores i
     attachedAtUnixMs: 1,
     content,
   });
-  const { runtime, requests } = await scriptedRuntime(await fixture(10000), [
+  const { runtime, requests } = await scriptedRuntime(await fixture(10000, "draft", "model"), [
     response("Reviewed", undefined, 8900),
     Response.json({ error: { message: "Maximum context length exceeded" } }, { status: 400 }),
     JSON.stringify({ summary: "Reviewed the first draft." }),
@@ -149,4 +241,30 @@ test("an overflowing tool batch is excerpted before the single summary attempt",
   expect(JSON.stringify(summary).length).toBeLessThan(JSON.stringify(failed).length - 12000);
   expect(retry!.messages.at(-1)?.content).toContain("Both checks completed.");
   expect(retry!.tools).toEqual(failed!.tools);
+});
+
+test("a completed background fork is visible before the next request adopts its prefix", async () => {
+  const { runtime, requests, events } = await scriptedRuntime(await fixture(10000), [
+    response("First reply", undefined, 6500),
+    JSON.stringify({ summary: "Draft prepared." }),
+    "Done",
+  ]);
+  await runtime.startUserTurnStreaming("Start draft");
+  expect((await runtime.waitForCompletedTurnResult()).kind).toBe("completed");
+  expect(runtime.isBusy()).toBe(false);
+  await expect
+    .poll(() => events.some((e) => e.kind === "background-compaction-completed"))
+    .toBe(true);
+  expect(runtime.history()).toHaveLength(2);
+  await runtime.startUserTurnStreaming("Revise");
+  expect((await runtime.waitForCompletedTurnResult()).kind).toBe("completed");
+  expect(requests).toHaveLength(3);
+  const users = requests[2]!.messages.filter((m) => m.role === "user");
+  expect(users).toHaveLength(2);
+  expect(users[0]?.content).toContain(
+    "Draft prepared.\n\n[User Messages]\n\nStart draft\n\n[Transcript]",
+  );
+  expect(users[1]?.content).toContain("Revise");
+  expect(events.filter((e) => e.kind === "background-compaction-completed")).toHaveLength(1);
+  expect(events.some((e) => e.kind === "update-pending-assistant-compaction")).toBe(false);
 });

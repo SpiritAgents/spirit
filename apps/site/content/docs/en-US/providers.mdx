@@ -37,6 +37,14 @@ Per-instance provider catalogs in `{spiritDataDir}/provider-models/<instanceId>.
 - **Removed catalog models & preference preservation:** If an upstream catalog stops listing a model, it disappears from selectable lists, while its `modelPreferences` are preserved and restored automatically if the model returns. Existing sessions referencing that model stay readable and show an unavailable prompt rather than silently switching models.
 - **Unknown capabilities (`unknown`)** The UI marks models without a profile with a badge. Requests keep media intact and omit model-specific options. Manually added models without a profile can handle chat. A model with a profile must declare `languageModel` to handle chat.
 
+## Context compaction
+
+When the provider reports input usage and the model has a known context length, Spirit starts a background summary at 65%. The agent keeps working. A successful summary appears in the conversation even after the reply ends. The next request replaces only the summarized history and keeps newer messages and tool results.
+
+At 90% or on overflow, the next request waits for the summary and shows progress. If background work fails, Spirit hides the failed attempt and can still compact in the foreground. Without usage or capacity, automatic compaction waits for an overflow. `/compact` always runs in the foreground.
+
+To disable background requests, set `"backgroundCompaction": false` at the top level of `config.json`. Provider extensions can also set `ModelProfile.backgroundCompaction` to `false` for individual models.
+
 ## Unified semantic knobs
 
 {{product.name|mdx}} exposes one consistent set of model knobs across all providers; each extension translates them into its upstream wire format:

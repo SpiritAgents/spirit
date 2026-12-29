@@ -267,7 +267,7 @@ export class ApprovalTransport implements LlmTransport<undefined, ScriptedState>
     };
   }
 
-  async compactForeground(
+  async compactHistory(
     _config: undefined,
     history: LlmMessage[],
   ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {
@@ -451,7 +451,7 @@ export class CompactTransport implements LlmTransport<undefined, ScriptedState> 
     };
   }
 
-  async compactForeground(
+  async compactHistory(
     _config: undefined,
     history: LlmMessage[],
   ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {
@@ -478,7 +478,7 @@ export class CompactTransport implements LlmTransport<undefined, ScriptedState> 
 export class PollingCompactTransport extends CompactTransport {
   private resolveCompaction: (() => void) | undefined;
 
-  async compactForeground(
+  async compactHistory(
     _config: undefined,
     history: LlmMessage[],
   ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {
@@ -515,7 +515,7 @@ export class ProgressManualCompactionTransport extends CompactTransport {
   private resolveCompaction: (() => void) | undefined;
   private progressCallback: ((message: string) => void) | undefined;
 
-  async compactForeground(
+  async compactHistory(
     _config: undefined,
     history: LlmMessage[],
     onProgress?: (message: string) => void,
@@ -717,7 +717,7 @@ export class BackgroundTransport implements LlmTransport<undefined, ScriptedStat
     };
   }
 
-  async compactForeground(
+  async compactHistory(
     _config: undefined,
     history: LlmMessage[],
   ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {
@@ -766,7 +766,7 @@ export class FinalTextTransport implements LlmTransport<undefined, ScriptedState
     };
   }
 
-  async compactForeground(
+  async compactHistory(
     _config: undefined,
     history: LlmMessage[],
   ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {
@@ -850,7 +850,7 @@ export class ToolImageProjectionTransport implements LlmTransport<undefined, Scr
     };
   }
 
-  async compactForeground(
+  async compactHistory(
     _config: undefined,
     history: LlmMessage[],
   ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {
@@ -900,7 +900,7 @@ export class StreamingFinalTransport implements LlmTransport<undefined, Scripted
     };
   }
 
-  async compactForeground(
+  async compactHistory(
     _config: undefined,
     history: LlmMessage[],
   ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {
@@ -960,7 +960,7 @@ export class WorkspaceContextTransport implements LlmTransport<undefined, Script
     };
   }
 
-  async compactForeground(
+  async compactHistory(
     _config: undefined,
     history: LlmMessage[],
   ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {
@@ -1002,7 +1002,7 @@ export class StreamingTimeoutTransport implements LlmTransport<undefined, Script
     };
   }
 
-  async compactForeground(
+  async compactHistory(
     _config: undefined,
     history: LlmMessage[],
   ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {
@@ -1038,7 +1038,7 @@ export class StreamingFailureTransport implements LlmTransport<undefined, Script
     };
   }
 
-  async compactForeground(
+  async compactHistory(
     _config: undefined,
     history: LlmMessage[],
   ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {
@@ -1067,7 +1067,7 @@ export class StreamingStartRejectTransport implements LlmTransport<undefined, Sc
     throw new Error("Video upload failed (400): invalid file");
   }
 
-  async compactForeground(
+  async compactHistory(
     _config: undefined,
     history: LlmMessage[],
   ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {
@@ -1142,7 +1142,7 @@ export class StreamingToolRoundTransport implements LlmTransport<undefined, Scri
     });
   }
 
-  async compactForeground(
+  async compactHistory(
     _config: undefined,
     history: LlmMessage[],
   ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {
@@ -1247,7 +1247,7 @@ export class StreamingBackgroundRoundTransport implements LlmTransport<undefined
     };
   }
 
-  async compactForeground(
+  async compactHistory(
     _config: undefined,
     history: LlmMessage[],
   ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {
@@ -1456,7 +1456,7 @@ export class StreamingApprovalTransport implements LlmTransport<undefined, Scrip
     };
   }
 
-  async compactForeground(
+  async compactHistory(
     _config: undefined,
     history: LlmMessage[],
   ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {
@@ -1631,7 +1631,7 @@ export class StreamingApprovalImageTransport implements LlmTransport<undefined, 
     };
   }
 
-  async compactForeground(
+  async compactHistory(
     _config: undefined,
     history: LlmMessage[],
   ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {
@@ -1785,7 +1785,7 @@ export class StreamingApprovalGuidanceTransport implements LlmTransport<undefine
     };
   }
 
-  async compactForeground(
+  async compactHistory(
     _config: undefined,
     history: LlmMessage[],
   ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {
@@ -1868,7 +1868,7 @@ export class StreamingCompactionTransport implements LlmTransport<undefined, Scr
     };
   }
 
-  async compactForeground(
+  async compactHistory(
     _config: undefined,
     history: LlmMessage[],
   ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {

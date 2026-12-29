@@ -960,6 +960,7 @@ export function ConversationList({
       return null;
     }
     const queuedCanMoveUp = message.queued === true && (queuedBeforeCounts[index] ?? 0) > 0;
+    const forkAnchorIndex = turnIndex.forkAnchorByIndex[index]!;
     const rewindSelected = rewindDraft?.listIndex === index;
     const showContinueButton =
       turnContinue?.showContinueAtIndex === index &&
@@ -1063,6 +1064,8 @@ export function ConversationList({
         conversationIsBusy={conversationIsBusy}
         activeSessionReadOnly={activeSessionReadOnly}
         forkBusy={runtime.busyAction === "fork"}
+        forkAnchor={forkAnchorIndex >= 0 ? messages[forkAnchorIndex] : undefined}
+        forkAnchorIndex={forkAnchorIndex}
         turnActionsAlwaysVisible={!conversationIsBusy && turnActionsToolbarHostIndex === index}
         turnActionsHoverRevealed={turnActionsHoverRevealed}
         assistantTurnStartIndex={assistantTurnStart}

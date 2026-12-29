@@ -29,7 +29,7 @@ function compactWithSummaryFork(
     messages: llmMessagesToProviderMessages([...messages], {
       currentInstanceId: config.instanceId,
     }),
-  })).compactForeground(config, history, onProgress, context);
+  })).compactHistory(config, history, onProgress, context);
 }
 
 describe("ProviderContractLlmTransport and neutral history", () => {

@@ -713,6 +713,18 @@ function replayPresentationEntries(
         }
         break;
       }
+      case "background-compaction-completed": {
+        const text = readNonEmptyString(event["text"]);
+        if (text)
+          messages.push({
+            id: nextId++,
+            role: "assistant",
+            content: "",
+            pending: false,
+            aux: { compaction: text },
+          });
+        break;
+      }
       case "update-pending-assistant-compaction": {
         const text = readNonEmptyString(event["text"]);
         if (text && activeAssistantIndex !== undefined && messages[activeAssistantIndex]) {

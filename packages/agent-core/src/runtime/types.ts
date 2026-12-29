@@ -175,6 +175,10 @@ export type RuntimeEvent<ToolRequest> =
       placement?: AssistantThinkingSegmentPlacement;
     }
   | {
+      kind: "background-compaction-completed";
+      text: string;
+    }
+  | {
       kind: "update-pending-assistant-compaction";
       text: string;
       finalized?: true;
@@ -528,16 +532,16 @@ export interface AgentRuntimeOptions<Config, State, ToolRequest> {
   appendUserLlmMessage?: (state: State, message: LlmMessage) => State;
   extractAssistantText: (state: State) => string | undefined;
   truncateStateForContextRetry?: (state: State) => RuntimeStatePreparationResult<State>;
-  truncateHistoryForForegroundCompaction?: (
-    history: LlmMessage[],
-  ) => RuntimeHistoryPreparationResult;
-  rebuildRetryStateAfterForegroundCompaction?: (
+  truncateHistoryForCompaction?: (history: LlmMessage[]) => RuntimeHistoryPreparationResult;
+  rebuildRetryStateAfterCompaction?: (
     history: LlmMessage[],
     pendingUserInput: string,
     retryState: State,
   ) => State;
   maxForegroundOverflowRetries?: number;
   contextLength?: number;
+  /** Evaluated when starting a summary so the host can use the resolved request profile. */
+  backgroundCompaction?: boolean | (() => boolean);
   onEvent?: (event: RuntimeEvent<ToolRequest>) => void;
   hookRunner?: HookRunner;
   hookSessionContext?: HookSessionContext;
@@ -729,8 +733,10 @@ export interface PendingAutoForegroundCompaction<State, ToolRequest> {
   kind: "auto-retry";
   pendingUserInput: string;
   retryState: State;
+  retryHistory?: LlmMessage[];
   turn: RuntimeTurnContext<ToolRequest>;
   trigger: ForegroundCompactionTrigger;
+  alreadyPresented?: boolean;
   toolTruncationApplied: boolean;
   resumeAsStreaming: boolean;
   streamingEmitBeginResponse: boolean;

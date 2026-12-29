@@ -477,7 +477,11 @@ export interface StreamingRuntime<Config, State, ToolRequest> {
   storeCompletedTurnResult(result: RuntimeTurnResult<State, ToolRequest>): void;
   drainRuntimeDeferredGuidances(): DeferredUserGuidance[];
   flushPendingHookContexts(): boolean;
-  takeForegroundCompactionDue(): boolean;
+  prepareCompaction(
+    state: State,
+    input: string,
+    turn: RuntimeTurnContext<ToolRequest>,
+  ): { state: State; foreground: boolean };
   startForegroundCompactionAsync(input: StartForegroundCompactionOptions<State, ToolRequest>): void;
   processToolCallsAsync(input: ProcessToolCallsAsyncOptions<State, ToolRequest>): Promise<void>;
   queuePendingToolCallContinuation(
@@ -555,7 +559,9 @@ export async function startStreamingRound<Config, State, ToolRequest>(
   clearPendingStreamingState(runtime);
   runtime.pendingLastEventAtStore = Date.now();
 
-  if (!turn.emptyAssistantRetry && runtime.takeForegroundCompactionDue()) {
+  const prepared = runtime.prepareCompaction(state, pendingUserInput, turn);
+  state = prepared.state;
+  if (prepared.foreground) {
     if (emitBeginResponse)
       runtime.emitEvent({ kind: "begin-assistant-response", auxKind: "compacting" });
     runtime.startForegroundCompactionAsync({

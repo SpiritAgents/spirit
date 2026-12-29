@@ -19,7 +19,7 @@ import {
   type ScriptedState,
   type ScriptedToolRequest,
 } from "./harness.js";
-import { truncateHistoryForForegroundCompaction } from "../../../../tool-agent.js";
+import { truncateHistoryForCompaction } from "../../../../tool-agent.js";
 
 export async function runCompactionCase(): Promise<RuntimeParityCaseResult> {
   const pollingCompactEvents: RuntimeEvent<ScriptedToolRequest>[] = [];
@@ -34,8 +34,8 @@ export async function runCompactionCase(): Promise<RuntimeParityCaseResult> {
       appendUserMessage: appendScriptedUserMessage,
       extractAssistantText: extractScriptedAssistantText,
       truncateStateForContextRetry: truncateScriptedStateForContextRetry,
-      truncateHistoryForForegroundCompaction: truncateScriptedHistoryForForegroundCompaction,
-      rebuildRetryStateAfterForegroundCompaction: rebuildScriptedStateAfterForegroundCompaction,
+      truncateHistoryForCompaction: truncateScriptedHistoryForForegroundCompaction,
+      rebuildRetryStateAfterCompaction: rebuildScriptedStateAfterForegroundCompaction,
     },
     [
       {
@@ -80,8 +80,8 @@ export async function runCompactionCase(): Promise<RuntimeParityCaseResult> {
       appendUserMessage: appendScriptedUserMessage,
       extractAssistantText: extractScriptedAssistantText,
       truncateStateForContextRetry: truncateScriptedStateForContextRetry,
-      truncateHistoryForForegroundCompaction: truncateScriptedHistoryForForegroundCompaction,
-      rebuildRetryStateAfterForegroundCompaction: rebuildScriptedStateAfterForegroundCompaction,
+      truncateHistoryForCompaction: truncateScriptedHistoryForForegroundCompaction,
+      rebuildRetryStateAfterCompaction: rebuildScriptedStateAfterForegroundCompaction,
       maxForegroundOverflowRetries: 2,
       onEvent: (event) => pollingCompactEvents.push(event),
     },
@@ -160,8 +160,8 @@ export async function runCompactionCase(): Promise<RuntimeParityCaseResult> {
       appendUserMessage: appendScriptedUserMessage,
       extractAssistantText: extractScriptedAssistantText,
       truncateStateForContextRetry: truncateScriptedStateForContextRetry,
-      truncateHistoryForForegroundCompaction: truncateScriptedHistoryForForegroundCompaction,
-      rebuildRetryStateAfterForegroundCompaction: rebuildScriptedStateAfterForegroundCompaction,
+      truncateHistoryForCompaction: truncateScriptedHistoryForForegroundCompaction,
+      rebuildRetryStateAfterCompaction: rebuildScriptedStateAfterForegroundCompaction,
       hookSessionContext: {
         sessionId: "smoke-compact-transcript",
         conversationPath: null,
@@ -220,8 +220,8 @@ export async function runCompactionCase(): Promise<RuntimeParityCaseResult> {
       appendToolResultMessage: appendScriptedToolResult,
       appendUserMessage: appendScriptedUserMessage,
       extractAssistantText: extractScriptedAssistantText,
-      truncateHistoryForForegroundCompaction,
-      rebuildRetryStateAfterForegroundCompaction: rebuildScriptedStateAfterForegroundCompaction,
+      truncateHistoryForCompaction,
+      rebuildRetryStateAfterCompaction: rebuildScriptedStateAfterForegroundCompaction,
       hookSessionContext: {
         sessionId: "smoke-tool-archive",
         conversationPath: null,

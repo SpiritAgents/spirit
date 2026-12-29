@@ -87,7 +87,11 @@ export interface TurnMachineRuntime<Config, State, ToolRequest> {
   ): void;
   resolveTurnToolState(turn: RuntimeTurnContext<ToolRequest>, fallback: State): State;
   advanceTurnToolState(turn: RuntimeTurnContext<ToolRequest>, state: State): void;
-  takeForegroundCompactionDue(): boolean;
+  prepareCompaction(
+    state: State,
+    input: string,
+    turn: RuntimeTurnContext<ToolRequest>,
+  ): { state: State; foreground: boolean };
   startForegroundCompactionAsync(input: StartForegroundCompactionOptions<State, ToolRequest>): void;
   startStreamingRound(
     state: State,
@@ -231,7 +235,9 @@ export async function runTurnLoop<Config, State, ToolRequest>(
     turn,
   ));
   while (true) {
-    if (!turn.emptyAssistantRetry && runtime.takeForegroundCompactionDue()) {
+    const prepared = runtime.prepareCompaction(currentState, currentPendingUserInput, turn);
+    currentState = prepared.state;
+    if (prepared.foreground) {
       runtime.startForegroundCompactionAsync({
         retryState: currentState,
         pendingUserInput: currentPendingUserInput,
@@ -510,7 +516,9 @@ export function startToolAgentRoundAsync<Config, State, ToolRequest>(
   ({ state, pendingUserInput } = applyDeferredUserGuidance(runtime, state, pendingUserInput, turn));
   runtime.clearStreamingUiState();
 
-  if (!turn.emptyAssistantRetry && runtime.takeForegroundCompactionDue()) {
+  const prepared = runtime.prepareCompaction(state, pendingUserInput, turn);
+  state = prepared.state;
+  if (prepared.foreground) {
     runtime.startForegroundCompactionAsync({
       retryState: state,
       pendingUserInput,

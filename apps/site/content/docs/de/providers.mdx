@@ -37,6 +37,14 @@ Instanzbezogene Anbieterkataloge in `{spiritDataDir}/provider-models/<instanceId
 - **Entfernte Katalogmodelle & Erhalt von Präferenzen:** Streicht ein Upstream-Katalog ein Modell, verschwindet es aus den Auswahllisten, während seine `modelPreferences` erhalten bleiben und bei einer Rückkehr automatisch wiederhergestellt werden. Bestehende Sitzungen bleiben lesbar und zeigen einen Hinweis auf die Nichtverfügbarkeit, statt das Modell stillschweigend zu wechseln.
 - **Unbekannte Fähigkeiten (`unknown`)** Die Oberfläche kennzeichnet Modelle ohne Profil mit einem Abzeichen. Medien bleiben erhalten und es werden keine modellspezifischen Optionen gesendet. Manuell hinzugefügte Modelle ohne Profil können für Chats verwendet werden. Ist ein Profil vorhanden, muss es für Chats `languageModel` enthalten.
 
+## Kontextkomprimierung
+
+Sind Eingabeverbrauch und Kontextlänge bekannt, startet Spirit bei 65 % eine Zusammenfassung im Hintergrund. Der Agent arbeitet weiter. Die fertige Zusammenfassung erscheint auch nach Ende der Antwort im Chat. Bei der nächsten Anfrage bleiben neuere Nachrichten und Werkzeugergebnisse erhalten.
+
+Bei 90 % oder einem Überlauf wartet die Anfrage auf die Zusammenfassung und zeigt den Fortschritt an. Fehlgeschlagene Hintergrundversuche bleiben unsichtbar. Spirit kann es im Vordergrund erneut versuchen. Fehlt ein Wert, erfolgt die automatische Komprimierung erst bei einem Überlauf. `/compact` läuft immer im Vordergrund.
+
+Zum Abschalten der Hintergrundkomprimierung setzen Sie `"backgroundCompaction": false` auf der obersten Ebene von `config.json`. Anbietererweiterungen können `ModelProfile.backgroundCompaction` für einzelne Modelle auf `false` setzen.
+
 ## Einheitliche semantische Regler
 
 {{product.name|mdx}} stellt über alle Anbieter hinweg denselben Satz Modellregler bereit; jede Erweiterung übersetzt sie in ihr eigenes Upstream-Protokoll:

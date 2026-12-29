@@ -15,7 +15,7 @@ import {
   pendingWorkspaceFilesFromInput,
   runSessionEndHook,
   runSessionStartHookAndApply,
-  truncateHistoryForForegroundCompaction,
+  truncateHistoryForCompaction,
   truncateToolAgentStateForContextRetry,
   type AgentRuntimeOptions,
   type ChatArchive,
@@ -311,8 +311,11 @@ export async function createServerRuntime(
     if (saved) {
       presentation.acknowledge(Math.min(timelineSequence, presentation.sequence));
     }
-    const onEvent: ServerRuntimeOptions["onEvent"] = (event) =>
+    const onEvent: ServerRuntimeOptions["onEvent"] = (event) => {
       options.onEvent(event, presentation.append({ kind: "runtime", event }));
+      // A summary can finish after the turn's last save, while the session is idle.
+      if (event.kind === "background-compaction-completed") void persist().catch(report);
+    };
     const report = (error: unknown, taskId?: string): void =>
       onEvent({
         kind: "background-task-error",
@@ -759,6 +762,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
     const hostUiPromptSection = normalizeHostUiPromptSection(options.hostUiPromptSection);
     const activeSkills: ToolAgentActiveSkill[] = [];
     let attribution = resolveRuntimeAttribution(extConfig, { isDreamCollector, hostKind });
+    let backgroundCompactionEnabled = extConfig.backgroundCompaction !== false;
 
     const promptContextDeps: RuntimePromptContextDeps = {
       workspaceRoot,
@@ -792,7 +796,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       appendUserLlmMessage: (state, message) => appendUserLlmMessage(state, message),
       extractAssistantText: extractLastAssistantText,
       truncateStateForContextRetry: truncateToolAgentStateForContextRetry,
-      truncateHistoryForForegroundCompaction,
+      truncateHistoryForCompaction,
       ...(extensionBinding?.directOperation && providerSession.modelRef
         ? {
             directToolTurn: directModelTurn(
@@ -827,6 +831,12 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       ...(transportConfig.profile?.contextLength
         ? { contextLength: transportConfig.profile.contextLength }
         : {}),
+      backgroundCompaction: () =>
+        backgroundCompactionEnabled &&
+        !!extensionBinding &&
+        !extensionBinding.directOperation &&
+        (providerSession.lastAgentRequest()?.model.profile ?? transportConfig.profile)
+          ?.backgroundCompaction !== false,
       llmTransport: new ProviderContractLlmTransport(requestForks.summaryFork),
       onEvent: (event) => {
         if (event.kind === "context-usage-updated") {
@@ -869,6 +879,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
           const read = await providerRuntime.readConfig();
           const latestConfig = read.kind === "extension" ? read.config : undefined;
           attribution = resolveRuntimeAttribution(latestConfig, { isDreamCollector, hostKind });
+          backgroundCompactionEnabled = latestConfig?.backgroundCompaction !== false;
           const changed = await providerSession.needsRebind(latestConfig);
           if (changed && isDreamCollector)
             throw new Error("The source model changed. Retry collection.");

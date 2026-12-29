@@ -142,6 +142,8 @@ import type { ContextRuntime } from "./runtime/context.js";
 import type { ManualToolsRuntime } from "./runtime/manual-tools.js";
 import type { TurnMachineRuntime } from "./runtime/turn-machine.js";
 import type { BackgroundToolsRuntime } from "./runtime/background-tools.js";
+import { rebuildAfterCompaction } from "./runtime/compaction.js";
+import { BackgroundCompaction } from "./runtime/background-compaction.js";
 import type { ForegroundCompactionRuntime } from "./runtime/foreground-compaction.js";
 import type { StreamingRuntime } from "./runtime/streaming.js";
 import type { ToolExecutionRuntime } from "./runtime/tool-execution.js";
@@ -253,6 +255,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
     const backgroundTasks = this.options.backgroundTasks;
     const previousNestedAgentsState = this.options.nestedAgentsTracker?.snapshotState();
     this.baseToolExecutor = options.toolExecutor;
+    this.backgroundCompaction.cancel();
     this.foregroundInputTokens = undefined;
     this.options = this.configureOptions({
       ...options,
@@ -435,6 +438,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
 
   async shutdown(): Promise<void> {
     this.shuttingDown = true;
+    this.backgroundCompaction.cancel();
     this.abort();
     const stopping =
       this.options.backgroundTasks && !this.options.backgroundTasks.scope.parentTaskId
@@ -923,6 +927,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
   }
 
   replaceHistory(history: LlmMessage[], options: { retainBackgroundHistory?: boolean } = {}): void {
+    this.backgroundCompaction.cancel();
     this.foregroundInputTokens = undefined;
     if (options.retainBackgroundHistory === false) this.taskNotificationsStore = [];
     const repaired = repairMissingToolResultsInHistory(cloneHistory(history));
@@ -961,6 +966,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
         ),
       ).values(),
     ];
+    this.backgroundCompaction.cancel();
     this.foregroundInputTokens = undefined;
     this.historyStore = this.mergeRetainedTaskMessages(
       repairMissingToolResultsInHistory(
@@ -1200,18 +1206,26 @@ export class AgentRuntime<Config, State, ToolRequest> {
 
     this.completedManualForegroundCompactionResultStore = undefined;
     this.emitEvent({ kind: "begin-assistant-response", auxKind: "compacting" });
+    this.backgroundCompaction.cancel();
     this.foregroundInputTokens = undefined;
     this.startManualForegroundCompactionAsync();
   }
 
+  private readonly backgroundCompaction = new BackgroundCompaction();
   private foregroundInputTokens: number | undefined;
 
   // Consume each measurement once. Replaying stale usage after replacing the
   // history would start another compaction before the first post-summary turn.
-  private takeForegroundCompactionDue(): boolean {
+  private prepareCompaction(state: State, input: string, turn: RuntimeTurnContext<ToolRequest>) {
+    if (turn.emptyAssistantRetry) return { state, foreground: false };
     const tokens = this.foregroundInputTokens;
     this.foregroundInputTokens = undefined;
-    return shouldStartForegroundCompaction(tokens, this.options.contextLength);
+    const runtime = this.createForegroundCompactionContext();
+    if (this.backgroundCompaction.applyReady(runtime, turn))
+      return { state: rebuildAfterCompaction(runtime, state, input, turn), foreground: false };
+    const foreground = shouldStartForegroundCompaction(tokens, this.options.contextLength);
+    if (!foreground) this.backgroundCompaction.start(runtime, tokens, turn);
+    return { state, foreground };
   }
 
   async submitUserTurn(
@@ -1403,7 +1417,9 @@ export class AgentRuntime<Config, State, ToolRequest> {
   async resumePendingApproval(
     decision: RuntimeApprovalDecision,
   ): Promise<RuntimeTurnResult<State, ToolRequest>> {
-    return resumePendingApprovalInternal(this.createTurnMachineContext(), decision);
+    const result = await resumePendingApprovalInternal(this.createTurnMachineContext(), decision);
+    this.scheduleBackgroundCompaction(result);
+    return result;
   }
 
   async continuePendingApproval(
@@ -1683,7 +1699,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
         runtime.scheduleBackgroundToolExecutionAsync(input),
       resolveTurnToolState: (turn, fallback) => runtime.resolveTurnToolState(turn, fallback),
       advanceTurnToolState: (turn, state) => runtime.advanceTurnToolState(turn, state),
-      takeForegroundCompactionDue: () => runtime.takeForegroundCompactionDue(),
+      prepareCompaction: (state, input, turn) => runtime.prepareCompaction(state, input, turn),
       startForegroundCompactionAsync: (input) => runtime.startForegroundCompactionAsync(input),
       startStreamingRound: (state, pendingUserInput, turn, emitBeginResponse) =>
         runtime.startStreamingRound(state, pendingUserInput, turn, emitBeginResponse),
@@ -1861,7 +1877,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
       storeCompletedTurnResult: (result) => runtime.storeCompletedTurnResult(result),
       drainRuntimeDeferredGuidances: () => runtime.drainRuntimeDeferredGuidances(),
       flushPendingHookContexts: () => runtime.flushPendingHookContexts(),
-      takeForegroundCompactionDue: () => runtime.takeForegroundCompactionDue(),
+      prepareCompaction: (state, input, turn) => runtime.prepareCompaction(state, input, turn),
       startForegroundCompactionAsync: (input) => runtime.startForegroundCompactionAsync(input),
       processToolCallsAsync: (input) => runtime.processToolCallsAsync(input),
       queuePendingToolCallContinuation: (input) => runtime.queuePendingToolCallContinuation(input),
@@ -1891,6 +1907,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
     runtime: AgentRuntime<Config, State, ToolRequest>,
   ): ForegroundCompactionRuntime<Config, State, ToolRequest> {
     return {
+      background: runtime.backgroundCompaction,
       get options() {
         return runtime.options;
       },
@@ -2152,7 +2169,27 @@ export class AgentRuntime<Config, State, ToolRequest> {
     }
     this.completedTurnResultStore = result;
     this.notifyStateChange();
-    void this.syncSessionTranscriptFromHistory();
+    this.scheduleBackgroundCompaction(result, this.syncSessionTranscriptFromHistory());
+  }
+
+  private scheduleBackgroundCompaction(
+    result: RuntimeTurnResult<State, ToolRequest>,
+    transcript?: Promise<string | undefined>,
+  ): void {
+    if (
+      result.kind === "completed" &&
+      this.foregroundInputTokens !== undefined &&
+      !this.shuttingDown &&
+      !shouldStartForegroundCompaction(this.foregroundInputTokens, this.options.contextLength)
+    ) {
+      this.backgroundCompaction.start(
+        this.createForegroundCompactionContext(),
+        this.foregroundInputTokens,
+        undefined,
+        transcript,
+      );
+      this.foregroundInputTokens = undefined;
+    }
   }
 
   async waitForCompletedTurnResult(): Promise<RuntimeTurnResult<State, ToolRequest>> {
@@ -2358,6 +2395,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
   }
 
   private emitEvent(event: RuntimeEvent<ToolRequest>): void {
+    if (event.kind === "history-compacted") this.backgroundCompaction.cancel();
     if (event.kind === "context-usage-updated")
       this.foregroundInputTokens = event.usage.inputTokens;
     this.eventQueueStore.push(event);

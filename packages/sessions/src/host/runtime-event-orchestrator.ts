@@ -450,6 +450,10 @@ export class DesktopRuntimeEventOrchestrator {
         timeline.updatePendingAssistantAux("thinking", event.text);
         continue;
       }
+      if (event.kind === "background-compaction-completed") {
+        timeline.appendBackgroundCompaction(event.text);
+        continue;
+      }
       if (event.kind === "update-pending-assistant-compaction") {
         timeline.updatePendingAssistantAux("compacting", event.text);
         if (event.finalized) timeline.finalizeCompactionSegment(event.text);

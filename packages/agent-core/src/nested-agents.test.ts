@@ -104,7 +104,7 @@ test("only compaction that drops messages forgets previously seen instructions",
   const tracker = createFakeTracker(seen);
   let drop = false;
   const options = createScriptedRuntimeOptions({
-    async compactForeground(_config, history) {
+    async compactHistory(_config, history) {
       const beforeLength = history.length;
       if (drop) history.shift();
       return {

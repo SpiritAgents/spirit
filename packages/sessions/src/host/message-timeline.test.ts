@@ -3,6 +3,10 @@ import { test } from "vitest";
 
 import type { ConversationMessageSnapshot, ToolBlockSnapshot } from "@spiritagent/api/types";
 
+import {
+  normalizeTimelineSnapshotForPersistence,
+  timelinePersistedSnapshotToMessages,
+} from "./chat-schema.js";
 import { buildVisibleMessageSnapshots } from "./message-snapshots.js";
 import { DesktopMessageTimeline } from "./message-timeline.js";
 
@@ -61,12 +65,19 @@ test("late-finalized pre-tool thinking stays above tool preview inserted mid-str
   timeline.appendAssistantTextChunk("Finished reading.");
   timeline.completeActiveAssistantSegment();
 
-  assert.deepEqual(visibleRowTokens(timeline.toMessages()), [
+  const expected = [
     "user:read again silently",
     "thinking:Plan to read the full file without speaking.",
     "tool:read-1:preview",
     "thinking:Finished reading the file.",
     "assistant:Finished reading.",
+  ];
+  assert.deepEqual(visibleRowTokens(timeline.toMessages()), expected);
+
+  timeline.appendBackgroundCompaction("Read the file");
+  assert.deepEqual(visibleRowTokens(timeline.toMessages()), [
+    ...expected,
+    "compaction:Read the file",
   ]);
 });
 
@@ -427,4 +438,32 @@ test("markActiveTurnCompleted projects turnCompletedAt onto assistant rows and c
   timeline.completeActiveAssistantSegment();
   timeline.markActiveTurnCompleted("2026-06-28T12:05:00.000Z");
   assert.equal(timeline.toMessages()[1].turnCompletedAt, "2026-06-28T12:05:00.000Z");
+});
+
+test("a late background summary follows the final answer without reopening its turn", () => {
+  const timeline = createTimeline();
+  timeline.beginUserTurn("Check");
+  timeline.beginAssistantSegment("initial");
+  timeline.upsertToolMessage("read-1", toolBlock("read-1", "succeeded"));
+  timeline.removePendingAssistantText();
+  timeline.appendAssistantTextChunk("Done");
+  timeline.completeActiveAssistantSegment();
+  timeline.appendBackgroundCompaction("Checked files");
+  const expected = [
+    "user:Check",
+    "tool:read-1:succeeded",
+    "assistant:Done",
+    "compaction:Checked files",
+  ];
+  assert.deepEqual(timeline.toMessages().map(rowToken), expected);
+  const persisted = normalizeTimelineSnapshotForPersistence(timeline.snapshot());
+  assert.deepEqual(timelinePersistedSnapshotToMessages(persisted).map(rowToken), expected);
+  timeline.beginUserTurn("Next");
+  timeline.beginAssistantSegment("initial");
+  timeline.appendAssistantTextChunk("Updated");
+  timeline.completeActiveAssistantSegment();
+  assert.deepEqual(timeline.toMessages().slice(-2).map(rowToken), [
+    "user:Next",
+    "assistant:Updated",
+  ]);
 });
