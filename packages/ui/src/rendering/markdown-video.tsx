@@ -12,6 +12,7 @@ import {
   loadCachedMarkdownMediaPreviewUrl,
   readCachedMarkdownMediaPreviewUrl,
 } from "./markdown-media-preview-cache.js";
+import { MarkdownMediaPlaceholder } from "./markdown-media-placeholder.js";
 import { cn } from "../cn.js";
 
 export type ReadManagedVideoPreviewUrl = (reference: string) => Promise<string | null>;
@@ -49,9 +50,8 @@ export const MarkdownVideo = memo(function MarkdownVideo({
   const activeCacheKey = managedRef ?? localFilePath;
   const cachedSrc = readCachedMarkdownMediaPreviewUrl(activeReader, activeCacheKey);
 
-  const initialResolvedSrc = srcKind === "remote" ? normalizedSrc : cachedSrc;
   const initialLoadState: VideoLoadState =
-    !normalizedSrc || srcKind === "invalid" || srcKind === "remote" || cachedSrc !== null
+    !normalizedSrc || srcKind === "invalid" || cachedSrc !== null
       ? "idle"
       : managedRef
         ? !readManagedVideoPreviewUrl
@@ -68,7 +68,7 @@ export const MarkdownVideo = memo(function MarkdownVideo({
   } | null>(null);
 
   const matchingAsync = asyncState?.key === sourceKey ? asyncState : null;
-  const resolvedSrc = matchingAsync ? matchingAsync.resolvedSrc : initialResolvedSrc;
+  const resolvedSrc = matchingAsync ? matchingAsync.resolvedSrc : cachedSrc;
   const loadState = matchingAsync ? matchingAsync.loadState : initialLoadState;
 
   useEffect(() => {
@@ -129,21 +129,20 @@ export const MarkdownVideo = memo(function MarkdownVideo({
     sourceKey,
   ]);
 
-  const placeholderClassName =
-    "my-3 flex min-h-28 w-full items-center justify-center rounded-md border border-dashed border-border/50 bg-muted/20 px-3 text-xs text-muted-foreground";
-
   if (srcKind === "invalid" || loadState === "unavailable") {
     return (
-      <span className={cn("block", placeholderClassName)}>
-        {managedRef && !readManagedVideoPreviewUrl
-          ? t("error.hostNotSupported")
-          : t("error.unavailable")}
-      </span>
+      <MarkdownMediaPlaceholder
+        text={
+          managedRef && !readManagedVideoPreviewUrl
+            ? t("error.hostNotSupported")
+            : t("app.previewUnavailable")
+        }
+      />
     );
   }
 
   if (loadState === "loading") {
-    return <span className={cn("block", placeholderClassName)}>{t("error.loading")}</span>;
+    return <MarkdownMediaPlaceholder text={t("error.loading")} loading />;
   }
 
   if (!resolvedSrc) {
@@ -160,6 +159,7 @@ export const MarkdownVideo = memo(function MarkdownVideo({
       controls
       preload="metadata"
       {...props}
+      poster={undefined}
       onError={() => {
         forgetMarkdownMediaPreviewUrl(activeReader, activeCacheKey);
         setAsyncState({ key: sourceKey, resolvedSrc: null, loadState: "unavailable" });

@@ -1,5 +1,7 @@
 import {
+  createContext,
   memo,
+  useContext,
   useEffect,
   useMemo,
   useState,
@@ -21,10 +23,38 @@ import {
   readCachedMarkdownMediaPreviewUrl,
 } from "./markdown-media-preview-cache.js";
 import { isManagedGeneratedImageRef } from "./managed-generated-asset.js";
+import { MarkdownMediaPlaceholder } from "./markdown-media-placeholder.js";
 import { cn } from "../cn.js";
 
 export type ReadManagedImagePreviewDataUrl = (reference: string) => Promise<string | null>;
 type ImageLoadState = "idle" | "loading" | "unavailable";
+
+export const MarkdownPictureContext = createContext(false);
+
+// A picture needs a live img even when its fallback is blocked. A transparent pixel
+// gives us a load event when a media change leaves no matching source.
+const emptyPictureSrc =
+  "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7#unavailable";
+
+function MarkdownPictureFallback({
+  unavailableText,
+  ...props
+}: ComponentPropsWithoutRef<"img"> & { unavailableText: string }) {
+  const [hasPreview, setHasPreview] = useState(false);
+  return (
+    <>
+      <img
+        {...props}
+        src={emptyPictureSrc}
+        loading="eager"
+        style={hasPreview ? props.style : { display: "none" }}
+        onLoad={({ currentTarget }) => setHasPreview(currentTarget.currentSrc !== emptyPictureSrc)}
+        onError={() => setHasPreview(false)}
+      />
+      {!hasPreview && <MarkdownMediaPlaceholder alt={props.alt} text={unavailableText} />}
+    </>
+  );
+}
 
 // A CSS width rule (e.g. the sizing classes below) beats the HTML width/height presentation
 // attributes, so markdown-declared dimensions must be re-applied as inline style.
@@ -51,142 +81,70 @@ type MarkdownImagePreviewProps = {
 
 export const MarkdownImageSource = memo(function MarkdownImageSource({
   srcSet,
+  media,
+  sizes,
+  type,
   readManagedImagePreviewDataUrl,
   readLocalImagePreviewDataUrl,
   localImageBaseDir,
   localImageAllowedRootDir,
-  ...props
 }: ComponentPropsWithoutRef<"source"> & MarkdownImagePreviewProps) {
-  const classifiedCandidates = useMemo(
+  // A picture source can override img.src. Only expose URLs returned by a preview reader.
+  const candidates = useMemo(
     () =>
-      parseMarkdownImageSrcSet(srcSet ?? "").map(({ src, descriptor }) => ({
-        src,
-        descriptor,
-        kind: classifyMarkdownImageSrc(src),
-      })),
-    [srcSet],
+      parseMarkdownImageSrcSet(srcSet ?? "").flatMap(({ src, descriptor }) => {
+        const managed = isManagedGeneratedImageRef(src);
+        const reader = managed ? readManagedImagePreviewDataUrl : readLocalImagePreviewDataUrl;
+        const key = managed
+          ? src
+          : resolveMarkdownLocalImageFilePath(src, localImageBaseDir, localImageAllowedRootDir);
+        return reader && key ? [{ reader, key, suffix: descriptor ? ` ${descriptor}` : "" }] : [];
+      }),
+    [
+      srcSet,
+      readManagedImagePreviewDataUrl,
+      readLocalImagePreviewDataUrl,
+      localImageBaseDir,
+      localImageAllowedRootDir,
+    ],
   );
-  const needsAsyncResolve = classifiedCandidates.some(
-    ({ kind }) => kind === "managed" || kind === "local",
+  const cachedSrcSet = useMemo(() => {
+    const parts: string[] = [];
+    for (const { reader, key, suffix } of candidates) {
+      const url = readCachedMarkdownMediaPreviewUrl(reader, key);
+      if (!url) return undefined;
+      parts.push(url + suffix);
+    }
+    return parts.join(", ");
+  }, [candidates]);
+  const [resolved, setResolved] = useState<{ candidates: typeof candidates; value: string } | null>(
+    null,
   );
-  const syncSrcSet = useMemo(() => {
-    if (!needsAsyncResolve) {
-      const remoteCandidates = classifiedCandidates
-        .filter(({ kind }) => kind === "remote")
-        .map(({ src, descriptor }) => `${src}${descriptor ? ` ${descriptor}` : ""}`);
-      return remoteCandidates.length > 0 ? remoteCandidates.join(", ") : undefined;
-    }
-    // Check if every async candidate is already present in the preview cache.
-    const cachedParts: string[] = [];
-    for (const { src, descriptor, kind } of classifiedCandidates) {
-      if (kind === "remote") {
-        cachedParts.push(`${src}${descriptor ? ` ${descriptor}` : ""}`);
-      } else if (kind === "managed" && isManagedGeneratedImageRef(src)) {
-        const hit = readCachedMarkdownMediaPreviewUrl(readManagedImagePreviewDataUrl, src);
-        if (hit === null) {
-          return undefined;
-        }
-        cachedParts.push(`${hit}${descriptor ? ` ${descriptor}` : ""}`);
-      } else if (kind === "local") {
-        const filePath = resolveMarkdownLocalImageFilePath(
-          src,
-          localImageBaseDir,
-          localImageAllowedRootDir,
-        );
-        if (!filePath) {
-          continue;
-        }
-        const hit = readCachedMarkdownMediaPreviewUrl(readLocalImagePreviewDataUrl, filePath);
-        if (hit === null) {
-          return undefined;
-        }
-        cachedParts.push(`${hit}${descriptor ? ` ${descriptor}` : ""}`);
-      }
-    }
-    return cachedParts.length > 0 ? cachedParts.join(", ") : undefined;
-  }, [
-    classifiedCandidates,
-    localImageAllowedRootDir,
-    localImageBaseDir,
-    needsAsyncResolve,
-    readLocalImagePreviewDataUrl,
-    readManagedImagePreviewDataUrl,
-  ]);
-
-  const requestKey = `${srcSet ?? ""}\u0000${localImageBaseDir ?? ""}\u0000${localImageAllowedRootDir ?? ""}`;
-  const [resolved, setResolved] = useState<{ key: string; value: string } | null>(null);
 
   useEffect(() => {
-    if (!needsAsyncResolve || syncSrcSet !== undefined) {
-      return;
-    }
+    if (cachedSrcSet !== undefined) return;
     let cancelled = false;
     void Promise.all(
-      classifiedCandidates.map(async ({ src, descriptor, kind }) => {
-        let resolvedSrc: string | null = null;
+      candidates.map(async ({ reader, key, suffix }) => {
         try {
-          if (kind === "remote") {
-            resolvedSrc = src;
-          } else if (
-            kind === "managed" &&
-            isManagedGeneratedImageRef(src) &&
-            readManagedImagePreviewDataUrl
-          ) {
-            resolvedSrc = await loadCachedMarkdownMediaPreviewUrl(
-              readManagedImagePreviewDataUrl,
-              src,
-            );
-          } else if (kind === "local" && readLocalImagePreviewDataUrl) {
-            const filePath = resolveMarkdownLocalImageFilePath(
-              src,
-              localImageBaseDir,
-              localImageAllowedRootDir,
-            );
-            if (filePath) {
-              resolvedSrc = await loadCachedMarkdownMediaPreviewUrl(
-                readLocalImagePreviewDataUrl,
-                filePath,
-              );
-            }
-          }
+          const url = await loadCachedMarkdownMediaPreviewUrl(reader, key);
+          return url ? url + suffix : null;
         } catch {
           return null;
         }
-        return resolvedSrc ? `${resolvedSrc}${descriptor ? ` ${descriptor}` : ""}` : null;
       }),
-    ).then((candidates) => {
+    ).then((parts) => {
       if (!cancelled) {
-        setResolved({
-          key: requestKey,
-          value: candidates.filter((candidate) => candidate !== null).join(", "),
-        });
+        setResolved({ candidates, value: parts.filter(Boolean).join(", ") });
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [
-    classifiedCandidates,
-    localImageAllowedRootDir,
-    localImageBaseDir,
-    needsAsyncResolve,
-    readLocalImagePreviewDataUrl,
-    readManagedImagePreviewDataUrl,
-    requestKey,
-    syncSrcSet,
-  ]);
+  }, [candidates, cachedSrcSet]);
 
-  // Picture sources override img.src; unresolved local candidates must not reach the browser.
-  const effectiveSrcSet =
-    syncSrcSet !== undefined
-      ? syncSrcSet
-      : needsAsyncResolve
-        ? resolved?.key === requestKey
-          ? resolved.value || undefined
-          : undefined
-        : undefined;
-
-  return <source {...props} srcSet={effectiveSrcSet} />;
+  const value = cachedSrcSet ?? (resolved?.candidates === candidates ? resolved.value : undefined);
+  return <source media={media} sizes={sizes} type={type} srcSet={value || undefined} />;
 });
 
 export const MarkdownImage = memo(function MarkdownImage({
@@ -203,6 +161,7 @@ export const MarkdownImage = memo(function MarkdownImage({
   ...props
 }: ComponentPropsWithoutRef<"img"> & MarkdownImagePreviewProps) {
   const { t } = useTranslation();
+  const inPicture = useContext(MarkdownPictureContext);
   const normalizedSrc = typeof src === "string" && src.trim().length > 0 ? src.trim() : null;
   const srcKind = normalizedSrc ? classifyMarkdownImageSrc(normalizedSrc) : "invalid";
   const managedRef =
@@ -220,9 +179,8 @@ export const MarkdownImage = memo(function MarkdownImage({
   const activeCacheKey = managedRef ?? localFilePath;
   const cachedSrc = readCachedMarkdownMediaPreviewUrl(activeReader, activeCacheKey);
 
-  const initialResolvedSrc = srcKind === "remote" ? normalizedSrc : cachedSrc;
   const initialLoadState: ImageLoadState =
-    !normalizedSrc || srcKind === "invalid" || srcKind === "remote" || cachedSrc !== null
+    !normalizedSrc || srcKind === "invalid" || cachedSrc !== null
       ? "idle"
       : managedRef
         ? !readManagedImagePreviewDataUrl
@@ -239,7 +197,7 @@ export const MarkdownImage = memo(function MarkdownImage({
   } | null>(null);
 
   const matchingAsync = asyncState?.key === sourceKey ? asyncState : null;
-  const resolvedSrc = matchingAsync ? matchingAsync.resolvedSrc : initialResolvedSrc;
+  const resolvedSrc = matchingAsync ? matchingAsync.resolvedSrc : cachedSrc;
   const loadState = matchingAsync ? matchingAsync.loadState : initialLoadState;
 
   useEffect(() => {
@@ -300,50 +258,16 @@ export const MarkdownImage = memo(function MarkdownImage({
     sourceKey,
   ]);
 
-  const normalizedAlt = typeof alt === "string" ? alt.trim() : "";
-  const placeholderClassName =
-    "my-3 flex min-h-28 w-full flex-col items-center justify-center gap-1 rounded-md border border-dashed border-border/50 bg-muted/20 px-3 text-center text-xs text-muted-foreground";
-
-  if (srcKind === "invalid" || loadState === "unavailable") {
-    const statusText =
-      managedRef && !readManagedImagePreviewDataUrl
-        ? t("error.hostNotSupported")
-        : t("error.unavailable");
-    return (
-      <span
-        role="img"
-        aria-label={normalizedAlt ? `${normalizedAlt} — ${statusText}` : statusText}
-        className={placeholderClassName}
-      >
-        <span aria-hidden>{statusText}</span>
-        {normalizedAlt ? (
-          <span aria-hidden className="max-w-full truncate text-foreground-subtle">
-            {normalizedAlt}
-          </span>
-        ) : null}
-      </span>
-    );
-  }
-
   if (loadState === "loading") {
-    const loadingText = t("error.loading");
-    const statusLabel = normalizedAlt ? `${normalizedAlt} — ${loadingText}` : loadingText;
-    return (
-      <span role="status" className={placeholderClassName}>
-        {normalizedAlt ? (
-          <>
-            <span className="sr-only">{statusLabel}</span>
-            <span aria-hidden>{loadingText}</span>
-          </>
-        ) : (
-          loadingText
-        )}
-      </span>
-    );
+    return <MarkdownMediaPlaceholder alt={alt} text={t("error.loading")} loading />;
   }
 
-  if (!resolvedSrc) {
-    return null;
+  const unavailableText =
+    managedRef && !readManagedImagePreviewDataUrl
+      ? t("error.hostNotSupported")
+      : t("error.unavailable");
+  if (!resolvedSrc && !inPicture) {
+    return <MarkdownMediaPlaceholder alt={alt} text={unavailableText} />;
   }
 
   const dimensionStyle: CSSProperties = {};
@@ -356,18 +280,25 @@ export const MarkdownImage = memo(function MarkdownImage({
     dimensionStyle.height = cssHeight;
   }
 
+  const imageProps = {
+    className: cn(
+      "my-3 block max-h-[28rem] w-auto max-w-full rounded-md border border-border/40 bg-background/40 object-contain",
+      DESKTOP_ELEVATION_SHADOW_SM,
+      className,
+    ),
+    alt,
+    ...props,
+    srcSet: undefined,
+    style: { ...dimensionStyle, ...style },
+  };
+  if (!resolvedSrc) {
+    return <MarkdownPictureFallback {...imageProps} unavailableText={unavailableText} />;
+  }
   return (
     <img
-      className={cn(
-        "my-3 block max-h-[28rem] w-auto max-w-full rounded-md border border-border/40 bg-background/40 object-contain",
-        DESKTOP_ELEVATION_SHADOW_SM,
-        className,
-      )}
       src={resolvedSrc}
-      alt={alt}
       loading="lazy"
-      {...props}
-      style={{ ...dimensionStyle, ...style }}
+      {...imageProps}
       onError={() => {
         forgetMarkdownMediaPreviewUrl(activeReader, activeCacheKey);
         setAsyncState({ key: sourceKey, resolvedSrc: null, loadState: "unavailable" });

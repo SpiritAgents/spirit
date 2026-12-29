@@ -5,7 +5,7 @@ import {
 } from "./managed-generated-asset.js";
 import { tryResolveWorkspaceRelativePath } from "./path-within-root.js";
 
-export type MarkdownImageSrcKind = "managed" | "remote" | "local" | "invalid";
+export type MarkdownImageSrcKind = "managed" | "local" | "invalid";
 
 const SCHEME_PATTERN = /^([a-zA-Z][a-zA-Z0-9+.-]*):/u;
 
@@ -37,10 +37,10 @@ export function parseMarkdownImageSrcSet(
   return candidates;
 }
 
-/** True for clear-text http and protocol-relative URLs that must not load in Markdown media. */
+/** Reject network URLs and UNC paths before resolving workspace media. */
 export function isBlockedRemoteMarkdownMediaSrc(src: string): boolean {
   const trimmed = src.trim();
-  return trimmed.startsWith("//") || /^http:/iu.test(trimmed);
+  return /^(?:https?:|[\\/]{2})/iu.test(trimmed);
 }
 
 export function classifyMarkdownImageSrc(src: string): MarkdownImageSrcKind {
@@ -54,10 +54,7 @@ export function classifyMarkdownImageSrc(src: string): MarkdownImageSrcKind {
   if (isBlockedRemoteMarkdownMediaSrc(trimmed)) {
     return "invalid";
   }
-  if (/^https:/iu.test(trimmed)) {
-    return "remote";
-  }
-  // Windows drive / UNC paths look like they have a scheme; treat them as local first.
+  // A Windows drive letter looks like a scheme.
   if (looksLikeAbsolutePath(trimmed)) {
     return "local";
   }

@@ -8,7 +8,7 @@ import {
 import { isBlockedRemoteMarkdownMediaSrc } from "./markdown-local-image-src.js";
 
 export const streamdownUrlTransform: StreamdownUrlTransform = (url, key, node) => {
-  if (key === "src" || key === "srcset") {
+  if (key === "src") {
     if (isManagedGeneratedImageRef(url) || isManagedGeneratedVideoRef(url)) {
       return url;
     }

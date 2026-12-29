@@ -13,6 +13,7 @@ import {
 import {
   MarkdownImage,
   MarkdownImageSource,
+  MarkdownPictureContext,
   type ReadManagedImagePreviewDataUrl,
 } from "./markdown-image.js";
 import { MarkdownVideo, type ReadManagedVideoPreviewUrl } from "./markdown-video.js";
@@ -428,6 +429,16 @@ export function createMarkdownMessageComponents(
     tr: ({ className, ...props }: HTMLAttributes<HTMLTableRowElement>) => (
       <tr className={cn("", className)} {...props} />
     ),
+    picture: ({ className, children, ...props }: HTMLAttributes<HTMLPictureElement>) => (
+      <MarkdownPictureContext.Provider value={true}>
+        <picture
+          className={allowHtml ? cn("inline-block max-w-full", className) : className}
+          {...props}
+        >
+          {children}
+        </picture>
+      </MarkdownPictureContext.Provider>
+    ),
     img: ({ className, ...props }: ImgHTMLAttributes<HTMLImageElement>) => (
       <MarkdownImage
         className={className}
@@ -448,6 +459,15 @@ export function createMarkdownMessageComponents(
         {...props}
       />
     ),
+    source: (props: ComponentPropsWithoutRef<"source">) => (
+      <MarkdownImageSource
+        readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
+        readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
+        localImageBaseDir={localImageBaseDir}
+        localImageAllowedRootDir={localImageAllowedRootDir}
+        {...props}
+      />
+    ),
     input: ({ type, className, ...props }: InputHTMLAttributes<HTMLInputElement>) => {
       if (type === "checkbox") {
         return (
@@ -463,20 +483,6 @@ export function createMarkdownMessageComponents(
     },
     ...(allowHtml
       ? {
-          picture: ({ className, children, ...props }: HTMLAttributes<HTMLPictureElement>) => (
-            <picture className={cn("inline-block max-w-full", className)} {...props}>
-              {children}
-            </picture>
-          ),
-          source: (props: ComponentPropsWithoutRef<"source">) => (
-            <MarkdownImageSource
-              readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
-              readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
-              localImageBaseDir={localImageBaseDir}
-              localImageAllowedRootDir={localImageAllowedRootDir}
-              {...props}
-            />
-          ),
           sup: ({ className, ...props }: HTMLAttributes<HTMLElement>) => (
             <sup
               className={cn("text-[10px] leading-snug text-muted-foreground/80", className)}
