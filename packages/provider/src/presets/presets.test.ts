@@ -86,6 +86,38 @@ describe("@spiritagent/provider presets against local loopback mock", () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
+  it("retains Chat Completions definitions but disables selection for predictions", async () => {
+    const ctx = createTestContext();
+    const bodies: Record<string, unknown>[] = [];
+    ctx.fetch = async (url, init) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return fetch(url, init);
+    };
+    const preset = createChatCompletionsPreset(ctx, { baseUrl, apiKey: "test-key" });
+    for (const purpose of ["agent", "composer-prediction"] as const) {
+      for await (const event of preset.chat.streamTurn({
+        purpose,
+        model: { name: "demo-1", profile: undefined },
+        knobs: {},
+        system: [],
+        messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
+        tools: [
+          {
+            name: "inspect",
+            description: "Inspect a file",
+            inputSchema: { type: "object", properties: {} },
+          },
+        ],
+        signal: new AbortController().signal,
+      }))
+        expect(event.type).not.toBe("error");
+    }
+    expect(bodies[0]?.tools).toHaveLength(1);
+    expect(bodies[1]?.tools).toEqual(bodies[0]?.tools);
+    expect(bodies[0]?.tool_choice).not.toBe("none");
+    expect(bodies[1]?.tool_choice).toBe("none");
+  });
+
   it("streams text-delta, usage, and finish through chat-completions preset", async () => {
     const ctx = createTestContext();
     const preset = createChatCompletionsPreset(ctx, {
