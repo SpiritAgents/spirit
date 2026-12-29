@@ -18,6 +18,11 @@ import {
   streamAiSdkTurn,
 } from "./shared/stream-bridge.js";
 
+/** Prediction requests carry the agent tool prefix with selection disabled. */
+export function includeResponsesToolDefinitions(purpose: ProviderTurnRequest["purpose"]): boolean {
+  return purpose === "agent" || purpose === "composer-prediction";
+}
+
 export interface ResponsesPresetOptions {
   baseUrl?: string;
   apiKey?: string | (() => Promise<string | undefined>);
@@ -324,6 +329,7 @@ export function createResponsesPreset(
       const extraTools = options.buildExtraTools?.(request);
 
       yield* streamAiSdkTurn({
+        ...(request.purpose === "composer-prediction" ? { toolChoice: "none" } : {}),
         ctx,
         request,
         model,

@@ -189,10 +189,11 @@ describe("vercel-ai-gateway provider extension", () => {
       predicted.push(event);
     assert.ok(predicted.some((event) => event.type === "finish"));
     // A Gateway-executed search could run before the client sees any tool event.
+    assert.deepEqual(chatBodies[1]?.toolChoice, { type: "none" });
     const predictionTools = chatBodies[1]?.tools as Array<{ name: string }>;
     assert.deepEqual(
       predictionTools.map((tool) => tool.name),
-      ["inspect"],
+      ["web_search", "inspect"],
     );
 
     const img = await instance.modelCapabilities!.imageGeneration!.invoke({
