@@ -212,6 +212,7 @@ export function createChatCompletionsPreset(
       const extraTools = options.buildExtraTools?.(request);
 
       yield* streamAiSdkTurn({
+        ...(request.purpose === "composer-prediction" ? { toolChoice: "none" } : {}),
         ctx,
         request,
         model,

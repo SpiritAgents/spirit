@@ -270,6 +270,7 @@ export interface StreamAiSdkTurnOptions {
   model: LanguageModel;
   messages?: ModelMessage[];
   extraTools?: ToolSet;
+  toolChoice?: "none";
   lastToolProviderOptions?: Record<string, Record<string, unknown>>;
   providerOptions?: Record<string, Record<string, unknown>>;
   headers?: Record<string, string>;
@@ -773,8 +774,11 @@ export async function* streamAiSdkTurn(
     const streamResult = streamText({
       model: options.model,
       messages,
+      // fullStream carries errors for classification. The SDK's default logger can expose
+      // request data, including prompt cache keys, and raw response headers and bodies.
+      onError() {},
       allowSystemInMessages: true,
-      ...(tools ? { tools } : {}),
+      ...(tools ? { tools, toolChoice: options.toolChoice } : {}),
       ...(request.maxOutputTokens !== undefined
         ? { maxOutputTokens: request.maxOutputTokens }
         : {}),
