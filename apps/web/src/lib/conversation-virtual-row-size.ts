@@ -85,7 +85,7 @@ export function conversationRenderItemGapBeforePxAt(
   if (!item) {
     return 0;
   }
-  const messageIndex = item.kind === "process-group" ? item.messageIndices[0] : item.messageIndex;
+  const messageIndex = item.kind !== "message" ? item.messageIndices[0] : item.messageIndex;
   if (messageIndex === undefined) {
     return 0;
   }
@@ -102,7 +102,7 @@ export function estimateConversationRenderItemHeight(
     return FALLBACK_BODY_ESTIMATE_PX;
   }
 
-  if (item.kind === "process-group") {
+  if (item.kind !== "message") {
     const anchorIndex = item.messageIndices[0];
     const anchor = anchorIndex === undefined ? undefined : messages[anchorIndex];
     const gap = anchor ? gapBeforePxForRenderIndex(index, items, messages, anchorIndex) : 0;

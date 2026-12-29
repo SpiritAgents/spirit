@@ -2,7 +2,7 @@
 
 import "./setup";
 
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -10,18 +10,14 @@ import {
   ConversationList,
   type ConversationListProps,
 } from "@/components/conversation/conversation-list";
+import { buildConversationRenderItems } from "@/lib/conversation-process-groups";
+import i18n from "@/lib/i18n";
 import { ScrollArea } from "@spiritagent/ui/scroll-area";
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 
 vi.mock("@/components/spirit-streamdown-markdown", () => ({
   SpiritStreamdownMarkdown: ({ content }: { content: string }) => <div>{content}</div>,
-}));
-vi.mock("@/components/process-card-collapsible", () => ({
-  ProcessCardCollapsible: () => null,
-}));
-vi.mock("@/components/tool-call/tool-call-collapsible", () => ({
-  ToolCallCollapsible: () => null,
 }));
 
 const messages: ConversationMessageSnapshot[] = [
@@ -162,4 +158,68 @@ test("a trailing summary hosts the toolbar and forks at the last body or tool in
   rerender(<ConversationSurface rows={[...messages, next, summary]} />);
   expect(summaryActions().queryByRole("button", fork)).toBeNull();
   expect(summaryActions().getByRole("button", { name: "Copy" })).toBeTruthy();
+});
+
+test("an open generated image survives end-of-turn folding but not a session switch", async () => {
+  const path = "/workspace/preview.png";
+  const src = "data:image/png;base64,YWJj";
+  const save = vi.fn(async () => true);
+  const mediaRuntime = {
+    ...listProps.runtime,
+    readLocalImagePreviewDataUrl: async () => src,
+    saveLocalImageAs: save,
+  };
+  const image: ConversationMessageSnapshot = {
+    id: 2,
+    role: "assistant",
+    content: "",
+    pending: false,
+    startedAtMs: 1000,
+    tool: {
+      toolName: "tool_call",
+      phase: "succeeded",
+      headline: "Rendered",
+      detailLines: [],
+      artifact: "image",
+      imagePaths: [path],
+    },
+  };
+  const surface = (sessionId: string, completed: boolean) => {
+    const rows: ConversationMessageSnapshot[] = [
+      { ...messages[0]!, startedAtMs: 0 },
+      completed
+        ? { ...image, turnOutcome: "completed", turnCompletedAt: new Date(2000).toISOString() }
+        : image,
+    ];
+    return (
+      <TooltipProvider>
+        <ScrollArea>
+          <ConversationList
+            {...listProps}
+            runtime={mediaRuntime}
+            sessionId={sessionId}
+            conversationIsBusy={!completed}
+            messages={rows}
+            conversationRenderItems={buildConversationRenderItems(rows, "main")}
+          />
+        </ScrollArea>
+      </TooltipProvider>
+    );
+  };
+  const { rerender } = render(surface("first", false));
+  const thumbnail = await screen.findByRole("button", { name: i18n.t("app.viewLargeImage") });
+  fireEvent.click(thumbnail);
+  const dialog = screen.getByRole("dialog");
+  rerender(surface("first", true));
+  expect(thumbnail.isConnected).toBe(false);
+  expect(screen.getByRole("dialog")).toBe(dialog);
+  expect(dialog.querySelector("img")?.src).toBe(src);
+  await act(async () => {
+    fireEvent.click(within(dialog).getByRole("button", { name: i18n.t("app.downloadImage") }));
+  });
+  expect(save).toHaveBeenCalledExactlyOnceWith(path);
+  rerender(surface("second", true));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  rerender(surface("first", true));
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

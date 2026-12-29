@@ -5,6 +5,7 @@ import {
   openRemoteDesktopRuntime,
   parseSessionTurnFinishedNotification,
   RemoteDesktopRuntime,
+  type RemoteUserTurn,
 } from "./remote-runtime.js";
 import { configureServerConnector, resetServerConnectorForTests } from "./server-connector.js";
 
@@ -277,6 +278,120 @@ describe("parseSessionTurnFinishedNotification", () => {
 });
 
 describe("RemoteDesktopRuntime event draining and subagent archive refresh (SESS-23)", () => {
+  function setupProjection() {
+    let notify!: (notification: { method: string; params?: unknown }) => void;
+    const archive = { llmHistory: [], messages: [], assistantAux: [] };
+    const users: RemoteUserTurn[] = [];
+    const runtime = new RemoteDesktopRuntime(
+      {
+        call: async <T>() => archive as T,
+        onNotification(listener) {
+          notify = listener;
+          return () => {};
+        },
+        onDisconnect: () => () => {},
+        close: () => {},
+      },
+      "session",
+      archive,
+      undefined,
+      undefined,
+      undefined,
+      (input) => users.push(input),
+    );
+    onTestFinished(() => runtime.dispose());
+    const emit = (method: string, params: Record<string, unknown>) =>
+      notify({ method, params: { sessionId: "session", ...params } });
+    const finish = (assistantText: string, finishReason: string) =>
+      emit("session.turnFinished", {
+        stopReason: "completed",
+        result: { kind: "completed", assistantText, finishReason, toolExecutions: [] },
+      });
+    return { runtime, users, emit, finish };
+  }
+
+  it("keeps each result behind its events and ahead of the next user even across light drains", () => {
+    const { runtime, users, emit, finish } = setupProjection();
+    const chunk = { kind: "assistant-chunk", text: "Partial" };
+    emit("runtime.event", { presentationSequence: 1, event: chunk });
+    finish("Partial", "length");
+    emit("session.userTurnSubmitted", { presentationSequence: 2, text: "Next" });
+    const next = { kind: "assistant-chunk", text: "Done" };
+    emit("runtime.event", { presentationSequence: 3, event: next });
+    finish("Done", "stop");
+
+    expect(runtime.isBusy()).toBe(false);
+    expect(runtime.takeCompletedTurnResult()).toBeUndefined();
+    expect(runtime.drainEvents()).toEqual([chunk]);
+    expect(runtime.drainEvents()).toEqual([]);
+    expect(users).toEqual([]);
+    expect(runtime.presentationSequence()).toBe(1);
+    expect(runtime.takeCompletedTurnResult()).toMatchObject({ finishReason: "length" });
+    expect(runtime.takeCompletedTurnResult()).toBeUndefined();
+    expect(runtime.drainEvents()).toEqual([next]);
+    expect(users.map((user) => user.text)).toEqual(["Next"]);
+    expect(runtime.presentationSequence()).toBe(3);
+    expect(runtime.needsProjection()).toBe(true);
+    expect(runtime.takeCompletedTurnResult()).toMatchObject({ finishReason: "stop" });
+    expect(runtime.needsProjection()).toBe(false);
+  });
+
+  it("holds a same-batch background notification behind the preceding failure without a user row", () => {
+    const { runtime, emit, finish } = setupProjection();
+    emit("session.turnFinished", {
+      stopReason: "failed",
+      result: { kind: "failed", error: "Failed", toolExecutions: [] },
+    });
+    const notice = { kind: "background-task-notification", content: "Task completed" };
+    emit("runtime.event", { presentationSequence: 1, event: notice });
+    finish("Acknowledged", "stop");
+    expect(runtime.drainEvents()).toEqual([]);
+    expect(runtime.takeCompletedTurnResult()).toMatchObject({ kind: "failed", error: "Failed" });
+    expect(runtime.drainEvents()).toEqual([notice]);
+    expect(runtime.takeCompletedTurnResult()).toMatchObject({ assistantText: "Acknowledged" });
+    expect(runtime.needsProjection()).toBe(false);
+  });
+
+  it("preserves explicit in-turn delivery without inferring it from the sender", () => {
+    const { runtime, users, emit } = setupProjection();
+    const sender = { kind: "thread", threadId: "source" };
+    emit("session.userTurnSubmitted", { text: "Wake", sender });
+    emit("session.userTurnSubmitted", { text: "Update", sender, inTurn: true });
+    runtime.drainEvents();
+    expect(users).toEqual([
+      { text: "Wake", sender, explicitWorkspaceFiles: [] },
+      { text: "Update", sender, inTurn: true, explicitWorkspaceFiles: [] },
+    ]);
+  });
+
+  it("preserves incomplete output and ignores result-less or queued finishes", () => {
+    const { runtime, emit } = setupProjection();
+    function finish(params: Record<string, unknown>) {
+      emit("session.turnFinished", { stopReason: "completed", ...params });
+      return runtime.takeCompletedTurnResult();
+    }
+    const result = {
+      kind: "completed",
+      assistantText: "Partial answer",
+      finishReason: "length",
+      toolExecutions: [],
+    };
+    expect(finish({ result })).toMatchObject({
+      kind: "completed",
+      assistantText: result.assistantText,
+      finishReason: "length",
+    });
+    expect(finish({ result: { ...result, finishReason: "unknown" } })).toMatchObject({
+      finishReason: "other",
+    });
+    expect(finish({})).toBeUndefined();
+    expect(finish({ stopReason: "cancelled" })).toBeUndefined();
+    expect(finish({ queued: true, result })).toBeUndefined();
+    const complete = finish({ result: { ...result, finishReason: undefined } });
+    expect(complete?.kind).toBe("completed");
+    if (complete?.kind === "completed") expect(complete.finishReason).toBeUndefined();
+  });
+
   it("drains queued events in order across userTurn barriers and handles re-entrant drains safely", () => {
     let notify!: (notification: { method: string; params?: unknown }) => void;
     const remoteUserTurns: string[] = [];

@@ -7,6 +7,8 @@ export type RuntimePresentationPayload =
       kind: "user";
       text: string;
       sender?: MessageSender;
+      /** A thread message delivered at a tool boundary, not the start of a new turn. */
+      inTurn?: true;
       /** This journal contains the first turn of a fresh conversation. */
       startsConversation?: true;
       explicitWorkspaceFiles?: unknown[];

@@ -321,6 +321,7 @@ export async function runTurnLoop<Config, State, ToolRequest>(
 
     return {
       kind: "completed",
+      ...(round.step.finishReason ? { finishReason: round.step.finishReason } : {}),
       assistantText,
       state: currentState,
       requestTrace: [...turn.requestTrace],
@@ -648,6 +649,7 @@ export async function handlePendingToolAgentRoundCompletion<Config, State, ToolR
   runtime.pendingUserTurnStore = undefined;
   runtime.completeTurn({
     kind: "completed",
+    ...(round.step.finishReason ? { finishReason: round.step.finishReason } : {}),
     assistantText,
     state: round.state,
     requestTrace: [...pending.turn.requestTrace],

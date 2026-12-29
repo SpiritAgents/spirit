@@ -56,7 +56,7 @@ export function shouldTightenAfterPreviousRenderItem(
   current: ConversationMessageSnapshot,
   messages: readonly ConversationMessageSnapshot[],
 ): boolean {
-  if (previousItem?.kind === "process-group") {
+  if (previousItem && previousItem.kind !== "message") {
     return isGrayMetaLeadingMessage(current);
   }
   return shouldTightenAfterPreviousMetaMessage(
@@ -73,7 +73,7 @@ export function shouldTightenBodyAfterPreviousMeta(
   if (current.role !== "assistant" || current.tool || !current.content.trim()) {
     return false;
   }
-  if (previousItem?.kind === "process-group") {
+  if (previousItem && previousItem.kind !== "message") {
     return true;
   }
   return isGrayMetaTrailingMessage(resolveMessageForRenderSpacing(previousItem, messages));

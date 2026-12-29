@@ -216,22 +216,7 @@ export function ProcessCardCollapsible({
     >
       <div className="group flex min-w-0 items-center gap-2">
         {interactive ? (
-          <AnimatedCollapseTrigger
-            className={cn(
-              "flex min-w-0 flex-1 items-center gap-1 text-start outline-none",
-              "cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50",
-            )}
-          >
-            {headerLabel}
-            <ChevronRight
-              className={cn(
-                TOOL_CARD_EXPAND_CHEVRON_CLASS,
-                expanded ? "rotate-90" : "rtl:rotate-180",
-              )}
-              aria-hidden
-              strokeWidth={1.75}
-            />
-          </AnimatedCollapseTrigger>
+          <ProcessGroupTrigger expanded={expanded}>{headerLabel}</ProcessGroupTrigger>
         ) : (
           <div className="flex min-w-0 flex-1 items-center gap-1">{headerLabel}</div>
         )}
@@ -303,5 +288,35 @@ export function ProcessCardCollapsible({
         </AnimatedCollapseContent>
       ) : null}
     </AnimatedCollapse>
+  );
+}
+
+export function ProcessGroupTrigger({
+  expanded,
+  onClick,
+  children,
+}: {
+  expanded: boolean;
+  onClick?: () => void;
+  children: ReactNode;
+}) {
+  const Trigger = onClick ? "button" : AnimatedCollapseTrigger;
+  return (
+    <Trigger
+      type="button"
+      aria-expanded={expanded}
+      onClick={onClick}
+      className={cn(
+        "flex min-w-0 flex-1 items-center gap-1 text-start outline-none",
+        "cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50",
+      )}
+    >
+      {children}
+      <ChevronRight
+        className={cn(TOOL_CARD_EXPAND_CHEVRON_CLASS, expanded ? "rotate-90" : "rtl:rotate-180")}
+        aria-hidden
+        strokeWidth={1.75}
+      />
+    </Trigger>
   );
 }

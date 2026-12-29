@@ -1,3 +1,4 @@
+import { groupCompletedWork, type WorkedGroup } from "./conversation-worked-groups.js";
 import {
   EXECUTE_TOOL_NAME,
   HIDDEN_TOOL_NAMES,
@@ -40,7 +41,9 @@ export type ConversationProcessGroupRenderItem = {
   failed?: boolean;
 };
 
-export type ConversationRenderItem =
+export type ConversationRenderItem = ConversationProcessItem | WorkedGroup;
+
+export type ConversationProcessItem =
   | { kind: "message"; messageIndex: number }
   | ConversationProcessGroupRenderItem;
 
@@ -287,7 +290,7 @@ export function buildConversationRenderItems(
     runHasNonElidedExecute(messageIndices) ||
     runContainsRunningForegroundExecute(messageIndices);
 
-  const items: ConversationRenderItem[] = [];
+  const items: ConversationProcessItem[] = [];
   let pendingAuxIndices: number[] = [];
   let index = 0;
 
@@ -328,7 +331,7 @@ export function buildConversationRenderItems(
         items.push({ kind: "message", messageIndex: pendingAuxIndices[0]! });
         pendingAuxIndices = [];
       } else if (
-        (isAssistantBodyTextMessage(message) || message?.tool) &&
+        (message?.role === "user" || isAssistantBodyTextMessage(message) || message?.tool) &&
         pendingAuxIndices.length > 0
       ) {
         pushProcessGroup(pendingAuxIndices, pendingAuxIndices[0]!, true);
@@ -431,7 +434,7 @@ export function buildConversationRenderItems(
     }
   }
 
-  const finalizedItems: ConversationRenderItem[] = [];
+  const finalizedItems: ConversationProcessItem[] = [];
   for (let itemIndex = 0; itemIndex < items.length; itemIndex += 1) {
     const item = items[itemIndex]!;
     if (item.kind !== "process-group") {
@@ -518,7 +521,7 @@ export function buildConversationRenderItems(
     break;
   }
 
-  return finalizedItems;
+  return groupCompletedWork(messages, finalizedItems, scopeKey);
 }
 
 function messageIndexInSealedProcessGroup(
@@ -526,7 +529,9 @@ function messageIndexInSealedProcessGroup(
   messageIndex: number,
 ): ConversationRenderItem | undefined {
   return renderItems.find(
-    (item) => item.kind === "process-group" && item.messageIndices.includes(messageIndex),
+    (item) =>
+      (item.kind === "process-group" || (item.kind === "worked-group" && !item.expanded)) &&
+      item.messageIndices.includes(messageIndex),
   );
 }
 
@@ -542,7 +547,7 @@ export function findRenderIndexForMessageId(
   messages: readonly { id: number }[],
   renderItems: readonly ConversationRenderItem[],
   messageId: number,
-): { renderIndex: number; processGroupId?: string } | null {
+): { renderIndex: number; processGroupId?: string; workedGroupId?: string } | null {
   const messageIndex = messages.findIndex((message) => message.id === messageId);
   if (messageIndex < 0) {
     return null;
@@ -554,6 +559,13 @@ export function findRenderIndexForMessageId(
     }
     if (item.kind === "message" && item.messageIndex === messageIndex) {
       return { renderIndex };
+    }
+    if (
+      item.kind === "worked-group" &&
+      !item.expanded &&
+      item.messageIndices.includes(messageIndex)
+    ) {
+      return { renderIndex, workedGroupId: item.groupId };
     }
     if (item.kind === "process-group" && item.messageIndices.includes(messageIndex)) {
       return { renderIndex, processGroupId: item.groupId };

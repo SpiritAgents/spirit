@@ -15,6 +15,7 @@ export type TurnStopReason = "completed" | "failed" | "cancelled";
 export type ServerTurnResult =
   | {
       kind: "completed";
+      finishReason?: import("@spiritagent/provider").ProviderFinishReason;
       assistantText: string;
       toolExecutions: unknown[];
     }
@@ -44,6 +45,9 @@ export interface QueuedUserTurn {
   explicitWorkspaceFiles: PendingWorkspaceFile[];
   activeSkills: ToolAgentActiveSkill[];
 }
+
+/** Only the delivery site knows whether this row belongs to an already running turn. */
+export type UserTurnBroadcast = QueuedUserTurn & { inTurn?: true };
 
 export interface SubmitUserTurnParams {
   text: string;
@@ -78,7 +82,7 @@ export interface SessionTurnSchedulerHost {
   } | null>;
   messageSender(senderThreadId: string): MessageSender;
   onUserTurnBroadcast(
-    turn: QueuedUserTurn,
+    turn: UserTurnBroadcast,
     presentationSequence: number,
     sender?: MessageSender,
   ): void;
@@ -208,9 +212,14 @@ export class SessionTurnScheduler {
         kind: "user",
         text: message.text,
         sender,
+        inTurn: true,
         explicitWorkspaceFiles: [],
       });
-      this.host.onUserTurnBroadcast(this.threadTurn(message), sequence, sender);
+      this.host.onUserTurnBroadcast(
+        { ...this.threadTurn(message), inTurn: true },
+        sequence,
+        sender,
+      );
       return message;
     });
   }
@@ -499,6 +508,7 @@ export class SessionTurnScheduler {
           : {
               kind: "completed",
               assistantText: turnResult.assistantText,
+              ...(turnResult.finishReason ? { finishReason: turnResult.finishReason } : {}),
               toolExecutions: turnResult.toolExecutions,
             },
       );

@@ -439,7 +439,10 @@ export interface ToolCallRequest {
 
 export type ToolAgentStep =
   | { kind: "tool-calls"; calls: ToolCallRequest[] }
-  | { kind: "final-response-ready" };
+  | {
+      kind: "final-response-ready";
+      finishReason?: import("@spiritagent/provider").ProviderFinishReason;
+    };
 
 export interface LlmTokenUsage {
   inputTokens: number;

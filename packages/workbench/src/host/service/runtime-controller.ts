@@ -19,7 +19,6 @@ import type {
   DesktopSnapshot,
   ModelRef,
   PendingAssistantAux,
-  MessageSender,
 } from "@spiritagent/api/types";
 import type { WorkspaceCapabilityTrustRequest } from "@spiritagent/api/workspace-trust";
 import type { HostDreamScope } from "@spiritagent/automations/dreams";
@@ -71,6 +70,7 @@ import { resolveModelProfile } from "@spiritagent/sessions/host/model-config-acc
 import {
   openRemoteDesktopRuntime,
   type RemoteDesktopRuntime,
+  type RemoteUserTurn,
 } from "@spiritagent/sessions/host/remote-runtime";
 import { DesktopRuntimeEventOrchestrator } from "@spiritagent/sessions/host/runtime-event-orchestrator";
 import {
@@ -663,10 +663,7 @@ export class RuntimeController {
         }
         this.ctx.extensions.handleRemoteExtensionUiRequested(request, runtime);
       },
-      onRemoteUserTurnSubmitted: (input: {
-        text: string;
-        explicitWorkspaceFiles: PendingWorkspaceFile[];
-      }) => {
+      onRemoteUserTurnSubmitted: (input: RemoteUserTurn) => {
         this.projectRemoteUserTurn(bundle, input);
       },
       onFileChange: (change: unknown) => {
@@ -702,29 +699,32 @@ export class RuntimeController {
       bundle.persisted.timeline = undefined;
     }
     const projection = this.orchestrationFor(bundle).runtimeEvents;
-    for (const entry of restoredPresentation.entries) {
-      if (entry.kind === "user") {
-        this.projectRemoteUserTurn(bundle, {
-          text: entry.text,
-          ...(entry.sender ? { sender: entry.sender } : {}),
-          explicitWorkspaceFiles: (entry.explicitWorkspaceFiles ?? []) as PendingWorkspaceFile[],
-        });
-      } else {
-        projection.applyRuntimeHostEvents([entry.event as RuntimeEvent<DesktopToolRequest>]);
+    bundle.messageTimeline.replay(() => {
+      for (const entry of restoredPresentation.entries) {
+        if (entry.kind === "user") {
+          this.projectRemoteUserTurn(bundle, {
+            text: entry.text,
+            ...(entry.sender ? { sender: entry.sender } : {}),
+            ...(entry.inTurn ? { inTurn: true } : {}),
+            explicitWorkspaceFiles: (entry.explicitWorkspaceFiles ?? []) as PendingWorkspaceFile[],
+          });
+        } else {
+          projection.applyRuntimeHostEvents([entry.event as RuntimeEvent<DesktopToolRequest>]);
+        }
       }
-    }
-    const knownNotices = new Set(
-      bundle.messageTimeline
-        .toMessages()
-        .flatMap((message) =>
-          message.tool?.taskNotification ? [message.tool.taskNotification.eventId] : [],
-        ),
-    );
-    for (const notice of restoredPresentation.notifications) {
-      if (notice.task.terminalEventId && !knownNotices.has(notice.task.terminalEventId)) {
-        projection.applyRuntimeHostEvents([{ kind: "background-task-notification", ...notice }]);
+      const knownNotices = new Set(
+        bundle.messageTimeline
+          .toMessages()
+          .flatMap((message) =>
+            message.tool?.taskNotification ? [message.tool.taskNotification.eventId] : [],
+          ),
+      );
+      for (const notice of restoredPresentation.notifications) {
+        if (notice.task.terminalEventId && !knownNotices.has(notice.task.terminalEventId)) {
+          projection.applyRuntimeHostEvents([{ kind: "background-task-notification", ...notice }]);
+        }
       }
-    }
+    });
     bundle.messages = bundle.messageTimeline.toMessages();
   }
 
@@ -752,7 +752,7 @@ export class RuntimeController {
         preferenceModel: options.preferenceModel,
       });
     };
-    if (bundle.runtime?.isBusy()) {
+    if (bundle.runtime?.isBusy() || bundle.runtime?.needsProjection()) {
       onConfigDeferred();
       return;
     }
@@ -876,7 +876,7 @@ export class RuntimeController {
     if (!deferred) {
       return;
     }
-    if (bundle.runtime?.isBusy()) {
+    if (bundle.runtime?.isBusy() || bundle.runtime?.needsProjection()) {
       return;
     }
     const hadRuntime = bundle.runtime !== undefined;
@@ -1279,14 +1279,7 @@ export class RuntimeController {
     this.notifySessionListUpdated();
   }
 
-  projectRemoteUserTurn(
-    bundle: SessionBundle,
-    input: {
-      text: string;
-      sender?: MessageSender;
-      explicitWorkspaceFiles: PendingWorkspaceFile[];
-    },
-  ): void {
+  projectRemoteUserTurn(bundle: SessionBundle, input: RemoteUserTurn): void {
     const displayText = input.text.trim();
     if (!displayText && input.explicitWorkspaceFiles.length === 0) {
       return;
@@ -1299,23 +1292,19 @@ export class RuntimeController {
             isImage: file.kind === "image",
           }))
         : undefined;
-    this.clearAssistantContinuationMarkers(bundle);
-    markSessionStarted(bundle);
-    const userMessage: ConversationMessageSnapshot = {
-      id: this.allocateMessageId(bundle),
-      role: "user",
-      content: displayText,
-      pending: false,
+    const options = {
+      messageId: this.allocateMessageId(bundle),
       ...(input.sender ? { sender: input.sender } : {}),
       ...(localFileAttachments ? { localFileAttachments } : {}),
     };
-    bundle.messages.push(userMessage);
-    bundle.messageTimeline.beginUserTurn(displayText, {
-      messageId: userMessage.id,
-      ...(input.sender ? { sender: input.sender } : {}),
-      ...(localFileAttachments ? { localFileAttachments } : {}),
-    });
-    this.resetStreamingPlacementState(false, bundle);
+    if (input.inTurn) {
+      bundle.messages.push(bundle.messageTimeline.insertInTurnUserMessage(displayText, options));
+    } else {
+      this.clearAssistantContinuationMarkers(bundle);
+      markSessionStarted(bundle);
+      bundle.messages.push(bundle.messageTimeline.beginUserTurn(displayText, options));
+      this.resetStreamingPlacementState(false, bundle);
+    }
     bundle.conversationRevision += 1;
     this.requestThrottledLiveSnapshotEmit();
     this.notifySessionListUpdated();

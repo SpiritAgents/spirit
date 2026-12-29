@@ -1162,6 +1162,7 @@
     "collapseDetails": "Свернуть подробности инструмента"
   },
   "process": {
+    "workedFor": "Время работы: {{duration}}",
     "separator": ", ",
     "andMore": "и ещё",
     "explored_one": "{{count}} Исследовано",

@@ -1148,6 +1148,7 @@
     "collapseDetails": "Contraer detalles de la herramienta"
   },
   "process": {
+    "workedFor": "Trabajó durante {{duration}}",
     "separator": ", ",
     "andMore": "y más",
     "explored_one": "1 Explorado",

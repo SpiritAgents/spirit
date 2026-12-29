@@ -105,20 +105,12 @@ export async function startWorktreeBootstrapTurnCommand(
     explicitWorkspaceFiles.length > 0
       ? pendingWorkspaceFilesToAttachmentSnapshots(explicitWorkspaceFiles)
       : undefined;
-  const userMessage: ConversationMessageSnapshot = {
-    id: options.preallocatedMessageId ?? ctx.allocateMessageId(bundle),
-    role: "user",
-    content: displayText,
-    pending: false,
-    ...(localFileAttachments ? { localFileAttachments } : {}),
-    ...spreadChipNavigateMeta(options.chipNavigateMeta),
-  };
-  bundle.messages.push(userMessage);
-  bundle.messageTimeline.beginUserTurn(userMessage.content, {
-    messageId: userMessage.id,
+  const userMessage = bundle.messageTimeline.beginUserTurn(displayText, {
+    messageId: options.preallocatedMessageId ?? ctx.allocateMessageId(bundle),
     ...(localFileAttachments ? { localFileAttachments } : {}),
     ...spreadChipNavigateMeta(options.chipNavigateMeta),
   });
+  bundle.messages.push(userMessage);
   ctx.resetStreamingPlacementState(false, bundle);
 
   const toolCallId = worktreeBootstrapToolCallId(bundle.id);
@@ -214,7 +206,7 @@ export async function advancePendingWorktreeBootstrapCommand(
     host.setLastRuntimeError(bundle, message);
     bundle.pendingWorktreeBootstrap = undefined;
     bundle.currentTurnSkills = [];
-    bundle.messageTimeline.markActiveTurnCompleted();
+    bundle.messageTimeline.markActiveTurnCompleted(undefined, "failed");
     bundle.messages = bundle.messageTimeline.toMessages();
     await ctx.persistCurrentSessionIfNeeded(bundle);
     ctx.emitLiveSnapshotUpdate();
@@ -226,7 +218,10 @@ export function shouldAdvanceWorktreeBootstrap(bundle: SessionBundle): boolean {
 }
 
 /** Terminates in-flight bootstraps on session switch/reset; the card is marked failed and the pending state is not persisted. */
-export function cancelPendingWorktreeBootstrapOnBundle(bundle: SessionBundle): void {
+export function cancelPendingWorktreeBootstrapOnBundle(
+  bundle: SessionBundle,
+  outcome: "interrupted" | "stopped" = "interrupted",
+): void {
   const pending = bundle.pendingWorktreeBootstrap;
   if (!pending || !isWorktreeBootstrapInFlight(pending)) {
     return;
@@ -234,19 +229,20 @@ export function cancelPendingWorktreeBootstrapOnBundle(bundle: SessionBundle): v
   upsertWorktreeBootstrapCard(bundle, pending.toolCallId, "failed");
   bundle.pendingWorktreeBootstrap = undefined;
   bundle.currentTurnSkills = [];
+  bundle.messageTimeline.markActiveTurnCompleted(undefined, outcome);
+  syncMessagesFromTimeline(bundle);
 }
 
 export function abortPendingWorktreeBootstrap(
   ctx: SessionTurnOrchestratorContext,
   host: WorktreeBootstrapHostContext,
   bundle: SessionBundle,
+  outcome: "interrupted" | "stopped",
 ): boolean {
   if (!isWorktreeBootstrapInFlight(bundle.pendingWorktreeBootstrap)) {
     return false;
   }
-  cancelPendingWorktreeBootstrapOnBundle(bundle);
-  bundle.messageTimeline.markActiveTurnCompleted();
-  bundle.messages = bundle.messageTimeline.toMessages();
+  cancelPendingWorktreeBootstrapOnBundle(bundle, outcome);
   host.setLastRuntimeError(bundle, "");
   void ctx.persistCurrentSessionIfNeeded(bundle);
   ctx.emitLiveSnapshotUpdate();

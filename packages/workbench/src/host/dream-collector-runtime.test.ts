@@ -309,6 +309,11 @@ test("submitDreamCollectorTurn parks on activity notifications instead of busy-s
       workspaceRoot: dir,
       onSubmitTurn: (sessionId, emit) => {
         setTimeout(() => {
+          emit("session.userTurnSubmitted", { sessionId, text: "collect" });
+          emit("runtime.event", {
+            sessionId,
+            event: { kind: "assistant-chunk", text: "Collected dream." },
+          });
           emit("session.turnFinished", {
             sessionId,
             stopReason: "completed",
@@ -342,6 +347,7 @@ test("submitDreamCollectorTurn parks on activity notifications instead of busy-s
         const result = await submitDreamCollectorTurn(handle.runtime, "collect");
         assert.equal(result.kind, "completed");
         assert.equal(result.assistantText, "Collected dream.");
+        assert.equal(handle.runtime.needsProjection(), false);
         // Only the initial pre-park poll runs while awaiting session.turnFinished.
         assert.ok(pollCalls <= 2, `expected <= 2 poll calls, got ${pollCalls}`);
       } finally {
@@ -433,6 +439,7 @@ test("resumeDreamCollectorTurn works with an untracked runtime without busy-spin
   let busy = true;
   let pollCalls = 0;
   const mockRuntime = {
+    drainEvents: () => [],
     takeCompletedTurnResult: () => {
       const current = completed;
       completed = undefined;

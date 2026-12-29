@@ -132,7 +132,6 @@ export async function submitUserTurnAfterInitializedCommand(
   }
 
   const turnSkills = cloneActiveSkills(options.turnSkills ?? []);
-  bundle.currentTurnSkills = turnSkills;
   if (!bundle.runtime) {
     await ctx.refreshRuntimeForBundle(bundle);
     ctx.syncActiveRuntimePointer();
@@ -148,6 +147,9 @@ export async function submitUserTurnAfterInitializedCommand(
   if (!options.preserveRewindWarnings) {
     bundle.rewindWarnings = [];
   }
+  // The daemon can already be idle while its last finish is waiting for a pump tick.
+  if (ctx.bundleNeedsRuntimeProjection(bundle)) projectRuntimeBatches(ctx, bundle);
+  bundle.currentTurnSkills = turnSkills;
   ctx.clearAssistantContinuationMarkers(bundle);
   markSessionStarted(bundle);
   // The daemon rewinds to the stored timeline as it is before this turn.
@@ -156,20 +158,12 @@ export async function submitUserTurnAfterInitializedCommand(
     explicitWorkspaceFiles.length > 0
       ? pendingWorkspaceFilesToAttachmentSnapshots(explicitWorkspaceFiles)
       : undefined;
-  const userMessage: ConversationMessageSnapshot = {
-    id: options.preallocatedMessageId ?? ctx.allocateMessageId(bundle),
-    role: "user",
-    content: displayText,
-    pending: false,
-    ...(localFileAttachments ? { localFileAttachments } : {}),
-    ...spreadChipNavigateMeta(options.chipNavigateMeta),
-  };
-  bundle.messages.push(userMessage);
-  bundle.messageTimeline.beginUserTurn(userMessage.content, {
-    messageId: userMessage.id,
+  const userMessage = bundle.messageTimeline.beginUserTurn(displayText, {
+    messageId: options.preallocatedMessageId ?? ctx.allocateMessageId(bundle),
     ...(localFileAttachments ? { localFileAttachments } : {}),
     ...spreadChipNavigateMeta(options.chipNavigateMeta),
   });
+  bundle.messages.push(userMessage);
   ctx.resetStreamingPlacementState(false, bundle);
   await ctx.dispatchUserMessageExtensionEvent(trimmed, displayText, userMessage.id);
 
@@ -195,7 +189,6 @@ export async function submitUserTurnAfterInitializedCommand(
     bundle.rewindableMessageIds.add(userMessage.id);
     ctx.refreshArchiveFromRuntime(bundle);
     await runtime.poll();
-    applyDrainedRuntimeHostEvents(ctx, bundle, runtime.drainEvents());
   } catch (error) {
     bundle.currentTurnSkills = [];
     bundle.messages.pop();
@@ -204,7 +197,7 @@ export async function submitUserTurnAfterInitializedCommand(
   }
 
   const orchestration = ctx.orchestrationFor(bundle);
-  orchestration.runtimeEvents.consumeCompletedTurnResult();
+  projectRuntimeBatches(ctx, bundle);
   orchestration.runtimeEvents.syncPendingToolStates();
   orchestration.runtimeEvents.syncAssistantPrefixFromHistoryBeforeToolRow();
   await ctx.flushDeferredRuntimeRefreshIfIdle(bundle);
@@ -260,7 +253,7 @@ export async function drainQueuedUserTurnIfIdle(
   ctx: SessionTurnOrchestratorContext,
   bundle: SessionBundle,
 ): Promise<void> {
-  if (!canDrainQueuedUserTurn(bundle)) {
+  if (!canDrainQueuedUserTurn(bundle) || ctx.bundleNeedsRuntimeProjection(bundle)) {
     return;
   }
   const next = shiftNextQueuedUserTurn(bundle);
@@ -323,6 +316,29 @@ function isRuntimeBlocked(bundle: SessionBundle): boolean {
   );
 }
 
+// A poll can contain several turns. Project each through its finish before syncing
+// the latest snapshot or letting local queued work start.
+function projectRuntimeBatches(ctx: SessionTurnOrchestratorContext, bundle: SessionBundle) {
+  const runtime = bundle.runtime;
+  const { runtimeEvents } = ctx.orchestrationFor(bundle);
+  let changed = false;
+  let consumedTurnResult = false;
+  if (runtime) {
+    do {
+      const drained = runtime.drainEvents();
+      changed = applyDrainedRuntimeHostEvents(ctx, bundle, drained) || changed;
+      if (runtimeEvents.consumeCompletedTurnResult()) {
+        bundle.messages = bundle.messageTimeline.toMessages();
+        bundle.conversationRevision += 1;
+        consumedTurnResult = true;
+      } else if (drained.length === 0) {
+        break;
+      }
+    } while (ctx.bundleNeedsRuntimeProjection(bundle));
+  }
+  return { changed, consumedTurnResult };
+}
+
 export async function tickSessionCommand(
   ctx: SessionTurnOrchestratorContext,
   bundle: SessionBundle,
@@ -340,13 +356,16 @@ export async function tickSessionCommand(
   const wasBusy = bundle.runtime?.isBusy() === true;
   const wasBlocked = isRuntimeBlocked(bundle);
   let changed = false;
+  let consumedTurnResult = false;
   if (bundle.runtime) {
     bundle.runtime.tickThinkingSpinner();
     changed = syncSubagentConversationProjections(bundle, bundle.runtime) || changed;
     if (!options.light) {
       await bundle.runtime.poll();
       changed = syncSubagentConversationProjections(bundle, bundle.runtime) || changed;
-      changed = applyDrainedRuntimeHostEvents(ctx, bundle, bundle.runtime.drainEvents()) || changed;
+      const projected = projectRuntimeBatches(ctx, bundle);
+      changed = projected.changed || changed;
+      consumedTurnResult = projected.consumedTurnResult;
     } else {
       const drained = bundle.runtime.drainEvents();
       if (drained.length > 0 || bundle.deferredRuntimeHostEvents.length > 0) {
@@ -363,13 +382,8 @@ export async function tickSessionCommand(
     await drainQueuedUserTurnIfIdle(ctx, bundle);
     return;
   }
-  const consumedTurnResult = orchestration.runtimeEvents.consumeCompletedTurnResult();
   bundle.messages = bundle.messageTimeline.toMessages();
-  if (consumedTurnResult) {
-    bundle.conversationRevision += 1;
-    changed = true;
-  }
-  if (changed) {
+  if (changed || consumedTurnResult) {
     ctx.requestLiveSnapshotEmit();
   }
   orchestration.runtimeEvents.syncPendingToolStates();
@@ -398,11 +412,12 @@ export async function tickSessionCommand(
 
 export async function abortConversationInContext(
   ctx: SessionTurnOrchestratorContext,
+  outcome: "interrupted" | "stopped" = "interrupted",
 ): Promise<boolean> {
   const bundle = ctx.activeBundle();
   if (
     ctx.worktreeBootstrapHost &&
-    abortPendingWorktreeBootstrap(ctx, ctx.worktreeBootstrapHost, bundle)
+    abortPendingWorktreeBootstrap(ctx, ctx.worktreeBootstrapHost, bundle, outcome)
   ) {
     return true;
   }
@@ -430,7 +445,7 @@ export async function abortConversationInContext(
   });
   ctx.activeBundle().messageTimeline.abortActiveAssistantSegment();
   orchestration.runtimeEvents.consumeCompletedTurnResult();
-  ctx.activeBundle().messageTimeline.markActiveTurnCompleted();
+  bundle.messageTimeline.markActiveTurnCompleted(undefined, outcome);
   orchestration.runtimeEvents.syncPendingToolStates();
   orchestration.runtimeEvents.syncAssistantPrefixFromHistoryBeforeToolRow();
   ctx.markInterruptedToolsInCurrentTurn();
@@ -449,7 +464,7 @@ export async function abortConversationCommand(
 ): Promise<DesktopSnapshot> {
   return ctx.runSerialized(async () => {
     await ctx.ensureInitialized(undefined, { fastPath: true });
-    const aborted = await abortConversationInContext(ctx);
+    const aborted = await abortConversationInContext(ctx, "stopped");
     if (aborted) {
       await ctx.runSessionEndForActive?.("abort");
     }
@@ -492,6 +507,9 @@ export async function continueAssistantCompletionCommand(
       await ctx.persistCurrentSessionIfNeeded();
       ctx.activeBundle().nextTimelineAssistantSegmentKind = "continuation";
       await runtime.continueAssistantCompletionStreaming();
+      // The daemon may accept Continue before the first response event is available.
+      ctx.activeBundle().messageTimeline.clearActiveTurnCompletion();
+      ctx.activeBundle().messages = ctx.activeBundle().messageTimeline.toMessages();
     } catch (error) {
       ctx.activeBundle().nextTimelineAssistantSegmentKind = "initial";
       for (const message of ctx.activeBundle().messages) {

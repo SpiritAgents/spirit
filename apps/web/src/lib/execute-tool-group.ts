@@ -44,7 +44,7 @@ export function collectConcurrentRunningForegroundExecuteIds(
 
 /**
  * Execute cards that own their inner tool calls as standalone groups outside the linear stream:
- * backgrounded executes and concurrently running foreground executes. Media generation calls are
+ * backgrounded executes and concurrently running foreground executes. Media generation calls and MCP Apps are
  * the exception: they stay in the linear stream.
  */
 export function isStandaloneExecuteGroupTool(
@@ -76,7 +76,7 @@ export function collectExecuteChildTools(
   }
   for (const message of messages) {
     const tool = message.tool;
-    if (!tool?.parentToolCallId || tool.artifact) {
+    if (!tool?.parentToolCallId || tool.artifact || tool.mcpApp) {
       continue;
     }
     children.get(tool.parentToolCallId)?.push(tool);
@@ -90,7 +90,10 @@ export function isExecuteGroupChildMessage(
 ): boolean {
   const tool = message?.tool;
   return Boolean(
-    tool?.parentToolCallId && executeChildTools.has(tool.parentToolCallId) && !tool.artifact,
+    tool?.parentToolCallId &&
+    executeChildTools.has(tool.parentToolCallId) &&
+    !tool.artifact &&
+    !tool.mcpApp,
   );
 }
 

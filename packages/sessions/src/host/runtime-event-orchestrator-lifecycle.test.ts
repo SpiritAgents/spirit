@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test, vi } from "vitest";
+import { onTestFinished, test, vi } from "vitest";
 
 import type {
   ExecuteToolRequest,
@@ -12,7 +12,14 @@ import i18n from "@spiritagent/i18n/host";
 
 import { shouldShowAssistantThinkingCollapsible } from "../lib/conversation-thinking-ui.js";
 import { buildVisibleMessageSnapshots } from "./message-snapshots.js";
+import {
+  hydrateTimelineSnapshotFromPersistence,
+  normalizeTimelineSnapshotForPersistence,
+  timelinePersistedSnapshotToMessages,
+  validateTimelineSnapshot,
+} from "./chat-schema.js";
 import { DesktopMessageTimeline } from "./message-timeline.js";
+import { RemoteDesktopRuntime } from "./remote-runtime.js";
 import { mapPendingToolApproval } from "./snapshot-mappers.js";
 import {
   DesktopRuntimeEventOrchestrator,
@@ -50,6 +57,283 @@ function createHarness(
       timeline.toMessages().find((message) => message.tool?.toolCallId === id)?.tool,
   };
 }
+
+test("the first visible body and tool start survive result materialization, storage and rebuild", () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
+  onTestFinished(() => clock.mockRestore());
+  const { timeline, orchestrator } = createHarness();
+  const user = timeline.beginUserTurn("Show a report", {
+    sender: { kind: "thread", threadId: "source" },
+  });
+  assert.equal(user.startedAtMs, 1000);
+  clock.mockReturnValue(2000);
+  orchestrator.applyRuntimeHostEvents([
+    { kind: "begin-assistant-response" },
+    { kind: "update-pending-assistant-thinking", text: "Checking" },
+    { kind: "assistant-chunk", text: " " },
+  ]);
+  assert.equal(timeline.toMessages().at(-1)?.startedAtMs, undefined);
+  clock.mockReturnValue(3000);
+  orchestrator.applyRuntimeHostEvents([{ kind: "assistant-chunk", text: "Opening." }]);
+  const call = {
+    toolCallId: "dashboard",
+    toolName: "tool_call",
+    request: {
+      name: "tool_call",
+      server: "demo",
+      tool: "show",
+      arguments: {},
+    } as unknown as DesktopToolRequest,
+  };
+  clock.mockReturnValue(4000);
+  orchestrator.applyRuntimeHostEvents([{ kind: "tool-call-started", ...call }]);
+  clock.mockReturnValue(5000);
+  timeline.insertApprovalGuidanceUserReply("Show totals", call.toolCallId);
+  const mcpApp = {
+    server: "demo",
+    displayName: "Demo",
+    toolName: "show",
+    resourceUri: "ui://demo/report",
+    argumentsJson: "{}",
+  };
+  clock.mockReturnValue(6000);
+  orchestrator.applyRuntimeHostEvents([
+    {
+      kind: "tool-execution-finished",
+      execution: { ...call, output: "ok", failed: false, hostUi: { mcpApp } },
+    },
+  ]);
+  clock.mockReturnValue(7000);
+  orchestrator.applyRuntimeHostEvents([{ kind: "replace-pending-assistant", text: "The" }]);
+  clock.mockReturnValue(8000);
+  orchestrator.applyRuntimeHostEvents([
+    { kind: "assistant-chunk", text: " report." },
+    { kind: "assistant-response-completed" },
+  ]);
+  assert.ok(timeline.toMessages().every((row) => !row.turnOutcome));
+  clock.mockReturnValue(9000);
+  orchestrator.applyCompletedTurnResult({
+    kind: "completed",
+    assistantText: "Opening.The report.",
+    state: {},
+    toolExecutions: [],
+    compactions: [],
+    requestTrace: [],
+  });
+  const persisted = normalizeTimelineSnapshotForPersistence(timeline.snapshot());
+  validateTimelineSnapshot(persisted);
+  const loaded = timelinePersistedSnapshotToMessages(persisted);
+  const rebuilt = DesktopMessageTimeline.fromMessages(loaded, { allocateMessageId: () => 100 });
+  for (const rows of [timeline.toMessages(), loaded, rebuilt.toMessages()]) {
+    assert.deepEqual(
+      rows.map((row) => [row.tool?.mcpApp?.resourceUri ?? row.content.trim(), row.startedAtMs]),
+      [
+        ["Show a report", 1000],
+        ["Opening.", 3000],
+        ["ui://demo/report", 4000],
+        ["Show totals", 5000],
+        ["The report.", 7000],
+      ],
+    );
+    for (const row of rows) {
+      assert.equal(row.turnOutcome, row.role === "assistant" ? "completed" : undefined);
+      assert.equal(
+        row.turnCompletedAt,
+        row.role === "assistant" ? new Date(9000).toISOString() : undefined,
+      );
+    }
+  }
+});
+
+test.each(["stop", "length", "content-filter", "error", "other", "tool-calls"] as const)(
+  "a completed result with finish reason %s retains the body without inventing a failure",
+  (finishReason) => {
+    const { timeline, orchestrator } = createHarness();
+    timeline.beginUserTurn("Report");
+    timeline.beginAssistantSegment();
+    orchestrator.applyCompletedTurnResult({
+      kind: "completed",
+      assistantText: "A result",
+      finishReason,
+      state: {},
+      toolExecutions: [],
+      compactions: [],
+      requestTrace: [],
+    });
+    const rows = timelinePersistedSnapshotToMessages(
+      normalizeTimelineSnapshotForPersistence(timeline.snapshot()),
+    );
+    const body = rows.at(-1)!;
+    assert.equal(body.content, "A result");
+    assert.equal(body.aux?.turnError, undefined);
+    assert.ok(Number.isFinite(body.startedAtMs));
+    assert.equal(body.turnOutcome, finishReason === "stop" ? "completed" : "incomplete");
+  },
+);
+
+test("a remote continuation journal reopens the stopped baseline without a local hint", async () => {
+  const { timeline: baseline } = createHarness();
+  baseline.beginUserTurn("Inspect");
+  baseline.beginAssistantSegment();
+  const partial = baseline.appendAssistantTextChunk("Partial");
+  baseline.abortActiveAssistantSegment();
+  baseline.markActiveTurnCompleted("2026-04-01T10:00:00.000Z", "stopped");
+  baseline.markRowContinuable(partial.id);
+  const archive = {
+    messages: [],
+    llmHistory: [],
+    assistantAux: [],
+    desktopMessageTimeline: normalizeTimelineSnapshotForPersistence(baseline.snapshot()),
+    presentation: {
+      sequence: 2,
+      entries: [
+        {
+          sequence: 1,
+          kind: "runtime",
+          event: { kind: "begin-assistant-response", origin: "continuation" },
+        },
+        { sequence: 2, kind: "runtime", event: { kind: "assistant-chunk", text: "More" } },
+      ],
+    },
+  };
+  const runtime = new RemoteDesktopRuntime(
+    {
+      call: async <Result>() => structuredClone(archive) as Result,
+      onNotification: () => () => {},
+      onDisconnect: () => () => {},
+      close: () => {},
+    },
+    "session",
+    archive,
+  );
+  await runtime.initializeFromSnapshot(
+    {
+      pendingImagePaths: [],
+      pendingMcpResources: [],
+      hasPendingApproval: false,
+      hasPendingManualApproval: false,
+      hasPendingQuestions: false,
+      childSessions: [],
+      isBusy: true,
+      approvalLevel: "default",
+    },
+    true,
+  );
+  const restored = runtime.takeRestoredPresentation();
+  assert.ok(restored?.timeline);
+  const timeline = DesktopMessageTimeline.fromSnapshot(
+    hydrateTimelineSnapshotFromPersistence(restored.timeline),
+    { allocateMessageId: () => 3 },
+  );
+  const { orchestrator } = createHarness({ orchestrator: { messageTimeline: () => timeline } });
+  timeline.replay(() => {
+    for (const entry of restored.entries) {
+      assert.equal(entry.kind, "runtime");
+      const event = entry.event;
+      assert.ok(event.kind === "begin-assistant-response" || event.kind === "assistant-chunk");
+      orchestrator.applyRuntimeHostEvents([event]);
+    }
+  });
+  const rows = timeline.toMessages();
+  assert.deepEqual(
+    rows.map((row) => row.content),
+    ["Inspect", "Partial", "More"],
+  );
+  assert.ok(rows.every((row) => !row.turnCompletedAt && !row.turnOutcome && !row.canContinue));
+  assert.equal(rows.at(-1)?.pending, true);
+});
+
+test.each(["stopped", "failed"] as const)(
+  "manual compaction (%s) leaves the previous tool response and final report intact",
+  (outcome) => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
+    onTestFinished(() => clock.mockRestore());
+    const { timeline, orchestrator } = createHarness();
+    timeline.beginUserTurn("Inspect");
+    timeline.beginAssistantSegment();
+    timeline.upsertToolMessage("read", {
+      toolCallId: "read",
+      toolName: "read_file",
+      phase: "succeeded",
+      headline: "Read",
+      detailLines: [],
+    });
+    clock.mockReturnValue(2000);
+    timeline.appendAssistantTextChunk("Final report");
+    timeline.completeActiveAssistantSegment();
+    const end = new Date(3000).toISOString();
+    timeline.markActiveTurnCompleted(end, "completed");
+    clock.mockReturnValue(4000);
+    orchestrator.applyRuntimeHostEvents([
+      { kind: "begin-assistant-response", auxKind: "compacting", origin: "manual-compaction" },
+      { kind: "update-pending-assistant-compaction", text: "Summary" },
+    ]);
+    assert.equal(timeline.toMessages().at(-1)?.turnOutcome, undefined);
+    if (outcome === "stopped") {
+      orchestrator.finalizeInterruptedDeferredThinking({ compactionText: "Summary" });
+      timeline.abortActiveAssistantSegment();
+      timeline.markActiveTurnCompleted(undefined, "stopped");
+    } else {
+      orchestrator.applyRuntimeHostEvents([
+        { kind: "update-pending-assistant-compaction", text: "" },
+        { kind: "replace-pending-assistant", text: "Compaction failed" },
+        { kind: "assistant-response-completed" },
+      ]);
+      orchestrator.applyCompletedTurnResult({
+        kind: "failed",
+        error: "Compaction failed",
+        toolExecutions: [],
+        requestTrace: [],
+        compactions: [],
+      });
+    }
+    const rows = timelinePersistedSnapshotToMessages(
+      normalizeTimelineSnapshotForPersistence(timeline.snapshot()),
+    );
+    const reply = rows.filter((row) => row.turnCompletedAt === end);
+    assert.deepEqual(reply.map(rowToken), ["tool:read", "assistant:Final report"]);
+    assert.ok(reply.every((row) => row.turnOutcome === "completed"));
+    assert.equal(reply.at(-1)?.startedAtMs, 2000);
+    assert.equal(rows.at(-1)?.turnOutcome, outcome);
+  },
+);
+
+test("automatic compaction keeps prior work in the active response", () => {
+  const { timeline, orchestrator } = createHarness();
+  timeline.beginUserTurn("Inspect");
+  orchestrator.applyRuntimeHostEvents([
+    { kind: "begin-assistant-response" },
+    { kind: "assistant-chunk", text: "Working" },
+    { kind: "begin-assistant-response", auxKind: "compacting" },
+    { kind: "update-pending-assistant-compaction", text: "Summary", finalized: true },
+    { kind: "assistant-chunk", text: "Done" },
+    { kind: "assistant-response-completed" },
+  ]);
+  timeline.markActiveTurnCompleted(undefined, "completed");
+  const rows = timeline.toMessages().slice(1);
+  assert.equal(rows[0]?.content, "Working");
+  assert.ok(rows.every((row) => row.turnOutcome === "completed"));
+});
+
+test("replayed journal events never acquire reconnect timestamps", () => {
+  const { timeline, orchestrator } = createHarness();
+  timeline.replay(() => {
+    timeline.beginUserTurn("Prior request");
+    orchestrator.applyRuntimeHostEvents([
+      { kind: "begin-assistant-response" },
+      {
+        kind: "tool-call-started",
+        toolCallId: "read",
+        toolName: "read_file",
+        request: { name: "read_file", path: "file" },
+      },
+      { kind: "assistant-chunk", text: "Prior reply" },
+    ]);
+  });
+  timeline.appendAssistantTextChunk(" continued");
+  assert.ok(timeline.toMessages().every((row) => row.startedAtMs === undefined));
+  assert.ok(Number.isFinite(timeline.beginUserTurn("New request").startedAtMs));
+});
 
 test("keeps delay timing metadata through completion and cancellation", () => {
   const { orchestrator, tool } = createHarness();
@@ -186,6 +470,8 @@ test("background completion shows Thinking before the first reasoning token", ()
     { kind: "assistant-chunk", text: "The task is running." },
     { kind: "assistant-response-completed" },
   ]);
+  const firstEnd = "2026-04-01T10:00:00.000Z";
+  harness.timeline.markActiveTurnCompleted(firstEnd, "completed");
   const notice = {
     kind: "background-task-notification",
     task,
@@ -219,6 +505,15 @@ test("background completion shows Thinking before the first reasoning token", ()
   assert.equal(tool?.phase, "succeeded");
   assert.equal(tool?.backgroundTaskOutput?.text, "done\n");
   assert.equal(tool?.taskNotification?.eventId, task.terminalEventId);
+  assert.equal(timelineMessages[1]?.turnCompletedAt, firstEnd);
+  assert.equal(timelineMessages.at(-2)?.turnOutcome, undefined);
+  harness.timeline.markActiveTurnCompleted("2026-04-01T10:05:00.000Z", "stopped");
+  const persisted = normalizeTimelineSnapshotForPersistence(harness.timeline.snapshot());
+  assert.equal(persisted.length, 1);
+  const loaded = timelinePersistedSnapshotToMessages(persisted);
+  assert.equal(loaded[1]?.turnCompletedAt, firstEnd);
+  assert.equal(loaded[1]?.turnOutcome, "completed");
+  assert.equal(loaded.at(-1)?.turnOutcome, "stopped");
 });
 
 test("detached output updates the original card without restarting its shimmer", () => {
@@ -411,6 +706,8 @@ test("empty assistant turn flushes deferred after-stream thinking on consumeComp
   ]);
 
   harness.orchestrator.consumeCompletedTurnResult();
+  assert.equal(harness.timeline.toMessages().at(-1)?.turnOutcome, "completed");
+  assert.equal(harness.timeline.toMessages().at(-1)?.startedAtMs, undefined);
 
   assert.deepEqual(harness.timeline.toMessages().map(rowToken), [
     "user",
@@ -691,6 +988,7 @@ test("failed llm turn reuses streamed error text instead of duplicating assistan
   const messages = harness.timeline.toMessages();
   assert.deepEqual(messages.map(rowToken), ["user", `assistant:${error}`]);
   assert.ok(messages.at(-1)?.aux?.turnError);
+  assert.equal(messages.at(-1)?.turnOutcome, "failed");
   assert.ok(Number.isFinite(Date.parse(messages.at(-1)!.turnCompletedAt!)));
 });
 

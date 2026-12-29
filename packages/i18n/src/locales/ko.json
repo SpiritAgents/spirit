@@ -1148,6 +1148,7 @@
     "collapseDetails": "도구 세부 정보 접기"
   },
   "process": {
+    "workedFor": "{{duration}} 동안 작업함",
     "separator": ", ",
     "andMore": "그 외",
     "explored_one": "1개 탐색됨",

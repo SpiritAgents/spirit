@@ -118,6 +118,7 @@ import {
   type SubmitUserTurnOutcome,
   type SubmitUserTurnParams,
   type TurnStopReason,
+  type UserTurnBroadcast,
 } from "./session-turn-scheduler.js";
 
 export type {
@@ -266,10 +267,10 @@ export interface SessionManagerCallbacks {
       userTurn?: { text: string; sender?: MessageSender };
     }>,
   ) => void;
-  /** Send before starting the runtime so attached clients open the same turn boundary. */
+  /** Publish user rows at the same boundary as the presentation journal. */
   broadcastUserTurnSubmitted?: (
     sessionId: string,
-    turn: QueuedUserTurn,
+    turn: UserTurnBroadcast,
     presentationSequence?: number,
     sender?: MessageSender,
   ) => void;

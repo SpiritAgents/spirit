@@ -1148,6 +1148,7 @@
     "collapseDetails": "Tool-Details ausblenden"
   },
   "process": {
+    "workedFor": "{{duration}} gearbeitet",
     "separator": ", ",
     "andMore": "und mehr",
     "explored_one": "1 Erkundet",

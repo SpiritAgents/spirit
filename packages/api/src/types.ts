@@ -1823,6 +1823,10 @@ export interface ConversationMessageSnapshot {
   tool?: ToolBlockSnapshot;
   aux?: MessageAuxSnapshot;
   pending: boolean;
+  /** Unix milliseconds at user submission, first assistant body text, or tool start. */
+  startedAtMs?: number;
+  /** Why the assistant turn ended. Absent while in progress or when the outcome is unknown. */
+  turnOutcome?: "completed" | "stopped" | "interrupted" | "incomplete" | "failed";
   /** ISO 8601 timestamp recorded when this assistant turn finished (omitted for legacy rows or in-progress turns). */
   turnCompletedAt?: string;
   canRewind?: boolean;

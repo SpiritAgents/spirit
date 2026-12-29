@@ -1,12 +1,9 @@
 import { spreadMessageSender } from "../message-sender.js";
 import type {
-  ConversationLocalFileAttachmentSnapshot,
   ConversationMessageSnapshot,
   MessageAuxSnapshot,
   ToolBlockSnapshot,
-  MessageSender,
 } from "@spiritagent/api/types";
-import type { ComposerChipNavigateMeta } from "@spiritagent/api/lib/composer-chip-navigate-meta";
 import { spreadChipNavigateMeta } from "@spiritagent/api/lib/composer-chip-navigate-meta";
 import { formatTurnErrorRetryProgress } from "../lib/conversation-turn-error-ui.js";
 import {
@@ -18,10 +15,11 @@ import {
 } from "./message-ordering.js";
 import {
   finalizeHydratedSegments as finalizeHydratedSegmentsInternal,
-  hydrateMessage as hydrateMessageInternal,
+  hydrateMessages,
   hydrateSnapshot as hydrateSnapshotInternal,
   type DesktopTimelineHydrationHost,
   type DesktopTimelineRowCreateInput,
+  type DesktopTimelineUserInput,
 } from "./message-timeline-hydration.js";
 import {
   allTimelineRows,
@@ -36,6 +34,7 @@ import {
   orderedSegmentRows,
   orderedSegments,
   orderedTurns,
+  preserveCompletedResponse,
   projectTurnMessages,
   projectTurnSnapshot,
   resolveThinkingRowSection,
@@ -85,6 +84,7 @@ export class DesktopMessageTimeline {
   private pendingSegmentRowsLogMsByKey = new Map<string, number>();
   /** Structural revision: incremented at the start of every public mutator; the toMessages projection is cached by revision. */
   private revisionCounter = 1;
+  private replaying = false;
   private toMessagesCache:
     | { revision: number; messages: ConversationMessageSnapshot[] }
     | undefined;
@@ -102,9 +102,9 @@ export class DesktopMessageTimeline {
     options: DesktopMessageTimelineOptions,
   ): DesktopMessageTimeline {
     const timeline = new DesktopMessageTimeline(options);
-    for (const message of messages) {
-      timeline.hydrateMessage(message);
-    }
+    timeline.replay(() =>
+      hydrateMessages(DesktopMessageTimeline.buildHydrationHost(timeline), messages),
+    );
     timeline.finalizeHydratedSegments();
     return timeline;
   }
@@ -116,6 +116,27 @@ export class DesktopMessageTimeline {
     const timeline = new DesktopMessageTimeline(options);
     timeline.hydrateSnapshot(snapshot);
     return timeline;
+  }
+
+  /** Replaying an untimed presentation journal must not date historical work at reconnect. */
+  replay(apply: () => void): void {
+    const previous = this.replaying;
+    this.replaying = true;
+    try {
+      apply();
+    } finally {
+      this.replaying = previous;
+    }
+  }
+
+  private startedAtMs(): number | undefined {
+    return this.replaying ? undefined : Date.now();
+  }
+
+  private recordBodyStart(row: DesktopTimelineRow, text: string): void {
+    if (!this.replaying && row.startedAtMs === undefined && !row.content.trim() && text.trim()) {
+      row.startedAtMs = Date.now();
+    }
   }
 
   snapshot(): DesktopTimelineTurnSnapshot[] {
@@ -212,13 +233,7 @@ export class DesktopMessageTimeline {
 
   beginUserTurn(
     content: string,
-    input: {
-      messageId?: number;
-      pending?: boolean;
-      localFileAttachments?: ConversationLocalFileAttachmentSnapshot[];
-      chipNavigateMeta?: ComposerChipNavigateMeta[];
-      sender?: MessageSender;
-    } = {},
+    input: DesktopTimelineUserInput = {},
   ): ConversationMessageSnapshot {
     this.clearContinuationMarkers();
     this.revisionCounter += 1;
@@ -227,23 +242,55 @@ export class DesktopMessageTimeline {
       createdOrder: this.nextCreatedOrder++,
       segments: [],
     };
-    const row = this.createRow({
-      messageId: input.messageId,
-      turnId: turn.turnId,
-      kind: "user",
-      content,
-      pending: input.pending ?? false,
-      ...(input.localFileAttachments?.length
-        ? { localFileAttachments: cloneLocalFileAttachments(input.localFileAttachments) }
-        : {}),
-      ...spreadChipNavigateMeta(input.chipNavigateMeta),
-      ...spreadMessageSender(input.sender),
-    });
+    const row = this.createUserRow(turn, content, input);
     turn.userRow = row;
     this.turns.push(turn);
     this.activeTurnId = turn.turnId;
     this.activeSegmentId = undefined;
     return rowToMessage(row);
+  }
+
+  /** A delivered thread message is an ordering boundary, not a rewind checkpoint. */
+  insertInTurnUserMessage(
+    content: string,
+    input: DesktopTimelineUserInput = {},
+  ): ConversationMessageSnapshot {
+    const prior = this.activeSegment();
+    if (prior?.status === "streaming") {
+      this.completeActiveAssistantSegment();
+      this.pruneEmptyAssistantTextRows(prior);
+    }
+    return this.appendUserSegment(content, input, "initial");
+  }
+
+  private appendUserSegment(
+    content: string,
+    input: DesktopTimelineUserInput,
+    kind: "initial" | "hydrated",
+  ): ConversationMessageSnapshot {
+    const turn = this.ensureActiveTurn();
+    this.markTurnMutated(turn);
+    const segment = this.createSegment(turn, kind);
+    const row = this.createUserRow(turn, content, input, segment);
+    segment.rows.push(row);
+    return rowToMessage(row);
+  }
+
+  private createUserRow(
+    turn: DesktopTimelineTurn,
+    content: string,
+    input: DesktopTimelineUserInput,
+    segment?: DesktopTimelineSegment,
+  ): DesktopTimelineRow {
+    return this.createRow({
+      ...input,
+      startedAtMs: input.startedAtMs ?? this.startedAtMs(),
+      turnId: turn.turnId,
+      ...(segment ? { segmentId: segment.segmentId, section: "before-tools" } : {}),
+      kind: "user",
+      content,
+      pending: input.pending ?? false,
+    });
   }
 
   beginAssistantSegment(kind: DesktopTimelineSegmentKind = "initial"): ConversationMessageSnapshot {
@@ -255,6 +302,7 @@ export class DesktopMessageTimeline {
     this.markTurnMutated(turn);
     if (kind === "continuation") {
       delete turn.completedAt;
+      delete turn.outcome;
     }
     const segment = this.createSegment(turn, kind);
     const row = this.createAssistantTextRow(segment, "before-tools", true);
@@ -270,6 +318,7 @@ export class DesktopMessageTimeline {
           if (row.messageId !== messageId || row.kind !== "assistant-text") {
             continue;
           }
+          this.recordBodyStart(row, content);
           row.content = content;
           row.pending = false;
           this.markTurnMutated(turn);
@@ -300,6 +349,7 @@ export class DesktopMessageTimeline {
     const row = hasTools
       ? this.ensureStreamingAssistantTextRowAfterTools(segment)
       : this.ensureActiveAssistantTextRow("text");
+    this.recordBodyStart(row, chunk);
     row.content += chunk;
     row.pending = true;
     return rowToMessage(row);
@@ -311,6 +361,8 @@ export class DesktopMessageTimeline {
     const row = segmentHasToolRows(segment)
       ? this.ensureStreamingAssistantTextRowAfterTools(segment)
       : this.ensureActiveAssistantTextRow("text");
+    if (text.trim()) this.recordBodyStart(row, text);
+    else delete row.startedAtMs;
     row.content = text;
     row.pending = true;
     return rowToMessage(row);
@@ -586,7 +638,9 @@ export class DesktopMessageTimeline {
     // A completion notice arrives after the original tool/response, not inside its tool batch.
     if (tool.taskNotification) {
       this.completeActiveAssistantSegment();
-      this.createSegment(this.ensureActiveTurn(), "initial");
+      const turn = this.ensureActiveTurn();
+      if (turn.completedAt) preserveCompletedResponse(turn);
+      this.createSegment(turn, "initial");
     }
     const segment = this.ensureActiveSegment();
     this.markTurnMutated(this.turnById(segment.turnId));
@@ -601,6 +655,7 @@ export class DesktopMessageTimeline {
       turnId: segment.turnId,
       segmentId: segment.segmentId,
       kind: "tool",
+      startedAtMs: this.startedAtMs(),
       section: "tools",
       content: "",
       pending: false,
@@ -709,6 +764,7 @@ export class DesktopMessageTimeline {
     const insertOrder = anchorRow ? anchorRow.createdOrder + 1 : this.nextCreatedOrder;
     const row = this.createRow({
       messageId,
+      startedAtMs: this.startedAtMs(),
       turnId: targetSegment.turnId,
       segmentId: targetSegment.segmentId,
       kind: "user",
@@ -746,6 +802,7 @@ export class DesktopMessageTimeline {
       !activeText.content.trim() &&
       !normalizeMessageAuxSnapshot(activeText.aux)
     ) {
+      this.recordBodyStart(activeText, content);
       activeText.content = content;
       activeText.pending = false;
       segment.activeAssistantTextRowId = undefined;
@@ -753,6 +810,7 @@ export class DesktopMessageTimeline {
     }
 
     const row = this.createAssistantTextRow(segment, "before-tools", false);
+    this.recordBodyStart(row, content);
     row.content = content;
     return rowToMessage(row);
   }
@@ -818,6 +876,7 @@ export class DesktopMessageTimeline {
       );
     }
 
+    if (!aux?.turnError) this.recordBodyStart(row, materializeContent);
     row.content = materializeContent;
     row.pending = false;
     const nextAux = normalizeMessageAuxSnapshot(aux);
@@ -941,7 +1000,33 @@ export class DesktopMessageTimeline {
     segment.activeAssistantTextRowId = undefined;
   }
 
-  markActiveTurnCompleted(completedAt: string = new Date().toISOString()): void {
+  /** A standalone operation can finish independently of the preceding response. */
+  preserveCompletedResponse(): void {
+    const turn = this.activeTurn();
+    if (!turn) return;
+    if (
+      !turn.completedAt &&
+      !turn.segments.some((segment) =>
+        segment.rows.some((row) => !row.previousResponse && isRenderableAssistantRow(row)),
+      )
+    )
+      return;
+    this.markTurnMutated(turn);
+    preserveCompletedResponse(turn);
+  }
+
+  clearActiveTurnCompletion(): void {
+    const turn = this.activeTurn();
+    if (!turn?.completedAt && !turn?.outcome) return;
+    this.markTurnMutated(turn);
+    delete turn.completedAt;
+    delete turn.outcome;
+  }
+
+  markActiveTurnCompleted(
+    completedAt: string = new Date(Date.now()).toISOString(),
+    outcome?: ConversationMessageSnapshot["turnOutcome"],
+  ): void {
     const turn = this.activeTurn();
     const trimmed = completedAt.trim();
     if (!turn || !trimmed) {
@@ -949,6 +1034,8 @@ export class DesktopMessageTimeline {
     }
     this.markTurnMutated(turn);
     turn.completedAt = trimmed;
+    if (outcome) turn.outcome = outcome;
+    else delete turn.outcome;
   }
 
   removePendingAssistantText(): void {
@@ -1091,28 +1178,18 @@ export class DesktopMessageTimeline {
     return row ? rowToMessage(row) : undefined;
   }
 
-  private createHydrationHost(): DesktopTimelineHydrationHost {
-    return DesktopMessageTimeline.buildHydrationHost(this);
-  }
-
   private static buildHydrationHost(
     timeline: DesktopMessageTimeline,
   ): DesktopTimelineHydrationHost {
     return {
-      get nextCreatedOrder() {
-        return timeline.nextCreatedOrder;
-      },
       activeTurn: () => timeline.activeTurn(),
       ensureActiveTurn: () => timeline.ensureActiveTurn(),
       activeSegment: () => timeline.activeSegment(),
       createSegment: (turn, kind) => timeline.createSegment(turn, kind),
       beginUserTurn: (content, input) => timeline.beginUserTurn(content, input),
+      appendUserSegment: (content, input) => timeline.appendUserSegment(content, input, "hydrated"),
       createRow: (input) => timeline.createRow(input),
     };
-  }
-
-  private hydrateMessage(message: ConversationMessageSnapshot): void {
-    hydrateMessageInternal(this.createHydrationHost(), message);
   }
 
   private hydrateSnapshot(snapshot: DesktopTimelineTurnSnapshot[]): void {
@@ -1372,6 +1449,7 @@ export class DesktopMessageTimeline {
       kind: input.kind,
       ...(input.section ? { section: input.section } : {}),
       createdOrder,
+      ...(input.startedAtMs !== undefined ? { startedAtMs: input.startedAtMs } : {}),
       content: input.content,
       pending: input.pending,
       ...(input.canContinue ? { canContinue: true } : {}),
@@ -1512,12 +1590,15 @@ export class DesktopMessageTimeline {
         turnId: segment.turnId,
         segmentId: segment.segmentId,
         kind: "tool",
+        startedAtMs: this.startedAtMs(),
         section: anchorRow.section ?? "tools",
         content: "",
         pending: false,
         tool,
         createdOrder: anchorRow.createdOrder + 1,
       });
+      // A detached parent may still emit children after a background wake-up.
+      if (anchorRow.previousResponse) row.previousResponse = anchorRow.previousResponse;
       segment.rows.splice(anchorIndex + 1, 0, row);
       return row;
     };
