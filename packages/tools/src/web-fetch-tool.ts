@@ -42,7 +42,11 @@ const webFetchImagePruneState = new Map<string, WebFetchImagePruneState>();
 export async function executeWebFetch(
   ctx: Pick<
     ToolServiceContext,
-    "spiritDataDir" | "getModelCompatibilityProfile" | "webFetchLookup" | "webFetchImpl"
+    | "spiritDataDir"
+    | "getModelCompatibilityProfile"
+    | "persistMedia"
+    | "webFetchLookup"
+    | "webFetchImpl"
   >,
   url: string,
 ): Promise<HostToolExecutionOutput> {
@@ -86,12 +90,19 @@ export async function executeWebFetch(
         bytes,
         imageExtension,
       );
-      return createImageToolOutput(ctx, cachedImagePath, cachedImagePath, image.mimeType, {
-        url: initialUrl,
-        finalUrl,
-        status,
-        contentType,
-      });
+      const snapshot = await ctx.persistMedia?.(bytes, image.extension);
+      return createImageToolOutput(
+        ctx,
+        cachedImagePath,
+        snapshot ?? cachedImagePath,
+        image.mimeType,
+        {
+          url: initialUrl,
+          finalUrl,
+          status,
+          contentType,
+        },
+      );
     }
 
     const bodyBytes = await readResponseBodyWithLimit(

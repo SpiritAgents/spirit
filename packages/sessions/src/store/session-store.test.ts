@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
-import { mkdtemp, mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -10,7 +10,7 @@ import type { ChatArchive } from "@spiritagent/agent-core";
 import type { HostRecordedFileChange } from "@spiritagent/workspace";
 
 import { sessionBlobsDir, sessionFilesDir, sessionsDatabasePath } from "./paths.js";
-import { SessionStore } from "./session-store.js";
+import { readHistoryMedia, SessionStore } from "./session-store.js";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -841,7 +841,7 @@ it("upgrades an existing v1 database with composite indexes idempotently and rem
   const reopened = new SessionStore(dataDir);
   cleanups.push(() => reopened.close());
   const version = Number(query(dataDir, "PRAGMA user_version")[0]?.user_version);
-  expect(version).toBe(4);
+  expect(version).toBe(5);
   expect(count(dataDir, "session_usage")).toBe(0);
 
   const indexNames = new Set(
@@ -1011,4 +1011,92 @@ it("clears cached history chains when an outer transaction rolls back after save
   expect(historyTexts(store.readArchive(id))).toEqual(["seed"]);
   store.saveArchive(id, archive(["seed", "committed"]));
   expect(historyTexts(store.readArchive(id))).toEqual(["seed", "committed"]);
+});
+
+it("shares media ownership and verifies snapshots across data directory aliases", async () => {
+  const { dataDir, store } = await fixture();
+  const alias = path.join(dataDir, "alias");
+  await symlink(dataDir, alias, "junction");
+  const aliased = new SessionStore(alias);
+  cleanups.push(() => aliased.close());
+  const first = newSession(store);
+  const second = newSession(aliased);
+  const bytes = Buffer.from("shared");
+  const file = await aliased.saveHistoryMedia(second, bytes, ".png");
+  expect(file).toBe(await realpath(file));
+  expect(await store.saveHistoryMedia(first, bytes, ".png")).toBe(file);
+
+  await store.deleteSession(first);
+  expect(await readHistoryMedia(alias, file)).toEqual(bytes);
+  await writeFile(file, "damage");
+  await expect(readHistoryMedia(alias, file)).rejects.toThrow("Invalid history media");
+  const aliasFile = path.join(alias, "history-media", path.basename(file));
+  await expect(readHistoryMedia(dataDir, aliasFile)).rejects.toThrow("Invalid history media");
+  await aliased.deleteSession(second);
+  await expect(readHistoryMedia(dataDir, file)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("rejects a redirected media directory while keeping legacy workspace paths readable", async () => {
+  const { dataDir, store } = await fixture();
+  const workspace = path.join(dataDir, "workspace");
+  const legacy = path.join(workspace, "history-media");
+  await mkdir(legacy, { recursive: true });
+  const bytes = Buffer.from("legacy");
+  const file = path.join(legacy, "image.png");
+  await writeFile(file, bytes);
+  await symlink(legacy, path.join(dataDir, "history-media"), "junction");
+
+  expect(await readHistoryMedia(dataDir, file)).toEqual(bytes);
+  await expect(store.saveHistoryMedia(newSession(store), bytes, ".png")).rejects.toThrow(
+    "Invalid history media directory",
+  );
+  await expect(
+    readHistoryMedia(dataDir, path.join(dataDir, "history-media", "image.png")),
+  ).rejects.toThrow("Invalid history media directory");
+});
+
+it("retains media referenced only by a fork's tool timeline", async () => {
+  const { store } = await fixture();
+  const owner = newSession(store);
+  const fork = newSession(store);
+  const image = await store.saveHistoryMedia(owner, Buffer.from("image"), ".png");
+  const video = await store.saveHistoryMedia(owner, Buffer.from("video"), ".mp4");
+  const tool = { imagePaths: [image], videoPaths: [video] };
+  store.replaceTimeline(fork, [{ segments: [{ rows: [{ tool }] }] }]);
+
+  await store.deleteSession(owner);
+  expect(existsSync(image)).toBe(true);
+  expect(existsSync(video)).toBe(true);
+  await store.deleteSession(fork);
+  expect(existsSync(image)).toBe(false);
+  expect(existsSync(video)).toBe(false);
+});
+
+it("retains immutable media across a pinned child, compaction and deletion of the source", async () => {
+  const { dataDir, store } = await fixture();
+  const owner = newSession(store);
+  const child = newSession(store, {
+    kind: "subagent",
+    origin: { subagentOrigin: { parentSessionId: owner, parentToolCallId: "inspect" } },
+  });
+  store.updateSession(child, { initialized: true });
+  const bytes = Buffer.from("first");
+  const file = await store.saveHistoryMedia(child, bytes, ".png");
+  expect(await store.saveHistoryMedia(child, bytes, ".PNG")).toBe(file);
+  const other = await store.saveHistoryMedia(child, Buffer.from("second"), ".png");
+  expect(other).not.toBe(file);
+  store.saveArchive(owner, archive(["inspect"]));
+  store.saveArchive(
+    child,
+    archive([], { llmHistory: [{ role: "user", content: [{ type: "image", path: file }] }] }),
+  );
+  store.saveForkPoint(owner, "Done");
+  store.saveArchive(child, archive(["summary"]));
+  await store.deleteSession(child);
+  expect(existsSync(other)).toBe(false);
+  expect(await readHistoryMedia(dataDir, file)).toEqual(bytes);
+  await writeFile(file, "damage");
+  await expect(readHistoryMedia(dataDir, file)).rejects.toThrow("Invalid history media");
+  await store.deleteSession(owner);
+  expect(existsSync(file)).toBe(false);
 });

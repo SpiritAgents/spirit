@@ -176,6 +176,38 @@ const MIGRATIONS: readonly string[] = [
   ) STRICT;
   CREATE INDEX session_usage_by_session ON session_usage (session_id, started_at);
   `,
+  `
+  CREATE TABLE session_media (
+    session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    path TEXT NOT NULL,
+    PRIMARY KEY (session_id, path)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX session_media_path ON session_media (path);
+
+  -- Forks and pinned child histories copy rows directly. Retain their snapshots
+  -- through compaction and rewind until the last owning session is deleted.
+  CREATE TRIGGER retain_history_media AFTER INSERT ON history_entries
+  WHEN instr(NEW.payload, '"path":') > 0
+  BEGIN
+    INSERT OR IGNORE INTO session_media (session_id, path)
+    SELECT NEW.session_id, part.value ->> '$.path'
+    FROM json_each(NEW.payload, '$.content') AS part
+    WHERE part.value ->> '$.type' IN ('image', 'video', 'audio', 'document')
+      AND EXISTS (SELECT 1 FROM session_media WHERE path = part.value ->> '$.path');
+  END;
+
+  -- Compaction may have removed a forked tool card's media from the model chain.
+  CREATE TRIGGER retain_timeline_media AFTER INSERT ON timeline_turns
+  WHEN instr(NEW.payload, '"imagePaths":') > 0 OR instr(NEW.payload, '"videoPaths":') > 0
+  BEGIN
+    INSERT OR IGNORE INTO session_media (session_id, path)
+    SELECT NEW.session_id, item.value
+    FROM json_tree(NEW.payload, '$.segments') AS item
+    WHERE item.type = 'text'
+      AND (item.fullkey LIKE '%.tool.imagePaths[%]' OR item.fullkey LIKE '%.tool.videoPaths[%]')
+      AND EXISTS (SELECT 1 FROM session_media WHERE path = item.value);
+  END;
+  `,
 ];
 
 export type SqlValue = string | number | bigint | null | Uint8Array;
