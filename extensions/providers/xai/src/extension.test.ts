@@ -139,7 +139,12 @@ describe("xai provider extension", () => {
       assert.deepEqual(body.input, responseBodies[0]!.input);
       assert.equal(body.model, "grok-4");
       assert.equal(body.prompt_cache_key, "source-route");
-      assert.equal(body.tools, undefined);
+      if (purpose === "composer-prediction") {
+        assert.deepEqual(body.tools, toolsSent);
+        assert.equal(body.tool_choice, "none");
+      } else {
+        assert.equal(body.tools, undefined);
+      }
     }
     const collectorEvents: ProviderStreamEvent[] = [];
     for await (const event of instance.chat!.streamTurn({ ...request, purpose: "dream-collector" }))

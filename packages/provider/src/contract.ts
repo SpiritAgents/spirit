@@ -16,7 +16,7 @@ import type {
   ProviderUsage,
 } from "./types.js";
 
-/** Read-only forks inherit agent settings but must never expose provider-executed tools. */
+/** Read-only forks inherit agent settings but must prevent provider-side tool execution. */
 export type ProviderForkPurpose =
   | "compaction-summary"
   | "composer-prediction"
