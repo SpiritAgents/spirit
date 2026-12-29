@@ -46,6 +46,9 @@ export interface QueuedUserTurn {
   activeSkills: ToolAgentActiveSkill[];
 }
 
+/** Only the delivery site knows whether this row belongs to an already running turn. */
+export type UserTurnBroadcast = QueuedUserTurn & { inTurn?: true };
+
 export interface SubmitUserTurnParams {
   text: string;
   /** Daemon-local presentation override for a turn with an expanded model prompt. */
@@ -79,7 +82,7 @@ export interface SessionTurnSchedulerHost {
   } | null>;
   messageSender(senderThreadId: string): MessageSender;
   onUserTurnBroadcast(
-    turn: QueuedUserTurn,
+    turn: UserTurnBroadcast,
     presentationSequence: number,
     sender?: MessageSender,
   ): void;
@@ -209,9 +212,14 @@ export class SessionTurnScheduler {
         kind: "user",
         text: message.text,
         sender,
+        inTurn: true,
         explicitWorkspaceFiles: [],
       });
-      this.host.onUserTurnBroadcast(this.threadTurn(message), sequence, sender);
+      this.host.onUserTurnBroadcast(
+        { ...this.threadTurn(message), inTurn: true },
+        sequence,
+        sender,
+      );
       return message;
     });
   }

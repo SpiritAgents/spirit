@@ -17,7 +17,6 @@ import {
 import type { ApprovalLevel } from "@spiritagent/api/approval-level";
 import type {
   AbortConversationRequest,
-  ConversationMessageSnapshot,
   DesktopApprovalDecision,
   DesktopSnapshot,
   QueuedUserTurnRequest,
@@ -766,16 +765,10 @@ export class ConversationController {
     bundle.rewindWarnings = [];
     this.ctx.runtime.clearAssistantContinuationMarkers();
     markSessionStarted(bundle);
-    const userMessage: ConversationMessageSnapshot = {
-      id: this.ctx.runtime.allocateMessageId(),
-      role: "user",
-      content: displayText,
-      pending: false,
-    };
-    bundle.messages.push(userMessage);
-    bundle.messageTimeline.beginUserTurn(userMessage.content, {
-      messageId: userMessage.id,
+    const userMessage = bundle.messageTimeline.beginUserTurn(displayText, {
+      messageId: this.ctx.runtime.allocateMessageId(),
     });
+    bundle.messages.push(userMessage);
     this.ctx.runtime.resetStreamingPlacementState(false);
     bundle.messageTimeline.beginAssistantSegment("initial");
     bundle.messageTimeline.materializeCompletedAssistantText(assistantText);

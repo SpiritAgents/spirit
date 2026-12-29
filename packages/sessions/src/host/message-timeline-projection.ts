@@ -25,6 +25,9 @@ export type DesktopTimelineRowSection = "before-tools" | "tools" | "after-tools"
 export type DesktopThinkingSegmentPlacement = "before-next-tool" | "after-stream";
 
 export interface DesktopTimelineRowSnapshot {
+  startedAtMs?: number;
+  /** Earlier response within this user turn. An empty object preserves an unknown legacy end. */
+  previousResponse?: { completedAt?: string; outcome?: ConversationMessageSnapshot["turnOutcome"] };
   rowId: string;
   messageId: number;
   turnId: number;
@@ -55,6 +58,7 @@ export interface DesktopTimelineTurnSnapshot {
   turnId: number;
   createdOrder: number;
   completedAt?: string;
+  outcome?: ConversationMessageSnapshot["turnOutcome"];
   userRow?: DesktopTimelineRowSnapshot;
   segments: DesktopTimelineSegmentSnapshot[];
 }
@@ -75,6 +79,7 @@ export interface DesktopTimelineTurn {
   turnId: number;
   createdOrder: number;
   completedAt?: string;
+  outcome?: ConversationMessageSnapshot["turnOutcome"];
   userRow?: DesktopTimelineRow;
   segments: DesktopTimelineSegment[];
 }
@@ -167,14 +172,53 @@ export function allTimelineRows(turns: readonly DesktopTimelineTurn[]): DesktopT
   return orderedTurns(turns).flatMap((turn) => rowsForTurn(turn));
 }
 
+// Stop can arrive before any visible assistant output. Empty placeholders disappear both
+// from the UI and on persistence, so the latest user input must carry that response's end.
+function unansweredUserRow(turn: DesktopTimelineTurn): DesktopTimelineRow | undefined {
+  if (!turn.completedAt) return undefined;
+  let user: DesktopTimelineRow | undefined;
+  for (let i = turn.segments.length - 1; i >= 0; i--) {
+    const rows = turn.segments[i]!.rows;
+    for (let j = rows.length - 1; j >= 0; j--) {
+      const row = rows[j]!;
+      if (row.previousResponse) return user;
+      if (row.kind === "user") user ??= row;
+      else if (isRenderableAssistantRow(row) || isPersistableTimelineRow(row)) return undefined;
+    }
+  }
+  return user ?? turn.userRow;
+}
+
+/** Keep earlier response boundaries without creating another user turn or rewind checkpoint. */
+export function preserveCompletedResponse(turn: DesktopTimelineTurn): void {
+  const previousResponse = {
+    ...(turn.completedAt ? { completedAt: turn.completedAt } : {}),
+    ...(turn.outcome ? { outcome: turn.outcome } : {}),
+  };
+  const user = unansweredUserRow(turn);
+  for (let i = turn.segments.length - 1; i >= 0; i--) {
+    const rows = turn.segments[i]!.rows;
+    if (rows.length && rows.every((row) => row.previousResponse)) break;
+    for (const row of rows) {
+      row.previousResponse ??= row.kind === "user" && row !== user ? {} : previousResponse;
+    }
+  }
+  if (user && user === turn.userRow) user.previousResponse ??= previousResponse;
+  delete turn.completedAt;
+  delete turn.outcome;
+}
+
 export function projectTurnMessages(turn: DesktopTimelineTurn): ConversationMessageSnapshot[] {
   const turnMessages: ConversationMessageSnapshot[] = [];
+  const unanswered = unansweredUserRow(turn);
   if (turn.userRow) {
-    turnMessages.push(rowToMessage(turn.userRow));
+    turnMessages.push(rowToMessage(turn.userRow, turn.userRow === unanswered ? turn : undefined));
   }
   for (const segment of orderedSegments(turn)) {
     for (const row of orderedSegmentRows(segment)) {
-      turnMessages.push(rowToMessage(row, turn.completedAt));
+      turnMessages.push(
+        rowToMessage(row, row.kind !== "user" || row === unanswered ? turn : undefined),
+      );
     }
   }
   return turnMessages;
@@ -185,6 +229,7 @@ export function projectTurnSnapshot(turn: DesktopTimelineTurn): DesktopTimelineT
     turnId: turn.turnId,
     createdOrder: turn.createdOrder,
     ...(turn.completedAt ? { completedAt: turn.completedAt } : {}),
+    ...(turn.outcome ? { outcome: turn.outcome } : {}),
     ...(turn.userRow ? { userRow: cloneRow(turn.userRow) } : {}),
     segments: orderedSegments(turn).map((segment) => ({
       segmentId: segment.segmentId,
@@ -310,11 +355,18 @@ export function isPersistableTimelineRow(row: DesktopTimelineRow): boolean {
 
 export function rowToMessage(
   row: DesktopTimelineRow,
-  turnCompletedAt?: string,
+  turn?: DesktopTimelineTurn,
 ): ConversationMessageSnapshot {
+  const response = row.previousResponse ?? turn;
+  const timing = {
+    ...(row.startedAtMs !== undefined ? { startedAtMs: row.startedAtMs } : {}),
+    ...(response?.completedAt ? { turnCompletedAt: response.completedAt } : {}),
+    ...(response?.outcome ? { turnOutcome: response.outcome } : {}),
+  };
   if (row.kind === "user") {
     return {
       id: row.messageId,
+      ...timing,
       role: "user",
       content: row.content,
       pending: row.pending,
@@ -337,7 +389,7 @@ export function rowToMessage(
     ...(tool ? { tool } : {}),
     ...(aux ? { aux } : {}),
     pending: row.pending,
-    ...(turnCompletedAt ? { turnCompletedAt } : {}),
+    ...timing,
     ...(row.canContinue ? { canContinue: true } : {}),
   };
 }
@@ -351,6 +403,7 @@ export function cloneLocalFileAttachments(
 function cloneRow(row: DesktopTimelineRow): DesktopTimelineRowSnapshot {
   return {
     ...row,
+    ...(row.previousResponse ? { previousResponse: { ...row.previousResponse } } : {}),
     ...(row.localFileAttachments?.length
       ? { localFileAttachments: cloneLocalFileAttachments(row.localFileAttachments) }
       : {}),

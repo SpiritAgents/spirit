@@ -14,6 +14,7 @@ import {
   cloneLocalFileAttachments,
   cloneTool,
   isRenderableAssistantRow,
+  preserveCompletedResponse,
   ROW_KIND_ORDER,
   ROW_SECTION_ORDER,
   rowCounterFromRowId,
@@ -30,6 +31,7 @@ import {
 
 export interface DesktopTimelineRowCreateInput {
   messageId?: number;
+  startedAtMs?: number;
   turnId: number;
   segmentId?: number;
   kind: DesktopTimelineRowKind;
@@ -45,8 +47,16 @@ export interface DesktopTimelineRowCreateInput {
   createdOrder?: number;
 }
 
+export interface DesktopTimelineUserInput {
+  messageId?: number;
+  startedAtMs?: number;
+  pending?: boolean;
+  localFileAttachments?: ConversationLocalFileAttachmentSnapshot[];
+  chipNavigateMeta?: ComposerChipNavigateMeta[];
+  sender?: MessageSender;
+}
+
 export interface DesktopTimelineHydrationHost {
-  readonly nextCreatedOrder: number;
   activeTurn(): DesktopTimelineTurn | undefined;
   ensureActiveTurn(): DesktopTimelineTurn;
   activeSegment(): DesktopTimelineSegment | undefined;
@@ -54,16 +64,8 @@ export interface DesktopTimelineHydrationHost {
     turn: DesktopTimelineTurn,
     kind: DesktopTimelineSegmentKind,
   ): DesktopTimelineSegment;
-  beginUserTurn(
-    content: string,
-    input?: {
-      messageId?: number;
-      pending?: boolean;
-      localFileAttachments?: ConversationLocalFileAttachmentSnapshot[];
-      chipNavigateMeta?: ComposerChipNavigateMeta[];
-      sender?: MessageSender;
-    },
-  ): ConversationMessageSnapshot;
+  beginUserTurn(content: string, input: DesktopTimelineUserInput): void;
+  appendUserSegment(content: string, input: DesktopTimelineUserInput): void;
   createRow(input: DesktopTimelineRowCreateInput): DesktopTimelineRow;
 }
 
@@ -77,32 +79,82 @@ export interface HydratedTimelineSnapshotState {
   activeSegmentId: number | undefined;
 }
 
-export function hydrateMessage(
+export function hydrateMessages(
+  host: DesktopTimelineHydrationHost,
+  messages: readonly ConversationMessageSnapshot[],
+): void {
+  let nextIndex = 0;
+  for (const [index, message] of messages.entries()) {
+    // A batch of delivered messages may share the same assistant response.
+    nextIndex = Math.max(nextIndex, index + 1);
+    if (message.sender) {
+      while (messages[nextIndex]?.sender && !messages[nextIndex]?.turnCompletedAt) nextIndex++;
+    }
+    hydrateMessage(host, message, messages[index - 1], messages[nextIndex]);
+  }
+}
+
+function hydrateMessage(
   host: DesktopTimelineHydrationHost,
   message: ConversationMessageSnapshot,
+  prior?: ConversationMessageSnapshot,
+  next?: ConversationMessageSnapshot,
 ): void {
   if (message.role === "user") {
-    const activeTurn = host.activeTurn();
-    if (activeTurn?.userRow && turnHasInlineUserReplyEligibleContent(activeTurn)) {
-      insertHydratedInlineUserReply(host, message);
-      return;
-    }
-    host.beginUserTurn(message.content, {
+    const turn = host.activeTurn();
+    const input = {
       messageId: message.id,
+      startedAtMs: message.startedAtMs,
       pending: message.pending,
-      ...(message.localFileAttachments?.length
-        ? { localFileAttachments: message.localFileAttachments }
-        : {}),
-      ...spreadChipNavigateMeta(message.chipNavigateMeta),
-      ...spreadMessageSender(message.sender),
-    });
+      localFileAttachments: message.localFileAttachments,
+      chipNavigateMeta: message.chipNavigateMeta,
+      sender: message.sender,
+    };
+    const sameResponse =
+      !message.turnCompletedAt &&
+      (!turn?.completedAt ||
+        (next?.turnCompletedAt === turn.completedAt && next?.turnOutcome === turn.outcome));
+    const delivered = Boolean(message.sender && sameResponse);
+    if (!turn?.userRow || (!delivered && !turnHasInlineUserReplyEligibleContent(turn))) {
+      host.beginUserTurn(message.content, input);
+    } else if (!message.sender && prior?.tool && sameResponse) {
+      // The preceding tool is already the last row. Keep guidance in its tool batch.
+      const segment = host.activeSegment()!;
+      segment.rows.push(
+        host.createRow({
+          ...input,
+          turnId: turn.turnId,
+          segmentId: segment.segmentId,
+          kind: "user",
+          section: "tools",
+          content: message.content,
+        }),
+      );
+    } else {
+      // Flat history may contain multiple requests in a single rewind checkpoint. Only
+      // guidance is anchored to a tool; other input must follow all preceding output.
+      if (!delivered) preserveCompletedResponse(turn);
+      host.appendUserSegment(message.content, input);
+    }
+    if (message.turnCompletedAt?.trim()) {
+      const current = host.ensureActiveTurn();
+      current.completedAt = message.turnCompletedAt.trim();
+      if (message.turnOutcome) current.outcome = message.turnOutcome;
+    }
     return;
   }
 
   const aux = normalizeMessageAuxSnapshot(message.aux);
   const turn = host.ensureActiveTurn();
+  if (
+    turn.completedAt &&
+    (turn.completedAt !== message.turnCompletedAt || turn.outcome !== message.turnOutcome)
+  ) {
+    preserveCompletedResponse(turn);
+  }
   if (typeof message.turnCompletedAt === "string" && message.turnCompletedAt.trim()) {
     turn.completedAt = message.turnCompletedAt.trim();
+    if (message.turnOutcome) turn.outcome = message.turnOutcome;
   }
   let segment = host.activeSegment() ?? host.createSegment(turn, "hydrated");
   let target = resolveHydratedMessageTarget(message, aux, segment);
@@ -115,6 +167,7 @@ export function hydrateMessage(
     segment.rows.push(
       host.createRow({
         messageId: message.id,
+        startedAtMs: message.startedAtMs,
         turnId: segment.turnId,
         segmentId: segment.segmentId,
         kind: target.kind,
@@ -132,6 +185,7 @@ export function hydrateMessage(
     segment.rows.push(
       host.createRow({
         messageId: message.id,
+        startedAtMs: message.startedAtMs,
         turnId: segment.turnId,
         segmentId: segment.segmentId,
         kind: target.kind,
@@ -149,6 +203,7 @@ export function hydrateMessage(
     segment.rows.push(
       host.createRow({
         messageId: message.id,
+        startedAtMs: message.startedAtMs,
         turnId: segment.turnId,
         segmentId: segment.segmentId,
         kind: target.kind,
@@ -164,6 +219,7 @@ export function hydrateMessage(
 
   const row = host.createRow({
     messageId: message.id,
+    startedAtMs: message.startedAtMs,
     turnId: segment.turnId,
     segmentId: segment.segmentId,
     kind: target.kind,
@@ -198,6 +254,7 @@ export function hydrateSnapshot(
       turnId: turnSnapshot.turnId,
       createdOrder: turnSnapshot.createdOrder,
       ...(completedAt ? { completedAt } : {}),
+      ...(turnSnapshot.outcome ? { outcome: turnSnapshot.outcome } : {}),
       segments: [],
     };
     maxTurnId = Math.max(maxTurnId, turn.turnId);
@@ -273,47 +330,6 @@ function turnHasInlineUserReplyEligibleContent(turn: DesktopTimelineTurn): boole
   );
 }
 
-function insertHydratedInlineUserReply(
-  host: DesktopTimelineHydrationHost,
-  message: ConversationMessageSnapshot,
-): void {
-  const turn = host.ensureActiveTurn();
-  let targetSegment = host.activeSegment() ?? turn.segments[turn.segments.length - 1];
-  if (!targetSegment) {
-    targetSegment = host.createSegment(turn, "hydrated");
-  }
-
-  let insertAfterToolIndex = -1;
-  for (let index = targetSegment.rows.length - 1; index >= 0; index -= 1) {
-    if (targetSegment.rows[index]?.kind === "tool") {
-      insertAfterToolIndex = index;
-      break;
-    }
-  }
-
-  const anchorRow =
-    insertAfterToolIndex >= 0 ? targetSegment.rows[insertAfterToolIndex] : undefined;
-  const insertOrder = anchorRow ? anchorRow.createdOrder + 1 : host.nextCreatedOrder;
-  const row = host.createRow({
-    messageId: message.id,
-    turnId: targetSegment.turnId,
-    segmentId: targetSegment.segmentId,
-    kind: "user",
-    section: anchorRow?.section ?? "after-tools",
-    content: message.content,
-    pending: message.pending,
-    createdOrder: insertOrder,
-    ...(message.localFileAttachments?.length
-      ? { localFileAttachments: message.localFileAttachments }
-      : {}),
-    ...spreadChipNavigateMeta(message.chipNavigateMeta),
-    ...spreadMessageSender(message.sender),
-  });
-  const physicalInsertAt =
-    insertAfterToolIndex >= 0 ? insertAfterToolIndex + 1 : targetSegment.rows.length;
-  targetSegment.rows.splice(physicalInsertAt, 0, row);
-}
-
 function restoreRowSnapshot(
   snapshot: DesktopTimelineRowSnapshot,
   reserveMessageId?: (messageId: number) => void,
@@ -327,6 +343,8 @@ function restoreRowSnapshot(
     kind: snapshot.kind,
     ...(snapshot.section ? { section: snapshot.section } : {}),
     createdOrder: snapshot.createdOrder,
+    ...(snapshot.startedAtMs !== undefined ? { startedAtMs: snapshot.startedAtMs } : {}),
+    ...(snapshot.previousResponse ? { previousResponse: { ...snapshot.previousResponse } } : {}),
     content: snapshot.content,
     pending: snapshot.pending,
     ...(snapshot.canContinue ? { canContinue: true } : {}),

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
+import type { RuntimePresentationPayload } from "@spiritagent/sessions";
 
 import {
   IDLE_GRACE_TICKS,
@@ -13,6 +14,8 @@ import type { ServerRuntimeResult } from "../src/runtime-factory.js";
 
 interface FakeRuntimeHarness {
   scheduler: SessionTurnScheduler;
+  journal: RuntimePresentationPayload[];
+  broadcasts: { text: string; inTurn: true | undefined }[];
   startedTurns: Array<{ text: string; clientTurnId?: string }>;
   activeFinished: Array<{
     stopReason: TurnStopReason;
@@ -48,7 +51,8 @@ function createHarness(): FakeRuntimeHarness {
   let snapshots = 0;
   let aborts = 0;
   let persists = 0;
-  let sequence = 0;
+  const journal: RuntimePresentationPayload[] = [];
+  const broadcasts: FakeRuntimeHarness["broadcasts"] = [];
   let operations: Promise<void> = Promise.resolve();
 
   const startedTurns: Array<{ text: string; clientTurnId?: string }> = [];
@@ -68,7 +72,7 @@ function createHarness(): FakeRuntimeHarness {
   const runtimeResult = {
     providerId: "fixture-provider",
     presentation: {
-      append: () => ++sequence,
+      append: (entry: RuntimePresentationPayload) => journal.push(entry),
     },
     refreshTurnConfig: async () => {
       if (refreshConfigHook) {
@@ -134,7 +138,7 @@ function createHarness(): FakeRuntimeHarness {
       return { activeSkills: turn.activeSkills };
     },
     messageSender: () => ({ kind: "internal" }),
-    onUserTurnBroadcast: () => {},
+    onUserTurnBroadcast: ({ text, inTurn }) => broadcasts.push({ text, inTurn }),
     onUserTurnStarted: () => {},
     onActiveTurnFinished: (stopReason, result, clientTurnId) => {
       activeFinished.push({
@@ -164,6 +168,8 @@ function createHarness(): FakeRuntimeHarness {
 
   return {
     scheduler,
+    journal,
+    broadcasts,
     startedTurns,
     activeFinished,
     queuedFinished,
@@ -663,7 +669,7 @@ describe("SessionTurnScheduler", () => {
 });
 
 it("delivers messages in order at a model boundary and wakes an idle recipient", async () => {
-  const { scheduler, startedTurns, abortCount } = createHarness();
+  const { scheduler, startedTurns, abortCount, journal, broadcasts } = createHarness();
   await scheduler.submitUserTurn({ text: "Start" });
   await Promise.all([
     scheduler.receiveThreadMessage("First", "a"),
@@ -680,4 +686,17 @@ it("delivers messages in order at a model boundary and wakes an idle recipient",
   await idle.scheduler.advanceAfterPoll();
   assert.deepEqual(idle.startedTurns, [{ text: "Wake" }]);
   assert.deepEqual(startedTurns, [{ text: "Start" }]);
+  const rows = [
+    { text: "Start", inTurn: undefined },
+    { text: "First", inTurn: true },
+    { text: "Second", inTurn: true },
+    { text: "Wake", inTurn: undefined },
+  ];
+  assert.deepEqual([...broadcasts, ...idle.broadcasts], rows);
+  assert.deepEqual(
+    [...journal, ...idle.journal].flatMap((entry) =>
+      entry.kind === "user" ? [{ text: entry.text, inTurn: entry.inTurn }] : [],
+    ),
+    rows,
+  );
 });

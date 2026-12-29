@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { describe, test } from "vitest";
+import { describe, test, vi, onTestFinished } from "vitest";
 
 import type { ConversationMessageSnapshot, ToolBlockSnapshot } from "@spiritagent/api/types";
 
@@ -35,6 +35,8 @@ function makeTool(
 
 describe("DesktopMessageTimeline event-sequence and snapshot replay", () => {
   test("replays multi-turn event sequences via snapshot with identical ordering, IDs, and continued mutations", () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
+    onTestFinished(() => clock.mockRestore());
     const originalAlloc = createTimelineAllocator();
     const original = new DesktopMessageTimeline(originalAlloc);
 
@@ -162,6 +164,11 @@ describe("DesktopMessageTimeline event-sequence and snapshot replay", () => {
     const hydrated = DesktopMessageTimeline.fromMessages(sourceMessages, alloc);
 
     assert.equal(alloc.nextId, 18);
+    assert.ok(
+      hydrated
+        .toMessages()
+        .every((row) => row.startedAtMs === undefined && row.turnOutcome === undefined),
+    );
 
     const reprojected = hydrated.toMessages();
     const contents = (messages: ConversationMessageSnapshot[]) =>

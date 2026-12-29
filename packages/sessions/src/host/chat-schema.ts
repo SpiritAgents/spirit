@@ -89,6 +89,8 @@ function cloneRowForPersistence(
     kind: row.kind,
     ...(row.section ? { section: row.section } : {}),
     createdOrder: row.createdOrder,
+    ...(row.startedAtMs !== undefined ? { startedAtMs: row.startedAtMs } : {}),
+    ...(row.previousResponse ? { previousResponse: { ...row.previousResponse } } : {}),
     pending: false as const,
     ...(row.canContinue ? { canContinue: true as const } : {}),
   };
@@ -217,6 +219,7 @@ export function normalizeTimelineSnapshotForPersistence(
         turnId: turn.turnId,
         createdOrder: turn.createdOrder,
         ...(completedAt ? { completedAt } : {}),
+        ...(turn.outcome ? { outcome: turn.outcome } : {}),
         ...(userRow ? { userRow } : {}),
         segments,
       },
@@ -224,10 +227,39 @@ export function normalizeTimelineSnapshotForPersistence(
   });
 }
 
+function validateCompletion(path: string, completedAt: unknown, outcome: unknown): void {
+  if (completedAt !== undefined && (typeof completedAt !== "string" || !completedAt.trim())) {
+    throw new ChatSessionSchemaError(
+      `${path}: completion time must be a non-empty string when present`,
+    );
+  }
+  if (
+    outcome !== undefined &&
+    (!completedAt ||
+      (outcome !== "completed" &&
+        outcome !== "stopped" &&
+        outcome !== "interrupted" &&
+        outcome !== "incomplete" &&
+        outcome !== "failed"))
+  ) {
+    throw new ChatSessionSchemaError(`${path}: invalid turn outcome or missing completion time`);
+  }
+}
+
 function validatePersistedTimelineRow(
   row: PersistedDesktopTimelineRowSnapshot,
   path: string,
 ): void {
+  if (row.startedAtMs !== undefined && !Number.isFinite(row.startedAtMs)) {
+    throw new ChatSessionSchemaError(`${path}.startedAtMs must be finite when present`);
+  }
+  if (row.previousResponse !== undefined) {
+    const response = row.previousResponse;
+    if (!response || typeof response !== "object" || Array.isArray(response)) {
+      throw new ChatSessionSchemaError(path + ": invalid previous response");
+    }
+    validateCompletion(path, response.completedAt, response.outcome);
+  }
   if (row.pending) {
     throw new ChatSessionSchemaError(`${path}: pending rows are not allowed`);
   }
@@ -291,14 +323,7 @@ export function validateTimelineSnapshot(snapshot: PersistedDesktopTimelineTurnS
   }
 
   snapshot.forEach((turn, turnIndex) => {
-    if (
-      turn.completedAt !== undefined &&
-      (typeof turn.completedAt !== "string" || !turn.completedAt.trim())
-    ) {
-      throw new ChatSessionSchemaError(
-        `desktopMessageTimeline[${turnIndex}].completedAt must be a non-empty string when present`,
-      );
-    }
+    validateCompletion(`desktopMessageTimeline[${turnIndex}]`, turn.completedAt, turn.outcome);
     if (turn.userRow) {
       validatePersistedTimelineRow(turn.userRow, rowPath(turnIndex, undefined, undefined));
     }
@@ -326,6 +351,8 @@ function hydratePersistedRow(row: PersistedDesktopTimelineRowSnapshot): DesktopT
     kind: row.kind,
     ...(row.section ? { section: row.section } : {}),
     createdOrder: row.createdOrder,
+    ...(row.startedAtMs !== undefined ? { startedAtMs: row.startedAtMs } : {}),
+    ...(row.previousResponse ? { previousResponse: { ...row.previousResponse } } : {}),
     content: row.content ?? "",
     pending: false,
     ...(row.canContinue ? { canContinue: true } : {}),
@@ -361,6 +388,7 @@ export function hydrateTimelineSnapshotFromPersistence(
       turnId: turn.turnId,
       createdOrder: turn.createdOrder,
       ...(completedAt ? { completedAt } : {}),
+      ...(turn.outcome ? { outcome: turn.outcome } : {}),
       ...(turn.userRow ? { userRow: hydratePersistedRow(turn.userRow) } : {}),
       segments: turn.segments.map((segment) => ({
         segmentId: segment.segmentId,

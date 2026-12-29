@@ -32,7 +32,7 @@ import type {
   RuntimePresentationState,
 } from "../runtime-presentation.js";
 import { modelRefsEqual, type ModelRef } from "@spiritagent/config";
-import type { EffortToken } from "@spiritagent/provider";
+import type { EffortToken, ProviderFinishReason } from "@spiritagent/provider";
 import type { HostDreamScope, HostDreamSourceSessionRef } from "@spiritagent/automations/dreams";
 import type { StoredSessionOrigin, TimelineTurnsUpdate } from "@spiritagent/api/stored-sessions";
 import { isSessionId } from "../session-id.js";
@@ -57,17 +57,17 @@ type PresentationArchive = ChatArchive & {
   desktopPresentationSequence?: number;
 };
 
+export interface RemoteUserTurn {
+  text: string;
+  sender?: MessageSender;
+  inTurn?: true;
+  explicitWorkspaceFiles: PendingWorkspaceFile[];
+}
+
 type PendingPresentationEvent =
+  | { result: RuntimeTurnResult<unknown, DesktopToolRequest> }
   | { event: RuntimeEvent<DesktopToolRequest>; sequence: number }
-  | {
-      userTurn: {
-        text: string;
-        sender?: MessageSender;
-        explicitWorkspaceFiles: PendingWorkspaceFile[];
-      };
-      clientTurnId?: string;
-      sequence: number;
-    };
+  | { userTurn: RemoteUserTurn; clientTurnId?: string; sequence: number };
 
 interface RemoteDesktopRuntimeInput {
   restorePresentation?: boolean;
@@ -116,11 +116,7 @@ interface RemoteDesktopRuntimeInput {
     viewId: string;
     params?: unknown;
   }) => void;
-  onRemoteUserTurnSubmitted?: (input: {
-    text: string;
-    sender?: MessageSender;
-    explicitWorkspaceFiles: PendingWorkspaceFile[];
-  }) => void;
+  onRemoteUserTurnSubmitted?: (input: RemoteUserTurn) => void;
   onFileChange?: (change: unknown) => void;
   onSessionTitleUpdated?: (sessionId: string, title: string) => void;
 }
@@ -175,6 +171,7 @@ interface SessionTurnFinishedNotification {
     | {
         kind: "completed";
         assistantText: string;
+        finishReason?: ProviderFinishReason;
         toolExecutions: RuntimeToolExecution<DesktopToolRequest>[];
       }
     | {
@@ -242,6 +239,22 @@ function isProviderErrorDetail(
   );
 }
 
+function parseFinishReason(value: unknown): ProviderFinishReason | undefined {
+  switch (value) {
+    case undefined:
+    case "stop":
+    case "tool-calls":
+    case "length":
+    case "content-filter":
+    case "error":
+    case "other":
+      return value;
+    default:
+      // Do not mistake a new or invalid reason for the absence of a provider signal.
+      return "other";
+  }
+}
+
 export function parseSessionTurnFinishedNotification(
   params: Record<string, unknown>,
 ): SessionTurnFinishedNotification | undefined {
@@ -257,8 +270,10 @@ export function parseSessionTurnFinishedNotification(
   let result: SessionTurnFinishedNotification["result"];
   if (isPlainRecord(rawResult)) {
     if (rawResult["kind"] === "completed" && typeof rawResult["assistantText"] === "string") {
+      const finishReason = parseFinishReason(rawResult["finishReason"]);
       result = {
         kind: "completed",
+        ...(finishReason ? { finishReason } : {}),
         assistantText: rawResult["assistantText"],
         toolExecutions: parseRuntimeToolExecutions(rawResult["toolExecutions"]),
       };
@@ -605,13 +620,12 @@ export class RemoteDesktopRuntime {
 
   private snapshot: BridgeRuntimeSnapshot<DesktopToolRequest> = { ...EMPTY_SNAPSHOT };
   private archive: ChatArchive;
-  private events: PendingPresentationEvent[] = [];
+  private events: (PendingPresentationEvent | undefined)[] = [];
   private eventsHead = 0;
   private projectedPresentationSequence = 0;
   private restoringPresentation = false;
   private receivedDuringRestore: RuntimePresentationEntry[] = [];
   private restoredPresentation: PresentationArchive | undefined;
-  private completedTurnResult: RuntimeTurnResult<unknown, DesktopToolRequest> | undefined;
   private pendingAssistantTextStore = "";
   private thinkingTextStore = "";
   private compactionTextStore = "";
@@ -645,11 +659,7 @@ export class RemoteDesktopRuntime {
       viewId: string;
       params?: unknown;
     }) => void,
-    private readonly onRemoteUserTurnSubmitted?: (input: {
-      text: string;
-      sender?: MessageSender;
-      explicitWorkspaceFiles: PendingWorkspaceFile[];
-    }) => void,
+    private readonly onRemoteUserTurnSubmitted?: (input: RemoteUserTurn) => void,
     private readonly onFileChange?: (change: unknown) => void,
     private readonly onSessionTitleUpdated?: (sessionId: string, title: string) => void,
     readonly restoredFromDisk = false,
@@ -699,7 +709,9 @@ export class RemoteDesktopRuntime {
       ...this.receivedDuringRestore.filter((entry) => entry.sequence > sequence),
     ];
     this.receivedDuringRestore = [];
-    this.events = this.events.slice(this.eventsHead).filter((entry) => entry.sequence > sequence);
+    this.events = this.events
+      .slice(this.eventsHead)
+      .filter((entry) => entry && ("result" in entry || entry.sequence > sequence));
     this.eventsHead = 0;
     for (const entry of entries) {
       if (entry.kind === "runtime") {
@@ -784,7 +796,7 @@ export class RemoteDesktopRuntime {
   }
 
   needsProjection(): boolean {
-    return this.eventsHead < this.events.length || this.completedTurnResult !== undefined;
+    return this.eventsHead < this.events.length;
   }
 
   async startUserTurnStreaming(
@@ -901,10 +913,9 @@ export class RemoteDesktopRuntime {
     const events: RuntimeEvent<DesktopToolRequest>[] = [];
     while (this.eventsHead < this.events.length) {
       const entry = this.events[this.eventsHead]!;
-      if ("userTurn" in entry && events.length > 0) break;
-      // Advance head and clear the consumed slot before callbacks so re-entrant calls observe remaining events.
-      this.events[this.eventsHead] = undefined as unknown as PendingPresentationEvent;
-      this.eventsHead += 1;
+      // Only takeCompletedTurnResult may cross a finish, including after a light tick.
+      if ("result" in entry || ("userTurn" in entry && events.length > 0)) break;
+      this.advancePresentationHead();
       this.projectedPresentationSequence = Math.max(
         this.projectedPresentationSequence,
         entry.sequence,
@@ -918,6 +929,12 @@ export class RemoteDesktopRuntime {
         events.push(entry.event);
       }
     }
+    return events;
+  }
+
+  private advancePresentationHead(): void {
+    // Clear before callbacks so re-entrant drains see only the remaining entries.
+    this.events[this.eventsHead++] = undefined;
     if (this.eventsHead >= this.events.length) {
       this.events.length = 0;
       this.eventsHead = 0;
@@ -925,13 +942,13 @@ export class RemoteDesktopRuntime {
       this.events = this.events.slice(this.eventsHead);
       this.eventsHead = 0;
     }
-    return events;
   }
 
   takeCompletedTurnResult(): RuntimeTurnResult<unknown, DesktopToolRequest> | undefined {
-    const result = this.completedTurnResult;
-    this.completedTurnResult = undefined;
-    return result;
+    const entry = this.events[this.eventsHead];
+    if (!entry || !("result" in entry)) return undefined;
+    this.advancePresentationHead();
+    return entry.result;
   }
 
   takeCompletedManualForegroundCompactionResult(): undefined {
@@ -1187,17 +1204,21 @@ export class RemoteDesktopRuntime {
     if (method === "session.userTurnSubmitted" && typeof params["text"] === "string") {
       const clientTurnId =
         typeof params["clientTurnId"] === "string" ? params["clientTurnId"] : undefined;
+      const userTurn: RemoteUserTurn = {
+        text: params["text"],
+        ...spreadMessageSender(params["sender"]),
+        ...(params["inTurn"] === true ? { inTurn: true } : {}),
+        explicitWorkspaceFiles: Array.isArray(params["explicitWorkspaceFiles"])
+          ? (params["explicitWorkspaceFiles"] as PendingWorkspaceFile[])
+          : [],
+      };
       if (this.restoringPresentation) {
         this.receivedDuringRestore.push({
           kind: "user",
           sequence:
             typeof params["presentationSequence"] === "number" ? params["presentationSequence"] : 0,
-          text: params["text"],
-          ...spreadMessageSender(params["sender"]),
+          ...userTurn,
           clientTurnId,
-          explicitWorkspaceFiles: Array.isArray(params["explicitWorkspaceFiles"])
-            ? params["explicitWorkspaceFiles"]
-            : [],
         });
         return;
       }
@@ -1206,13 +1227,7 @@ export class RemoteDesktopRuntime {
         content: createLlmMessageContentFromText(params["text"]),
       });
       this.events.push({
-        userTurn: {
-          text: params["text"],
-          ...spreadMessageSender(params["sender"]),
-          explicitWorkspaceFiles: Array.isArray(params["explicitWorkspaceFiles"])
-            ? (params["explicitWorkspaceFiles"] as PendingWorkspaceFile[])
-            : [],
-        },
+        userTurn,
         clientTurnId,
         sequence:
           typeof params["presentationSequence"] === "number"
@@ -1392,24 +1407,15 @@ export class RemoteDesktopRuntime {
     this.pendingAuxKind = undefined;
     this.snapshot = { ...this.snapshot, isBusy: false };
     const result = params.result;
-    if (result?.kind === "completed") {
-      this.completedTurnResult = {
-        kind: "completed",
-        assistantText: result.assistantText,
-        state: undefined,
-        requestTrace: [],
-        toolExecutions: result.toolExecutions,
-        compactions: [],
-      };
-    } else if (result?.kind === "failed") {
-      this.completedTurnResult = {
-        kind: "failed",
-        error: result.error,
-        ...(result.providerError ? { providerError: result.providerError } : {}),
-        requestTrace: [],
-        toolExecutions: result.toolExecutions,
-        compactions: [],
-      };
+    if (result) {
+      this.events.push({
+        result: {
+          ...result,
+          state: undefined,
+          requestTrace: [],
+          compactions: [],
+        },
+      });
     }
     this.archiveRefreshPromise = this.refreshArchive().finally(() => {
       this.archiveRefreshPromise = undefined;

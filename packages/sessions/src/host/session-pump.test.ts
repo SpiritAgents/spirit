@@ -65,6 +65,7 @@ function createFakeOrchestratorContext(bundle: any, calls: string[]): any {
       calls.push("ensureInitialized");
     },
     allBundles: () => [bundle],
+    bundleNeedsRuntimeProjection: () => bundle.runtime.needsProjection?.() === true,
     getActiveBundle: () => bundle,
     activeSessionId: () => "other-session",
     orchestrationFor: () => ({ runtimeEvents }),

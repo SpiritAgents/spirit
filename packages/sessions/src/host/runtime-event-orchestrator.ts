@@ -286,7 +286,9 @@ export class DesktopRuntimeEventOrchestrator {
           this.flushDeferredAfterStreamThinking();
           timeline.completeActiveAssistantSegment();
         }
-        timeline.markActiveTurnCompleted();
+        // A usable final body can still be truncated or filtered by the provider.
+        const complete = result.finishReason === undefined || result.finishReason === "stop";
+        timeline.markActiveTurnCompleted(undefined, complete ? "completed" : "incomplete");
         this.options.setLastRuntimeError("");
         break;
       }
@@ -301,7 +303,7 @@ export class DesktopRuntimeEventOrchestrator {
           };
           timeline.materializeTurnErrorFailureMessage(result.error, errorAux);
         }
-        timeline.markActiveTurnCompleted();
+        timeline.markActiveTurnCompleted(undefined, "failed");
         this.options.setLastRuntimeError(result.error);
         break;
       case "requires-approval":
@@ -397,7 +399,11 @@ export class DesktopRuntimeEventOrchestrator {
       }
       if (event.kind === "begin-assistant-response") {
         this.deferredAfterStreamThinking = undefined;
-        timeline.beginAssistantSegment(this.options.takeNextAssistantSegmentKind?.() ?? "initial");
+        // Consume the local hint even when the journal identifies the operation itself.
+        const kind = this.options.takeNextAssistantSegmentKind?.() ?? "initial";
+        if (event.origin === "manual-compaction") timeline.preserveCompletedResponse();
+        if (event.origin === "continuation") timeline.clearContinuationMarkers();
+        timeline.beginAssistantSegment(event.origin === "continuation" ? "continuation" : kind);
         continue;
       }
       if (event.kind === "context-usage-updated") {

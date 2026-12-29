@@ -141,6 +141,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
         sessionId,
         text: turn.displayText ?? turn.text,
         ...(sender ? { sender } : {}),
+        ...(turn.inTurn ? { inTurn: true } : {}),
         presentationSequence,
         ...(turn.clientTurnId ? { clientTurnId: turn.clientTurnId } : {}),
         ...(turn.explicitWorkspaceFiles.length > 0

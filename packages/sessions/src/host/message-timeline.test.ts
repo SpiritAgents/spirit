@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { test } from "vitest";
+import { onTestFinished, test, vi } from "vitest";
 
 import type { ConversationMessageSnapshot, ToolBlockSnapshot } from "@spiritagent/api/types";
 
 import {
   normalizeTimelineSnapshotForPersistence,
   timelinePersistedSnapshotToMessages,
+  validateTimelineSnapshot,
 } from "./chat-schema.js";
 import { buildVisibleMessageSnapshots } from "./message-snapshots.js";
 import { DesktopMessageTimeline } from "./message-timeline.js";
@@ -420,23 +421,29 @@ test("markActiveTurnCompleted projects turnCompletedAt onto assistant rows and c
   timeline.beginAssistantSegment("initial");
   timeline.appendAssistantTextChunk("partial");
   timeline.abortActiveAssistantSegment();
-  timeline.markActiveTurnCompleted("2026-06-28T12:00:00.000Z");
+  timeline.markActiveTurnCompleted("2026-06-28T12:00:00.000Z", "stopped");
 
   assert.equal(timeline.snapshot()[0].completedAt, "2026-06-28T12:00:00.000Z");
   assert.equal(timeline.toMessages()[0].turnCompletedAt, undefined);
   assert.equal(timeline.toMessages()[1].turnCompletedAt, "2026-06-28T12:00:00.000Z");
 
   const fromMessages = DesktopMessageTimeline.fromMessages(timeline.toMessages(), allocator());
+  assert.equal(fromMessages.toMessages()[1].turnOutcome, "stopped");
   assert.equal(fromMessages.snapshot()[0].completedAt, "2026-06-28T12:00:00.000Z");
   assert.equal(fromMessages.toMessages()[1].turnCompletedAt, "2026-06-28T12:00:00.000Z");
 
   timeline.beginAssistantSegment("continuation");
   assert.equal(timeline.snapshot()[0].completedAt, undefined);
   assert.equal(timeline.toMessages()[1].turnCompletedAt, undefined);
+  assert.equal(timeline.toMessages()[1].turnOutcome, undefined);
 
   timeline.appendAssistantTextChunk(" finished");
   timeline.completeActiveAssistantSegment();
-  timeline.markActiveTurnCompleted("2026-06-28T12:05:00.000Z");
+  timeline.markActiveTurnCompleted("2026-06-28T12:05:00.000Z", "completed");
+  assert.deepEqual(
+    timeline.toMessages().map((row) => row.turnOutcome),
+    [undefined, "completed", "completed"],
+  );
   assert.equal(timeline.toMessages()[1].turnCompletedAt, "2026-06-28T12:05:00.000Z");
 });
 
@@ -467,3 +474,202 @@ test("a late background summary follows the final answer without reopening its t
     "assistant:Updated",
   ]);
 });
+
+test("flat rebuild keeps earlier unknown and completed boundaries out of the active response", () => {
+  const end = "2026-06-28T12:05:00.000Z";
+  const timeline = DesktopMessageTimeline.fromMessages(
+    [
+      { id: 1, role: "user", content: "First", pending: false },
+      { id: 2, role: "assistant", content: "Legacy", pending: false },
+      { id: 3, role: "user", content: "Second", pending: false, startedAtMs: 10 },
+      {
+        id: 4,
+        role: "assistant",
+        content: "Partial",
+        pending: false,
+        turnCompletedAt: end,
+        turnOutcome: "stopped",
+      },
+      { id: 5, role: "user", content: "Third", pending: false, startedAtMs: 20 },
+    ],
+    allocator(),
+  );
+  assert.equal(timeline.snapshot().at(-1)?.outcome, undefined);
+  timeline.beginAssistantSegment();
+  timeline.materializeCompletedAssistantText("Done");
+  timeline.markActiveTurnCompleted("2026-06-28T12:06:00.000Z", "completed");
+  const messages = timelinePersistedSnapshotToMessages(
+    normalizeTimelineSnapshotForPersistence(timeline.snapshot()),
+  );
+  assert.equal(messages.find((row) => row.id === 2)?.turnCompletedAt, undefined);
+  assert.equal(messages.find((row) => row.id === 4)?.turnOutcome, "stopped");
+  assert.equal(messages.find((row) => row.content === "Done")?.turnOutcome, "completed");
+});
+
+function persistedMessages(timeline: DesktopMessageTimeline) {
+  const snapshot = normalizeTimelineSnapshotForPersistence(timeline.snapshot());
+  validateTimelineSnapshot(snapshot);
+  return timelinePersistedSnapshotToMessages(snapshot);
+}
+
+test("delivered thread messages split output in order but share the response and checkpoint", () => {
+  const timeline = createTimeline();
+  timeline.beginUserTurn("Start");
+  timeline.beginAssistantSegment();
+  timeline.upsertToolMessage("first", toolBlock("first", "succeeded"));
+  timeline.appendAssistantTextChunk("Progress");
+  const sender = { kind: "thread", threadId: "peer", title: "Related task" } as const;
+  const localFileAttachments = [{ path: "/work/notes.txt", name: "notes.txt", isImage: false }];
+  const delivered = timeline.insertInTurnUserMessage("Additional context", {
+    messageId: 30,
+    sender,
+    localFileAttachments,
+  });
+  assert.equal(delivered.id, 30);
+  assert.deepEqual(delivered.sender, sender);
+  assert.deepEqual(delivered.localFileAttachments, localFileAttachments);
+  assert.ok(delivered.startedAtMs !== undefined);
+  timeline.insertInTurnUserMessage("More context", { messageId: 25, sender });
+  timeline.upsertToolMessage("second", toolBlock("second", "succeeded"));
+  timeline.appendAssistantTextChunk("Done");
+  assert.ok(timeline.toMessages().every((row) => !row.turnOutcome));
+  timeline.completeActiveAssistantSegment();
+  const end = "2026-06-28T12:01:00.000Z";
+  timeline.markActiveTurnCompleted(end, "completed");
+  const rows = timeline.toMessages();
+  assert.equal(timeline.persistableTurnCount(), 1);
+  assert.deepEqual(rows.map(rowToken), [
+    "user:Start",
+    "tool:first:succeeded",
+    "assistant:Progress",
+    "user:Additional context",
+    "user:More context",
+    "tool:second:succeeded",
+    "assistant:Done",
+  ]);
+  for (const row of rows.filter((row) => row.role === "assistant")) {
+    assert.equal(row.turnCompletedAt, end);
+    assert.equal(row.turnOutcome, "completed");
+  }
+  assert.deepEqual(persistedMessages(timeline), rows);
+  const flat = DesktopMessageTimeline.fromMessages(rows, allocator());
+  assert.deepEqual(flat.toMessages(), rows);
+  flat.beginAssistantSegment("continuation");
+  assert.ok(flat.toMessages().every((row) => !row.turnOutcome));
+});
+
+test("flat replay keeps each request after the preceding tool and final answer", () => {
+  const timeline = createTimeline();
+  for (const i of [1, 2]) {
+    timeline.beginUserTurn("Request " + i);
+    timeline.beginAssistantSegment();
+    const id = "tool-" + i;
+    timeline.upsertToolMessage(id, toolBlock(id, "succeeded"));
+    timeline.removePendingAssistantText();
+    timeline.appendAssistantTextChunk("Answer " + i);
+    timeline.completeActiveAssistantSegment();
+    timeline.markActiveTurnCompleted(new Date(i * 1000).toISOString(), "completed");
+  }
+  const rows = timeline.toMessages();
+  const rebuilt = DesktopMessageTimeline.fromMessages(rows, allocator());
+  assert.deepEqual(rebuilt.toMessages(), rows);
+  assert.deepEqual(persistedMessages(rebuilt), rows);
+  rebuilt.beginAssistantSegment("continuation");
+  assert.deepEqual(
+    rebuilt
+      .toMessages()
+      .filter((row) => row.tool)
+      .map((row) => row.turnOutcome),
+    ["completed", undefined],
+  );
+});
+
+test("clearing a partial body before overflow compaction restarts timing at retry text", () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
+  onTestFinished(() => clock.mockRestore());
+  const timeline = createTimeline();
+  timeline.beginUserTurn("Check");
+  timeline.beginAssistantSegment();
+  const partial = timeline.appendAssistantTextChunk("Discard this");
+  assert.equal(partial.startedAtMs, 1000);
+  assert.equal(timeline.replaceAssistantText("  ").startedAtMs, undefined);
+  clock.mockReturnValue(2000);
+  timeline.updatePendingAssistantAux("compacting", "Shortened context");
+  timeline.finalizeCompactionSegment("Shortened context");
+  clock.mockReturnValue(3000);
+  const retry = timeline.appendAssistantTextChunk("Retry");
+  assert.equal(retry.id, partial.id);
+  assert.equal(retry.startedAtMs, 3000);
+  clock.mockReturnValue(4000);
+  assert.equal(timeline.replaceAssistantText("Retried").startedAtMs, 3000);
+  timeline.completeActiveAssistantSegment();
+  timeline.markActiveTurnCompleted(undefined, "completed");
+  assert.deepEqual(
+    persistedMessages(timeline).map((row) => row.turnOutcome),
+    [undefined, "completed", "completed"],
+  );
+});
+
+test.each(["removed", "empty", "pending"])(
+  "Stop before first output survives a %s assistant placeholder",
+  (placeholder) => {
+    const timeline = createTimeline();
+    timeline.beginUserTurn("Start");
+    timeline.beginAssistantSegment();
+    timeline.upsertToolMessage("read", toolBlock("read", "succeeded"));
+    timeline.removePendingAssistantText();
+    timeline.abortActiveAssistantSegment();
+    timeline.markActiveTurnCompleted("2026-06-28T12:00:00.000Z", "interrupted");
+    timeline.beginUserTurn("Next");
+    timeline.beginAssistantSegment();
+    if (placeholder === "removed") timeline.removePendingAssistantText();
+    if (placeholder !== "pending") timeline.abortActiveAssistantSegment();
+    const end = "2026-06-28T12:00:01.000Z";
+    timeline.markActiveTurnCompleted(end, "stopped");
+    const visible = buildVisibleMessageSnapshots({
+      messages: timeline.toMessages(),
+      rewindableMessageIds: new Set(),
+    });
+    assert.deepEqual(
+      visible.map((row) => row.turnOutcome),
+      [undefined, "interrupted", "stopped"],
+    );
+    assert.equal(visible.at(-1)?.turnCompletedAt, end);
+    const rows = persistedMessages(timeline);
+    assert.deepEqual(rows, visible);
+    const flat = DesktopMessageTimeline.fromMessages(rows, allocator());
+    assert.deepEqual(flat.toMessages(), rows);
+    flat.beginUserTurn("Another request");
+    flat.markActiveTurnCompleted("2026-06-28T12:00:03.000Z", "failed");
+    const again = DesktopMessageTimeline.fromMessages(flat.toMessages(), allocator());
+    assert.deepEqual(persistedMessages(again).slice(0, 3), rows);
+  },
+);
+
+test.each(["stopped", "failed"] as const)(
+  "manual compaction ending as %s leaves prior work completed",
+  (outcome) => {
+    const timeline = createTimeline();
+    timeline.preserveCompletedResponse();
+    assert.deepEqual(timeline.snapshot(), []);
+    timeline.beginUserTurn("Inspect");
+    timeline.beginAssistantSegment();
+    timeline.upsertToolMessage("inspect", toolBlock("inspect", "succeeded"));
+    timeline.removePendingAssistantText();
+    timeline.materializeCompletedAssistantText("Report");
+    timeline.markActiveTurnCompleted("2026-06-28T12:00:00.000Z", "completed");
+    const original = timeline.toMessages();
+    const cached = timeline.snapshot();
+    timeline.preserveCompletedResponse();
+    assert.equal(timeline.snapshot()[0]?.completedAt, undefined);
+    assert.equal(cached[0]?.outcome, "completed");
+    assert.deepEqual(timeline.toMessages(), original);
+    timeline.beginAssistantSegment();
+    if (outcome === "failed")
+      timeline.materializeTurnErrorFailureMessage("Failed", { turnError: true });
+    else timeline.abortActiveAssistantSegment();
+    timeline.markActiveTurnCompleted("2026-06-28T12:01:00.000Z", outcome);
+    assert.deepEqual(timeline.toMessages().slice(0, original.length), original);
+    assert.deepEqual(persistedMessages(timeline).slice(0, original.length), original);
+  },
+);

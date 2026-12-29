@@ -170,13 +170,21 @@ function waitForDelay(timeoutMs: number): Promise<void> {
   });
 }
 
+function takeCollectorResult(runtime: RemoteDesktopRuntime) {
+  // Collectors have no timeline. Discard presentation batches up to the next result.
+  while (runtime.drainEvents().length > 0) {
+    // Each nonempty batch advances past at least one event.
+  }
+  return runtime.takeCompletedTurnResult();
+}
+
 async function waitForDreamCollectorTurnResult(
   runtime: RemoteDesktopRuntime,
 ): Promise<RuntimeTurnResult<unknown, DesktopToolRequest>> {
   const channel = runtimeActivityChannels.get(runtime);
   while (true) {
     const observedVersion = channel?.version() ?? 0;
-    const completed = runtime.takeCompletedTurnResult();
+    const completed = takeCollectorResult(runtime);
     if (completed) {
       return completed;
     }
@@ -184,7 +192,7 @@ async function waitForDreamCollectorTurnResult(
       throw new Error("Dream collector runtime ended without a turn result.");
     }
     await runtime.poll();
-    const completedAfterPoll = runtime.takeCompletedTurnResult();
+    const completedAfterPoll = takeCollectorResult(runtime);
     if (completedAfterPoll) {
       return completedAfterPoll;
     }

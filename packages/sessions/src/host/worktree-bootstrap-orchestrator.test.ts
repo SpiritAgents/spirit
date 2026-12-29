@@ -165,5 +165,6 @@ test("advancePendingWorktreeBootstrapCommand records failure and clears pending 
   assert.equal(bundle.pendingWorktreeBootstrap, undefined);
   assert.equal(isSessionBundleBusy(bundle), false);
   assert.deepEqual(errors, ["git worktree add failed"]);
+  assert.equal(bundle.messages.at(-1)?.turnOutcome, "failed");
   assert.equal(persistedCount(), 1);
 });
