@@ -105,9 +105,8 @@ export function FontSelect({
     if (value !== SYSTEM_FONT_ID && value.trim()) {
       values.add(value.trim());
     }
-    return Array.from(values).sort((a, b) =>
-      a.localeCompare(b, undefined, { sensitivity: "base" }),
-    );
+    const collator = new Intl.Collator(undefined, { sensitivity: "base" });
+    return Array.from(values).sort(collator.compare);
   }, [fonts, loadedFonts, value]);
 
   const allOptions = useMemo<FontOption[]>(
@@ -219,9 +218,9 @@ async function listAvailableFonts(): Promise<string[]> {
   }
 
   const localFonts = await queryBrowserLocalFonts();
-  return normalizeFonts(
-    localFonts.map((font) => font.family).filter((family): family is string => Boolean(family)),
-  );
+  return localFonts
+    .map((font) => font.family)
+    .filter((family): family is string => Boolean(family));
 }
 
 async function queryBrowserLocalFonts(): Promise<BrowserFontData[]> {
@@ -233,10 +232,4 @@ async function queryBrowserLocalFonts(): Promise<BrowserFontData[]> {
     throw new Error("Local font access is not available.");
   }
   return queryLocalFonts();
-}
-
-function normalizeFonts(fonts: string[]): string[] {
-  return Array.from(new Set(fonts.map((font) => font.trim()).filter(Boolean))).sort((a, b) =>
-    a.localeCompare(b, undefined, { sensitivity: "base" }),
-  );
 }
