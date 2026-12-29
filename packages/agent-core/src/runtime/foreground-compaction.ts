@@ -1,20 +1,22 @@
-import { findLastMatchingIndex } from "../tool-agent.js";
-import { MANUAL_COMPACTION_SKIPPED_STATUS } from "../compaction-ui-status.js";
-import type { ForegroundCompactionContext, LlmMessage } from "../ports.js";
-import { findCompactSummaryTextInHistory } from "../provider-transport.js";
-import { resolveHookSessionContext } from "../hooks/integration.js";
+import { type BackgroundCompaction, coversPrefix, adoptPrefix } from "./background-compaction.js";
 import {
-  prepareToolOutputTruncationForHistory,
-  prepareToolOutputTruncationForToolAgentState,
-} from "../tool-output-truncation.js";
+  startSummary,
+  settledLength,
+  rebuildAfterCompaction,
+  prepareHistoryForCompaction,
+} from "./compaction.js";
+import { MANUAL_COMPACTION_SKIPPED_STATUS } from "../compaction-ui-status.js";
+import type { LlmMessage } from "../ports.js";
 
-import { buildToolContinuationStateFromHistory, cloneHistory, renderError } from "./helpers.js";
+import { resolveHookSessionContext } from "../hooks/integration.js";
+import { prepareToolOutputTruncationForToolAgentState } from "../tool-output-truncation.js";
+
+import { renderError } from "./helpers.js";
 import type {
   AgentRuntimeOptions,
   PendingForegroundCompaction,
   PendingManualForegroundCompaction,
   PendingAutoForegroundCompaction,
-  RuntimeCompactionRecord,
   RuntimeEvent,
   RuntimeManualForegroundCompactionResult,
   RuntimeTurnContext,
@@ -24,6 +26,7 @@ import type {
 
 export interface ForegroundCompactionRuntime<Config, State, ToolRequest> {
   options: AgentRuntimeOptions<Config, State, ToolRequest>;
+  background: BackgroundCompaction;
   historyStore: LlmMessage[];
   compactionTextStore: string;
   pendingForegroundCompaction: PendingForegroundCompaction<State, ToolRequest> | undefined;
@@ -77,33 +80,6 @@ function failForegroundCompactionTurn<Config, State, ToolRequest>(
   });
 }
 
-function buildCompactionRecord(
-  result: {
-    droppedMessages: number;
-    beforeLength: number;
-    afterLength: number;
-  },
-  summary: string | undefined,
-  transcriptDirPath: string | undefined,
-): RuntimeCompactionRecord {
-  return {
-    droppedMessages: result.droppedMessages,
-    beforeLength: result.beforeLength,
-    afterLength: result.afterLength,
-    ...(summary !== undefined ? { summary } : {}),
-    ...(transcriptDirPath !== undefined ? { transcriptDirPath } : {}),
-  };
-}
-
-function shouldPrepareToolOutputTruncation<Config, State, ToolRequest>(
-  runtime: ForegroundCompactionRuntime<Config, State, ToolRequest>,
-): boolean {
-  return (
-    runtime.options.truncateHistoryForForegroundCompaction !== undefined ||
-    runtime.options.persistToolOutputArchive !== undefined
-  );
-}
-
 function isToolAgentStateValue(value: unknown): value is import("../tool-agent.js").ToolAgentState {
   return (
     typeof value === "object" &&
@@ -133,33 +109,6 @@ export async function prepareStateForContextRetryAsync<Config, State, ToolReques
   };
   const prepared = await prepareToolOutputTruncationForToolAgentState(state, prepareOptions);
   return { state: prepared.state as State, changed: prepared.changed };
-}
-
-async function prepareHistoryForForegroundCompaction<Config, State, ToolRequest>(
-  runtime: ForegroundCompactionRuntime<Config, State, ToolRequest>,
-  archiveSourceHistory: LlmMessage[],
-  overflow: boolean,
-): Promise<LlmMessage[]> {
-  if (!overflow && !shouldPrepareToolOutputTruncation(runtime)) {
-    return cloneHistory(archiveSourceHistory);
-  }
-
-  // A batch can overflow even if each result fits the normal injection limit.
-  // Share 4 KiB across recovery excerpts, with room for each archive reference.
-  const toolCount = overflow ? archiveSourceHistory.filter((m) => m.role === "tool").length : 0;
-  const sessionId = resolveHookSessionContext(runtime.options).sessionId;
-  const prepareOptions = {
-    ...(toolCount ? { maxBytes: Math.max(1024, Math.floor(4096 / toolCount)) } : {}),
-    ...(sessionId !== undefined ? { sessionId } : {}),
-    ...(runtime.options.persistToolOutputArchive !== undefined
-      ? { persistArchive: runtime.options.persistToolOutputArchive }
-      : {}),
-  };
-  const prepared = await prepareToolOutputTruncationForHistory(
-    archiveSourceHistory,
-    prepareOptions,
-  );
-  return cloneHistory(prepared.history);
 }
 
 const FOREGROUND_COMPACTION_THRESHOLD = 0.9;
@@ -217,66 +166,69 @@ function launchForegroundCompaction<Config, State, ToolRequest>(
   pending: PendingForegroundCompaction<State, ToolRequest>,
 ): void {
   runtime.pendingForegroundCompaction = pending;
-  const abortController = new AbortController();
-  pending.abortController = abortController;
+  const progress = (text: string) => {
+    if (runtime.pendingForegroundCompaction !== pending) return;
+    runtime.compactionTextStore = text;
+    runtime.emitEvent({ kind: "update-pending-assistant-compaction", text });
+  };
+  const background =
+    pending.kind === "auto-retry" ? runtime.background.take(runtime.historyStore) : undefined;
+  if (background) {
+    pending.abortController = background.controller;
+    background.onProgress = progress;
+    if (!background.ready && background.text) progress(background.text);
+  }
 
   void (async () => {
     try {
-      // Unsent prompts, attachments and injected context must survive as native
-      // messages. Complete tool batches belong to the summarized prefix.
-      const source = runtime.historyStore;
-      const cut =
-        pending.kind === "manual"
-          ? source.length
-          : (pending.turn.pendingMcpPromptStart ??
-            findLastMatchingIndex(
-              source,
-              (message) => message.role === "assistant" || message.role === "tool",
-            ) + 1);
-      const archiveSourceHistory = source.slice(0, cut);
-      const overflow = pending.kind === "auto-retry" && pending.trigger.kind === "overflow";
-      const history = await prepareHistoryForForegroundCompaction(
-        runtime,
-        archiveSourceHistory,
-        overflow,
-      );
-      abortController.signal.throwIfAborted();
-      const transcriptDirPath = await runtime.syncSessionTranscriptFromHistory(source);
-      abortController.signal.throwIfAborted();
-      const compactionContext: ForegroundCompactionContext = {
-        overflow,
-        ...(transcriptDirPath !== undefined ? { transcriptDirPath } : {}),
-        signal: abortController.signal,
-      };
-
-      const result = await runtime.options.llmTransport.compactForeground(
-        runtime.options.config,
-        history,
-        (chunk) => {
-          if (runtime.pendingForegroundCompaction !== pending || !chunk) {
-            return;
-          }
-
-          runtime.compactionTextStore += chunk;
-          runtime.emitEvent({
-            kind: "update-pending-assistant-compaction",
-            text: runtime.compactionTextStore,
-          });
-        },
-        compactionContext,
-      );
-
-      if (runtime.pendingForegroundCompaction !== pending) {
-        return;
+      const prepared = background && (await background.completion);
+      if (runtime.pendingForegroundCompaction !== pending) return;
+      if (
+        background &&
+        prepared &&
+        pending.kind === "auto-retry" &&
+        coversPrefix(background, runtime.historyStore)
+      ) {
+        // The fork predates the tool batch that may have caused the overflow.
+        // Excerpt that suffix for the retry and keep full results in session history.
+        if (pending.trigger.kind === "overflow") {
+          const suffix = await prepareHistoryForCompaction(
+            runtime,
+            runtime.historyStore.slice(background.prefix.length),
+            true,
+          );
+          if (runtime.pendingForegroundCompaction !== pending) return;
+          pending.retryHistory = [...prepared.history, ...suffix];
+        }
+        pending.alreadyPresented = background.ready !== undefined;
+        pending.compactedHistory = adoptPrefix(
+          pending.turn,
+          runtime.historyStore,
+          background.prefix.length,
+          prepared,
+        );
+        pending.result = prepared.record;
+      } else {
+        // A failed speculative request must not consume the foreground recovery attempt.
+        if (background) progress("");
+        const source = runtime.historyStore;
+        const cut = pending.kind === "manual" ? source.length : settledLength(source, pending.turn);
+        const controller = new AbortController();
+        pending.abortController = controller;
+        const job = startSummary(
+          runtime,
+          source.slice(0, cut),
+          controller,
+          pending.kind === "auto-retry" && pending.trigger.kind === "overflow",
+          progress,
+        );
+        const result = await job;
+        if (runtime.pendingForegroundCompaction !== pending) return;
+        if (pending.kind === "auto-retry" && pending.turn.pendingMcpPromptStart !== undefined)
+          pending.turn.pendingMcpPromptStart = result.history.length;
+        pending.compactedHistory = [...result.history, ...source.slice(cut)];
+        pending.result = result.record;
       }
-
-      const summary =
-        result.droppedMessages > 0 ? findCompactSummaryTextInHistory(history) : undefined;
-      if (pending.kind === "auto-retry" && pending.turn.pendingMcpPromptStart !== undefined) {
-        pending.turn.pendingMcpPromptStart = history.length;
-      }
-      pending.compactedHistory = [...history, ...source.slice(cut)];
-      pending.result = buildCompactionRecord(result, summary, transcriptDirPath);
       runtime.notifyStateChange();
     } catch (error: unknown) {
       if (runtime.pendingForegroundCompaction === pending) {
@@ -397,7 +349,7 @@ export async function pollPendingForegroundCompaction<Config, State, ToolRequest
     return;
   }
 
-  if (result.summary?.trim()) {
+  if (!pending.alreadyPresented && result.summary?.trim()) {
     runtime.compactionTextStore = result.summary;
     runtime.emitEvent({
       finalized: true,
@@ -406,26 +358,16 @@ export async function pollPendingForegroundCompaction<Config, State, ToolRequest
     });
   }
 
-  let nextState = pending.retryState;
-  if (result.droppedMessages > 0) {
-    const retry = pending.turn.emptyAssistantRetry;
-    const history = retry ? [...runtime.historyStore, retry] : runtime.historyStore;
-    if (runtime.options.rebuildRetryStateAfterForegroundCompaction) {
-      nextState = runtime.options.rebuildRetryStateAfterForegroundCompaction(
-        history,
-        pending.pendingUserInput,
-        pending.retryState,
-      );
-    } else if (retry) {
-      nextState = buildToolContinuationStateFromHistory(
-        runtime.options,
-        history,
-        pending.pendingUserInput,
-      );
-    } else {
-      nextState = runtime.options.createToolAgentState(history, pending.pendingUserInput);
-    }
-  }
+  const nextState =
+    result.droppedMessages > 0
+      ? rebuildAfterCompaction(
+          runtime,
+          pending.retryState,
+          pending.pendingUserInput,
+          pending.turn,
+          pending.retryHistory,
+        )
+      : pending.retryState;
 
   if (pending.resumeAsStreaming) {
     await runtime.startStreamingRound(

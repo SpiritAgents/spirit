@@ -93,7 +93,7 @@ export function createScriptedRuntimeOptions(
       async startToolAgentRound() {
         throw new Error("Unexpected model round");
       },
-      async compactForeground() {
+      async compactHistory() {
         throw new Error("Unexpected compaction");
       },
       ...transport,

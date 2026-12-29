@@ -23,7 +23,7 @@ import {
 import { boundedErrorMessage, describeError } from "./errors.js";
 import { includesCompactSummaryBlock, unwrapCompactSummaryBlock } from "./llm-context-block.js";
 import type {
-  ForegroundCompactionContext,
+  CompactionContext,
   JsonObject,
   JsonValue,
   LlmContentPart,
@@ -711,11 +711,11 @@ export class ProviderContractLlmTransport implements LlmTransport<
     };
   }
 
-  async compactForeground(
+  async compactHistory(
     config: ProviderRuntimeConfig,
     history: LlmMessage[],
     onProgress?: (message: string) => void,
-    context?: ForegroundCompactionContext,
+    context?: CompactionContext,
   ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {
     const beforeLength = history.length;
     if (beforeLength < 2) return { beforeLength, afterLength: beforeLength, droppedMessages: 0 };

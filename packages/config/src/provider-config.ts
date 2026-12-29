@@ -64,6 +64,7 @@ export interface ExtensionSpiritConfigCore {
   schemaVersion: typeof SPIRIT_CONFIG_SCHEMA_VERSION;
   providers: ProviderInstanceConfigEntry[];
   activeModel?: ModelRef;
+  backgroundCompaction?: boolean;
 }
 
 /** Preserve unrelated top-level sections when updating provider settings. */
@@ -118,6 +119,7 @@ const MODEL_PROFILE_OVERRIDE_ALLOWED_KEYS: ReadonlySet<string> = new Set([
   "serviceTiers",
   "modes",
   "applyPatch",
+  "backgroundCompaction",
   "dataPolicy",
   "audioInputSupport",
   "pricing",
@@ -359,6 +361,12 @@ export function validateModelProfileOverride(
         throw new SpiritConfigSchemaError(`${context}: "modes" items must be non-empty strings.`);
       }
     }
+  }
+  if (
+    value["backgroundCompaction"] !== undefined &&
+    typeof value["backgroundCompaction"] !== "boolean"
+  ) {
+    throw new SpiritConfigSchemaError(`${context}: "backgroundCompaction" must be a boolean.`);
   }
   if (value["applyPatch"] !== undefined && typeof value["applyPatch"] !== "boolean") {
     throw new SpiritConfigSchemaError(`${context}: "applyPatch" must be a boolean.`);
@@ -716,6 +724,12 @@ export function validateExtensionProviderConfigShell(
     throw new SpiritConfigSchemaError(
       `config.json must be schemaVersion ${SPIRIT_CONFIG_SCHEMA_VERSION}.`,
     );
+  }
+  if (
+    raw["backgroundCompaction"] !== undefined &&
+    typeof raw["backgroundCompaction"] !== "boolean"
+  ) {
+    throw new SpiritConfigSchemaError('config.json: "backgroundCompaction" must be a boolean.');
   }
   const providers = raw["providers"];
   if (!Array.isArray(providers)) {

@@ -268,6 +268,8 @@ export function mapRuntimeEventToUpdate(
       } as schema.SessionNotification;
     }
 
+    case "background-compaction-completed":
+      return undefined;
     case "context-usage-updated":
       // Without a context window size the client cannot compute utilization.
       return undefined;

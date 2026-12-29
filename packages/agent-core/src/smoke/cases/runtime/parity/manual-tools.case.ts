@@ -165,7 +165,7 @@ export async function runManualToolsCase(): Promise<RuntimeParityCaseResult> {
       appendToolResultMessage: appendScriptedToolResult,
       appendUserMessage: appendScriptedUserMessage,
       extractAssistantText: extractScriptedAssistantText,
-      truncateHistoryForForegroundCompaction: truncateScriptedHistoryForForegroundCompaction,
+      truncateHistoryForCompaction: truncateScriptedHistoryForForegroundCompaction,
       onEvent: (event) => manualCompactionEvents.push(event),
     },
     [

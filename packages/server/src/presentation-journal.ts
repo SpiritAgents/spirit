@@ -181,6 +181,7 @@ function estimateEntryBytes(entry: RuntimePresentationEntry): number {
   if (entry.kind === "runtime") {
     const event = entry.event;
     switch (event.kind) {
+      case "background-compaction-completed":
       case "update-pending-assistant-compaction":
       case "assistant-chunk":
       case "replace-pending-assistant":

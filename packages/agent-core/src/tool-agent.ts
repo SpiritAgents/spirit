@@ -489,7 +489,7 @@ export function truncateToolAgentStateForContextRetry(state: ToolAgentState): {
   };
 }
 
-export function truncateHistoryForForegroundCompaction(history: LlmMessage[]): {
+export function truncateHistoryForCompaction(history: LlmMessage[]): {
   history: LlmMessage[];
   changed: boolean;
 } {

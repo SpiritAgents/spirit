@@ -810,8 +810,8 @@ export async function runStreamingCase(): Promise<RuntimeParityCaseResult> {
       appendUserMessage: appendScriptedUserMessage,
       extractAssistantText: extractScriptedAssistantText,
       truncateStateForContextRetry: truncateScriptedStateForContextRetry,
-      truncateHistoryForForegroundCompaction: truncateScriptedHistoryForForegroundCompaction,
-      rebuildRetryStateAfterForegroundCompaction: rebuildScriptedStateAfterForegroundCompaction,
+      truncateHistoryForCompaction: truncateScriptedHistoryForForegroundCompaction,
+      rebuildRetryStateAfterCompaction: rebuildScriptedStateAfterForegroundCompaction,
       maxForegroundOverflowRetries: 2,
       onEvent: (event) => streamingCompactionEvents.push(event),
     },
@@ -986,7 +986,7 @@ class PreviewEarlyExecutionTransport implements LlmTransport<undefined, Scripted
     this.resolveFirstRound(this.buildToolCallRound(this.firstRoundState));
   }
 
-  async compactForeground(
+  async compactHistory(
     _config: undefined,
     history: LlmMessage[],
   ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {
@@ -1138,7 +1138,7 @@ class AuthorizationFailureTransport implements LlmTransport<undefined, ScriptedS
     };
   }
 
-  async compactForeground(
+  async compactHistory(
     _config: undefined,
     history: LlmMessage[],
   ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {
@@ -1282,7 +1282,7 @@ class PreviewBackgroundTransport implements LlmTransport<undefined, ScriptedStat
     });
   }
 
-  async compactForeground(
+  async compactHistory(
     _config: undefined,
     history: LlmMessage[],
   ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {
