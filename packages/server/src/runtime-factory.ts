@@ -820,6 +820,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       ...(extensionBinding?.harness
         ? {
             harnessTurn: createHarnessDriver({
+              recordUsage,
               onTitle: (title) => publishTitle?.(title),
               service: wiredExecutor.service,
               ...(wiredExecutor.fileChangeObserver
