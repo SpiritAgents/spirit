@@ -1,3 +1,4 @@
+import { isBackgroundTaskTerminal } from "@spiritagent/agent-core";
 import { spreadMessageSender } from "../message-sender.js";
 import type {
   ConversationMessageSnapshot,
@@ -417,6 +418,50 @@ export class DesktopMessageTimeline {
       return stripThinkingFromAux(current);
     }
     return current;
+  }
+
+  /** A single runtime result can span multiple turns created by internal deliveries. */
+  completedToolIdsBeforeInternalDeliveries(): Set<string> {
+    const ids = new Set<string>();
+    for (let index = this.turns.length - 1; index > 0; index--) {
+      if (this.turns[index]?.userRow?.sender?.kind !== "internal") break;
+      const turn = this.turns[index - 1]!;
+      if (turn.completedAt) break;
+      for (const segment of turn.segments) {
+        for (const { tool, previousResponse } of segment.rows) {
+          if (
+            !previousResponse &&
+            tool?.toolCallId &&
+            isStableTimelineToolCallId(tool.toolCallId) &&
+            (tool.phase === "succeeded" || tool.phase === "failed")
+          ) {
+            ids.add(tool.toolCallId);
+          }
+        }
+      }
+    }
+    return ids;
+  }
+
+  /** The handoff is already terminal as a tool call. Only its matching task can update it. */
+  updateBackgroundTask(
+    task: NonNullable<ToolBlockSnapshot["backgroundTask"]>,
+    output?: (tool: ToolBlockSnapshot) => ToolBlockSnapshot["backgroundTaskOutput"],
+  ): void {
+    const row = this.toolRowByCallId.get(task.toolCallId);
+    const existing = row?.tool;
+    if (!row || !existing?.backgroundTask || existing.backgroundTask.id !== task.id) return;
+    if (
+      isBackgroundTaskTerminal(existing.backgroundTask.status) &&
+      !isBackgroundTaskTerminal(task.status)
+    )
+      return;
+    this.markTurnMutated(this.turnById(row.turnId));
+    row.tool = cloneTool({
+      ...existing,
+      backgroundTask: task,
+      ...(output ? { backgroundTaskOutput: output(existing) } : {}),
+    });
   }
 
   findToolSnapshot(toolCallId: string | undefined): ToolBlockSnapshot | undefined {
