@@ -560,17 +560,17 @@ describe("chatgpt provider extension", () => {
       res.end();
     });
 
-    const instance = await createFreshInstance(false);
+    const instance = await createFreshInstance(true);
 
-    for (const promptCacheKey of [
+    for (const [index, promptCacheKey] of [
       "spirit:cache-1",
       "spirit:cache-1",
       "spirit:cache-2",
       "bad\nheader",
       undefined,
-    ]) {
+    ].entries()) {
       for await (const _ of instance.chat!.streamTurn({
-        purpose: "agent",
+        purpose: index === 1 ? "composer-prediction" : "agent",
         model: { name: "gpt-5.4", profile: undefined },
         knobs: { effort: "high", serviceTier: "priority" },
         maxOutputTokens: 2048,
@@ -617,6 +617,10 @@ describe("chatgpt provider extension", () => {
       );
     }
     assert.equal(capturedBodies[0]?.service_tier, "priority");
+    assert.ok(Array.isArray(capturedBodies[0]?.tools));
+    assert.deepEqual(capturedBodies[1]?.tools, capturedBodies[0]?.tools);
+    assert.notEqual(capturedBodies[0]?.tool_choice, "none");
+    assert.equal(capturedBodies[1]?.tool_choice, "none");
     assert.deepEqual(sessionIds, [
       "spirit:cache-1",
       "spirit:cache-1",
