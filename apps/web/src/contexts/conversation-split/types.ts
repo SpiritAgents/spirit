@@ -11,7 +11,6 @@ import type {
 } from "@/lib/conversation-split-layout";
 import type { FocusedPaneComposerControls } from "@/lib/focused-pane-composer-controls";
 import type { FocusedPaneComposerInsertHandlers } from "@/lib/focused-pane-composer-insert";
-import type { MoveBackgroundShortcutTarget } from "@/lib/move-background-shortcut";
 import type { DesktopSnapshot } from "@spiritagent/api/types";
 
 export type SidebarSessionDragPayload =
@@ -93,14 +92,12 @@ export type ConversationSplitContextValue = {
   getFocusedPaneComposerInsert: () => FocusedPaneComposerInsertHandlers | null;
   getFocusedPaneComposerControls: () => FocusedPaneComposerControls | null;
   conversationAbortShortcutTargetRef: ConversationAbortShortcutTargetRef | null;
-  moveBackgroundShortcutTarget: MoveBackgroundShortcutTarget;
 };
 
 export type ConversationSplitProviderProps = {
   runtime: DesktopRuntime;
   snapshot: DesktopSnapshot | null;
   conversationAbortShortcutTargetRef?: ConversationAbortShortcutTargetRef | null;
-  onMoveBackgroundShortcutTargetChange?: (target: MoveBackgroundShortcutTarget) => void;
   onEnsureConversationSurface?: () => void;
   registerBeginSideChat?: (handler: (() => void) | null) => void;
   children: ReactNode;

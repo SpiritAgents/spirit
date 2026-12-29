@@ -1043,7 +1043,6 @@
     }
   },
   "tool": {
-    "moveToBackground": "نقل إلى الخلفية",
     "run": "تشغيل",
     "create": "إنشاء",
     "edit": "تعديل",
@@ -1146,8 +1145,6 @@
     "ls_succeeded": "تم السرد",
     "askQuestions_running": "جارٍ الطرح",
     "askQuestions_succeeded": "تم الطرح",
-    "subagent_running": "الوكيل الفرعي قيد التشغيل",
-    "subagent_succeeded": "اكتمل الوكيل الفرعي",
     "read_running": "جارٍ القراءة",
     "read_succeeded": "تمت القراءة",
     "use_running": "جارٍ الاستخدام",

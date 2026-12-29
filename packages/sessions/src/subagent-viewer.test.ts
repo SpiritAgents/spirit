@@ -138,3 +138,44 @@ test("buildSubagentConversationSnapshots maps assistant reasoning to thinking au
   assert.equal(messages[1]?.aux?.thinking, "The subagent outputs hello");
   assert.equal(messages[2]?.content, "Hello");
 });
+
+test("subagent history hides recorded harness task notices but preserves matching user input", () => {
+  const content = "Background task finished.";
+  const messages = buildSubagentConversationSnapshots(
+    [
+      { role: "user", content: "Check output" },
+      { role: "user", content: [{ type: "text", text: content, source: "harness" }] },
+      { role: "user", content: [{ type: "text", text: content }] },
+    ],
+    {
+      sessionStatus: "completed",
+      backgroundTaskNotifications: [
+        {
+          content,
+          restored: false,
+          task: {
+            version: 1,
+            id: "task",
+            kind: "execute",
+            runtimeId: "main",
+            toolCallId: "exec",
+            input: "check()",
+            argumentsJson: "{}",
+            owner: { id: "owner", pid: 1 },
+            ownerSessionId: "session",
+            status: "completed",
+            background: true,
+            outputPath: "task.log",
+            startedAtUnixMs: 1,
+            updatedAtUnixMs: 2,
+            elapsedMs: 1,
+          },
+        },
+      ],
+    },
+  );
+  assert.deepEqual(
+    messages.map((m) => m.content),
+    ["Check output", content],
+  );
+});

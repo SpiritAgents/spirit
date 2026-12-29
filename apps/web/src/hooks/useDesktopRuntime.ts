@@ -1317,7 +1317,6 @@ export function useDesktopRuntime(): DesktopRuntime {
     mcpAppUpdateModelContext: extensions.mcpAppUpdateModelContext,
     abortConversation: session.abortConversation,
     abortShell: session.abortShell,
-    moveToBackground: session.moveToBackground,
     setSubagentViewerTarget: session.setSubagentViewerTarget,
     setApprovalLevel: session.setApprovalLevel,
     setPendingGitBranch: git.setPendingGitBranch,

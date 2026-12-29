@@ -1,6 +1,5 @@
 import { MinimalToolCallCard } from "@/components/minimal-tool-call-card";
 import { McpAppToolCard } from "@/components/mcp-app/mcp-app-tool-card";
-import { useIsStandaloneExecuteGroup } from "@/components/tool-call/execute-child-tools-context";
 import { ExecuteToolGroup } from "@/components/tool-call/execute-tool-group";
 import { GeneratedMediaToolCard } from "@/components/tool-call/generated-media-tool-card";
 import type {
@@ -9,7 +8,7 @@ import type {
   ReadManagedVideoPreview,
   SaveLocalImageAs,
 } from "@/components/tool-call/tool-call-types";
-import { EXECUTE_TOOL_NAME, isBackgroundExecuteGroupTool } from "@/lib/execute-tool-group";
+import { isBackgroundExecuteGroupTool } from "@/lib/execute-tool-group";
 import type { EditorFileTarget } from "@/lib/workspace-editor-navigation";
 import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
@@ -23,8 +22,6 @@ export function ToolCallCollapsible({
   onOpenSubagentViewer,
   onOpenReadFile,
   onAbortShell,
-  onMoveToBackground,
-  moveBackgroundShortcutEligible,
 }: {
   tool: ToolBlockSnapshot;
   workspaceRoot?: string;
@@ -35,11 +32,7 @@ export function ToolCallCollapsible({
   onOpenSubagentViewer?: (toolCallId: string) => void;
   onOpenReadFile?: (target: EditorFileTarget) => void;
   onAbortShell?: (toolCallId: string) => void;
-  onMoveToBackground?: (toolCallId: string) => void;
-  moveBackgroundShortcutEligible?: boolean;
 }) {
-  const isStandaloneExecuteInContext = useIsStandaloneExecuteGroup(tool.toolCallId);
-
   if (tool.artifact) {
     return (
       <GeneratedMediaToolCard
@@ -56,16 +49,10 @@ export function ToolCallCollapsible({
     return <McpAppToolCard tool={tool} />;
   }
 
-  const isStandaloneExecute =
-    isBackgroundExecuteGroupTool(tool) ||
-    (tool.toolName === EXECUTE_TOOL_NAME && !tool.taskNotification && isStandaloneExecuteInContext);
-
-  if (isStandaloneExecute) {
+  if (isBackgroundExecuteGroupTool(tool)) {
     return (
       <ExecuteToolGroup
         tool={tool}
-        onMoveToBackground={onMoveToBackground}
-        moveBackgroundShortcutEligible={moveBackgroundShortcutEligible}
         renderChildTool={(child) => (
           <ToolCallCollapsible
             tool={child}

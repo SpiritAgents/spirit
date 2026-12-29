@@ -11,63 +11,27 @@ import type { ConversationMessageSnapshot, ToolBlockSnapshot } from "@spiritagen
 
 export { EXECUTE_TOOL_NAME };
 
+/** Only live background tasks need an independent group for asynchronous child events. */
 export function isBackgroundExecuteGroupTool(tool: ToolBlockSnapshot | undefined): boolean {
-  return (
-    tool?.toolName === EXECUTE_TOOL_NAME && !tool.taskNotification && Boolean(tool.backgroundTask)
+  return Boolean(
+    tool?.toolName === EXECUTE_TOOL_NAME &&
+    !tool.taskNotification &&
+    tool.backgroundTask &&
+    executeGroupIsRunning(tool),
   );
 }
 
-export function isForegroundExecuteTool(tool: ToolBlockSnapshot | undefined): boolean {
-  return tool?.toolName === EXECUTE_TOOL_NAME && !tool.taskNotification && !tool.backgroundTask;
-}
-
-export function isRunningForegroundExecuteTool(tool: ToolBlockSnapshot | undefined): boolean {
-  return isForegroundExecuteTool(tool) && toolCallPhaseShowsShimmer(tool!.phase);
-}
-
-/**
- * When two or more foreground executes run concurrently, keep each running execute standalone so
- * each owns an unambiguous Move to Background control.
- */
-export function collectConcurrentRunningForegroundExecuteIds(
-  messages: readonly ConversationMessageSnapshot[],
-): ReadonlySet<string> {
-  const runningIds: string[] = [];
-  for (const message of messages) {
-    const tool = message.tool;
-    if (tool?.toolCallId && isRunningForegroundExecuteTool(tool)) {
-      runningIds.push(tool.toolCallId);
-    }
-  }
-  return runningIds.length >= 2 ? new Set(runningIds) : new Set();
-}
-
-/**
- * Execute cards that own their inner tool calls as standalone groups outside the linear stream:
- * backgrounded executes and concurrently running foreground executes. Media generation calls and MCP Apps are
- * the exception: they stay in the linear stream.
- */
-export function isStandaloneExecuteGroupTool(
-  tool: ToolBlockSnapshot | undefined,
-  concurrentRunningForegroundIds?: ReadonlySet<string>,
-): boolean {
-  if (!tool || tool.toolName !== EXECUTE_TOOL_NAME || tool.taskNotification) {
-    return false;
-  }
-  if (tool.backgroundTask) {
-    return true;
-  }
-  return Boolean(tool.toolCallId && concurrentRunningForegroundIds?.has(tool.toolCallId));
+function ownsChild(tool: ToolBlockSnapshot): boolean {
+  return !tool.artifact && !tool.mcpApp && tool.toolName !== "subagent";
 }
 
 export function collectExecuteChildTools(
   messages: readonly ConversationMessageSnapshot[],
 ): ReadonlyMap<string, readonly ToolBlockSnapshot[]> {
-  const concurrentRunningIds = collectConcurrentRunningForegroundExecuteIds(messages);
   const children = new Map<string, ToolBlockSnapshot[]>();
   for (const message of messages) {
     const toolCallId = message.tool?.toolCallId;
-    if (toolCallId && isStandaloneExecuteGroupTool(message.tool, concurrentRunningIds)) {
+    if (toolCallId && isBackgroundExecuteGroupTool(message.tool)) {
       children.set(toolCallId, []);
     }
   }
@@ -76,7 +40,7 @@ export function collectExecuteChildTools(
   }
   for (const message of messages) {
     const tool = message.tool;
-    if (!tool?.parentToolCallId || tool.artifact || tool.mcpApp) {
+    if (!tool?.parentToolCallId || !ownsChild(tool)) {
       continue;
     }
     children.get(tool.parentToolCallId)?.push(tool);
@@ -90,10 +54,7 @@ export function isExecuteGroupChildMessage(
 ): boolean {
   const tool = message?.tool;
   return Boolean(
-    tool?.parentToolCallId &&
-    executeChildTools.has(tool.parentToolCallId) &&
-    !tool.artifact &&
-    !tool.mcpApp,
+    tool?.parentToolCallId && executeChildTools.has(tool.parentToolCallId) && ownsChild(tool),
   );
 }
 
@@ -115,7 +76,7 @@ export function isElidedForegroundExecuteMessage(
   foregroundExecuteIdsWithChildren: ReadonlySet<string>,
 ): boolean {
   const tool = message?.tool;
-  if (!tool || !isForegroundExecuteTool(tool)) {
+  if (tool?.toolName !== EXECUTE_TOOL_NAME || tool.backgroundTask || tool.taskNotification) {
     return false;
   }
   if (tool.phase === "failed") {
@@ -149,7 +110,14 @@ export function executeGroupChildCounts(children: readonly ToolBlockSnapshot[]):
 
 export function executeGroupIsRunning(tool: ToolBlockSnapshot): boolean {
   if (tool.backgroundTask) {
-    return tool.backgroundTask.endedAtUnixMs === undefined;
+    const { status, endedAtUnixMs } = tool.backgroundTask;
+    return (
+      endedAtUnixMs === undefined &&
+      status !== "completed" &&
+      status !== "failed" &&
+      status !== "stopped" &&
+      status !== "interrupted"
+    );
   }
   return toolCallPhaseShowsShimmer(tool.phase);
 }
