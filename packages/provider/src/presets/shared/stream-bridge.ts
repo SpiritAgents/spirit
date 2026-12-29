@@ -270,6 +270,7 @@ export interface StreamAiSdkTurnOptions {
   model: LanguageModel;
   messages?: ModelMessage[];
   extraTools?: ToolSet;
+  toolChoice?: "none";
   lastToolProviderOptions?: Record<string, Record<string, unknown>>;
   providerOptions?: Record<string, Record<string, unknown>>;
   headers?: Record<string, string>;
@@ -774,7 +775,7 @@ export async function* streamAiSdkTurn(
       model: options.model,
       messages,
       allowSystemInMessages: true,
-      ...(tools ? { tools } : {}),
+      ...(tools ? { tools, toolChoice: options.toolChoice } : {}),
       ...(request.maxOutputTokens !== undefined
         ? { maxOutputTokens: request.maxOutputTokens }
         : {}),
