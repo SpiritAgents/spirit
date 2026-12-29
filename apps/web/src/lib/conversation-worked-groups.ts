@@ -39,13 +39,28 @@ function workRanges(messages: readonly Message[]) {
       !next.queued &&
       afterNext?.role === "assistant" &&
       afterNext.turnCompletedAt === completedAt;
+    let crossingInternalTurn = false;
     let until = end;
     let hasTool = false;
     let final = end;
     for (let i = end - 1; i >= -1; i--) {
       const row = messages[i];
-      const anchor = row?.role === "user" || row?.tool?.taskNotification;
-      const boundary = !row || anchor || row.turnCompletedAt !== completedAt;
+      // Internal deliveries start a timeline turn without ending the runtime response.
+      if (row?.sender?.kind === "internal") {
+        crossingInternalTurn = true;
+        continue;
+      }
+      const previous = messages[i - 1];
+      const startsResponse =
+        row?.tool?.taskNotification &&
+        (!previous ||
+          (previous.turnCompletedAt && previous.turnCompletedAt !== row.turnCompletedAt));
+      const anchor = row?.role === "user" || startsResponse;
+      const boundary =
+        !row ||
+        anchor ||
+        (row.turnCompletedAt !== completedAt && !(crossingInternalTurn && !row.turnCompletedAt));
+      if (!boundary && row.tool?.taskNotification) continue;
       if (!boundary && !row.tool?.mcpApp) {
         if (row.tool) hasTool = true;
         else if (!hasTool && row.content.trim()) final = i;

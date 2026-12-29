@@ -40,7 +40,7 @@ test("resolveSubagentViewerMessages keeps projected process rows when history ha
   ];
   const history: ConversationMessageSnapshot[] = [
     { id: 1, role: "user", content: "Say stop", pending: false },
-    { id: 4, role: "assistant", content: "stop", pending: false },
+    { id: 2, role: "assistant", content: "stop", pending: false },
   ];
 
   const resolved = resolveSubagentViewerMessages({
@@ -55,6 +55,7 @@ test("resolveSubagentViewerMessages keeps projected process rows when history ha
   assert.equal(resolved.messages[1]?.tool?.toolName, WORKTREE_BOOTSTRAP_TOOL_NAME);
   assert.equal(resolved.messages[2]?.aux?.thinking, "Need to return stop only.");
   assert.equal(resolved.messages[3]?.content, "stop");
+  assert.equal(resolved.messages[3]?.id, 4);
 });
 
 test("resolveSubagentViewerMessages still prefers history when projected has no extra process metadata", () => {
@@ -79,35 +80,75 @@ test("resolveSubagentViewerMessages still prefers history when projected has no 
   assert.equal(resolved.messages[1]?.content, "stop");
 });
 
-test("reopened viewers prefer the most complete turn sequence over a longer old answer", () => {
-  const first: ConversationMessageSnapshot[] = [
-    { id: 1, role: "user", content: "Inspect", pending: false },
-    { id: 2, role: "assistant", content: "Long initial report", pending: false },
-  ];
-  const newer: ConversationMessageSnapshot[] = [
-    ...first,
-    { id: 3, role: "user", content: "Continue", pending: false },
-    { id: 4, role: "assistant", content: "Done", pending: false },
-  ];
-  assert.deepEqual(
-    resolveSubagentViewerMessages({
-      projected: newer.slice(0, -1),
-      historyMessages: newer,
-      isLiveSession: false,
-    }).messages,
-    newer,
-  );
-  for (const isLiveSession of [true, false]) {
-    for (const [projected, historyMessages] of [
-      [first, newer],
-      [newer, first],
-    ] as const) {
-      assert.deepEqual(
-        resolveSubagentViewerMessages({ projected, historyMessages, isLiveSession }).messages,
-        newer,
-      );
+test.each(["user", "internal"])(
+  "reopened viewers prefer a newer %s turn over a longer old answer",
+  (origin) => {
+    const first: ConversationMessageSnapshot[] = [
+      { id: 1, role: "user", content: "Inspect", pending: false },
+      { id: 2, role: "assistant", content: "Long initial report", pending: false },
+    ];
+    const newer: ConversationMessageSnapshot[] = [
+      ...first,
+      {
+        id: 3,
+        role: "user",
+        content: "Continue",
+        pending: false,
+        ...(origin === "internal" ? { sender: { kind: "internal" } } : {}),
+      },
+      { id: 4, role: "assistant", content: "Done", pending: false },
+    ];
+    assert.deepEqual(
+      resolveSubagentViewerMessages({
+        projected: newer.slice(0, -1),
+        historyMessages: newer,
+        isLiveSession: false,
+      }).messages,
+      newer,
+    );
+    const finalOutput = "A much longer final answer.";
+    const partial = newer.slice(0, -1);
+    assert.deepEqual(
+      resolveSubagentViewerMessages({
+        projected: partial,
+        historyMessages: partial,
+        isLiveSession: false,
+        finalOutput,
+      }).messages,
+      [...partial, { id: 4, role: "assistant", content: finalOutput, pending: false }],
+    );
+    for (const isLiveSession of [true, false]) {
+      for (const [projected, historyMessages] of [
+        [first, newer],
+        [newer, first],
+      ] as const) {
+        assert.deepEqual(
+          resolveSubagentViewerMessages({
+            projected,
+            historyMessages,
+            isLiveSession,
+            finalOutput: "Done",
+          }).messages,
+          newer,
+        );
+      }
     }
-  }
+  },
+);
+
+test("a trailing internal delivery missing from compacted history does not repeat the final answer", () => {
+  const projected: ConversationMessageSnapshot[] = [
+    { id: 1, role: "user", content: "Inspect", pending: false },
+    { id: 2, role: "assistant", content: "Done", pending: false },
+    { id: 3, role: "user", sender: { kind: "internal" }, content: "Delivery", pending: false },
+  ];
+  const { messages } = resolveSubagentViewerMessages({
+    projected,
+    historyMessages: projected.slice(0, -1),
+    isLiveSession: false,
+    finalOutput: "Done",
+  });
+  assert.deepEqual(messages, projected);
 });
 
 test("a reconnected child streams into the turn received while offline", () => {
@@ -332,4 +373,149 @@ test("buildSubagentViewerSnapshot invalidates viewer and history caches when i18
   } finally {
     await i18n.changeLanguage(originalLanguage);
   }
+});
+
+function taskNotifications(
+  content: string,
+): NonNullable<SubagentSessionArchiveEntry["backgroundTaskNotifications"]> {
+  return [
+    {
+      content,
+      restored: false,
+      task: {
+        version: 1,
+        id: "task",
+        kind: "execute",
+        runtimeId: "main",
+        toolCallId: "exec",
+        input: "check()",
+        argumentsJson: "{}",
+        owner: { id: "owner", pid: 1 },
+        ownerSessionId: "session",
+        status: "completed",
+        background: true,
+        outputPath: "task.log",
+        startedAtUnixMs: 1,
+        updatedAtUnixMs: 2,
+        elapsedMs: 1,
+      },
+    },
+  ];
+}
+
+test.each(["cold", "warm"])(
+  "a %s projection recovers a real turn after a legacy task notice",
+  (cache) => {
+    const timestamp = "<user_message_at>2026-11-06T01:00:00.000+08:00</user_message_at>\n";
+    const notice = "Background task finished.";
+    const content = timestamp + notice;
+    const stored: ConversationMessageSnapshot[] = [
+      { id: 1, role: "user", content: "Inspect", pending: false },
+      { id: 2, role: "user", content: notice, pending: false },
+    ];
+    const bundle = {
+      subagentDesktopMessagesBySessionId: new Map([["child", stored]]),
+      subagentConversationProjections: new Map(),
+      messageTimeline: DesktopMessageTimeline.fromMessages([], { allocateMessageId: () => 1 }),
+      archiveSubagentSessions: [],
+    } as unknown as SessionBundle;
+    const session = {
+      summary: { sessionId: "child", parentToolCallId: "create", status: "running" },
+      externalSenders: { other: { threadId: "other" } },
+      llmHistory: [
+        { role: "user", content: "Inspect" },
+        { role: "user", content: [{ type: "text", text: content, source: "harness" }] },
+        {
+          role: "user",
+          content:
+            "<dispatched_from_thread_id>other</dispatched_from_thread_id>\n" +
+            timestamp +
+            "Continue",
+        },
+      ],
+      backgroundTaskNotifications: taskNotifications(content),
+    } as unknown as SubagentSessionArchiveEntry;
+    if (cache === "warm") {
+      const earlier = {
+        ...session,
+        llmHistory: session.llmHistory.slice(0, 2),
+        backgroundTaskNotifications: taskNotifications("Earlier notice"),
+      };
+      ensureSubagentConversationProjection(bundle, earlier).toMessages();
+      ensureSubagentConversationProjection(bundle, earlier);
+    }
+    bundle.runtime = {
+      childSessionArchives: () => [session],
+      childSessions: () => [session.summary],
+      childSessionPendingAuxState: () => undefined,
+      drainActiveChildSessionEvents: () => [
+        {
+          sessionId: "child",
+          parentToolCallId: "create",
+          events: [
+            { kind: "begin-assistant-response" },
+            { kind: "assistant-chunk", text: "Working" },
+          ],
+        },
+      ],
+    } as unknown as RemoteDesktopRuntime;
+    const snapshot = buildSubagentViewerSnapshot(bundle, "create");
+    assert.deepEqual(
+      snapshot?.messages.map(({ content }) => content),
+      ["Inspect", "Continue", "Working"],
+    );
+    assert.deepEqual(snapshot?.messages[1]?.sender, { kind: "thread", threadId: "other" });
+    assert.equal(snapshot?.messages.at(-1)?.pending, true);
+    assert.deepEqual(
+      bundle.subagentDesktopMessagesBySessionId.get("child")?.map(({ content }) => content),
+      ["Inspect", notice, "Continue", "Working"],
+    );
+  },
+);
+
+test("archived notices and their replayed calls never displace the original subagent work", () => {
+  const prompt = { id: 1, role: "user", content: "Check output", pending: false } as const;
+  const thought = {
+    id: 2,
+    role: "assistant",
+    content: "",
+    aux: { thinking: "Check results" },
+    pending: false,
+  } as const;
+  const call: ConversationMessageSnapshot = {
+    id: 3,
+    role: "assistant",
+    content: "",
+    pending: false,
+    tool: {
+      toolName: "execute",
+      toolCallId: "exec",
+      phase: "succeeded",
+      headline: "Executed",
+      detailLines: [],
+    },
+  };
+  const content = "Background task finished.";
+  const { messages } = resolveSubagentViewerMessages({
+    projected: [
+      prompt,
+      thought,
+      call,
+      { ...prompt, id: 4, content },
+      { ...thought, id: 5 },
+      { ...call, id: 6 },
+      { ...thought, id: 7 },
+      { ...call, id: 8, tool: { ...call.tool!, toolCallId: "next" } },
+    ],
+    historyMessages: [],
+    isLiveSession: false,
+    finalOutput: "Ready.",
+    backgroundTaskNotifications: taskNotifications(content),
+  });
+  assert.deepEqual(
+    messages.map((m) => m.id),
+    [1, 2, 3, 7, 8, 9],
+  );
+  assert.equal(messages.at(-1)?.content, "Ready.");
+  assert.equal(messages.at(-2)?.content, "");
 });

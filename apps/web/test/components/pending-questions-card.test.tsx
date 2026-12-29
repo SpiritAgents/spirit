@@ -158,6 +158,45 @@ test("displays step progress between navigation buttons for multi-question flows
   });
 });
 
+test("arrows focus choices without advancing or overriding text input and multiple selection", () => {
+  const snapshot = {
+    ...pendingQuestions,
+    toolCallId: "keyboard",
+    request: {
+      questions: [
+        {
+          ...pendingQuestions.request.questions[0]!,
+          options: [
+            { id: "one", label: "One" },
+            { id: "two", label: "Two" },
+          ],
+        },
+        pendingQuestions.request.questions[1]!,
+      ],
+    },
+  };
+  render(<Harness snapshot={snapshot} onSubmit={vi.fn()} onSkip={vi.fn()} />);
+  const one = screen.getByRole("button", { name: /One$/ });
+  const two = screen.getByRole("button", { name: /Two$/ });
+  expect(document.activeElement).toBe(document.body);
+  fireEvent.keyDown(document.body, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(one);
+  fireEvent.keyDown(one, { key: "ArrowUp" });
+  expect(document.activeElement).toBe(two);
+  expect(two.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(two);
+  const input = screen.getByRole("textbox");
+  input.focus();
+  fireEvent.keyDown(input, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(input);
+  const beta = screen.getByRole("button", { name: /Beta$/ });
+  beta.focus();
+  fireEvent.keyDown(beta, { key: "ArrowDown" });
+  const gamma = screen.getByRole("button", { name: /Gamma$/ });
+  expect(document.activeElement).toBe(gamma);
+  expect(gamma.getAttribute("aria-pressed")).toBe("false");
+});
+
 test("closed choices submit the selected ID without offering unsupported free text", () => {
   const onSubmit = vi.fn();
   const snapshot = {

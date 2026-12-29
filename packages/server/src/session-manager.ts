@@ -3637,7 +3637,9 @@ export class SessionManager {
     link: NativeSubagentLink,
   ): RuntimeSubagentSessionArchiveEntry {
     const llmHistory = [...target.runtimeResult.runtime.history()];
+    const backgroundTaskNotifications = target.runtimeResult.runtime.backgroundTaskNotifications();
     return {
+      ...(backgroundTaskNotifications.length ? { backgroundTaskNotifications } : {}),
       summary: this.nativeSubagentSummary(link.stored, link.parentToolCallId),
       llmHistory,
       ...this.externalSenders(llmHistory, target.info.sessionId),

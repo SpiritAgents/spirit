@@ -372,3 +372,61 @@ describe("DesktopRuntimeEventOrchestrator", () => {
     },
   );
 });
+
+it("settles the original task across internal deliveries and consumes a cumulative result only once", () => {
+  const { timeline, orchestrator } = createTestHarness();
+  const task = {
+    version: 1,
+    id: "task",
+    kind: "execute",
+    runtimeId: "main",
+    toolCallId: "exec",
+    input: "check()",
+    argumentsJson: "{}",
+    owner: { id: "owner", pid: 1 },
+    ownerSessionId: "session",
+    status: "running",
+    background: true,
+    outputPath: "task.log",
+    startedAtUnixMs: 1,
+    updatedAtUnixMs: 2,
+    elapsedMs: 1,
+  } as const;
+  const execution = {
+    toolCallId: "exec",
+    toolName: "execute",
+    request: { name: "execute", code: "check()" } as unknown as DesktopToolRequest,
+    hostUi: { backgroundTask: task },
+    output: "started",
+    failed: false,
+  } as const;
+  timeline.beginUserTurn("Check");
+  timeline.beginAssistantSegment("initial");
+  orchestrator.applyRuntimeHostEvents([{ kind: "tool-execution-finished", execution }]);
+  timeline.beginUserTurn("Finding", { sender: { kind: "internal" } });
+  timeline.beginAssistantSegment("initial");
+  orchestrator.applyRuntimeHostEvents([
+    { kind: "background-task-output", task, chunk: "output" },
+    { kind: "background-task-changed", task: { ...task, status: "completed", endedAtUnixMs: 3 } },
+    { kind: "background-task-changed", task },
+    { kind: "assistant-chunk", text: "Done" },
+    { kind: "assistant-response-completed" },
+  ]);
+  const result = {
+    kind: "completed" as const,
+    assistantText: "Done",
+    state: {},
+    toolExecutions: [execution],
+    compactions: [],
+    requestTrace: [],
+  };
+  orchestrator.applyCompletedTurnResult(result);
+  expect(timeline.toMessages().filter((m) => m.tool)).toMatchObject([
+    { tool: { backgroundTask: { status: "completed" }, backgroundTaskOutput: { text: "output" } } },
+  ]);
+  expect(timeline.toMessages().at(-1)?.content).toBe("Done");
+  timeline.beginUserTurn("Again");
+  timeline.beginAssistantSegment("initial");
+  orchestrator.applyCompletedTurnResult(result);
+  expect(timeline.toMessages().filter((m) => m.tool)).toHaveLength(2);
+});
