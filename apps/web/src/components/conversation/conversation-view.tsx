@@ -1046,7 +1046,6 @@ export function ConversationView({
                               onRewindPaste={list.onRewindPaste}
                               onRewindDragOver={list.onRewindDragOver}
                               onRewindDrop={list.onRewindDrop}
-                              moveBackgroundShortcutTarget={split.moveBackgroundShortcutTarget}
                             />
                           </Suspense>
                         </LazyChunkErrorBoundary>

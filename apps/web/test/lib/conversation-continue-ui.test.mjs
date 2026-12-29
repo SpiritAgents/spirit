@@ -6,6 +6,43 @@ import {
   shouldShowContinueToolbarOnProcessGroup,
 } from "../../src/lib/conversation-continue-ui.ts";
 import { buildConversationRenderItems } from "../../src/lib/conversation-process-groups.ts";
+import { reconcileConversationHistory } from "../../src/lib/conversation-history.ts";
+
+test("Continue targets a hidden replay by its host id at the last visible execution", () => {
+  const execute = {
+    id: 2,
+    role: "assistant",
+    content: "",
+    pending: false,
+    tool: {
+      toolName: "execute",
+      toolCallId: "exec-1",
+      phase: "failed",
+      headline: "Execute",
+      detailLines: [],
+    },
+  };
+  const user = { id: 1, role: "user", content: "Run", pending: false };
+  const replay = { ...execute, id: 6, canContinue: true };
+  const raw = [
+    user,
+    execute,
+    { ...execute, id: 3, canContinue: true },
+    { ...user, id: 4 },
+    { ...execute, id: 5 },
+    replay,
+  ];
+  const messages = reconcileConversationHistory(raw);
+  const items = buildConversationRenderItems(messages, "main");
+  assert.deepEqual(
+    messages.map((message) => message.id),
+    [1, 2, 4, 5],
+  );
+  const resolved = resolveTurnContinuePresentation(messages, items, raw);
+  assert.equal(resolved?.continuableMessage, replay);
+  assert.equal(resolved.showContinueAtIndex, 3);
+  assert.equal(resolveTurnContinuePresentation(messages, items, raw.slice(0, -1)), undefined);
+});
 
 test("resolveTurnContinuePresentation anchors Continue on last assistant row when tools follow thinking", () => {
   const messages = [

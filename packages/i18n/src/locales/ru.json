@@ -1030,7 +1030,6 @@
     }
   },
   "tool": {
-    "moveToBackground": "Перенести в фон",
     "run": "Выполнить",
     "create": "Создать",
     "edit": "Редактировать",
@@ -1131,8 +1130,6 @@
     "ls_succeeded": "Список получен",
     "askQuestions_running": "Вопрос",
     "askQuestions_succeeded": "Вопрос задан",
-    "subagent_running": "Subagent выполняется",
-    "subagent_succeeded": "Subagent завершён",
     "read_running": "Чтение",
     "read_succeeded": "Прочитано",
     "use_running": "Использование",

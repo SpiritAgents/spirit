@@ -1197,6 +1197,8 @@ it.each([
     expect(manager.getSession(request.sessionId)?.attachmentCount).toBe(1);
     expect(manager.getSession(childId)).toBeUndefined();
     expect(JSON.stringify(store.readArchive(childId).llmHistory)).toContain("Child woke up.");
+    const archive = await manager.subagentSessionArchive(request.sessionId, childId);
+    expect(archive?.backgroundTaskNotifications).toMatchObject([{ task: { id: task.id } }]);
     return;
   }
   if (outcome === "take over") {
