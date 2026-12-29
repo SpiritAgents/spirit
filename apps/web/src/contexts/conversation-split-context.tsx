@@ -21,11 +21,7 @@ import {
   findWorkspaceToolsAnchorPaneId,
   type SplitLayoutNode,
 } from "@/lib/conversation-split-layout";
-import {
-  firstMoveableBackgroundToolCallId,
-  type MoveBackgroundShortcutTarget,
-} from "@/lib/move-background-shortcut";
-import { isForegroundDraftSession, resolvePaneDesktopSnapshot } from "@/lib/pane-desktop-snapshot";
+import { isForegroundDraftSession } from "@/lib/pane-desktop-snapshot";
 
 import {
   computeLayoutDecision,
@@ -46,10 +42,6 @@ export type {
   SidebarSessionDragPayload,
 } from "./conversation-split/types";
 
-const EMPTY_MOVE_BACKGROUND_SHORTCUT_TARGET: MoveBackgroundShortcutTarget = {
-  eligible: false,
-};
-
 export type ConversationSplitSidebarDragActions = {
   startSidebarSessionDrag: ConversationSplitContextValue["startSidebarSessionDrag"];
   clearSidebarSessionDrag: (expectedPayload?: SidebarSessionDragPayload) => void;
@@ -63,7 +55,6 @@ export function ConversationSplitProvider({
   runtime,
   snapshot,
   conversationAbortShortcutTargetRef = null,
-  onMoveBackgroundShortcutTargetChange,
   onEnsureConversationSurface,
   registerBeginSideChat,
   children,
@@ -92,41 +83,6 @@ export function ConversationSplitProvider({
     runtimeRef.current = runtime;
     snapshotRef.current = snapshot;
   }, [focusedPaneId, layout, runtime, snapshot]);
-
-  const focusedSessionId = focusedPaneId
-    ? layout
-      ? findLeafByPaneId(layout, focusedPaneId)?.sessionId
-      : undefined
-    : snapshot?.activeSession?.sessionId;
-  const focusedPaneMessages = focusedSessionId
-    ? resolvePaneDesktopSnapshot(snapshot, focusedSessionId)?.conversation.messages
-    : undefined;
-  const moveBackgroundToolCallId = focusedPaneMessages
-    ? firstMoveableBackgroundToolCallId(focusedPaneMessages)
-    : undefined;
-  const moveBackgroundEligible = moveBackgroundToolCallId !== undefined;
-  const moveBackgroundSessionId = focusedSessionId?.trim() || undefined;
-
-  const moveBackgroundShortcutTarget = useMemo<MoveBackgroundShortcutTarget>(() => {
-    if (!moveBackgroundEligible && !moveBackgroundSessionId) {
-      return EMPTY_MOVE_BACKGROUND_SHORTCUT_TARGET;
-    }
-    return {
-      eligible: moveBackgroundEligible,
-      ...(moveBackgroundSessionId ? { sessionId: moveBackgroundSessionId } : {}),
-      ...(moveBackgroundToolCallId ? { toolCallId: moveBackgroundToolCallId } : {}),
-    };
-  }, [moveBackgroundEligible, moveBackgroundSessionId, moveBackgroundToolCallId]);
-
-  useLayoutEffect(() => {
-    if (!onMoveBackgroundShortcutTargetChange) {
-      return;
-    }
-    onMoveBackgroundShortcutTargetChange(moveBackgroundShortcutTarget);
-    return () => {
-      onMoveBackgroundShortcutTargetChange(EMPTY_MOVE_BACKGROUND_SHORTCUT_TARGET);
-    };
-  }, [moveBackgroundShortcutTarget, onMoveBackgroundShortcutTargetChange]);
 
   const registries = useSplitPaneRegistries({
     layout,
@@ -407,7 +363,6 @@ export function ConversationSplitProvider({
       getFocusedPaneComposerInsert: registries.getFocusedPaneComposerInsert,
       getFocusedPaneComposerControls: registries.getFocusedPaneComposerControls,
       conversationAbortShortcutTargetRef,
-      moveBackgroundShortcutTarget,
     }),
     [
       actions.highlightedSplitIds,
@@ -426,7 +381,6 @@ export function ConversationSplitProvider({
       focusedPaneId,
       layout,
       layoutNavigationPending,
-      moveBackgroundShortcutTarget,
       paneCount,
       registries.getFocusedPaneComposerControls,
       registries.getFocusedPaneComposerInsert,

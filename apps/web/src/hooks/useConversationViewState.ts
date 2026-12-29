@@ -1,3 +1,4 @@
+import { reconcileConversationHistory } from "@/lib/conversation-history";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import type { TFunction } from "i18next";
@@ -262,7 +263,7 @@ export function useConversationViewState({
   // snapshot keeps unchanged rows and arrays reference-stable without setState during render.
   const [messagesStabilizer] = useState(createConversationMessagesStabilizer);
   const messages = useMemo(
-    () => messagesStabilizer.stabilize(rawMessages),
+    () => messagesStabilizer.stabilize(reconcileConversationHistory(rawMessages)),
     [messagesStabilizer, rawMessages],
   );
   useLayoutEffect(() => {
@@ -344,6 +345,7 @@ export function useConversationViewState({
     planResetKey: conversationListRemountEpoch,
   });
 
+  const continueSource = messages.length === rawMessages.length ? messages : rawMessages;
   const turnContinue = useMemo(
     () =>
       effectiveCompactionDemoActive ||
@@ -352,9 +354,10 @@ export function useConversationViewState({
       effectiveToolCardPreviewDemoActive ||
       subagentViewActive
         ? undefined
-        : resolveTurnContinuePresentation(messages, conversationRenderItems),
+        : resolveTurnContinuePresentation(messages, conversationRenderItems, continueSource),
     [
       effectiveCompactionDemoActive,
+      continueSource,
       conversationRenderItems,
       effectiveLongConversationListDemoActive,
       effectiveApprovalPreviewDemoActive,
