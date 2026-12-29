@@ -23,9 +23,13 @@ export interface ContextRuntime<Config, State, ToolRequest> {
   options: AgentRuntimeOptions<Config, State, ToolRequest>;
   historyStore: LlmMessage[];
   pendingUserTurnStore: string | undefined;
-  takePendingImages(): string[];
-  takePendingMcpResources(): PendingMcpResource[];
-  takePendingMcpAppModelContexts(): ToolAgentMcpAppContext[];
+  stagePendingDraft(explicitImages: string[]): {
+    images: string[];
+    resources: PendingMcpResource[];
+    appContexts: ToolAgentMcpAppContext[];
+    consumeAttachments(): void;
+    consumeAppContexts(): void;
+  };
   recordContextMessage(role: ContextMessageRole, content: string): void;
 }
 
@@ -36,6 +40,7 @@ export async function prepareSubmittedUserTurn<Config, State, ToolRequest>(
   explicitWorkspaceFiles: PendingWorkspaceFile[] = [],
   activeSkillsForTurn: ToolAgentActiveSkill[] = [],
   threadMessage?: ThreadMessage,
+  commitMcpPrompt?: () => void,
 ): Promise<State> {
   // A remote sender must never consume the recipient's draft attachments, skills or app context.
   if (threadMessage) {
@@ -49,15 +54,15 @@ export async function prepareSubmittedUserTurn<Config, State, ToolRequest>(
     runtime.pendingUserTurnStore = userInput;
     return runtime.options.createToolAgentState(runtime.historyStore, userInput);
   }
-  const images = explicitImages.length > 0 ? [...explicitImages] : runtime.takePendingImages();
+  const draft = runtime.stagePendingDraft(explicitImages);
   const workspaceFiles: PendingWorkspaceFile[] = [
     ...explicitWorkspaceFiles,
     ...(runtime.options.resolveWorkspaceFilesFromInput
       ? await runtime.options.resolveWorkspaceFilesFromInput(userInput)
       : []),
   ];
-  const resources = runtime.takePendingMcpResources();
-  const imagePaths = new Set(images);
+  const fileContexts: string[] = [];
+  const imagePaths = new Set(draft.images);
   const videoPaths = new Set<string>();
   const audioPaths = new Set<string>();
   const documentPaths = new Set<string>();
@@ -83,22 +88,59 @@ export async function prepareSubmittedUserTurn<Config, State, ToolRequest>(
       continue;
     }
 
-    runtime.recordContextMessage("system", formatPendingWorkspaceFileContext(file));
+    fileContexts.push(formatPendingWorkspaceFileContext(file));
   }
+
+  const submitHookResult = await runSubmitPromptHook(runtime.options, userInput);
+  const attachments = createLlmMessageContentFromTextAndImages(
+    "",
+    [...imagePaths],
+    [...videoPaths],
+    [...audioPaths],
+    [...documentPaths],
+  );
+  if (!submitHookResult.denied && runtime.options.persistUserMedia) {
+    for (const [index, part] of attachments.entries()) {
+      if (
+        part.type === "image" ||
+        part.type === "video" ||
+        part.type === "audio" ||
+        part.type === "document"
+      ) {
+        const originalPath = part.path;
+        try {
+          part.path = await runtime.options.persistUserMedia(originalPath, part.type);
+          part.originalPath = originalPath;
+        } catch (error) {
+          // Direct operations report invalid references through their tool lifecycle.
+          if (!runtime.options.directToolTurn) throw error;
+          attachments[index] = {
+            type: "text",
+            text: `[${part.type} unavailable]`,
+            source: "harness",
+          };
+        }
+      }
+    }
+  }
+
+  // Discovery marks instructions as seen. Defer it and all history writes until media is durable.
   if (workspaceFiles.length > 0 && runtime.options.nestedAgentsTracker) {
     const notifications = await runtime.options.nestedAgentsTracker.discoverForWorkspaceFiles(
       workspaceFiles.map((file) => file.path),
     );
     const reminder = formatNestedAgentsReminder(notifications);
     if (reminder) {
-      runtime.recordContextMessage("system", reminder);
+      fileContexts.push(reminder);
     }
   }
-  for (const resource of resources) {
+  commitMcpPrompt?.();
+  draft.consumeAttachments();
+  for (const context of fileContexts) runtime.recordContextMessage("system", context);
+  for (const resource of draft.resources) {
     runtime.recordContextMessage("system", formatPendingMcpResourceContext(resource));
   }
 
-  const submitHookResult = await runSubmitPromptHook(runtime.options, userInput);
   appendHookAdditionalContexts(
     (role, content) => runtime.recordContextMessage(role, content),
     submitHookResult.additionalContexts,
@@ -111,11 +153,11 @@ export async function prepareSubmittedUserTurn<Config, State, ToolRequest>(
   }
 
   runtime.historyStore = repairMissingToolResultsInHistory(runtime.historyStore);
-  const mcpAppContexts = runtime.takePendingMcpAppModelContexts();
+  draft.consumeAppContexts();
   const contentForLlm = formatUserMessageContentForLlm(
     userInput,
     activeSkillsForTurn,
-    mcpAppContexts,
+    draft.appContexts,
   );
   runtime.historyStore.push({
     role: "user",
@@ -125,13 +167,7 @@ export async function prepareSubmittedUserTurn<Config, State, ToolRequest>(
         text: contentForLlm,
         userTextStart: contentForLlm.length - userInput.length,
       },
-      ...createLlmMessageContentFromTextAndImages(
-        "",
-        [...imagePaths],
-        [...videoPaths],
-        [...audioPaths],
-        [...documentPaths],
-      ),
+      ...attachments,
     ],
   });
   runtime.pendingUserTurnStore = userInput;

@@ -18,7 +18,9 @@ import {
   resolveRuntimeAttribution,
 } from "../src/runtime-factory/instructions-assembly.js";
 import { allowMessageAssets } from "../src/runtime-factory/provider-binding.js";
-import { saveToolOutputImage } from "../src/runtime-factory/tool-output-images.js";
+import { historyMedia } from "../src/runtime-factory/history-media.js";
+import { openSessionStore, closeSessionStore } from "@spiritagent/sessions/store/session-store";
+import { randomUUID } from "node:crypto";
 
 const tempCleanups: Array<() => Promise<void> | void> = [];
 
@@ -92,15 +94,16 @@ describe("runtime-factory extracted helpers", () => {
     const root = await mkdtemp(path.join(tmpdir(), "spirit-tool-image-"));
     tempCleanups.push(() => rm(root, { recursive: true, force: true }));
     const assets = createHostProviderAssetsAccessor(root);
+    const sessionId = randomUUID();
+    openSessionStore(root).createSession({ id: sessionId, workspaceRoot: root });
+    tempCleanups.push(() => closeSessionStore(root));
+    const { persistToolOutputImage } = historyMedia(root, sessionId, assets, root);
     const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
-    const saved = await saveToolOutputImage(assets, jpeg.toString("base64"));
+    const saved = await persistToolOutputImage(jpeg.toString("base64"));
     assert.ok(saved);
     assert.equal(path.extname(saved), ".jpg");
     assert.deepEqual(await readFile(saved), jpeg);
-    assert.equal(
-      await saveToolOutputImage(assets, Buffer.from("<svg/>").toString("base64")),
-      undefined,
-    );
+    assert.equal(await persistToolOutputImage(Buffer.from("<svg/>").toString("base64")), undefined);
   });
 
   it("allowMessageAssets uses copy-on-write and returns original references on text-only turns", () => {
