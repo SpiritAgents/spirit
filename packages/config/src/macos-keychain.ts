@@ -17,6 +17,15 @@ interface CoreFoundationScope {
 let bindings: ReturnType<typeof loadBindings> | undefined;
 let cachedAccessGroup: string | null | undefined;
 
+/** Process-wide. Only use in dedicated, non-interactive command processes. */
+export function disableMacKeychainInteraction(): void {
+  if (process.platform !== "darwin") return;
+  const security = koffi.load("/System/Library/Frameworks/Security.framework/Security");
+  if (security.func("SecKeychainSetUserInteractionAllowed", "int32_t", ["bool"])(false) !== 0) {
+    throw new Error("Could not disable Keychain interaction.");
+  }
+}
+
 function loadBindings() {
   const security = koffi.load("/System/Library/Frameworks/Security.framework/Security");
   const core = koffi.load("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation");
