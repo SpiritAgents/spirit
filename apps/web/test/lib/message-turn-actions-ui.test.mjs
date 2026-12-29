@@ -312,3 +312,15 @@ test("buildConversationTurnIndex matches linear helpers across multi-turn, tool-
     }
   }
 });
+
+test("actions move from the final answer to its trailing background summary", () => {
+  const messages = [
+    { id: 1, role: "user", content: "Check", pending: false },
+    { id: 2, role: "assistant", content: "Done", pending: false },
+    { id: 3, role: "assistant", content: "", aux: { compaction: "Checked files" }, pending: false },
+  ];
+  const index = buildConversationTurnIndex(messages);
+  assert.deepEqual([...index.turnActionsEligible], [0, 0, 1]);
+  assert.equal(index.lastTurnActionsListIndex, 2);
+  assert.equal(findLastAssistantTurnActionsListIndex(messages), 2);
+});

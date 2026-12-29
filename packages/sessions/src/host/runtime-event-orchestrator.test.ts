@@ -51,6 +51,25 @@ function createTestHarness(
 }
 
 describe("DesktopRuntimeEventOrchestrator", () => {
+  it("does not create a second segment if a promoted summary arrives before the event drain", () => {
+    const { timeline, orchestrator } = createTestHarness();
+    const activeBundle = createEmptySessionBundle("/workspace");
+    activeBundle.messageTimeline = timeline;
+    activeBundle.runtime = { needsProjection: () => true } as RemoteDesktopRuntime;
+    timeline.beginUserTurn("Continue");
+    syncLivePendingAuxSnapshot({
+      activeBundle,
+      pendingAux: { kind: "compacting", statusText: "", detailText: "Partial" },
+    });
+    orchestrator.applyRuntimeHostEvents([
+      { kind: "begin-assistant-response", auxKind: "compacting" },
+      { kind: "update-pending-assistant-compaction", text: "Partial" },
+      { kind: "update-pending-assistant-compaction", text: "Summary", finalized: true },
+      { kind: "assistant-chunk", text: "Answer" },
+      { kind: "assistant-response-completed" },
+    ]);
+    expect(timeline.toMessages().flatMap((m) => m.aux?.compaction ?? [])).toEqual(["Summary"]);
+  });
   it.each([true, false])(
     "keeps only the finalized summary after reconnect (automatic: %s)",
     async (automatic) => {

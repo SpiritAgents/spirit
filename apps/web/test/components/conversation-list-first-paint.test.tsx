@@ -2,7 +2,7 @@
 
 import "./setup";
 
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -11,12 +11,11 @@ import {
   type ConversationListProps,
 } from "@/components/conversation/conversation-list";
 import { ScrollArea } from "@spiritagent/ui/scroll-area";
+import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 
-vi.mock("@/components/conversation/message-card", () => ({
-  MessageCard: ({ message }: { message: ConversationMessageSnapshot }) => (
-    <div data-testid="message">{message.content}</div>
-  ),
+vi.mock("@/components/spirit-streamdown-markdown", () => ({
+  SpiritStreamdownMarkdown: ({ content }: { content: string }) => <div>{content}</div>,
 }));
 vi.mock("@/components/process-card-collapsible", () => ({
   ProcessCardCollapsible: () => null,
@@ -34,11 +33,6 @@ const runtime = {
 } satisfies Partial<ConversationListProps["runtime"]>;
 
 const listProps = {
-  messages,
-  conversationRenderItems: messages.map((_, messageIndex) => ({
-    kind: "message" as const,
-    messageIndex,
-  })),
   executeChildTools: new Map(),
   pinScrollToTail: vi.fn(),
   subagentViewActive: false,
@@ -72,13 +66,22 @@ const listProps = {
   onRewindDragOver: vi.fn(),
   onRewindDrop: vi.fn(),
   onForkMessage: vi.fn(),
-} satisfies ConversationListProps;
+} satisfies Omit<ConversationListProps, "messages" | "conversationRenderItems">;
 
-function ConversationSurface() {
+function ConversationSurface({ rows = messages }: { rows?: ConversationMessageSnapshot[] }) {
   return (
-    <ScrollArea>
-      <ConversationList {...listProps} />
-    </ScrollArea>
+    <TooltipProvider>
+      <ScrollArea>
+        <ConversationList
+          {...listProps}
+          messages={rows}
+          conversationRenderItems={rows.map((_, messageIndex) => ({
+            kind: "message" as const,
+            messageIndex,
+          }))}
+        />
+      </ScrollArea>
+    </TooltipProvider>
   );
 }
 
@@ -121,8 +124,42 @@ test("remounting a conversation surface never waits a frame to populate its virt
         <ConversationSurface />
       </StrictMode>,
     );
-    expect(screen.getAllByTestId("message")).toHaveLength(2);
+    expect(screen.getByText("Session question")).toBeTruthy();
+    expect(screen.getByText("Session answer")).toBeTruthy();
     rerender(<div>Extensions</div>);
-    expect(screen.queryAllByTestId("message")).toHaveLength(0);
+    expect(screen.queryByText("Session question")).toBeNull();
+    expect(screen.queryByText("Session answer")).toBeNull();
   }
+});
+
+test("a trailing summary hosts the toolbar and forks at the last body or tool in its turn", () => {
+  const summary: ConversationMessageSnapshot = {
+    id: 71,
+    role: "assistant",
+    content: "",
+    aux: { compaction: "Checked files" },
+    pending: false,
+  };
+  const tool: ConversationMessageSnapshot = {
+    id: 24,
+    role: "assistant",
+    content: "",
+    tool: { toolName: "read_file", phase: "succeeded", headline: "Read", detailLines: [] },
+    pending: false,
+  };
+  const { container, rerender } = render(<ConversationSurface rows={[...messages, summary]} />);
+  const summaryActions = () =>
+    within(container.querySelector<HTMLElement>('[data-conversation-message-id="71"]')!);
+  const fork = { name: "Fork Thread" };
+  expect(screen.getAllByRole("button", fork)).toHaveLength(1);
+  fireEvent.click(summaryActions().getByRole("button", fork));
+  expect(listProps.onForkMessage).toHaveBeenLastCalledWith(messages[1], 1);
+  rerender(<ConversationSurface rows={[...messages, tool, summary]} />);
+  fireEvent.click(summaryActions().getByRole("button", fork));
+  expect(listProps.onForkMessage).toHaveBeenLastCalledWith(tool, 2);
+
+  const next = { ...messages[0]!, id: 45, content: "Next" };
+  rerender(<ConversationSurface rows={[...messages, next, summary]} />);
+  expect(summaryActions().queryByRole("button", fork)).toBeNull();
+  expect(summaryActions().getByRole("button", { name: "Copy" })).toBeTruthy();
 });

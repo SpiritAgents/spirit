@@ -1,10 +1,14 @@
 import type { PointerEvent as ReactPointerEvent } from "react";
 
-import { displayableCompactionText } from "@/lib/conversation-compaction-ui";
+import {
+  displayableCompactionText,
+  isStandaloneCompactionMessage,
+} from "@/lib/conversation-compaction-ui";
 import { isAssistantBodyTextMessage } from "@/lib/conversation-process-groups";
 import type { ConversationRenderItem } from "@/lib/conversation-process-groups";
 import { resolveTurnContinuePresentation } from "@/lib/conversation-continue-ui";
 import { isStandaloneThinkingMessage } from "@/lib/conversation-thinking-ui";
+import { isForkableForkAnchor } from "@/lib/fork-session-utils";
 import {
   isGenericPendingThinkingStatusText,
   isLivePendingReasoningAux,
@@ -22,6 +26,8 @@ export type ConversationTurnIndex = {
   readonly currentTurnHasNonTerminalTool: boolean;
   readonly lastTurnActionsListIndex: number | null;
   readonly turnStartByIndex: Int32Array;
+  /** Latest completed body or tool through this row in its turn, or -1. */
+  readonly forkAnchorByIndex: Int32Array;
   readonly hasLaterAssistantInTurn: Uint8Array;
   readonly hasLaterBodyInTurn: Uint8Array;
   readonly hasLaterToolInTurn: Uint8Array;
@@ -42,12 +48,10 @@ function messageHasCopyableContent(message: ConversationMessageSnapshot): boolea
   return false;
 }
 
-function isTurnActionsEligibleBodyMessage(
-  message: ConversationMessageSnapshot | undefined,
-): boolean {
+function isTurnActionsEligibleMessage(message: ConversationMessageSnapshot | undefined): boolean {
   return Boolean(
     message &&
-    isAssistantBodyTextMessage(message) &&
+    (isAssistantBodyTextMessage(message) || isStandaloneCompactionMessage(message)) &&
     !message.pending &&
     !isSubagentStatusSurfaceMessage(message),
   );
@@ -62,6 +66,7 @@ export function buildConversationTurnIndex(
 ): ConversationTurnIndex {
   const n = messages.length;
   const turnStartByIndex = new Int32Array(n);
+  const forkAnchorByIndex = new Int32Array(n);
   const hasLaterAssistantInTurn = new Uint8Array(n);
   const hasLaterBodyInTurn = new Uint8Array(n);
   const hasLaterToolInTurn = new Uint8Array(n);
@@ -69,6 +74,7 @@ export function buildConversationTurnIndex(
   const canCopyTurnByIndex = new Uint8Array(n);
 
   let currentTurnStart = -1;
+  let forkAnchor = -1;
   let currentTurnHasAssistantTool = false;
   let currentTurnHasNonTerminalTool = false;
   let turnSegmentStart = 0;
@@ -82,6 +88,12 @@ export function buildConversationTurnIndex(
 
   for (let index = 0; index < n; index += 1) {
     const message = messages[index];
+    if (!message || message.role === "user") {
+      forkAnchor = -1;
+    } else if (isForkableForkAnchor(message)) {
+      forkAnchor = index;
+    }
+    forkAnchorByIndex[index] = forkAnchor;
     if (!message) {
       flushCopyableSegment(index);
       turnSegmentStart = index + 1;
@@ -124,7 +136,7 @@ export function buildConversationTurnIndex(
     hasLaterAssistantInTurn[index] = seenLaterAssistant ? 1 : 0;
     hasLaterBodyInTurn[index] = seenLaterBody ? 1 : 0;
     hasLaterToolInTurn[index] = seenLaterTool ? 1 : 0;
-    if (!seenLaterAssistant && isTurnActionsEligibleBodyMessage(message)) {
+    if (!seenLaterAssistant && isTurnActionsEligibleMessage(message)) {
       turnActionsEligible[index] = 1;
       if (lastTurnActionsListIndex === null) {
         lastTurnActionsListIndex = index;
@@ -153,6 +165,7 @@ export function buildConversationTurnIndex(
     currentTurnHasNonTerminalTool,
     lastTurnActionsListIndex,
     turnStartByIndex,
+    forkAnchorByIndex,
     hasLaterAssistantInTurn,
     hasLaterBodyInTurn,
     hasLaterToolInTurn,
@@ -332,26 +345,26 @@ export function findLastAssistantBodyTextIndexInTurn(
     if (!message || message.role === "user") {
       break;
     }
-    if (isTurnActionsEligibleBodyMessage(message)) {
+    if (isAssistantBodyTextMessage(message) && isTurnActionsEligibleMessage(message)) {
       lastIndex = index;
     }
   }
   return lastIndex;
 }
 
-/** Only the final assistant body in a turn may show Continue / Fork actions. */
+/** Anchor actions below a trailing summary or the final answer. */
 export function messageShowsAssistantTurnActions(
   message: ConversationMessageSnapshot,
   messages: readonly ConversationMessageSnapshot[],
   messageIndex: number,
 ): boolean {
-  if (!isTurnActionsEligibleBodyMessage(message)) {
+  if (!isTurnActionsEligibleMessage(message)) {
     return false;
   }
   if (hasLaterAssistantMessagesInTurn(messages, messageIndex)) {
     return false;
   }
-  return findLastAssistantBodyTextIndexInTurn(messages, messageIndex) === messageIndex;
+  return true;
 }
 
 export function findLastAssistantTurnActionsListIndex(
@@ -365,7 +378,7 @@ export function findLastAssistantTurnActionsListIndex(
       continue;
     }
     if (message.role === "assistant") {
-      if (!seenLaterAssistant && isTurnActionsEligibleBodyMessage(message)) {
+      if (!seenLaterAssistant && isTurnActionsEligibleMessage(message)) {
         return index;
       }
       seenLaterAssistant = true;
@@ -374,7 +387,7 @@ export function findLastAssistantTurnActionsListIndex(
   return null;
 }
 
-/** Toolbar host for Continue / Fork: continuable thinking row after abort, else last body row in turn. */
+/** Continue takes priority over the last answer or summary as the toolbar host. */
 export function resolveTurnActionsToolbarHostIndex(
   messages: readonly ConversationMessageSnapshot[],
   renderItems?: readonly ConversationRenderItem[],
