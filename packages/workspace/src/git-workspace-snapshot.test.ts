@@ -167,8 +167,10 @@ test("checkout inventory tracks sibling HEAD changes, nested roots and missing w
   try {
     await initRepo(root);
     await runSetupGit(root, ["branch", "topic"]);
+    await runSetupGit(root, ["tag", "topic"]);
     await runSetupGit(root, ["branch", "other"]);
     const initial = await readWorkspaceGitSnapshot(root);
+    assert.ok(initial.branches.includes("topic"));
     await runSetupGit(root, ["worktree", "add", linked, "topic"]);
     const main = await readWorkspaceGitSnapshot(root);
     assert.deepEqual(main.worktrees, [

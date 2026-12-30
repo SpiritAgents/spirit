@@ -59,7 +59,12 @@ function createController(workspaceRoot = "/ws/project") {
     state: () => state,
     requireState: () => state,
     activeBundle: () => bundle,
-    sessionRegistry: { activeSessionId: () => bundle.id, get: () => bundle, all: () => [bundle] },
+    sessionRegistry: {
+      activeSessionId: () => bundle.id,
+      getActive: () => bundle,
+      get: () => bundle,
+      all: () => [bundle],
+    },
     sessions: {
       visiblePaneSessionIds: () => ["sess-1"],
       clearPaneSessionSliceCache: () => {},
@@ -70,6 +75,8 @@ function createController(workspaceRoot = "/ws/project") {
       notifySessionListUpdated: () => {},
       refreshHostMetadata: async () => {},
       refreshLspSnapshot: async () => {},
+      refreshRuntimeForBundle: async () => {},
+      loadWorkspaceMetadata: async () => {},
     },
     extensions: {
       notifyWorkspaceStartup: () => {},
@@ -82,6 +89,66 @@ function createController(workspaceRoot = "/ws/project") {
 
 afterEach(() => {
   vi.clearAllMocks();
+});
+
+it("creates a sibling worktree from a linked pane without naming an available branch", async () => {
+  const { controller, state } = createController();
+  const source = "/ws/project.worktrees/source";
+  const destination = "/ws/project.worktrees/destination";
+  const generateWorktreeNames = vi.fn();
+  const setWorktreeStarting = vi.fn(async (_active: boolean) => {});
+  const pane = {
+    id: "sess-2",
+    workspaceBinding: "project",
+    workspaceRoot: source,
+    workLocation: "worktree",
+    pendingGitBranch: "topic",
+    runtime: { generateWorktreeNames, setWorktreeStarting },
+  } as unknown as SessionBundle;
+  gitMocks.readPrimaryRepoRoot.mockResolvedValueOnce(state.workspaceRoot);
+  gitMocks.readWorkspaceGitSnapshot
+    .mockResolvedValueOnce({ ...makeSnapshot("source"), isWorktreeSession: true })
+    .mockResolvedValueOnce({ ...makeSnapshot("topic"), isWorktreeSession: true });
+  gitMocks.createWorkspaceGitWorktree.mockResolvedValueOnce({
+    worktreePath: destination,
+    branchName: "topic",
+  });
+  try {
+    await controller.executeWorktreeBootstrap(pane, "Continue");
+    assert.deepEqual(gitMocks.createWorkspaceGitWorktree.mock.calls[0].slice(0, 2), [
+      state.workspaceRoot,
+      "topic",
+    ]);
+    assert.deepEqual(setWorktreeStarting.mock.calls, [[true]]);
+    assert.ok(
+      setWorktreeStarting.mock.invocationCallOrder[0]! <
+        gitMocks.createWorkspaceGitWorktree.mock.invocationCallOrder[0]!,
+    );
+    assert.equal(generateWorktreeNames.mock.calls.length, 0);
+    assert.equal(pane.workspaceRoot, destination);
+    assert.equal(pane.pendingGitBranch, undefined);
+    assert.equal(pane.scopedGit?.branch, "topic");
+    assert.equal(state.workspaceRoot, "/ws/project");
+  } finally {
+    controller.shutdown();
+  }
+});
+
+it("releases a failed checkout without masking the Git error if the daemon disconnects", async () => {
+  const { controller, state, bundle } = createController();
+  const setWorktreeStarting = vi.fn(async (active: boolean) => {
+    if (!active) throw new Error("Disconnected");
+  });
+  bundle.runtime = { setWorktreeStarting } as unknown as SessionBundle["runtime"];
+  gitMocks.readPrimaryRepoRoot.mockResolvedValueOnce(state.workspaceRoot);
+  gitMocks.readWorkspaceGitSnapshot.mockResolvedValueOnce(makeSnapshot("main"));
+  gitMocks.createWorkspaceGitWorktree.mockRejectedValueOnce(new Error("Checkout failed"));
+  try {
+    await assert.rejects(controller.executeWorktreeBootstrap(bundle, "Check"), /Checkout failed/);
+    assert.deepEqual(setWorktreeStarting.mock.calls, [[true], [false]]);
+  } finally {
+    controller.shutdown();
+  }
 });
 
 describe("GitWorkspaceController git snapshot coalescing", () => {

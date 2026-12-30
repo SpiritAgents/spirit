@@ -49,6 +49,8 @@ export const SESSION_RESOLVE_EXTENSION_UI = "session.resolveExtensionUi";
 export const SESSION_CONTINUE_COMPLETION = "session.continueAssistantCompletion";
 /** RPC: run manual history compaction. */
 export const SESSION_COMPACT_HISTORY = "session.compactHistory";
+/** RPC: keep the daemon active while the attached client prepares a worktree for its first turn. */
+export const SESSION_SET_WORKTREE_STARTING = "session.setWorktreeStarting";
 /** RPC: name a new worktree on a read-only fork of the attached session. */
 export const SESSION_GENERATE_WORKTREE_NAMES = "session.generateWorktreeNames";
 export const SESSION_SET_COMPOSER_PREDICTION_INTEREST = "session.setComposerPredictionInterest";
@@ -249,7 +251,7 @@ export interface ServerHealthResult {
   startedAt: string;
   uptimeMs: number;
   connections: number;
-  /** Threads with a turn, queued prompt or background task in progress. */
+  /** Threads with a turn, queued prompt, worktree startup or background task in progress. */
   activeThreads: number;
 }
 

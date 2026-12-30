@@ -1521,6 +1521,17 @@ export class SessionManager {
     await this.syncSessionMcpService(session);
   }
 
+  setWorktreeStarting(sessionId: string, active: boolean): void {
+    const session = this.requireSession(sessionId);
+    if (!active) {
+      this.worktreeStarts.delete(sessionId);
+      return;
+    }
+    if (session.turns.isBusy()) throw new Error("Cannot start a worktree during an active turn.");
+    // Reopening the draft in its new workspace replaces the session before the first prompt.
+    this.worktreeStarts.set(sessionId, Date.now() + WORKTREE_START_TIMEOUT_MS);
+  }
+
   async generateWorktreeNames(
     sessionId: string,
     input: { task: string; baseBranch: string; repoRoot: string },
@@ -2038,14 +2049,17 @@ export class SessionManager {
     );
   }
 
-  /** Threads that would lose a turn, queued prompt or background task if the daemon stopped now. */
+  /** Threads that would lose work if the daemon stopped now. */
   activeThreadCount(): number {
     const now = Date.now();
     const active = [
       ...[...this.sessions.keys()].filter((id) => this.hasPendingWork(id)),
       ...this.backgroundSessions.ids(),
-      ...[...this.worktreeStarts].filter(([, expiresAt]) => expiresAt > now).map(([id]) => id),
     ];
+    for (const [id, expiresAt] of this.worktreeStarts) {
+      if (expiresAt > now) active.push(id);
+      else this.worktreeStarts.delete(id);
+    }
     return new Set(active.map((id) => this.owningThread(id))).size;
   }
 

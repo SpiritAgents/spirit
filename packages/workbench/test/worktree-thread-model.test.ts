@@ -130,10 +130,14 @@ test("worktree naming and first submission stay on the requested pane across a r
         ? { ...repo, isWorktreeSession: true, branch: names.branchName }
         : foregroundGit,
   );
-  git.createWorkspaceGitWorktree.mockResolvedValue({
-    worktreePath: worktree,
-    branchName: names.branchName,
-  });
+  git.createWorkspaceGitWorktree.mockImplementationOnce(
+    async (repoRoot, baseBranch, generateNames) => {
+      assert.equal(repoRoot, source);
+      assert.equal(baseBranch, repo.branch);
+      assert.deepEqual(await generateNames(), names);
+      return { worktreePath: worktree, branchName: names.branchName };
+    },
+  );
 
   const { sessionId } = await host.service.beginSplitPaneSession({ paneId: "remote" });
   await host.service.switchPaneWorkspace({
@@ -152,7 +156,6 @@ test("worktree naming and first submission stay on the requested pane across a r
     host.rpc("session.generateWorktreeNames", since).map(({ params }) => params),
     [{ sessionId, repoRoot: source, baseBranch: repo.branch, task: "Use a worktree" }],
   );
-  assert.deepEqual(git.createWorkspaceGitWorktree.mock.calls, [[source, names, repo.branch]]);
   assert.deepEqual(
     host.rpc("session.submitUserTurn", since).map(({ params }) => params.sessionId),
     [sessionId],

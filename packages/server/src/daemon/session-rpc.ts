@@ -43,6 +43,7 @@ import {
   SESSION_RUN_SESSION_START,
   SESSION_SET_APPROVAL_LEVEL,
   SESSION_SET_WEB_TOOL_EXPOSURE,
+  SESSION_SET_WORKTREE_STARTING,
   SESSION_START_MANUAL_TOOL_COMMAND,
   SESSION_SUBAGENT_ARCHIVE,
   SESSION_SUBAGENT_AUX,
@@ -87,6 +88,7 @@ export const SESSION_METHODS = new Set([
   SESSION_EXPORT_ARCHIVE,
   SESSION_EXPORT_STATE,
   SESSION_PUSH_DESKTOP_TIMELINE,
+  SESSION_SET_WORKTREE_STARTING,
   SESSION_GENERATE_WORKTREE_NAMES,
   SESSION_GET_DESKTOP_TIMELINE,
   SESSION_ACTIVATE_SKILL,
@@ -445,6 +447,13 @@ export function createSessionRpcHandler(deps: SessionRpcDeps) {
       case SESSION_COMPACT_HISTORY:
         await sessionManager.compactHistory(readSessionId(params));
         return { accepted: true };
+      case SESSION_SET_WORKTREE_STARTING: {
+        const sessionId = readSessionId(params);
+        registry.requireAttachedToSession(clientState, sessionId);
+        if (typeof params["active"] !== "boolean") throw new Error("Expected boolean active");
+        sessionManager.setWorktreeStarting(sessionId, params["active"]);
+        return { ok: true };
+      }
       case SESSION_GENERATE_WORKTREE_NAMES: {
         const sessionId = readSessionId(params);
         registry.requireAttachedToSession(clientState, sessionId);

@@ -924,44 +924,45 @@ export class GitWorkspaceController {
       readPrimaryRepoRoot(workspaceRoot),
       this.readWorkspaceGitSnapshotCoalesced(workspaceRoot),
     ]);
-    if (worktreeContext.isWorktreeSession) {
-      throw new Error(i18n.t("error.alreadyInWorktree"));
-    }
-
     const baseBranch = bundle.pendingGitBranch ?? worktreeContext.branch;
     if (!baseBranch) {
       throw new Error(i18n.t("error.cannotDetermineBaseBranch"));
     }
 
-    const names = await runtime.generateWorktreeNames({
-      task: userPrompt,
-      baseBranch,
-      repoRoot,
-    });
-    const created = await createWorkspaceGitWorktree(repoRoot, names, baseBranch);
-    this.invalidateInFlightGitSnapshot(workspaceRoot);
-    this.invalidateInFlightGitSnapshot(created.worktreePath);
+    // Direct checkout skips naming. Protect the pending prompt until the daemon receives it.
+    await runtime.setWorktreeStarting(true);
+    try {
+      const created = await createWorkspaceGitWorktree(repoRoot, baseBranch, () =>
+        runtime.generateWorktreeNames({ task: userPrompt, baseBranch, repoRoot }),
+      );
+      this.invalidateInFlightGitSnapshot(repoRoot);
+      this.invalidateInFlightGitSnapshot(workspaceRoot);
+      this.invalidateInFlightGitSnapshot(created.worktreePath);
 
-    bundle.pendingGitBranch = undefined;
-    bundle.workLocation = "local";
-    bundle.workspaceRoot = created.worktreePath;
-    bundle.workspaceBinding = "project";
-    bundle.scopedGit = undefined;
+      bundle.pendingGitBranch = undefined;
+      bundle.workLocation = "local";
+      bundle.workspaceRoot = created.worktreePath;
+      bundle.workspaceBinding = "project";
+      bundle.scopedGit = undefined;
 
-    if (bundle === this.ctx.sessionRegistry.getActive()) {
-      await this.adoptWorkspaceRootForActiveBundle(created.worktreePath);
-      this.ctx.dreams.startDreamCollectorIfNeeded();
-    } else {
-      const [git] = await Promise.all([
-        this.readWorkspaceGitSnapshotCoalesced(created.worktreePath),
-        this.ctx.runtime.refreshRuntimeForBundle(bundle),
-      ]);
-      bundle.scopedGit = applyGitRevision(git, 0, { reset: true });
-      await this.ctx.runtime.loadWorkspaceMetadata({
-        workspaceRoot: created.worktreePath,
-        workspaceBinding: "project",
-      });
-      this.ctx.sessions.clearPaneSessionSliceCache();
+      if (bundle === this.ctx.sessionRegistry.getActive()) {
+        await this.adoptWorkspaceRootForActiveBundle(created.worktreePath);
+        this.ctx.dreams.startDreamCollectorIfNeeded();
+      } else {
+        const [git] = await Promise.all([
+          this.readWorkspaceGitSnapshotCoalesced(created.worktreePath),
+          this.ctx.runtime.refreshRuntimeForBundle(bundle),
+        ]);
+        bundle.scopedGit = applyGitRevision(git, 0, { reset: true });
+        await this.ctx.runtime.loadWorkspaceMetadata({
+          workspaceRoot: created.worktreePath,
+          workspaceBinding: "project",
+        });
+        this.ctx.sessions.clearPaneSessionSliceCache();
+      }
+    } catch (error) {
+      await runtime.setWorktreeStarting(false).catch(() => {});
+      throw error;
     }
   }
 

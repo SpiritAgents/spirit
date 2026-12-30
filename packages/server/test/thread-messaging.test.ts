@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import { it, expect } from "vitest";
+import { it, expect, vi } from "vitest";
 import { setLlmFetchTransportOverrideForTests } from "@spiritagent/agent-core";
 import type { ConversationMessageSnapshot, MessageSender } from "@spiritagent/api/types";
 import { computeInstanceConfigHash } from "@spiritagent/provider-host";
@@ -816,6 +816,34 @@ it("runs subagent commands for the visible thread and reports it active until al
   await manager.submitUserTurn(child.sessionId, { text: "Again" });
   await waitFor(() => outputs.length === 2);
   expect(outputs[1]).toContain(`owner=${sessionId}`);
+});
+
+it("keeps a direct checkout active across draft replacement without requesting names", async () => {
+  const { dataDir, workspaceRoot, root } = await sessionFixture();
+  const manager = sessionManager(dataDir);
+  const { sessionId } = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
+  const calls = scriptedModel(() => response("Done."));
+  manager.setWorktreeStarting(sessionId, true);
+  expect(manager.activeThreadCount()).toBe(1);
+  await manager.createSession({ sessionId, workspaceRoot: root, hostKind: "desktop" });
+  expect(manager.activeThreadCount()).toBe(1);
+  expect(calls).toHaveLength(0);
+  await manager.submitUserTurn(sessionId, { text: "Check" });
+  await waitFor(() => manager.activeThreadCount() === 0);
+});
+
+it("expires a worktree start if the client disappears before submitting", async () => {
+  const { dataDir, workspaceRoot } = await sessionFixture();
+  const manager = sessionManager(dataDir);
+  const { sessionId } = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
+  manager.setWorktreeStarting(sessionId, true);
+  expect(manager.activeThreadCount()).toBe(1);
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+  try {
+    expect(manager.activeThreadCount()).toBe(0);
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 it("reports a thread active from naming its worktree until its first prompt ends", async () => {
