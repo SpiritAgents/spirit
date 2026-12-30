@@ -20,9 +20,15 @@ import type {
 export type ProviderForkPurpose =
   | "compaction-summary"
   | "composer-prediction"
+  | "process-group-title"
   | "session-title"
   | "worktree-naming";
 export type ProviderTurnPurpose = "agent" | "utility" | "dream-collector" | ProviderForkPurpose;
+
+/** These read-only requests reuse the agent tool prefix with selection disabled. */
+export function isToolPrefixFork(purpose: ProviderTurnPurpose): boolean {
+  return purpose === "composer-prediction" || purpose === "process-group-title";
+}
 
 export interface ProviderRequestModel {
   name: string;

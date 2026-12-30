@@ -11,7 +11,7 @@ import {
   EXECUTE_TOOL_NAME,
   executeGroupFailed,
   executeToolHasExpandableOutput,
-} from "@/lib/execute-tool-group";
+} from "@spiritagent/sessions/lib/execute-tool-group";
 import {
   isSkillMarkdownPath,
   lineRangeForReadFile,
