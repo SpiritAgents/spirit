@@ -76,6 +76,45 @@ test("coalesces changes behind a single flight then seals against the whole grou
   ]);
 });
 
+test("a background handoff after edits revises the same title when its tools split and rejoin", async () => {
+  const { service, sample, add, sequence } = fixture();
+  add("first");
+  await vi.advanceTimersByTimeAsync(800);
+  sequence.mockReturnValue(3);
+  add("exec", "execute");
+  add("edit", "edit_file", "exec");
+  const task = {
+    version: 1,
+    id: "task",
+    kind: "execute",
+    runtimeId: "main",
+    toolCallId: "exec",
+    input: "check()",
+    argumentsJson: "{}",
+    owner: { id: "owner", pid: 1 },
+    ownerSessionId: "session",
+    status: "running",
+    background: true,
+    outputPath: "task.log",
+    startedAtUnixMs: 1,
+    updatedAtUnixMs: 2,
+    elapsedMs: 1,
+  } as const;
+  service.observe({ kind: "background-task-changed", task });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(sample.mock.calls.at(-1)?.[0].previous).toBe("Review files");
+  sample.mockResolvedValueOnce("Update files");
+  service.observe({
+    kind: "background-task-changed",
+    task: { ...task, status: "completed", endedAtUnixMs: 3 },
+  });
+  service.finish();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(service.titles).toEqual([
+    { sequence: 1, firstCallId: "first", throughCallId: "edit", title: "Update files" },
+  ]);
+});
+
 test("places delayed children next to their parent and ignores children from a previous turn", () => {
   const { service, sample, add } = fixture();
   add("old", "execute");
