@@ -7,8 +7,8 @@ import {
   isMessageHiddenByProcessGroup,
   isProcessEligibleMetaMessage,
 } from "../../src/lib/conversation-process-groups.ts";
-import { collectExecuteChildTools } from "../../src/lib/execute-tool-group.ts";
-import { emptyProcessToolCounts } from "../../src/lib/process-tool-category.ts";
+import { collectExecuteChildTools } from "@spiritagent/sessions/lib/execute-tool-group";
+import { emptyProcessToolCounts } from "@spiritagent/sessions/lib/process-tool-category";
 import { estimateConversationRenderItemHeight } from "../../src/lib/conversation-virtual-row-size.ts";
 
 const scopeKey = "main";
@@ -1086,4 +1086,61 @@ test("historical task completion updates the handoff without replaying calls aft
   assert.deepEqual(items[0].messageIndices, [0, 1, 4]);
   assert.equal(items[0].running, undefined);
   assert.equal(items[1].messageIndex, 5);
+});
+
+test("titles follow tool identities across hidden rows and do not span a new body boundary", () => {
+  const tool = (id) => ({
+    id,
+    role: "assistant",
+    content: "",
+    pending: false,
+    tool: {
+      toolCallId: String(id),
+      toolName: "read_file",
+      phase: "succeeded",
+      headline: "Read",
+      detailLines: [],
+    },
+  });
+  const options = {
+    titles: [{ sequence: 1, firstCallId: "2", throughCallId: "4", title: "Inspect files" }],
+  };
+  const hidden = {
+    id: 3,
+    role: "user",
+    sender: { kind: "internal" },
+    content: "Notice",
+    pending: false,
+  };
+  const group = buildConversationRenderItems([tool(2), hidden, tool(4)], scopeKey, options);
+  assert.equal(group[0].title, "Inspect files");
+  const separate = buildConversationRenderItems(
+    [tool(2), { id: 3, role: "assistant", content: "New work", pending: false }, tool(4)],
+    scopeKey,
+    options,
+  );
+  assert.deepEqual(
+    separate.map((row) => row.title),
+    [undefined, undefined, undefined],
+  );
+});
+
+test("reused call IDs pair by turn order only when all their titles have arrived", () => {
+  const call = { toolName: "read_file", toolCallId: "call_0" };
+  const messages = [
+    toolMessage(1, call),
+    { id: 2, role: "user", content: "Check tests too", pending: false },
+    toolMessage(3, call),
+    { id: 4, role: "assistant", content: "Checking the tests.", pending: false },
+    toolMessage(5, { toolName: "shell", toolCallId: "run" }),
+  ];
+  const first = { sequence: 1, firstCallId: "call_0", throughCallId: "call_0", title: "Read code" };
+  const next = { ...first, sequence: 7, title: "Read tests" };
+  const run = { sequence: 7, firstCallId: "run", throughCallId: "run", title: "Run tests" };
+  const groupTitles = (titles) =>
+    buildConversationRenderItems(messages, scopeKey, { titles })
+      .filter((row) => row.kind === "process-group")
+      .map((row) => row.title);
+  assert.deepEqual(groupTitles([next, run]), [undefined, undefined, "Run tests"]);
+  assert.deepEqual(groupTitles([next, run, first]), ["Read code", "Read tests", "Run tests"]);
 });

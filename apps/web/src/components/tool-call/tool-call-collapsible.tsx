@@ -8,7 +8,7 @@ import type {
   ReadManagedVideoPreview,
   SaveLocalImageAs,
 } from "@/components/tool-call/tool-call-types";
-import { isBackgroundExecuteGroupTool } from "@/lib/execute-tool-group";
+import { isBackgroundExecuteGroupTool } from "@spiritagent/sessions/lib/execute-tool-group";
 import type { EditorFileTarget } from "@/lib/workspace-editor-navigation";
 import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 

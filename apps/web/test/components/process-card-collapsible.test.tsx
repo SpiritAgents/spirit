@@ -8,7 +8,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { ProcessCardCollapsible } from "@/components/process-card-collapsible";
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import { buildConversationRenderItems } from "@/lib/conversation-process-groups";
-import type { ProcessToolCounts } from "@/lib/process-tool-category";
+import type { ProcessToolCounts } from "@spiritagent/sessions/lib/process-tool-category";
 import i18n from "@/lib/i18n";
 import type {
   ConversationMessageSnapshot,
@@ -64,6 +64,7 @@ function renderMergedGroup(messages: ConversationMessageSnapshot[]) {
   const view = (
     nextMessages: ConversationMessageSnapshot[],
     pendingAuxState?: PendingAssistantAux,
+    title?: string,
   ) => {
     const nextItems = buildConversationRenderItems(nextMessages, "main", {
       pendingAuxKind: pendingAuxState?.kind,
@@ -76,6 +77,7 @@ function renderMergedGroup(messages: ConversationMessageSnapshot[]) {
       <TooltipProvider>
         <ProcessCardCollapsible
           groupId={nextGroup.groupId}
+          title={title}
           messageIndices={nextGroup.messageIndices}
           elidedMessageIndices={nextGroup.elidedMessageIndices}
           messages={nextMessages}
@@ -97,7 +99,8 @@ function renderMergedGroup(messages: ConversationMessageSnapshot[]) {
     rerender: (
       nextMessages: ConversationMessageSnapshot[],
       pendingAuxState?: PendingAssistantAux,
-    ) => rendered.rerender(view(nextMessages, pendingAuxState)),
+      title?: string,
+    ) => rendered.rerender(view(nextMessages, pendingAuxState, title)),
   };
 }
 
@@ -180,11 +183,15 @@ test("merged foreground executes summarize and expand their children together", 
     { id: 6, role: "assistant", content: "Summary.", pending: false },
   ];
 
-  renderMergedGroup(messages);
+  const { rerender } = renderMergedGroup(messages);
 
   expect(screen.getByText("1 Explored, 1 Ran")).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { expanded: false }));
+  expect(screen.getByRole("button", { name: "1 Explored, 1 Ran", expanded: true })).toBeTruthy();
+  rerender(messages, undefined, "Check project setup");
+  expect(screen.getByRole("button", { name: "Check project setup", expanded: true })).toBeTruthy();
+  expect(screen.queryByText("1 Explored, 1 Ran")).toBeNull();
   expect(screen.getByText("Read README.md")).toBeTruthy();
   expect(screen.getByText("Ran pnpm test")).toBeTruthy();
 });

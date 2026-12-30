@@ -668,6 +668,73 @@ it("avoids re-stringifying unchanged turns in replaceTimeline while detecting in
   expect((store.readTimeline(id)?.turns[5] as { content?: string })?.content).toBe("mutated-turn");
 });
 
+it("isolates late title updates when a provider reuses call IDs across turns", async () => {
+  const { store, dataDir } = await fixture();
+  const id = newSession(store, { updatedAtUnixMs: 10 });
+  store.saveArchive(id, archive(["Initial"]));
+  store.captureRewindPoint(id);
+  const first = {
+    sequence: store.processGroupSequence(id),
+    firstCallId: "a",
+    throughCallId: "b",
+    title: "Review files",
+  };
+  store.saveProcessGroupTitle(id, { ...first, throughCallId: "a", title: "Check directory" });
+  const point = store.captureRewindPoint(id);
+  const cp = store.saveRewindCheckpoint(id, {
+    point,
+    messageId: 3,
+    messageIndex: 2,
+    timelineTurns: 0,
+  });
+  const second = { ...first, sequence: store.processGroupSequence(id), title: "Run tests" };
+  store.saveProcessGroupTitle(id, second);
+  store.saveProcessGroupTitle(id, first);
+  expect(store.readProcessGroupTitles(id)).toEqual([first, second]);
+  const fork = newSession(store, { updatedAtUnixMs: 20 });
+  store.copyForkPoints(id, fork, point.sequence - 1);
+  expect(store.readProcessGroupTitles(fork)).toEqual([first]);
+  await store.rewindToCheckpoint(id, cp.id);
+  expect(store.readProcessGroupTitles(id)).toEqual([first]);
+  await store.deleteSession(id);
+  await store.deleteSession(fork);
+  expect(count(dataDir, "process_group_titles")).toBe(0);
+});
+
+it.each([false, true])(
+  "keeps interrupted titles when rewinding new work on a full fork (prior reply: %s)",
+  async (priorReply) => {
+    const { store } = await fixture();
+    const id = newSession(store);
+    store.saveArchive(id, archive(["Initial"]));
+    if (priorReply) store.saveForkPoint(id, "First reply");
+    store.captureRewindPoint(id);
+    const interrupted = {
+      sequence: store.processGroupSequence(id),
+      firstCallId: "a",
+      throughCallId: "a",
+      title: "Inspect source",
+    };
+    store.saveProcessGroupTitle(id, interrupted);
+    const fork = newSession(store);
+    store.copyForkPoints(id, fork);
+    const point = store.captureRewindPoint(fork);
+    const cp = store.saveRewindCheckpoint(fork, {
+      point,
+      messageId: 3,
+      messageIndex: 2,
+      timelineTurns: 0,
+    });
+    store.saveProcessGroupTitle(fork, {
+      ...interrupted,
+      sequence: point.sequence,
+      title: "Run checks",
+    });
+    await store.rewindToCheckpoint(fork, cp.id);
+    expect(store.readProcessGroupTitles(fork)).toEqual([interrupted]);
+  },
+);
+
 it("keeps usage across history replacement and removes it with its owning session", async () => {
   const { store, dataDir } = await fixture();
   const id = newSession(store, { updatedAtUnixMs: 10 });
@@ -841,7 +908,7 @@ it("upgrades an existing v1 database with composite indexes idempotently and rem
   const reopened = new SessionStore(dataDir);
   cleanups.push(() => reopened.close());
   const version = Number(query(dataDir, "PRAGMA user_version")[0]?.user_version);
-  expect(version).toBe(5);
+  expect(version).toBe(6);
   expect(count(dataDir, "session_usage")).toBe(0);
 
   const indexNames = new Set(

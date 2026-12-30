@@ -6,7 +6,7 @@ import {
   isCountableProcessTool,
   type ProcessToolCategory,
   type ProcessToolCounts,
-} from "@/lib/process-tool-category";
+} from "@spiritagent/sessions/lib/process-tool-category";
 import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 
 export const PROCESS_SUMMARY_MAX_VISIBLE_CATEGORIES = 3;

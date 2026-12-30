@@ -1,3 +1,4 @@
+import { isToolPrefixFork } from "@spiritagent/provider";
 import type { LanguageModel, ModelMessage } from "ai";
 
 import {
@@ -343,7 +344,7 @@ export async function* streamVertexTurn(options: {
     request,
     model,
     messages,
-    ...(request.purpose === "composer-prediction" ? { toolChoice: "none" } : {}),
+    ...(isToolPrefixFork(request.purpose) ? { toolChoice: "none" } : {}),
     ...(providerOptions ? { providerOptions } : {}),
     defaultErrorMessage: "Google Vertex AI request failed.",
     extractProviderState: extractVertexProviderState,

@@ -1,4 +1,4 @@
-import { EXECUTE_TOOL_NAME } from "./execute-tool-group.js";
+import { EXECUTE_TOOL_NAME } from "@spiritagent/sessions/lib/execute-tool-group";
 import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
 type Translate = (key: string, options?: { task?: string; error?: string }) => string;
