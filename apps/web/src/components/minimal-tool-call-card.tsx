@@ -26,7 +26,10 @@ import {
   JsonToolArgumentsHighlight,
   ShellToolCommandHighlight,
 } from "@/components/shell-tool-command-highlight";
-import { EXECUTE_TOOL_NAME, executeGroupIsRunning } from "@/lib/execute-tool-group";
+import {
+  EXECUTE_TOOL_NAME,
+  executeGroupIsRunning,
+} from "@spiritagent/sessions/lib/execute-tool-group";
 import { TOOL_CARD_EXPAND_CHEVRON_CLASS } from "@/components/tool-call/tool-call-chrome";
 const ShellToolXtermOutput = lazy(() =>
   import("@/components/shell-tool-xterm-output").then((mod) => ({

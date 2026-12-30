@@ -24,7 +24,7 @@ import {
   findRenderIndexForMessageId,
   type ConversationRenderItem,
 } from "@/lib/conversation-process-groups";
-import { PROCESS_TOOL_CATEGORY_ORDER } from "@/lib/process-tool-category";
+import { PROCESS_TOOL_CATEGORY_ORDER } from "@spiritagent/sessions/lib/process-tool-category";
 import {
   assistantTurnStartIndexForRenderItem,
   buildConversationTurnIndex,
@@ -161,6 +161,7 @@ const ProcessGroupRow = memo(function ProcessGroupRow({
       messageIndices={renderItem.messageIndices}
       elidedMessageIndices={renderItem.elidedMessageIndices}
       messages={messages}
+      title={renderItem.title}
       toolCounts={renderItem.toolCounts}
       pendingAuxState={pendingAuxState}
       running={renderItem.running}
@@ -207,6 +208,7 @@ function areProcessGroupRenderItemsEqual(
     return true;
   }
   if (
+    prev.title !== next.title ||
     prev.groupId !== next.groupId ||
     prev.sealed !== next.sealed ||
     prev.running !== next.running ||

@@ -161,6 +161,7 @@ export interface ResolvedProviderSession {
     fork?: ForkRequestContext,
   ): Promise<boolean>;
   lastAgentRequest: () => ForkRequestContext | undefined;
+  readyAgentRequest: () => ForkRequestContext | undefined;
   clearAgentRequest(): void;
   nextAgentRequest(signal: AbortSignal): Promise<ForkRequestContext | undefined>;
   cancelPendingRequestFork(): void;
@@ -345,6 +346,7 @@ export async function resolveProviderSessionBinding(
   const promptCacheKey = input.promptCacheKey ?? deriveSessionPromptCacheKey(sessionId);
   const dreamKnobs = input.dreamCollector?.knobs;
   let latest: ForkRequestContext | undefined;
+  let readyPrefix: ForkRequestContext | undefined;
   let pendingFork: ((context?: ForkRequestContext) => void) | undefined;
   const chat: ProviderChatCapability = extensionBinding
     ? {
@@ -410,6 +412,8 @@ export async function resolveProviderSessionBinding(
               for await (const chunk of stream) {
                 if (chunk.type === "usage") usage = updateUsage(usage, chunk.usage);
                 if (chunk.type === "finish") usage = updateUsage(usage, chunk.result.usage);
+                if (snapshot && latest === snapshot && chunk.type !== "error")
+                  readyPrefix = snapshot;
                 if (ready && ready === pendingFork) {
                   ready(chunk.type === "error" ? undefined : snapshot);
                 }
@@ -555,8 +559,10 @@ export async function resolveProviderSessionBinding(
       return false;
     },
     lastAgentRequest: () => latest,
+    readyAgentRequest: () => readyPrefix,
     clearAgentRequest() {
       latest = undefined;
+      readyPrefix = undefined;
     },
     nextAgentRequest(signal) {
       if (signal.aborted) return Promise.resolve(undefined);

@@ -45,6 +45,13 @@ export type JsonRpcMessage =
 export type BridgeApprovalLevel = "default" | "bypass-approval";
 
 export interface BridgeRuntimeSnapshot<ToolRequest = JsonValue> {
+  /** The timeline sequence distinguishes calls whose provider IDs repeat across turns. */
+  processGroupTitles?: {
+    sequence: number;
+    firstCallId: string;
+    throughCallId: string;
+    title: string;
+  }[];
   /** A model selected by an incoming message takes precedence over a viewer's stale config. */
   threadModel?: {
     providerId: string;

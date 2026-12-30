@@ -1768,6 +1768,7 @@ export interface ComposerPrediction {
 
 export interface ConversationSnapshot {
   threadModel?: ModelRef & { options?: import("@spiritagent/provider").ModelKnobSelection };
+  processGroupTitles?: import("@spiritagent/agent-core/host-bridge").BridgeRuntimeSnapshot["processGroupTitles"];
   composerPrediction?: ComposerPrediction;
   /** Monotonic per session bundle; bumps on rewind restore so stale poll snapshots are ignored. */
   revision: number;
