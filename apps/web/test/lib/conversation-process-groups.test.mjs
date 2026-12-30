@@ -1125,6 +1125,30 @@ test("titles follow tool identities across hidden rows and do not span a new bod
   );
 });
 
+test("title revisions use the latest sequence only when the whole range resolves to one group", () => {
+  const read = toolMessage(1, { toolName: "read_file", toolCallId: "a" });
+  const edit = toolMessage(3, { toolName: "edit_file", toolCallId: "b" });
+  const first = { sequence: 1, firstCallId: "a", throughCallId: "a", title: "Read code" };
+  const revised = { ...first, sequence: 3, throughCallId: "b", title: "Edit code" };
+  const title = (messages, titles = [revised, first]) =>
+    buildConversationRenderItems(messages, scopeKey, { titles })[0].title;
+
+  assert.equal(title([read, edit]), "Edit code");
+  assert.equal(title([read, edit], [first, revised]), "Edit code");
+  assert.equal(title([read, edit], [revised, { ...first, throughCallId: "missing" }]), undefined);
+  assert.equal(title([read, { id: 2, role: "assistant", content: "Next" }, edit]), undefined);
+  assert.equal(
+    title([
+      read,
+      edit,
+      { id: 4, role: "user", content: "Check tests" },
+      toolMessage(5, { toolName: "shell", toolCallId: "run" }),
+      toolMessage(6, read.tool),
+    ]),
+    undefined,
+  );
+});
+
 test("reused call IDs pair by turn order only when all their titles have arrived", () => {
   const call = { toolName: "read_file", toolCallId: "call_0" };
   const messages = [
@@ -1143,4 +1167,9 @@ test("reused call IDs pair by turn order only when all their titles have arrived
       .map((row) => row.title);
   assert.deepEqual(groupTitles([next, run]), [undefined, undefined, "Run tests"]);
   assert.deepEqual(groupTitles([next, run, first]), ["Read code", "Read tests", "Run tests"]);
+  assert.deepEqual(groupTitles([next, run, first, { ...first, sequence: 2 }]), [
+    undefined,
+    undefined,
+    "Run tests",
+  ]);
 });
