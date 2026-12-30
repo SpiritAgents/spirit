@@ -1219,6 +1219,7 @@ export class RuntimeController {
         : {}),
       ...(pendingQuestions ? { pendingQuestions: mapPendingQuestions(pendingQuestions) } : {}),
       ...(runtime?.threadModel ? { threadModel: runtime.threadModel } : {}),
+      ...(runtime?.processGroupTitles ? { processGroupTitles: runtime.processGroupTitles } : {}),
       ...(runtime?.composerPrediction ? { composerPrediction: runtime.composerPrediction } : {}),
       isBusy,
       ...(bundle.rewindWarnings.length > 0

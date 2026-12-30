@@ -9,7 +9,7 @@ import { resolveLazyMcpToolCallInputJson } from "../../src/lib/lazy-mcp-tool-dis
 import {
   aggregateProcessToolCounts,
   collectProcessCategoryOrder,
-} from "../../src/lib/process-tool-category.ts";
+} from "@spiritagent/sessions/lib/process-tool-category";
 import i18n from "../../src/lib/i18n.ts";
 import { phaseToVerbContext } from "../../src/lib/tool-verb-context.ts";
 

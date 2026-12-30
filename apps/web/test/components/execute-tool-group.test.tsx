@@ -12,7 +12,7 @@ import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import {
   executeToolHasExpandableOutput,
   isElidedForegroundExecuteMessage,
-} from "@/lib/execute-tool-group";
+} from "@spiritagent/sessions/lib/execute-tool-group";
 import i18n from "@/lib/i18n";
 import { formatToolCallSummaryPlainText, toolHasExpandableContent } from "@/lib/tool-call-display";
 import type { ConversationMessageSnapshot, ToolBlockSnapshot } from "@spiritagent/api/types";

@@ -601,6 +601,9 @@ interface ChildEventDrain {
 
 export class RemoteDesktopRuntime {
   composerPrediction: import("@spiritagent/api/types").ComposerPrediction | undefined;
+  get processGroupTitles() {
+    return this.snapshot.processGroupTitles;
+  }
   get threadModel() {
     return this.snapshot.threadModel;
   }
