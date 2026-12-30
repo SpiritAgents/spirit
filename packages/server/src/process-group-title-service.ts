@@ -55,6 +55,7 @@ export class ProcessGroupTitleService {
   private rows: ConversationMessageSnapshot[] = [];
   private tools = new Map<string, ToolBlockSnapshot>();
   private confirmedChildren = new Set<string>();
+  private turnSequence: number | undefined;
   private groups = new Map<string, Group>();
   private jobs = new Set<Group>();
   private labels = new Map<string, ProcessGroupTitle>();
@@ -92,6 +93,7 @@ export class ProcessGroupTitleService {
     this.rows = [];
     this.tools.clear();
     this.confirmedChildren.clear();
+    this.turnSequence = undefined;
     this.groups.clear();
   }
 
@@ -209,10 +211,13 @@ export class ProcessGroupTitleService {
       if (extendsPrevious && calls.length === prev.calls.length && final === prev.final) continue;
       if (existing && !extendsPrevious) this.cancel(existing);
       const latest = { calls, final, actions: tools.map((tool) => tool.headline) };
+      // Background handoffs can split and rejoin a group after file edits advance the
+      // rewind cursor. Keep its title keyed to the same turn even if the group disappears.
+      this.turnSequence ??= this.host.sequence();
       const group: Group =
         existing && extendsPrevious
           ? existing
-          : { latest, sequence: this.host.sequence(), ready: false };
+          : { latest, sequence: this.turnSequence, ready: false };
       group.latest = latest;
       this.groups.set(anchor, group);
       this.jobs.add(group);
