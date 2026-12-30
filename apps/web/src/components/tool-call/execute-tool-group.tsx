@@ -13,7 +13,7 @@ import {
   executeGroupIsRunning,
   executeToolHasExpandableOutput,
   visibleExecuteGroupChildTools,
-} from "@/lib/execute-tool-group";
+} from "@spiritagent/sessions/lib/execute-tool-group";
 import { formatProcessSummary } from "@/lib/process-summary-format";
 import { getToolCallSummaryParts } from "@/lib/tool-call-display";
 import { cn } from "@spiritagent/ui/cn";
