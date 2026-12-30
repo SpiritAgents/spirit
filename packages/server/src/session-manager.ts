@@ -1,3 +1,4 @@
+import { ProcessGroupTitleService } from "./process-group-title-service.js";
 import { ComposerPredictionService } from "./composer-prediction-service.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -222,6 +223,7 @@ interface PendingTrustRequest {
 interface ServerSession {
   /** Only the latest contiguous write can be served as a suffix. Never retain its payload. */
   timelineChange?: { revision: number; start: number };
+  processTitles?: ProcessGroupTitleService;
   predictions: ComposerPredictionService;
   isolatedMcp?: boolean;
   activeAcpMcp?: ReturnType<import("./acp-mcp.js").AcpMcpBinding>;
@@ -1044,6 +1046,24 @@ export class SessionManager {
       fileChanges: Promise.resolve(),
       workspaceMoves: Promise.resolve(),
     };
+    if (
+      (info.hostKind === "web" || info.hostKind === "desktop") &&
+      (info.sessionKind === "default" || info.sessionKind === "side-chat")
+    ) {
+      session.processTitles = new ProcessGroupTitleService({
+        read: () => this.store.readProcessGroupTitles(sessionId),
+        sequence: () => this.store.processGroupSequence(sessionId),
+        capture: () =>
+          session.closing || session.pendingConfigChanges
+            ? undefined
+            : session.runtimeResult.captureProcessGroupSampler(),
+        publish: (entry) => {
+          if (session.closing || this.sessions.get(sessionId) !== session) return;
+          this.store.saveProcessGroupTitle(sessionId, entry);
+          this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
+        },
+      });
+    }
     runtimeResult.runtime.setThreadMessageSource(() => session.turns.takeThreadMessages());
     this.sessions.set(sessionId, session);
     if (info.sessionKind === "subagent" || info.subagentOrigin) {
@@ -1084,6 +1104,7 @@ export class SessionManager {
         };
         ensureCurrent();
         session.predictions.stop();
+        session.processTitles?.stop();
         const fresh = await this.reconfigureSessionWorkspace(session, session.info.workspaceRoot, {
           model,
           includeWorkspaceScope: session.includeWorkspaceScope,
@@ -1160,6 +1181,7 @@ export class SessionManager {
       },
       messageSender: (senderThreadId) => this.messageSender(senderThreadId, sessionId),
       onUserTurnBroadcast: (turn, presentationSequence, sender) => {
+        if (sender?.kind !== "internal") getSession().processTitles?.finish();
         const { acpMcp: _privateBinding, ...visible } = turn;
         this.callbacks.broadcastUserTurnSubmitted?.(
           sessionId,
@@ -1189,6 +1211,7 @@ export class SessionManager {
       },
       onActiveTurnFinished: (stopReason, result, clientTurnId) => {
         const session = getSession();
+        session.processTitles?.finish();
         if (
           result?.kind === "completed" &&
           result.assistantText.trim() &&
@@ -1537,6 +1560,7 @@ export class SessionManager {
         }
       });
       this.syncPump(session);
+      if (child) parent.processTitles?.confirmSubagent(parentToolCallId);
       return this.projectExtensionSessionInfo(session);
     } catch (error) {
       await this.destroySession(target.sessionId);
@@ -1943,6 +1967,7 @@ export class SessionManager {
       model?: StoredSessionModel;
     } = {},
   ): Promise<ServerRuntimeResult> {
+    session.processTitles?.stop();
     const current = session.runtimeResult;
     const isNoWorkspace = this.workspaceCatalog.isNoWorkspaceRoot(workspaceRoot);
     const includeWorkspaceScope = options.includeWorkspaceScope ?? !isNoWorkspace;
@@ -2200,6 +2225,8 @@ export class SessionManager {
       this.nativeSubagentSummariesForParent(session.info.sessionId),
     );
     const delegated = this.liveDescendants(session.info.sessionId);
+    if (session.processTitles?.titles.length)
+      snapshot.processGroupTitles = session.processTitles.titles;
     if (!snapshot.currentPendingApproval) {
       for (const target of delegated) {
         const approval = target.runtimeResult.runtime.currentPendingApproval();
@@ -2343,6 +2370,7 @@ export class SessionManager {
     this.callbacks.broadcastRuntimeEvent(sessionId, event, presentationSequence);
     const session = this.sessions.get(sessionId);
     if (session && !session.closing) {
+      session.processTitles?.observe(event);
       this.ensurePump(session, { immediate: event.kind === "background-task-changed" });
     }
     if (
@@ -2608,7 +2636,9 @@ export class SessionManager {
       );
       this.titleService.cancel(sessionId);
       session.predictions.invalidate();
+      session.processTitles?.stop();
       const restored = await this.store.rewindToCheckpoint(sessionId, checkpoint.id);
+      session.processTitles?.reload();
       session.runtimeResult.clearAgentRequest();
       session.runtimeResult.requestSource = this.store.getSession(sessionId)?.requestSource;
       runtime.replaceFromArchive(restored.archive);
@@ -2816,6 +2846,9 @@ export class SessionManager {
       session.predictions.invalidate();
       session.runtimeResult.clearAgentRequest();
       session.runtimeResult.requestSource = undefined;
+      session.processTitles?.stop();
+      this.store.clearProcessGroupTitles(sessionId);
+      session.processTitles?.reload();
       runtime.replaceFromArchive(archive);
       session.runtimeResult.presentation.clear();
       // Import the matching UI baseline before any new journal events can arrive.
@@ -3792,6 +3825,7 @@ export class SessionManager {
         };
       }
       session.predictions.stop();
+      session.processTitles?.stop();
       const old = session.runtimeResult;
       await old.runSessionEnd("switch");
       old.runtime.abort();
@@ -4389,6 +4423,7 @@ export class SessionManager {
     const backgroundParentId = session.backgroundParentId;
     session.closing = true;
     session.predictions.stop();
+    session.processTitles?.stop();
     this.titleService.cancel(sessionId);
     this.attachments.delete(sessionId);
     this.announcedSubagentArchives.delete(sessionId);
