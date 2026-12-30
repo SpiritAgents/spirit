@@ -549,7 +549,10 @@ export class PagesController {
     if (sameWorkspace(workspace, host)) {
       bundle.scopedGit = undefined;
       if (options.fresh) {
-        await this.ctx.runtime.refreshHostMetadata();
+        await Promise.all([
+          this.ctx.runtime.refreshHostMetadata(),
+          this.ctx.gitWorkspace.refreshGitState({ forceFresh: true }),
+        ]);
       }
     } else {
       await Promise.all([

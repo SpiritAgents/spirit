@@ -34,7 +34,10 @@ import { overlayExtensionRulesAndSkills } from "@spiritagent/instructions/contri
 import { normalizeApprovalLevel } from "@spiritagent/permissions/approval-level";
 import { rewindDaemonSession } from "@spiritagent/sessions/host/daemon-sessions";
 import { buildDesktopUiMarkdownPromptSection } from "@spiritagent/sessions/host/desktop-ui-markdown-prompt";
-import { resolvePaneGitSnapshotForMutation } from "@spiritagent/sessions/host/host-pane-workspace";
+import {
+  resolvePaneGitSnapshotForMutation,
+  selectSessionWorkLocation,
+} from "@spiritagent/sessions/host/host-pane-workspace";
 import { hydrateSessionReferenceWiresInUserText } from "@spiritagent/sessions/host/hydrate-session-reference-wires";
 import {
   canEnqueueUserTurn,
@@ -73,7 +76,6 @@ import {
   localFileAttachmentFromPath,
   workspaceFileReferenceAttachmentFromPath,
 } from "@spiritagent/workspace";
-import { normalizeWorkLocationKind } from "@spiritagent/workspace/git-workspace";
 
 import { buildDreamContextText } from "../dreams.js";
 import { AsyncSerialQueue } from "../serial-queue.js";
@@ -456,7 +458,7 @@ export class ConversationController {
   async setWorkLocation(workLocation: WorkLocationKind): Promise<DesktopSnapshot> {
     return this.ctx.runSerialized(async () => {
       await this.ctx.ensureInitialized(undefined, { fastPath: true });
-      this.ctx.activeBundle().workLocation = normalizeWorkLocationKind(workLocation);
+      selectSessionWorkLocation(this.ctx.activeBundle(), workLocation);
       return this.ctx.runtime.buildSnapshot();
     });
   }

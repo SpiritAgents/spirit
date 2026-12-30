@@ -296,6 +296,79 @@ test("a page whose view fails to load is told to connect again", async () => {
   assert.equal(page.closed, true);
 });
 
+test.each(["free", "main"])("a new worktree resolves %s at first send", async (base) => {
+  const names = { worktreeName: "spirit-task", branchName: "spirit/task" };
+  const host = await startHost({ model: () => ({ text: JSON.stringify(names) }) });
+  initRepository(host.workspaceRoot, "free");
+  await host.service.refreshGitSnapshot();
+  const page = await connected(host);
+  await page.invoke("setWorkLocation", { workLocation: "worktree" });
+  await page.invoke("setPendingGitBranch", { branch: base });
+  await page.invoke("submitUserTurn", { text: "Start in a new checkout" });
+  await host.settle(page.state.view.sessionId);
+  const snapshot = await page.poll();
+  assert.notEqual(snapshot.workspaceRoot, host.workspaceRoot);
+  const branch = execFileSync("git", ["branch", "--show-current"], {
+    cwd: snapshot.workspaceRoot,
+    encoding: "utf8",
+  }).trim();
+  assert.equal(branch, base === "free" ? "free" : names.branchName);
+  assert.equal(snapshot.git.branch, branch);
+  assert.equal(host.rpc("session.generateWorktreeNames").length, base === "free" ? 0 : 1);
+});
+
+test("switching a draft back to the main checkout immediately shows the newly occupied branch", async () => {
+  const host = await startHost();
+  initRepository(host.workspaceRoot, "free");
+  await host.service.refreshGitSnapshot();
+  const page = await connected(host);
+  await page.invoke("setWorkLocation", { workLocation: "worktree" });
+  await page.invoke("setPendingGitBranch", { branch: "free" });
+  await page.invoke("submitUserTurn", { text: "Start in a new checkout" });
+  await host.settle(page.state.view.sessionId);
+
+  const draft = await page.invoke("resetSession");
+  assert.equal(draft.git.branch, "free");
+  const local = await page.invoke("switchPaneWorkspace", {
+    request: {
+      sessionId: page.state.view.sessionId,
+      workspaceRoot: host.workspaceRoot,
+      workspaceBinding: "project",
+    },
+  });
+  assert.equal(local.workspaceRoot, host.workspaceRoot);
+  assert.equal(local.git.selectedBranch, "main");
+  const linked = local.git.worktrees?.find((tree) => tree.path === draft.workspaceRoot);
+  assert.ok(linked);
+  assert.equal(linked.branch, "free");
+  assert.equal(linked.isCurrent, false);
+});
+
+test("a page follows an existing worktree's HEAD and submits there without creating another checkout", async () => {
+  const host = await startHost();
+  const root = host.workspaceRoot;
+  const linked = path.join(host.root, "linked");
+  initRepository(root, "topic", "free");
+  execFileSync("git", ["worktree", "add", "-q", linked, "topic"], { cwd: root });
+  await host.service.refreshGitSnapshot();
+  const page = host.page();
+  const local = await page.bootstrap({ workspaceRoot: root, workspaceBinding: "project" });
+  assert.equal(local.git.worktrees?.find((tree) => !tree.isCurrent)?.branch, "topic");
+  await page.invoke("setPendingGitBranch", { branch: "free" });
+  const switched = await page.bootstrap({ workspaceRoot: linked, workspaceBinding: "project" });
+  assert.equal(switched.git.selectedBranch, "topic");
+  assert.equal(switched.git.worktrees?.find((tree) => !tree.isCurrent)?.branch, "main");
+  await page.invoke("setWorkLocation", { workLocation: "worktree" });
+  await page.invoke("setPendingGitBranch", { branch: "main" });
+  const resumed = await page.invoke("setWorkLocation", { workLocation: "local" });
+  assert.equal(resumed.git.selectedBranch, "topic");
+  await page.invoke("submitUserTurn", { text: "Check this checkout" });
+  await host.settle(page.state.view.sessionId);
+  assert.equal((await page.poll()).workspaceRoot, linked);
+  assert.equal(host.rpc("session.create").at(-1)?.params.workspaceRoot, linked);
+  assert.equal(host.rpc("session.generateWorktreeNames").length, 0);
+});
+
 test("a branch checked out in one page's pane shows on every page of the project", async () => {
   const host = await startHost();
   const root = path.join(host.root, "second");
