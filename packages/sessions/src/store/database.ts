@@ -208,6 +208,16 @@ const MIGRATIONS: readonly string[] = [
       AND EXISTS (SELECT 1 FROM session_media WHERE path = item.value);
   END;
   `,
+  `
+  CREATE TABLE process_group_titles (
+    session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    first_call_id TEXT NOT NULL,
+    through_call_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    sequence INTEGER NOT NULL,
+    PRIMARY KEY (session_id, sequence, first_call_id)
+  ) STRICT, WITHOUT ROWID;
+  `,
 ];
 
 export type SqlValue = string | number | bigint | null | Uint8Array;
