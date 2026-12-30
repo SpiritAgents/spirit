@@ -67,6 +67,9 @@ export function buildPaneSessionSlice(input: {
       ? { pendingQuestions: mapPendingQuestions(input.pendingQuestions) }
       : {}),
     ...(bundle.runtime?.threadModel ? { threadModel: bundle.runtime.threadModel } : {}),
+    ...(bundle.runtime?.processGroupTitles
+      ? { processGroupTitles: bundle.runtime.processGroupTitles }
+      : {}),
     ...(bundle.runtime?.composerPrediction
       ? { composerPrediction: bundle.runtime.composerPrediction }
       : {}),

@@ -4,7 +4,7 @@ import {
   findRenderIndexForMessageId,
 } from "../../src/lib/conversation-process-groups.ts";
 import { resolveTurnContinuePresentation } from "../../src/lib/conversation-continue-ui.ts";
-import { collectExecuteChildTools } from "../../src/lib/execute-tool-group.ts";
+import { collectExecuteChildTools } from "@spiritagent/sessions/lib/execute-tool-group";
 
 const user = (second) => ({ role: "user", content: "Request", startedAtMs: second * 1000 });
 const text = (second) => ({ content: "Report", startedAtMs: second * 1000 });

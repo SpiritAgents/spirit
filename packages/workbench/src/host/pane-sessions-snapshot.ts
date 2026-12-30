@@ -211,6 +211,7 @@ export function buildPaneSessionsSnapshot(
       cached.pendingApproval === pendingApproval &&
       cached.pendingQuestions === pendingQuestions &&
       cached.slice.conversation.threadModel === bundleRuntime?.threadModel &&
+      cached.slice.conversation.processGroupTitles === bundleRuntime?.processGroupTitles &&
       cached.slice.conversation.composerPrediction === bundleRuntime?.composerPrediction &&
       cached.cachedTodoSnapshot === bundle.cachedTodoSnapshot &&
       cached.archiveSubagentSessions === bundle.archiveSubagentSessions &&
