@@ -11,7 +11,7 @@ import {
   EMPTY_EXECUTE_CHILD_TOOLS,
   stabilizeExecuteChildTools,
 } from "@/components/tool-call/execute-child-tools-context";
-import { collectExecuteChildTools } from "@/lib/execute-tool-group";
+import { collectExecuteChildTools } from "@spiritagent/sessions/lib/execute-tool-group";
 import { resolveTurnContinuePresentation } from "@/lib/conversation-continue-ui";
 import { useProcessSealAnimationGate } from "@/lib/process-seal-animation";
 import { resolveEffectiveEmptySession } from "@/lib/conversation-empty-session";
@@ -310,14 +310,17 @@ export function useConversationViewState({
       !effectiveLongConversationListDemoActive &&
       snapshot?.conversation.isBusy === true;
   const pendingAuxKind = conversationPendingAuxState?.kind;
+  const titles =
+    rawMessages === sessionMessages ? snapshot?.conversation.processGroupTitles : undefined;
   const conversationRenderItems = useMemo(
     () =>
       buildConversationRenderItems(messages, conversationListScopeKey, {
         executeChildTools,
         isBusy: isTurnBusy,
+        titles,
         pendingAuxKind,
       }),
-    [conversationListScopeKey, executeChildTools, isTurnBusy, messages, pendingAuxKind],
+    [conversationListScopeKey, executeChildTools, isTurnBusy, messages, pendingAuxKind, titles],
   );
 
   const historyLength = historyLengthForRemount(sessionMessages);

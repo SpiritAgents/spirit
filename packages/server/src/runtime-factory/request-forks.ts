@@ -2,6 +2,8 @@ import {
   llmMessagesToProviderMessages,
   llmMessageTextContent,
   sampleComposerPrediction,
+  sampleProcessGroupTitle,
+  type ProcessGroupTitleInput,
   sampleSessionTitle,
   sampleWorktreeNames,
   stateMessagesToNeutral,
@@ -158,6 +160,21 @@ export function createRequestForks(input: RequestForkOptions) {
           knobs: request.knobs,
           start,
           end: messages.length,
+        };
+      },
+      captureProcessGroupSampler() {
+        const source = providerSession.readyAgentRequest();
+        if (
+          !source ||
+          !providerSession.extensionBinding ||
+          providerSession.extensionBinding.directOperation ||
+          providerSession.extensionBinding.harness
+        )
+          return;
+        return async (input: ProcessGroupTitleInput, signal: AbortSignal) => {
+          const context = await validatedFork(() => fork(source));
+          if (!context || signal.aborted) return;
+          return (await sampleProcessGroupTitle(config.chat, context, input, signal)).title;
         };
       },
       async predictComposerMessage(

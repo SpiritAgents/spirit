@@ -57,6 +57,10 @@ export interface SessionUsage {
   usage: ProviderUsage;
 }
 
+export type ProcessGroupTitle = NonNullable<
+  import("@spiritagent/api/types").ConversationSnapshot["processGroupTitles"]
+>[number];
+
 export interface StoredComposerPrediction {
   sourceTurnId: string;
   endedAt: number;
@@ -1197,6 +1201,46 @@ export class SessionStore {
     }
   }
 
+  readProcessGroupTitles(sessionId: string): ProcessGroupTitle[] {
+    return this.database
+      .all(
+        "SELECT sequence, first_call_id, through_call_id, title FROM process_group_titles WHERE session_id = ? ORDER BY sequence, first_call_id",
+        sessionId,
+      )
+      .map((row) => ({
+        sequence: Number(row.sequence),
+        firstCallId: String(row.first_call_id),
+        throughCallId: String(row.through_call_id),
+        title: String(row.title),
+      }));
+  }
+
+  /** Pin the timeline position before sampling. A later user turn can start during generation. */
+  processGroupSequence(sessionId: string): number {
+    return Number(this.sessionRow(sessionId, "rewind_next_sequence").rewind_next_sequence) - 1;
+  }
+
+  saveProcessGroupTitle(sessionId: string, entry: ProcessGroupTitle): void {
+    this.database.run(
+      `INSERT INTO process_group_titles (session_id, first_call_id, through_call_id, title, sequence)
+       VALUES (?, ?, ?, ?, ?) ON CONFLICT(session_id, sequence, first_call_id) DO UPDATE SET
+       through_call_id = excluded.through_call_id, title = excluded.title`,
+      sessionId,
+      entry.firstCallId,
+      entry.throughCallId,
+      entry.title,
+      entry.sequence,
+    );
+  }
+
+  clearProcessGroupTitles(sessionId: string, fromSequence = 0): void {
+    this.database.run(
+      "DELETE FROM process_group_titles WHERE session_id = ? AND sequence >= ?",
+      sessionId,
+      fromSequence,
+    );
+  }
+
   setComposerPredictionSource(sessionId: string, source: StoredComposerPrediction | null): void {
     if (!source) {
       this.database.run("DELETE FROM composer_prediction_sources WHERE session_id = ?", sessionId);
@@ -1431,6 +1475,14 @@ export class SessionStore {
       }
       return parent;
     };
+    this.database.run(
+      `INSERT INTO process_group_titles (session_id, first_call_id, through_call_id, title, sequence)
+       SELECT ?, first_call_id, through_call_id, title, sequence FROM process_group_titles
+       WHERE session_id = ? AND sequence <= ?`,
+      targetId,
+      sourceId,
+      through,
+    );
     const points = this.database.all(
       "SELECT sequence, answer_hash, history_head, state FROM session_fork_points WHERE session_id = ? AND sequence <= ? ORDER BY sequence",
       sourceId,
@@ -1448,15 +1500,18 @@ export class SessionStore {
         JSON.stringify(state),
       );
     }
-    if (points.length) {
-      // saveArchive will share the common prefix with this branch, even across compaction.
-      this.database.run(
-        "UPDATE sessions SET rewind_next_sequence = ?, history_head = ? WHERE id = ?",
-        Number(points.at(-1)!.sequence) + 1,
-        heads.get(Number(points.at(-1)!.history_head))!,
-        targetId,
-      );
-    }
+    // An interrupted turn can leave titles beyond the last completed reply. Reserve those
+    // sequences too, while retaining the last common history prefix for saveArchive.
+    const latest = points.at(-1);
+    this.database.run(
+      `UPDATE sessions SET rewind_next_sequence = MAX(rewind_next_sequence, ?,
+         COALESCE((SELECT MAX(sequence) + 1 FROM process_group_titles WHERE session_id = ?), 1)),
+         history_head = COALESCE(?, history_head) WHERE id = ?`,
+      latest ? Number(latest.sequence) + 1 : 1,
+      targetId,
+      latest ? heads.get(Number(latest.history_head))! : null,
+      targetId,
+    );
   }
 
   // Rewind
@@ -1742,6 +1797,7 @@ export class SessionStore {
         throw new Error(`Unknown rewind checkpoint: ${checkpointId}`);
       }
       const sequence = Number(checkpoint.sequence);
+      this.clearProcessGroupTitles(sessionId, sequence);
       const state = JSON.parse(String(checkpoint.state)) as RewindCheckpointState;
 
       this.database.run("DELETE FROM subagent_sessions WHERE session_id = ?", sessionId);

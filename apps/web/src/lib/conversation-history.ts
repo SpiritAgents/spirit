@@ -2,7 +2,10 @@ import type {
   ConversationMessageSnapshot as Message,
   ToolBlockSnapshot as Tool,
 } from "@spiritagent/api/types";
-import { EXECUTE_TOOL_NAME, executeGroupIsRunning } from "./execute-tool-group.js";
+import {
+  EXECUTE_TOOL_NAME,
+  executeGroupIsRunning,
+} from "@spiritagent/sessions/lib/execute-tool-group";
 
 /** Repair presentation of old snapshots without rewriting stored rows or renumbering messages. */
 export function reconcileConversationHistory(messages: readonly Message[]): readonly Message[] {
