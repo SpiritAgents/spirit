@@ -345,6 +345,7 @@ export {
   type SessionStartHookInput,
 } from "./hooks/index.js";
 
+export { sampleProcessGroupTitle, type ProcessGroupTitleInput } from "./process-group-title.js";
 export { sampleComposerPrediction, type ComposerPredictionResult } from "./composer-predictions.js";
 export {
   sampleSessionTitle,

@@ -1,3 +1,4 @@
+import { isToolPrefixFork } from "@spiritagent/provider";
 import { bindImageGeneration } from "@spiritagent/image-generate/provider";
 import { bindVideoGeneration } from "@spiritagent/video-generate/provider";
 import { createXai } from "@ai-sdk/xai";
@@ -136,10 +137,10 @@ function createXaiInstance(ctx: ProviderInstanceContext): ProviderInstance {
     chat: {
       async *streamTurn(request) {
         // This SDK requires the search definition alongside local functions.
-        // Only predictions can keep both with selection disabled.
+        // Read-only prefix forks can keep both with selection disabled.
         if (
           request.purpose === "compaction-summary" ||
-          (request.purpose === "composer-prediction" && !parsed.webSearchEnabled) ||
+          (isToolPrefixFork(request.purpose) && !parsed.webSearchEnabled) ||
           request.purpose === "session-title" ||
           request.purpose === "worktree-naming"
         ) {
