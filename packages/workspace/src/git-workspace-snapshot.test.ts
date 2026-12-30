@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -158,6 +158,78 @@ test("warm snapshots cache branches and remotes until refs or config change", as
     assert.equal(gitCalls, 2);
   } finally {
     await rm(repoRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test("checkout inventory tracks sibling HEAD changes, nested roots and missing worktrees", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "spirit-checkouts-")));
+  const linked = join(root, "nested", "project");
+  try {
+    await initRepo(root);
+    await runSetupGit(root, ["branch", "topic"]);
+    await runSetupGit(root, ["branch", "other"]);
+    const initial = await readWorkspaceGitSnapshot(root);
+    await runSetupGit(root, ["worktree", "add", linked, "topic"]);
+    const main = await readWorkspaceGitSnapshot(root);
+    assert.deepEqual(main.worktrees, [
+      { path: root, branch: initial.branch, isMain: true, isCurrent: true },
+      { path: linked, branch: "topic", isMain: false, isCurrent: false },
+    ]);
+    await mkdir(join(linked, "src"));
+    const child = await readWorkspaceGitSnapshot(join(linked, "src"));
+    assert.equal(child.worktrees?.find((tree) => tree.isCurrent)?.path, linked);
+    await runSetupGit(linked, ["checkout", "other"]);
+    const updated = await readWorkspaceGitSnapshot(root);
+    assert.equal(updated.worktrees?.[1]?.branch, "other");
+    assert.equal(workspaceGitSnapshotsEqual(main, updated), false);
+    await runSetupGit(linked, ["checkout", "--detach"]);
+    assert.equal((await readWorkspaceGitSnapshot(root)).worktrees?.[1]?.branch, undefined);
+    await rm(linked, { recursive: true });
+    assert.equal((await readWorkspaceGitSnapshot(root)).worktrees?.[1]?.missing, true);
+    await runSetupGit(root, ["worktree", "prune"]);
+    assert.equal((await readWorkspaceGitSnapshot(root)).worktrees, undefined);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a replaced worktree stays occupied but cannot become the current checkout", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "spirit-replaced-")));
+  const linked = join(root, "linked");
+  const sibling = join(root, "sibling");
+  try {
+    await initRepo(root);
+    await runSetupGit(root, ["worktree", "add", "-b", "topic", linked]);
+    const alias = join(root, "alias");
+    await symlink(root, alias, "junction");
+    await runSetupGit(root, ["worktree", "add", "-b", "other", join(alias, "sibling")]);
+    const viaAlias = await readWorkspaceGitSnapshot(join(alias, "sibling"));
+    assert.equal(viaAlias.worktrees?.find((tree) => tree.isCurrent)?.path, sibling);
+    await rm(alias, { recursive: true });
+    const main = await readWorkspaceGitSnapshot(root);
+    const missing = {
+      path: linked,
+      branch: "topic",
+      isMain: false,
+      isCurrent: false,
+      missing: true,
+    };
+    await rm(linked, { recursive: true });
+    await mkdir(linked);
+    const nested = await readWorkspaceGitSnapshot(linked);
+    assert.deepEqual(nested.worktrees?.[0], main.worktrees?.[0]);
+    assert.deepEqual(nested.worktrees?.[1], missing);
+
+    await writeFile(join(linked, ".git"), await readFile(join(sibling, ".git")));
+    assert.deepEqual((await readWorkspaceGitSnapshot(root)).worktrees?.[1], missing);
+    await rm(join(linked, ".git"));
+    await runSetupGit(linked, ["init"]);
+    assert.deepEqual((await readWorkspaceGitSnapshot(root)).worktrees?.[1], missing);
+    await rm(linked, { recursive: true });
+    await symlink(sibling, linked, "junction");
+    assert.deepEqual((await readWorkspaceGitSnapshot(root)).worktrees?.[1], missing);
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });
 

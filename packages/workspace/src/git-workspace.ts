@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import type { Dirent } from "node:fs";
-import { mkdir, open, readdir, readFile, realpath, stat } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 
-import type { WorkLocationKind } from "@spiritagent/api/types";
+import type { DesktopGitSnapshot, WorkLocationKind } from "@spiritagent/api/types";
 
 import { runGit } from "./git-runner.js";
 import {
@@ -197,6 +197,7 @@ export interface GitDirInfo {
 
 interface CachedGitMetadataEntry {
   primaryRepoRoot: string;
+  worktrees?: { fingerprint: string; entries: GitWorktreeEntry[] };
   branchesFingerprint?: string;
   branches?: string[];
   remotesFingerprint?: string;
@@ -1397,6 +1398,106 @@ export async function listGitWorktrees(repoRoot: string): Promise<GitWorktreeEnt
   }
 
   return entries;
+}
+
+async function mapWorktreeMetadata<T, R>(items: T[], read: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = [];
+  const batchSize = 16;
+  for (let i = 0; i < items.length; i += batchSize) {
+    results.push(...(await Promise.all(items.slice(i, i + batchSize).map(read))));
+  }
+  return results;
+}
+
+// A checkout in a sibling can change its HEAD without touching any shared branch refs.
+// Keep the warm status path to one Git process, including in linked worktrees.
+async function readRegisteredWorktrees(root: string, info?: GitDirInfo) {
+  if (!info) return listGitWorktrees(root);
+  const dir = path.join(info.commonDir, "worktrees");
+  const names = await readdir(dir).catch(() => []);
+  if (!names.length) return [];
+  const files = [
+    path.join(info.commonDir, "HEAD"),
+    path.join(info.commonDir, "reftable", "tables.list"),
+  ];
+  for (const name of names.sort()) {
+    files.push(
+      path.join(dir, name, "HEAD"),
+      path.join(dir, name, "gitdir"),
+      path.join(dir, name, "reftable", "tables.list"),
+    );
+  }
+  const fingerprint = JSON.stringify([names, await mapWorktreeMetadata(files, statFingerprint)]);
+  const cache = getOrCreateGitMetadataCacheEntry(info);
+  if (cache.worktrees?.fingerprint === fingerprint) return cache.worktrees.entries;
+  const entries = await listGitWorktrees(root);
+  cache.worktrees = { fingerprint, entries };
+  return entries;
+}
+
+async function readWorktreePointer(file: string): Promise<string> {
+  const info = await lstat(file);
+  if (!info.isFile() || info.size > 64 * 1024) return "";
+  return readFile(file, "utf8");
+}
+
+// Never walk up from a stale registration: a replacement directory might be inside
+// the main checkout, or its .git file might belong to another linked worktree.
+async function matchesWorktreeRegistration(root: string, commonDir: string, isMain: boolean) {
+  const dotGit = path.join(root, ".git");
+  if (path.relative(await realpath(root), root) !== "") return false;
+  if (isMain && dotGit === commonDir) return (await lstat(dotGit)).isDirectory();
+  const gitDir = parseGitDirFileContent(await readWorktreePointer(dotGit), root);
+  if (!gitDir) return false;
+  if (isMain) return gitDir === commonDir;
+  if (
+    path.dirname(gitDir) !== path.join(commonDir, "worktrees") ||
+    path.relative(await realpath(gitDir), gitDir) !== ""
+  ) {
+    return false;
+  }
+  const [common, backlink] = await Promise.all([
+    readWorktreePointer(path.join(gitDir, "commondir")),
+    readWorktreePointer(path.join(gitDir, "gitdir")),
+  ]);
+  return (
+    parseGitCommonDirContent(common, gitDir) === commonDir &&
+    path.resolve(gitDir, backlink.replace(/\r?\n$/u, "")) === dotGit
+  );
+}
+
+export async function readWorkspaceCheckouts(
+  workspaceRoot: string,
+  info?: GitDirInfo,
+): Promise<DesktopGitSnapshot["worktrees"]> {
+  const entries = await readRegisteredWorktrees(workspaceRoot, info);
+  if (entries.length < 2) return;
+  const root = await canonicalPath(workspaceRoot);
+  const commonDir = info?.commonDir ?? (await resolveGitDirInfo(root))?.commonDir;
+  if (!commonDir) return;
+  const trees = await mapWorktreeMetadata(
+    entries.filter((entry) => !entry.isBare),
+    async (entry) => {
+      const isMain = entry === entries[0];
+      const valid = await matchesWorktreeRegistration(entry.path, commonDir, isMain).catch(
+        () => false,
+      );
+      return {
+        path: entry.path,
+        ...(entry.branch ? { branch: entry.branch } : {}),
+        isMain,
+        isCurrent: false,
+        ...(!valid ? { missing: true } : {}),
+      };
+    },
+  );
+  // Nested working trees share a prefix. The closest enclosing checkout owns this workspace.
+  const current = trees
+    .filter((tree) => !tree.missing && isPathInsideWorktree(root, tree.path))
+    .sort((a, b) => b.path.length - a.path.length)[0];
+  if (!current) return;
+  current.isCurrent = true;
+  return trees;
 }
 
 export async function addGitWorktree(

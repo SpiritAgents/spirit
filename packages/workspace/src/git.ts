@@ -28,6 +28,7 @@ import {
   readGitPushPrecheck,
   readGitWorkingTreeChanges,
   readGitWorkspaceSnapshot,
+  readWorkspaceCheckouts,
   readWorktreeContext,
   resolveDefaultBranch,
   resolveGitDirInfo,
@@ -68,6 +69,21 @@ export function workspaceGitSnapshotsEqual(
   ) {
     return false;
   }
+  if (
+    left.worktrees?.length !== right.worktrees?.length ||
+    left.worktrees?.some((tree, index) => {
+      const other = right.worktrees?.[index];
+      return (
+        !other ||
+        tree.path !== other.path ||
+        tree.branch !== other.branch ||
+        tree.isMain !== other.isMain ||
+        tree.isCurrent !== other.isCurrent ||
+        tree.missing !== other.missing
+      );
+    })
+  )
+    return false;
   if (left.branches.length !== right.branches.length) {
     return false;
   }
@@ -143,7 +159,10 @@ export async function readWorkspaceGitSnapshot(
       })()
     : undefined;
 
-  const snapshot = await snapshotPromise;
+  const [snapshot, worktrees] = await Promise.all([
+    snapshotPromise,
+    readWorkspaceCheckouts(workspaceRoot, gitDirInfo).catch(() => undefined),
+  ]);
   if (!snapshot.isRepository) {
     // Drain any overlapped work so rejected promises never leak.
     await worktreeAndDefaultPromise?.catch(() => undefined);
@@ -175,6 +194,7 @@ export async function readWorkspaceGitSnapshot(
       ? { workingTreeLineDelta: snapshot.workingTreeLineDelta }
       : {}),
     branches: snapshot.branches,
+    ...(worktrees ? { worktrees } : {}),
     aheadCount: snapshot.aheadCount,
     behindCount: snapshot.behindCount,
     needsPush: snapshot.needsPush,
