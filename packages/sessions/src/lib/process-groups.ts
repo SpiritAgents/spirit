@@ -120,19 +120,37 @@ function applyProcessTitles(
   // rewind sequences. Wait for an unambiguous pairing before replacing the tool counts.
   const byAnchor = new Map<
     string,
-    { labels: typeof titles; groups: ConversationProcessGroupRenderItem[] }
+    {
+      labels: typeof titles;
+      groups: ConversationProcessGroupRenderItem[];
+      reusedInsideGroup: boolean;
+    }
   >();
   for (const label of titles) {
     const bucket = byAnchor.get(label.firstCallId);
     if (bucket) bucket.labels.push(label);
-    else byAnchor.set(label.firstCallId, { labels: [label], groups: [] });
+    else byAnchor.set(label.firstCallId, { labels: [label], groups: [], reusedInsideGroup: false });
   }
   for (const item of items) {
     if (item.kind !== "process-group") continue;
-    const anchor = processGroupCalls(messages, item.messageIndices)[0]?.toolCallId;
-    if (anchor) byAnchor.get(anchor)?.groups.push(item);
+    for (const [index, call] of processGroupCalls(messages, item.messageIndices).entries()) {
+      const bucket = byAnchor.get(call.toolCallId!);
+      if (!bucket) continue;
+      if (index === 0) bucket.groups.push(item);
+      else bucket.reusedInsideGroup = true;
+    }
   }
-  for (const { labels, groups } of byAnchor.values()) {
+  for (const { labels, groups, reusedInsideGroup } of byAnchor.values()) {
+    // File edits can advance the sequence between revisions of one group. Only the
+    // timeline can confirm that the anchor is unique and every revision fits.
+    if (groups.length === 1 && labels.length > 1 && !reusedInsideGroup) {
+      const group = groups[0]!;
+      const ids = new Set(group.messageIndices.map((i) => messages[i]?.tool?.toolCallId));
+      if (labels.every((label) => ids.has(label.throughCallId))) {
+        group.title = labels.reduce((a, b) => (a.sequence > b.sequence ? a : b)).title;
+      }
+      continue;
+    }
     if (labels.length !== groups.length) continue;
     if (labels.length > 1) labels.sort((a, b) => a.sequence - b.sequence);
     for (const [index, group] of groups.entries()) {
