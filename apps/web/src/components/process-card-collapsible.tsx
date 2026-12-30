@@ -17,10 +17,10 @@ import {
   AnimatedCollapseContent,
   AnimatedCollapseTrigger,
 } from "@spiritagent/ui/animated-collapse";
-import { EXECUTE_TOOL_NAME } from "@/lib/execute-tool-group";
+import { EXECUTE_TOOL_NAME } from "@spiritagent/sessions/lib/execute-tool-group";
 import { toolCardFileNameDetailClass } from "@/lib/file-tool-lsp-diagnostics-display";
 import { formatProcessGroupSummary } from "@/lib/process-summary-format";
-import type { ProcessToolCounts } from "@/lib/process-tool-category";
+import type { ProcessToolCounts } from "@spiritagent/sessions/lib/process-tool-category";
 import {
   isAssistantReasoningLive,
   shouldCollapseThinkingDuringToolPreview,
@@ -37,6 +37,7 @@ type ReadManagedVideoPreview = (reference: string) => Promise<string | null>;
 
 export function ProcessCardCollapsible({
   groupId,
+  title,
   messageIndices,
   elidedMessageIndices,
   messages,
@@ -57,6 +58,7 @@ export function ProcessCardCollapsible({
   localImageBaseDir,
   localImageAllowedRootDir,
 }: {
+  title?: string;
   groupId: string;
   messageIndices: readonly number[];
   elidedMessageIndices?: readonly number[];
@@ -97,11 +99,13 @@ export function ProcessCardCollapsible({
       ),
     [messages, renderableIndices],
   );
-  const summary = formatProcessGroupSummary(t, toolCounts, messages, messageIndices, {
-    running,
-    failed,
-    hasNonElidedExecute,
-  });
+  const summary =
+    title ??
+    formatProcessGroupSummary(t, toolCounts, messages, messageIndices, {
+      running,
+      failed,
+      hasNonElidedExecute,
+    });
   const [autoExpanded, setAutoExpanded] = useState(playSealAnimation);
   const [localManualOpen, setLocalManualOpen] = useState(false);
   const manualOpenControlled = manualOpen !== undefined;

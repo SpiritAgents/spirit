@@ -5,8 +5,8 @@ import {
   aggregateProcessToolCounts,
   type ProcessToolCategory,
   type ProcessToolCounts,
-} from "@/lib/process-tool-category";
-import { toolCallPhaseShowsShimmer } from "@spiritagent/sessions/lib/tool-call-shimmer";
+} from "./process-tool-category.js";
+import { toolCallPhaseShowsShimmer } from "./tool-call-shimmer.js";
 import type { ConversationMessageSnapshot, ToolBlockSnapshot } from "@spiritagent/api/types";
 
 export { EXECUTE_TOOL_NAME };
