@@ -230,7 +230,7 @@ export function useDesktopRuntime(): DesktopRuntime {
       startWorkspaceSwitch(
         sessionId,
         target,
-        workspacePreview(snapshotRef.current, target),
+        workspacePreview(snapshotRef.current, target, sessionId),
         () => workspaceSwitchesRef.current,
         updateWorkspaceSwitches,
       ),

@@ -144,6 +144,7 @@ export function useComposerController({
     !subagentViewActive &&
     draft.composerHasPayload &&
     !activeSessionReadOnly &&
+    !send.workspaceSwitchPending &&
     runtime.busyAction !== "session" &&
     runtime.busyAction !== "reset" &&
     !pendingApproval &&

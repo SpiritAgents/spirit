@@ -3,7 +3,7 @@
 import "../components/setup";
 
 import { useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 import type { TFunction } from "i18next";
 
@@ -75,6 +75,74 @@ function SendHarness({
     </div>
   );
 }
+
+test.each([undefined, "pane-1"])(
+  "blocks submit only for the switching composer (%s) without replaying the draft",
+  async (paneSessionId) => {
+    const runtime = createRuntime(vi.fn());
+    runtime.primeWorkspaceFileReferenceIndex = async () => {};
+    runtime.getWorkspaceFileReferenceIndex = async () => ({
+      workspaceRoot: "/sibling",
+      ready: true,
+      files: [],
+      truncated: false,
+    });
+    const snapshot = {
+      runtimeReady: true,
+      workspaceRoot: "/sibling",
+      conversation: { messages: [], isBusy: false },
+      config: { activeApiKeyConfigured: true },
+      git: { isRepository: true, branch: "main", workLocation: "local" },
+    } as unknown as DesktopSnapshot;
+    const pending = {
+      workspaceBinding: "project",
+      workspaceRoot: "/sibling",
+      selectedBranch: "topic",
+      selectGit: vi.fn(),
+    } as const;
+    const { result, rerender } = renderHook(
+      (pendingWorkspaceSwitches: DesktopRuntime["pendingWorkspaceSwitches"]) =>
+        useComposerController({
+          runtime: {
+            ...runtime,
+            pendingWorkspaceSwitches,
+            composerSegments: [{ kind: "text", value: "Draft" }],
+            composerLocalFileAttachments: [],
+            summary: { ...runtime.summary, canSend: true },
+          },
+          snapshot,
+          t: ((key: string) => key) as unknown as TFunction,
+          isEmptySession: true,
+          activeSessionReadOnly: false,
+          compactionDemoActive: false,
+          longConversationListDemoActive: false,
+          approvalPreviewDemoActive: false,
+          toolCardPreviewDemoActive: false,
+          subagentViewActive: false,
+          pendingApproval: undefined,
+          pendingQuestions: null,
+          conversationInterruptible: false,
+          handleNewThread: vi.fn(),
+          paneSessionId,
+        }),
+      { initialProps: new Map([[paneSessionId, pending]]) },
+    );
+    if (paneSessionId) act(() => result.current.setComposerText("Draft"));
+    expect(result.current.composerCanSend).toBe(false);
+    act(() => result.current.submitComposerMessage());
+    expect(runtime.sendMessage).not.toHaveBeenCalled();
+
+    rerender(new Map([[paneSessionId ? undefined : "pane-2", pending]]));
+    expect(result.current.composerCanSend).toBe(true);
+    expect(result.current.composerText).toBe("Draft");
+    expect(runtime.sendMessage).not.toHaveBeenCalled();
+    await act(async () => result.current.submitComposerMessage());
+    expect(runtime.sendMessage).toHaveBeenCalledExactlyOnceWith({
+      text: "Draft",
+      ...(paneSessionId ? { sessionId: paneSessionId } : {}),
+    });
+  },
+);
 
 describe("useComposerSend pending approval Enter shortcut", () => {
   test("approves pending tool call on Enter when composer draft is empty", () => {

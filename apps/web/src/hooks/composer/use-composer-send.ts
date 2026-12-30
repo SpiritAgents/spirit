@@ -73,8 +73,11 @@ export function useComposerSend({
   );
 
   const composerGit = snapshot?.git;
+  // The workspace snapshot can arrive before its queued Git choices are applied.
+  const workspaceSwitchPending = runtime.pendingWorkspaceSwitches?.has(paneSessionId);
 
   const submitComposerMessage = useCallback(() => {
+    if (workspaceSwitchPending) return;
     const liveSegments = getLiveComposerSegments();
     const fullText = segmentsToMessageText(liveSegments);
     const trimmed = fullText.trim();
@@ -125,6 +128,7 @@ export function useComposerSend({
     resetComposerAfterSend,
     runtime,
     withPaneSessionId,
+    workspaceSwitchPending,
   ]);
 
   const confirmBranchCheckoutAndSend = useCallback(() => {
@@ -261,6 +265,7 @@ export function useComposerSend({
   );
 
   return {
+    workspaceSwitchPending,
     branchCheckoutDialogOpen,
     branchCheckoutBlockedByChanges,
     handleBranchCheckoutDialogOpenChange,
