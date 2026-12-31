@@ -153,14 +153,17 @@ test("inserting a late background child keeps the following tool's output expand
   expect(screen.queryByText(lateChild.outputExcerpt)).toBeNull();
 });
 
-test("an inner call waiting on the user opens the group and closes it once answered", () => {
-  const { rerender } = renderGroup([child(1, "read_file", "succeeded")]);
+test("a background question respects a manual collapse across the answer and next question", () => {
+  const read = child(1, "read_file", "succeeded");
+  const question = child(2, "ask_questions", "pending-approval");
+  const { rerender } = renderGroup([read, question]);
+  fireEvent.click(screen.getByRole("button", { expanded: false }));
+  fireEvent.click(screen.getByRole("button", { expanded: true }));
+
+  const answered = child(2, "ask_questions", "succeeded");
+  rerender([read, answered]);
   expect(screen.getByRole("button", { expanded: false })).toBeTruthy();
-
-  rerender([child(1, "read_file", "succeeded"), child(2, "ask_questions", "pending-approval")]);
-  expect(screen.getByRole("button", { expanded: true })).toBeTruthy();
-
-  rerender([child(1, "read_file", "succeeded"), child(2, "ask_questions", "succeeded")]);
+  rerender([read, answered, child(3, "ask_questions", "pending-approval")]);
   expect(screen.getByRole("button", { expanded: false })).toBeTruthy();
 });
 

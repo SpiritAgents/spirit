@@ -165,7 +165,6 @@ const ProcessGroupRow = memo(function ProcessGroupRow({
       running={renderItem.running}
       awaitingModel={renderItem.awaitingModel}
       failed={renderItem.failed}
-      awaitsUser={renderItem.awaitsUser}
       playSealAnimation={playSealAnimation}
       manualOpen={manualOpen}
       onManualOpenChange={handleManualOpenChange}
@@ -212,7 +211,6 @@ function areProcessGroupRenderItemsEqual(
     prev.running !== next.running ||
     prev.awaitingModel !== next.awaitingModel ||
     prev.failed !== next.failed ||
-    prev.awaitsUser !== next.awaitsUser ||
     !areNumberArraysEqual(prev.messageIndices, next.messageIndices) ||
     !areNumberArraysEqual(prev.elidedMessageIndices, next.elidedMessageIndices)
   ) {

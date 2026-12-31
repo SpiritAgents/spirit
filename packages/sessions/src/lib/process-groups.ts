@@ -32,7 +32,6 @@ export type ConversationProcessGroupRenderItem = {
   running?: boolean;
   /** The tool batch settled, but the model is still working in this group. */
   awaitingModel?: boolean;
-  awaitsUser?: boolean;
   /** True when the latest execute failed and has not been superseded by a later run. */
   failed?: boolean;
 };
@@ -202,7 +201,6 @@ export function buildProcessItems(
     const elidedMessageIndices: number[] = [];
     const visible: number[] = [];
     let running = false;
-    let awaitsUser = false;
     let failed = false;
     let hasTool = false;
     let hasThought = false;
@@ -210,7 +208,6 @@ export function buildProcessItems(
       const message = messages[i]!;
       const tool = message.tool;
       if (active.has(i)) running = true;
-      if (tool?.phase === "pending-approval") awaitsUser = true;
       if (tool?.toolName === EXECUTE_TOOL_NAME) failed = executeGroupFailed(tool);
       else if (tool && toolCallPhaseShowsShimmer(tool.phase)) running = true;
       if (isElidedForegroundExecuteMessage(message, parents)) {
@@ -234,7 +231,6 @@ export function buildProcessItems(
       toolCounts: collectToolCountsForIndices(messages, messageIndices),
       ...(elidedMessageIndices.length ? { elidedMessageIndices } : {}),
       ...(running ? { running: true } : {}),
-      ...(awaitsUser ? { awaitsUser: true } : {}),
       ...(!running && failed ? { failed: true } : {}),
     });
   };
