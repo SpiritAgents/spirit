@@ -41,6 +41,7 @@ type ApprovalService = Pick<
   "authorize" | "describeApproval" | "rememberApproval"
 >;
 interface DriverOptions {
+  diagnostics?: import("../stream-diagnostics.js").StreamDiagnostics;
   recordUsage(entry: SessionUsage): void;
   fileChangeObserver?: HostFileChangeObserver;
   onTitle?(title?: string): void;
@@ -468,6 +469,8 @@ export function createHarnessDriver(options: DriverOptions): HarnessDriver<JsonV
     let usage: ProviderUsage | undefined;
     let knobs: EffectiveModelKnobs | undefined;
     const startedAtUnixMs = Date.now();
+    const trace = options.diagnostics?.begin({}, "harness");
+    let finished = false;
     try {
       // Appended instructions are part of the native transcript. Replaying a changed
       // policy on top of the old one leaves both active in append-only agents.
@@ -524,6 +527,7 @@ export function createHarnessDriver(options: DriverOptions): HarnessDriver<JsonV
           return decision;
         },
         emit(event, presentation) {
+          trace?.provider.add(event.type);
           // The cancellation reply can still carry the final measured turn totals.
           if (event.type === "usage") usage = updateUsage(usage, event.usage);
           if (signal.aborted) return;
@@ -645,11 +649,15 @@ export function createHarnessDriver(options: DriverOptions): HarnessDriver<JsonV
           }
         },
       });
+      trace?.finishReason(result.stopReason);
+      finished = result.stopReason === "end_turn";
       if (result.sessionId && result.stopReason === "end_turn" && !signal.aborted) {
         // Reuse exactly the bytes sent to the provider, including on cold starts.
         prefix.extend(prior, prior.length, resume?.delta ?? fullHistory);
       }
     } finally {
+      if (usage) trace?.measured();
+      trace?.close(signal.aborted ? "cancelled" : finished ? "completed" : "failed");
       if (usage && knobs)
         options.recordUsage({
           startedAtUnixMs,

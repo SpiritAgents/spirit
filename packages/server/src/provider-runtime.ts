@@ -1,3 +1,4 @@
+import { observingFetch } from "./stream-diagnostics.js";
 import { randomUUID } from "node:crypto";
 import type { BigIntStats } from "node:fs";
 import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
@@ -488,7 +489,9 @@ export class DaemonProviderRuntime {
     this.registry = new ProviderHostRegistry({
       spiritDataDir: options.spiritDataDir,
       extensionManager: options.extensionRuntime.manager,
-      fetch: options.fetch ?? (((input, init) => getLlmFetch()(input, init)) as typeof fetch),
+      fetch: observingFetch(
+        options.fetch ?? (((input, init) => getLlmFetch()(input, init)) as typeof fetch),
+      ),
       // Only the daemon may authorize a file or mint a request-scoped handle.
       assets: {
         read: (ref) => this.assets.read(ref),
