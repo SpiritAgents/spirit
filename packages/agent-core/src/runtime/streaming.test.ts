@@ -53,9 +53,18 @@ test.each(["", "recovered"])(
 
 test("a slow first response is allowed, but a mid-stream stall cancels the request and retains partial text", async () => {
   const stream = createScriptedStream();
-  const runtime = new AgentRuntime(
-    createScriptedRuntimeOptions({ startToolAgentRoundStreaming: stream.start }),
-  );
+  const decisions: string[] = [];
+  const options = createScriptedRuntimeOptions({ startToolAgentRoundStreaming: stream.start });
+  options.observeStream = () => ({
+    run: (action) => action(),
+    enqueue() {},
+    consume() {},
+    close() {},
+    check(reason) {
+      decisions.push(reason);
+    },
+  });
+  const runtime = new AgentRuntime(options);
   await runtime.startUserTurnStreaming("stream and stall");
   await runtime.poll();
   runtime.handleStreamStallTimeout(Date.now() + STREAM_STALL_TIMEOUT_MS + 60_000);
@@ -68,7 +77,17 @@ test("a slow first response is allowed, but a mid-stream stall cancels the reque
   assert.equal(runtime.isBusy(), true);
   assert.equal(stream.cancelled, false);
 
+  await stream.send({ kind: "assistant-chunk", text: " queued" });
   runtime.handleStreamStallTimeout(Date.now() + STREAM_STALL_TIMEOUT_MS + 1_000);
+  assert.equal(runtime.isBusy(), true);
+  await runtime.poll();
+  runtime.handleStreamStallTimeout(Date.now() + STREAM_STALL_TIMEOUT_MS + 1_000);
+  assert.deepEqual(decisions, [
+    "awaiting-first-event",
+    "within-limit",
+    "pending-raw-events",
+    "expired",
+  ]);
   assert.equal(runtime.isBusy(), false);
   assert.equal(stream.cancelled, true);
   assert.equal(runtime.pendingUserTurn(), undefined);
