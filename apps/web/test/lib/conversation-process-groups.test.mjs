@@ -7,7 +7,6 @@ import {
   isMessageHiddenByProcessGroup,
   isProcessEligibleMetaMessage,
 } from "../../src/lib/conversation-process-groups.ts";
-import { collectExecuteChildTools } from "@spiritagent/sessions/lib/execute-tool-group";
 import { emptyProcessToolCounts } from "@spiritagent/sessions/lib/process-tool-category";
 import { estimateConversationRenderItemHeight } from "../../src/lib/conversation-virtual-row-size.ts";
 
@@ -477,7 +476,7 @@ test("generated media stays outside every group, whichever execute produced it",
     );
 
   assert.deepEqual(layout(settled, settled), [0, "group:1", 2, 4, "group:5,6", 7]);
-  assert.deepEqual(layout(settled, background), [0, "group:1", 2, 4, 5, 7]);
+  assert.deepEqual(layout(settled, background), [0, "group:1", 2, 4, "group:5,6", 7]);
   assert.deepEqual(layout(running, running), [0, "group:1", 2, "group:3", 4, "group:5,6", 7]);
 });
 
@@ -507,20 +506,6 @@ test("replayed MCP arguments determine the initial media frame size across orien
   assert.equal(estimate("image", target({ size: "1024x0" })), square);
   assert.equal(estimate("image", target({}), ["/a.png", "/a.png"]), square);
   assert.ok(estimate("image", target({}), ["/a.png", "/b.png"]) < square);
-});
-
-test("a standalone execute does not list the media it surfaces in the stream", () => {
-  const messages = [
-    toolMessage(1, { toolName: "execute", toolCallId: "a", backgroundTask: { id: "bg-1" } }),
-    toolMessage(2, { toolName: "read_file", parentToolCallId: "a" }),
-    toolMessage(3, { toolName: "tool_call", artifact: "video", parentToolCallId: "a" }),
-  ];
-  assert.deepEqual(
-    collectExecuteChildTools(messages)
-      .get("a")
-      .map((tool) => tool.toolName),
-    ["read_file"],
-  );
 });
 
 test("background task notifications stay outside process groups and run counts", () => {
@@ -747,7 +732,7 @@ test("live foreground executes retain streaming reasoning in the same group", ()
   assert.equal(withPendingThinking[1].awaitingModel, true);
 });
 
-test("backgrounded execute stays standalone, splits foreground groups, and absorbs later inner calls", () => {
+test("interleaved background and foreground actions stay in timeline order within one group", () => {
   const bgTask = {
     taskId: "bg-1",
     kind: "execute",
@@ -788,8 +773,56 @@ test("backgrounded execute stays standalone, splits foreground groups, and absor
     items.map((item) =>
       item.kind === "message" ? item.messageIndex : `group:${item.messageIndices.join(",")}`,
     ),
-    [0, "group:1,2", 3, "group:5,6,8", 9],
+    [0, "group:1,2,3,4,5,6,7,8", 9],
   );
+});
+
+test("a titled run keeps its identity, tools and waits through background handoff and completion", () => {
+  const titles = [
+    { sequence: 1, firstCallId: "check", throughCallId: "check", title: "Check changes" },
+    // A previous client may have saved a separate title for the waits.
+    { sequence: 1, firstCallId: "wait-1", throughCallId: "wait-2", title: "Wait for tests" },
+  ];
+  const messages = [
+    { id: 1, role: "assistant", content: "Checking.", pending: false },
+    toolMessage(2, { toolName: "read_file", toolCallId: "check" }),
+    toolMessage(3, { toolName: "execute", toolCallId: "task", phase: "running" }),
+    toolMessage(4, { toolName: "todo_write", parentToolCallId: "task" }),
+    toolMessage(5, { toolName: "shell", toolCallId: "build", parentToolCallId: "task" }),
+    toolMessage(6, { toolName: "shell", toolCallId: "test", parentToolCallId: "task" }),
+  ];
+  const render = () => buildConversationRenderItems(messages, scopeKey, { titles, isBusy: true });
+  const initial = render()[1];
+  for (const status of ["running", "completed"]) {
+    messages[2] = toolMessage(3, {
+      toolName: "execute",
+      toolCallId: "task",
+      backgroundTask: { id: "bg", status },
+    });
+    if (status === "running") {
+      for (const n of [1, 2]) {
+        messages.push(
+          toolMessage(5 + n * 2, { toolName: "execute", toolCallId: "poll-" + n }),
+          toolMessage(6 + n * 2, {
+            toolName: "delay",
+            toolCallId: "wait-" + n,
+            parentToolCallId: "poll-" + n,
+          }),
+        );
+      }
+    }
+    const items = render();
+    assert.equal(items.length, 2);
+    const group = items[1];
+    assert.equal(group.groupId, initial.groupId);
+    assert.equal(group.title, "Check changes");
+    assert.deepEqual(group.messageIndices, [1, 2, 4, 5, 6, 7, 8, 9]);
+    assert.deepEqual(group.elidedMessageIndices, [6, 8]);
+    assert.equal(group.toolCounts.run, 2);
+    assert.equal(group.toolCounts.other, 2);
+    assert.equal(Boolean(group.running), status === "running");
+    assert.equal(Boolean(group.awaitingModel), status === "completed");
+  }
 });
 
 test("concurrent foreground executes stay grouped through completion", () => {

@@ -4,7 +4,6 @@ import { WorkedGroupCollapsible } from "./worked-group";
 import { rangeWithQuote, useMeasureConversationRow } from "./conversation-row-virtualization";
 import { ProcessCardCollapsible } from "@/components/process-card-collapsible";
 import { ToolCallDiffHostProvider } from "@/components/tool-call-diff-host-context";
-import { ExecuteChildToolsProvider } from "@/components/tool-call/execute-child-tools-context";
 import { GeneratedImagePreviewHost } from "@/components/tool-call/generated-media-tool-card";
 import { ToolCallCollapsible } from "@/components/tool-call/tool-call-collapsible";
 import type {
@@ -43,7 +42,6 @@ import type {
   MessageRewindDraftState,
   ModelRef,
   PendingAssistantAux,
-  ToolBlockSnapshot,
 } from "@spiritagent/api/types";
 import type { PointerEvent, ReactNode, RefObject } from "react";
 import {
@@ -273,7 +271,6 @@ function areProcessGroupRowPropsEqual(
 export type ConversationListProps = {
   messages: readonly ConversationMessageSnapshot[];
   conversationRenderItems: readonly ConversationRenderItem[];
-  executeChildTools: ReadonlyMap<string, readonly ToolBlockSnapshot[]>;
   /** Synchronously pins to the bottom while tail-following (stream tail owns the stick semantics); called on every commit where totalSize changes */
   pinScrollToTail: () => void;
   releaseTailFollow?: () => void;
@@ -322,7 +319,6 @@ export type ConversationListProps = {
 export function ConversationList({
   messages,
   conversationRenderItems,
-  executeChildTools,
   pinScrollToTail,
   releaseTailFollow,
   pauseTailFollow,
@@ -1044,50 +1040,46 @@ export function ConversationList({
       )}
     >
       <ToolCallDiffHostProvider value={toolCallDiffHostValue}>
-        <ExecuteChildToolsProvider value={executeChildTools}>
-          <AsyncBlockScrollAnchorProvider value={asyncBlockScrollAnchorValue}>
-            {showSubagentEmptyNotice ? (
-              <p className="text-sm leading-relaxed text-muted-foreground">
-                {t("app.subagentViewerEmpty")}
-              </p>
-            ) : null}
-            <div
-              key={`${sessionId || "__no-session__"}:${conversationListScopeKey}:e${conversationListRemountEpoch}`}
-              // The virtualizer and its scrollToFn own container height and row transforms.
-              ref={setContainerRef}
-              data-spirit-surface="conversation-list"
-              className="relative w-full"
-            >
-              {virtualItems.map((virtualItem) => (
-                <div
-                  key={virtualItem.key}
-                  ref={measureRowElement}
-                  data-index={virtualItem.index}
-                  className="absolute left-0 top-0 w-full"
-                  style={{
-                    paddingTop: conversationRenderItemGapBeforePxAt(
-                      virtualItem.index,
-                      conversationRenderItems,
-                      messages,
-                    ),
-                    // A transformed row creates a stacking context. Raise the row above the rewind overlay.
-                    ...(rewindDraft &&
-                    (() => {
-                      const item = conversationRenderItems[virtualItem.index];
-                      return (
-                        item?.kind === "message" && item.messageIndex === rewindDraft.listIndex
-                      );
-                    })()
-                      ? { zIndex: 40 }
-                      : undefined),
-                  }}
-                >
-                  {renderRow(conversationRenderItems[virtualItem.index])}
-                </div>
-              ))}
-            </div>
-          </AsyncBlockScrollAnchorProvider>
-        </ExecuteChildToolsProvider>
+        <AsyncBlockScrollAnchorProvider value={asyncBlockScrollAnchorValue}>
+          {showSubagentEmptyNotice ? (
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              {t("app.subagentViewerEmpty")}
+            </p>
+          ) : null}
+          <div
+            key={`${sessionId || "__no-session__"}:${conversationListScopeKey}:e${conversationListRemountEpoch}`}
+            // The virtualizer and its scrollToFn own container height and row transforms.
+            ref={setContainerRef}
+            data-spirit-surface="conversation-list"
+            className="relative w-full"
+          >
+            {virtualItems.map((virtualItem) => (
+              <div
+                key={virtualItem.key}
+                ref={measureRowElement}
+                data-index={virtualItem.index}
+                className="absolute left-0 top-0 w-full"
+                style={{
+                  paddingTop: conversationRenderItemGapBeforePxAt(
+                    virtualItem.index,
+                    conversationRenderItems,
+                    messages,
+                  ),
+                  // A transformed row creates a stacking context. Raise the row above the rewind overlay.
+                  ...(rewindDraft &&
+                  (() => {
+                    const item = conversationRenderItems[virtualItem.index];
+                    return item?.kind === "message" && item.messageIndex === rewindDraft.listIndex;
+                  })()
+                    ? { zIndex: 40 }
+                    : undefined),
+                }}
+              >
+                {renderRow(conversationRenderItems[virtualItem.index])}
+              </div>
+            ))}
+          </div>
+        </AsyncBlockScrollAnchorProvider>
       </ToolCallDiffHostProvider>
     </div>
   );
