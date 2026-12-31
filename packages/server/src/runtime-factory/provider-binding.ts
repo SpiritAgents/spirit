@@ -133,6 +133,7 @@ export async function allowMessageAssets(
 }
 
 export interface ResolveProviderSessionBindingInput {
+  diagnostics?: import("../stream-diagnostics.js").StreamDiagnostics;
   recordUsage?: (entry: SessionUsage) => void;
   sessionId: string;
   providerRuntime: DaemonProviderRuntime;
@@ -376,6 +377,8 @@ export async function resolveProviderSessionBinding(
           const ready = snapshot && pendingFork;
           if (snapshot) latest = snapshot;
           return (async function* () {
+            const trace = input.diagnostics?.provider(purpose, req.signal);
+            let outcome: "failed" | "completed" | "cancelled" = "failed";
             let usage: ProviderUsage | undefined;
             let bound: Awaited<ReturnType<typeof allowMessageAssets>> | undefined;
             try {
@@ -409,7 +412,9 @@ export async function resolveProviderSessionBinding(
                     : {}),
                 signal: req.signal,
               });
-              for await (const chunk of stream) {
+              for await (const chunk of trace ? trace.request.observe(stream) : stream) {
+                trace?.request.record(chunk);
+                if (chunk.type === "finish") outcome = "completed";
                 if (chunk.type === "usage") usage = updateUsage(usage, chunk.usage);
                 if (chunk.type === "finish") usage = updateUsage(usage, chunk.result.usage);
                 if (snapshot && latest === snapshot && chunk.type !== "error")
@@ -439,6 +444,8 @@ export async function resolveProviderSessionBinding(
                 yield chunk;
               }
             } finally {
+              if (usage) trace?.request.measured();
+              if (trace?.owns) trace.request.close(req.signal.aborted ? "cancelled" : outcome);
               if (ready && ready === pendingFork) ready();
               bound?.release();
               if (usage)
