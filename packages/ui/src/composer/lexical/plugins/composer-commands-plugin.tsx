@@ -113,7 +113,7 @@ export function ComposerCommandsPlugin({
               chip,
             );
         editor.focus();
-        commitSegments(result.segments, result.caret);
+        commitSegments(result.segments, result.caret, { finalizeSlashCommand: Boolean(query) });
         return true;
       },
       COMMAND_PRIORITY_EDITOR,
@@ -149,7 +149,7 @@ export function ComposerCommandsPlugin({
           replacement,
           finalize,
         );
-        commitSegments(next, caret);
+        commitSegments(next, caret, { finalizeSlashCommand: finalize });
         return true;
       },
       COMMAND_PRIORITY_EDITOR,

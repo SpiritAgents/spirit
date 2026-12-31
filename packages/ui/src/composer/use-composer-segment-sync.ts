@@ -162,9 +162,9 @@ export function useComposerSegmentSync(
     (next, caret, commitOptions) => {
       const merged = mergeAdjacentTextSegments(next);
       const current = segmentsRef.current;
-      // Lexical and chip edits rebuild text nodes. Keep the draft literal through
-      // edits, but let clearing or replacing the draft restore slash commands.
-      if (isLiteralComposerDraft(current)) {
+      // Lexical rebuilds text nodes on edits. Preserve literal submission until
+      // the user clears the draft, replaces it, or explicitly picks a command.
+      if (!commitOptions?.finalizeSlashCommand && isLiteralComposerDraft(current)) {
         const text = merged.find((segment) => segment.kind === "text");
         if (text?.value) text.literal = true;
       }

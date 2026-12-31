@@ -11,6 +11,7 @@ export type ComposerCommitSegments = (
   options?: {
     notifyParent?: boolean;
     pushEditor?: boolean;
+    finalizeSlashCommand?: boolean;
     /** Host-driven sync: content+selection update without moving focus or scroll. */
     preserveFocusAndScroll?: boolean;
   },
