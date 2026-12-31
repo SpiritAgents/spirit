@@ -51,9 +51,13 @@ let selectionRect = new DOMRect();
 function ComposerControllerHarness({
   initialSegments = emptySegments(),
   initialCursor = 0,
+  prediction,
+  sendMessage,
 }: {
   initialSegments?: RichSegment[];
   initialCursor?: number;
+  prediction?: string;
+  sendMessage?: DesktopRuntime["sendMessage"];
 }) {
   const [segments, setSegments] = useState<RichSegment[]>(initialSegments);
 
@@ -69,6 +73,7 @@ function ComposerControllerHarness({
     composerLocalFileAttachments: [],
     setComposerLocalFileAttachments: () => {},
     busyAction: null,
+    sendMessage,
     submitApproval: async () => {},
     primeWorkspaceFileReferenceIndex,
     getWorkspaceFileReferenceIndex,
@@ -124,16 +129,21 @@ function ComposerControllerHarness({
         <div>
           <button type="button">Before Composer</button>
           <ComposerSurface
+            prediction={
+              prediction
+                ? { suggestion: prediction, acceptLabel: "Accept Prediction", onDismiss: vi.fn() }
+                : undefined
+            }
             segments={controller.composerSegments}
             onSegmentsChange={controller.setComposerSegments}
             localFileAttachments={[]}
             placeholder="Message"
             models={[model]}
             activeModel={model.ref}
-            canSend={false}
+            canSend={Boolean(sendMessage)}
             busy={false}
             richInputRef={controller.composerRichInputRef}
-            onSubmit={() => {}}
+            onSubmit={controller.submitComposerMessage}
             onModelSelect={() => {}}
             onModelEffortSelect={() => {}}
             showAddContextButton
@@ -195,6 +205,55 @@ test("Add Context opens Actions with separate command and skill groups and retur
   fireEvent.click(within(skills).getByRole("option", { name: /^GitHub Review/ }));
   await within(editor).findByText("GitHub Review");
 });
+
+async function acceptPrediction(prediction: string, sendMessage?: DesktopRuntime["sendMessage"]) {
+  render(<ComposerControllerHarness prediction={prediction} sendMessage={sendMessage} />);
+  const editor = screen.getByRole("textbox");
+  await act(async () => editor.focus());
+  fireEvent.keyDown(editor, { key: "ArrowRight" });
+  await flush();
+  expect(editor.textContent).toBe(prediction);
+  return editor;
+}
+
+test.each([
+  { query: "/review", menu: "common.actions", option: /^Review/, chip: "Review" },
+  { query: "@READ", menu: "composer.mentions", option: /README\.md/, chip: "README.md" },
+] as const)(
+  "moving the caret to $query in an accepted prediction lets the user insert a chip",
+  async ({ query, menu, option, chip }) => {
+    const editor = await acceptPrediction(`${query} before merging`);
+    expect(screen.queryByRole("listbox")).toBeNull();
+
+    await act(async () => {
+      const text = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT).nextNode()!;
+      document.getSelection()!.collapse(text, query.length);
+      document.dispatchEvent(new Event("selectionchange"));
+    });
+    const list = await screen.findByRole("listbox", { name: i18n.t(menu) });
+    fireEvent.click(await within(list).findByRole("option", { name: option }));
+    await within(editor).findByText(chip);
+    expect(editor.textContent).toContain(" before merging");
+  },
+);
+
+test.each([
+  { key: "Escape", expected: { text: "/export-session", literal: true } },
+  { key: "Tab", expected: { text: "/export-session " } },
+])(
+  "$key on a predicted command determines whether it submits as text or an action",
+  async ({ key, expected }) => {
+    const sendMessage = vi.fn(async () => true);
+    const editor = await acceptPrediction("/export-session", sendMessage);
+    await screen.findByRole("option", { name: /^Export Session/ });
+    fireEvent.keyDown(editor, { key });
+    await flush();
+    expect(sendMessage).not.toHaveBeenCalled();
+    fireEvent.keyDown(editor, { key: "Enter" });
+    await flush();
+    expect(sendMessage).toHaveBeenCalledWith(expected);
+  },
+);
 
 test("Shift+Tab is not swallowed while slash suggestions are open, whereas plain Tab still applies", async () => {
   render(
