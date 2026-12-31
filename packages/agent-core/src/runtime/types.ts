@@ -515,7 +515,26 @@ export interface DirectToolTurn<ToolRequest> {
   execute(signal: AbortSignal): Promise<ToolExecutionOutput>;
 }
 
+export interface StreamObserver {
+  run(action: () => void): void;
+  enqueue(event: LlmStreamEvent): void;
+  consume(event: LlmStreamEvent, next: LlmStreamEvent | undefined): void;
+  check(
+    reason:
+      | "ended"
+      | "awaiting-first-event"
+      | "pending-raw-events"
+      | "no-clock"
+      | "within-limit"
+      | "expired",
+    limit: number,
+    idle?: number,
+  ): void;
+  close(outcome: "failed" | "completed" | "cancelled"): void;
+}
+
 export interface AgentRuntimeOptions<Config, State, ToolRequest> {
+  observeStream?: (turn: object) => StreamObserver;
   harnessTurn?: import("./harness-turn.js").HarnessDriver<ToolRequest>;
   /** Run a single model operation as the whole turn, outside the language-model loop. */
   directToolTurn?: (submission: {
@@ -669,6 +688,7 @@ export interface PendingStreamingRound<State, ToolRequest> {
   /** Round state at stream start; early approval / execute uses resolveTurnToolState when available. */
   streamState: State;
   turn: RuntimeTurnContext<ToolRequest>;
+  observer?: StreamObserver;
   rawEvents: LlmStreamEvent[];
   completedProviderTools: Map<string, LlmProviderToolContentPart>;
   earlyToolExecutions: Map<string, PendingEarlyToolExecution<ToolRequest>>;

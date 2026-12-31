@@ -1,3 +1,4 @@
+import { channel } from "node:diagnostics_channel";
 import {
   generateText,
   jsonSchema,
@@ -793,7 +794,11 @@ export async function* streamAiSdkTurn(
       abortSignal: request.signal,
     });
 
+    // Presets may run inside separately bundled extensions. Only publish the
+    // part category, never the SDK object (which can include credentials).
+    const parts = channel("spirit.provider.sdk-part");
     for await (const rawPart of streamResult.fullStream) {
+      if (parts.hasSubscribers) parts.publish(rawPart.type);
       const outcome = processStreamPart(rawPart, state, partCtx);
       if (outcome.event !== undefined) {
         yield outcome.event;
