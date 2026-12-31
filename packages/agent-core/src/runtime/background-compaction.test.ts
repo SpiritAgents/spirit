@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { wrapCompactSummaryBlock } from "../llm-context-block.js";
+import { wrapCompactContextBlock } from "../llm-context-block.js";
 import {
   createLlmMessageContentFromText,
   createToolExecutionTextOutput,
@@ -17,7 +17,7 @@ function summarize(history: LlmMessage[]) {
   const beforeLength = history.length;
   history.splice(1, beforeLength - 1, {
     role: "user",
-    content: createLlmMessageContentFromText(wrapCompactSummaryBlock("Prepared summary")),
+    content: createLlmMessageContentFromText(wrapCompactContextBlock("Prepared summary")),
   });
   return {
     beforeLength,
