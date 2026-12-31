@@ -199,7 +199,7 @@ export function UserMessageCollapse({
             onClick={() => toggle(!expanded)}
             className="-mx-1 flex cursor-pointer items-center gap-1 px-1 rounded-sm text-foreground/70 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
           >
-            <span ref={labelRef} className="relative whitespace-nowrap">
+            <span ref={labelRef} className="spirit-text-crossfade relative whitespace-nowrap">
               {[false, true].map((label) => (
                 <span
                   key={String(label)}

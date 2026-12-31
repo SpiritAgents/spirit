@@ -1039,6 +1039,15 @@ html.spirit-reduce-motion.spirit-launch-splash-exiting
     transform: translateZ(0);
   }
 
+  /* Add overlapping glyphs together without blending them into the surface behind the text. */
+  .spirit-text-crossfade {
+    isolation: isolate;
+  }
+
+  .spirit-text-crossfade > :not(:only-child) {
+    mix-blend-mode: plus-lighter;
+  }
+
   .spirit-delay-duration {
     display: inline-block;
     position: relative;
