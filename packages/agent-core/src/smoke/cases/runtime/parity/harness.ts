@@ -24,7 +24,8 @@ import {
   llmMessageImagePaths,
   llmMessageTextContent,
 } from "../../../../ports.js";
-import { COMPACT_PROGRESS_TEXT, wrapCompactSummaryBlock } from "../../../../llm-context-block.js";
+import { buildCompactedHistory } from "../../../../compaction-summary.js";
+import { COMPACT_PROGRESS_TEXT, isCompactContextBlock } from "../../../../llm-context-block.js";
 import {
   AgentRuntime,
   pendingWorkspaceFilesFromInput,
@@ -54,7 +55,21 @@ import type { ToolDefinition } from "../../../../tool-definition.js";
 import { userMessageContentMatchesInput } from "../../../../runtime/user-turn-timestamp.js";
 
 const MOCK_COMPACTED_HISTORY_SUMMARY = "compacted history";
-const MOCK_COMPACT_SUMMARY_BLOCK = wrapCompactSummaryBlock(MOCK_COMPACTED_HISTORY_SUMMARY);
+
+function compactScriptedHistory(history: LlmMessage[]): CompactionResult {
+  const beforeLength = history.length;
+  history.splice(
+    0,
+    beforeLength,
+    ...buildCompactedHistory(history, MOCK_COMPACTED_HISTORY_SUMMARY),
+  );
+  return {
+    summary: MOCK_COMPACTED_HISTORY_SUMMARY,
+    droppedMessages: beforeLength - history.length,
+    beforeLength,
+    afterLength: history.length,
+  };
+}
 
 export {
   HostExecutor,
@@ -371,8 +386,9 @@ export class CompactTransport implements LlmTransport<undefined, ScriptedState> 
     const hasSummary = state.messages.some(
       (message) =>
         isJsonObject(message) &&
-        message.role === "system" &&
-        message.content === MOCK_COMPACT_SUMMARY_BLOCK,
+        message.role === "user" &&
+        typeof message.content === "string" &&
+        isCompactContextBlock(message.content),
     );
 
     if (!hasToolResult) {
@@ -453,24 +469,7 @@ export class CompactTransport implements LlmTransport<undefined, ScriptedState> 
   }
 
   async compactHistory(_config: undefined, history: LlmMessage[]): Promise<CompactionResult> {
-    const beforeLength = history.length;
-    const lastUser = [...history].reverse().find((message) => message.role === "user");
-    history.splice(
-      0,
-      history.length,
-      {
-        role: "system",
-        content: createLlmMessageContentFromText(MOCK_COMPACT_SUMMARY_BLOCK),
-      },
-      ...(lastUser ? [lastUser] : []),
-    );
-
-    return {
-      summary: MOCK_COMPACTED_HISTORY_SUMMARY,
-      droppedMessages: Math.max(beforeLength - history.length, 0),
-      beforeLength,
-      afterLength: history.length,
-    };
+    return compactScriptedHistory(history);
   }
 }
 
@@ -478,27 +477,9 @@ export class PollingCompactTransport extends CompactTransport {
   private resolveCompaction: (() => void) | undefined;
 
   async compactHistory(_config: undefined, history: LlmMessage[]): Promise<CompactionResult> {
-    const beforeLength = history.length;
-
     return new Promise((resolve) => {
       this.resolveCompaction = () => {
-        const lastUser = [...history].reverse().find((message) => message.role === "user");
-        history.splice(
-          0,
-          history.length,
-          {
-            role: "system",
-            content: createLlmMessageContentFromText(MOCK_COMPACT_SUMMARY_BLOCK),
-          },
-          ...(lastUser ? [lastUser] : []),
-        );
-
-        resolve({
-          summary: MOCK_COMPACTED_HISTORY_SUMMARY,
-          droppedMessages: Math.max(beforeLength - history.length, 0),
-          beforeLength,
-          afterLength: history.length,
-        });
+        resolve(compactScriptedHistory(history));
       };
     });
   }
@@ -517,29 +498,12 @@ export class ProgressManualCompactionTransport extends CompactTransport {
     history: LlmMessage[],
     onProgress?: (message: string) => void,
   ): Promise<CompactionResult> {
-    const beforeLength = history.length;
     this.progressCallback = onProgress;
 
     return new Promise((resolve) => {
       this.resolveCompaction = () => {
         this.progressCallback?.(COMPACT_PROGRESS_TEXT);
-        const lastUser = [...history].reverse().find((message) => message.role === "user");
-        history.splice(
-          0,
-          history.length,
-          {
-            role: "system",
-            content: createLlmMessageContentFromText(MOCK_COMPACT_SUMMARY_BLOCK),
-          },
-          ...(lastUser ? [lastUser] : []),
-        );
-
-        resolve({
-          summary: MOCK_COMPACTED_HISTORY_SUMMARY,
-          droppedMessages: Math.max(beforeLength - history.length, 0),
-          beforeLength,
-          afterLength: history.length,
-        });
+        resolve(compactScriptedHistory(history));
       };
     });
   }
@@ -1867,27 +1831,9 @@ export class StreamingCompactionTransport implements LlmTransport<undefined, Scr
   }
 
   async compactHistory(_config: undefined, history: LlmMessage[]): Promise<CompactionResult> {
-    const beforeLength = history.length;
-
     return new Promise((resolve) => {
       this.resolveCompaction = () => {
-        const lastUser = [...history].reverse().find((message) => message.role === "user");
-        history.splice(
-          0,
-          history.length,
-          {
-            role: "system",
-            content: createLlmMessageContentFromText(MOCK_COMPACT_SUMMARY_BLOCK),
-          },
-          ...(lastUser ? [lastUser] : []),
-        );
-
-        resolve({
-          summary: MOCK_COMPACTED_HISTORY_SUMMARY,
-          droppedMessages: Math.max(beforeLength - history.length, 0),
-          beforeLength,
-          afterLength: history.length,
-        });
+        resolve(compactScriptedHistory(history));
       };
     });
   }

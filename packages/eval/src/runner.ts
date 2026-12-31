@@ -497,21 +497,19 @@ async function startDryRunFakeServer(): Promise<{ server: Server; apiBase: strin
             model?: string;
             stream?: boolean;
             tools?: Array<{ function?: { name?: string } }>;
-            messages?: Array<{ role?: string }>;
+            messages?: Array<{ role?: string; content?: unknown }>;
           })
         : {};
     const tools = body.tools ?? [];
     const hasExecute = tools.some((t) => t.function?.name === "execute");
     const lastMsg = body.messages?.[body.messages.length - 1];
     const isToolReply = lastMsg?.role === "tool";
-    const instruction = lastMsg?.role === "user" ? JSON.stringify(lastMsg) : "";
-    const auxiliary = instruction.includes("application-generated request");
+    const instruction = lastMsg?.role === "user" ? lastMsg.content : undefined;
+    const schema = typeof instruction === "string" ? instruction.split("\n").at(-1) : undefined;
+    const summary = schema?.includes('"required":["summary"]');
+    const auxiliary = summary || schema?.includes('"required":["suggestion"]');
     const answer = auxiliary
-      ? JSON.stringify(
-          instruction.includes("summary")
-            ? { summary: "Workspace inspected." }
-            : { suggestion: null },
-        )
+      ? JSON.stringify(summary ? { summary: "Workspace inspected." } : { suggestion: null })
       : "Dry run stream complete.";
 
     if (body.stream !== true) {

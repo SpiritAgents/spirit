@@ -36,7 +36,7 @@ import type { ToolExecutionResult } from "./tool-execution.js";
 import { prepareEmptyAssistantRetry, type EarlyToolExecutionContext } from "./turn-machine.js";
 import { prepareStateForContextRetryAsync } from "./foreground-compaction.js";
 import {
-  findCompactSummaryTextInHistory,
+  findCompactContextTextInHistory,
   readStreamingToolPreviewDone,
 } from "../provider-transport.js";
 
@@ -1139,7 +1139,7 @@ async function handlePendingStreamEventWithState<Config, State, ToolRequest>(
 
   if (event.kind === "history-compacted") {
     runtime.historyStore = cloneHistory(event.newHistory);
-    const summaryPreview = findCompactSummaryTextInHistory(runtime.historyStore);
+    const summaryPreview = findCompactContextTextInHistory(runtime.historyStore);
     runtime.emitEvent({
       kind: "history-compacted",
       droppedMessages: event.droppedMessages,

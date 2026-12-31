@@ -196,7 +196,7 @@ export { runInLlmRetryObservationContext } from "./llm-retry.js";
 export {
   exportNeutralHistory,
   filterProviderStateForInstance,
-  findCompactSummaryTextInHistory,
+  findCompactContextTextInHistory,
   isProducerScopedProviderState,
   llmMessagesToProviderMessages,
   stateMessagesToNeutral,

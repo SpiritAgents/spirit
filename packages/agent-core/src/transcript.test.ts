@@ -1,17 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { buildSessionTranscriptMessages } from "./transcript.js";
+import { buildCompactedHistory } from "./compaction-summary.js";
+import { transcriptAppendStart } from "./transcript-sync.js";
+import { buildSessionTranscriptMessages, serializeSessionTranscriptMessage } from "./transcript.js";
 import { MANUAL_COMPACTION_SKIPPED_STATUS } from "./compaction-ui-status.js";
-import { wrapCompactSummaryBlock } from "./llm-context-block.js";
-import { createLlmMessageContentFromText } from "./ports.js";
+import { wrapCompactContextBlock } from "./llm-context-block.js";
+import { createLlmMessageContentFromText, createTextLlmMessage, type LlmMessage } from "./ports.js";
 
 test("buildSessionTranscriptMessages keeps user and assistant messages with toolCalls", () => {
   const messages = buildSessionTranscriptMessages([
-    {
-      role: "system",
-      content: createLlmMessageContentFromText(wrapCompactSummaryBlock("old summary")),
-    },
     {
       role: "user",
       content: createLlmMessageContentFromText("hello"),
@@ -61,4 +59,35 @@ test("buildSessionTranscriptMessages omits manual compaction UI status assistant
   assert.equal(messages.length, 2);
   assert.equal(messages[0]?.role, "user");
   assert.equal(messages[1]?.role, "assistant");
+});
+
+test("transcript sync appends only new turns after compaction retains a synced tail", () => {
+  const lines: string[] = [];
+  function sync(history: LlmMessage[]) {
+    const live = buildSessionTranscriptMessages(history).map(serializeSessionTranscriptMessage);
+    lines.push(...live.slice(transcriptAppendStart(lines, live)));
+  }
+
+  const first: LlmMessage[] = [
+    { role: "user", content: [{ type: "text", text: "Start", userTextStart: 0 }] },
+    createTextLlmMessage("assistant", "Started"),
+  ];
+  const next = createTextLlmMessage("user", "Continue");
+  const reply = createTextLlmMessage("assistant", "Done");
+  sync([...first, next]);
+  sync([...buildCompactedHistory(first, "Progress"), next, reply]);
+
+  assert.deepEqual(
+    lines.map((line) => JSON.parse(line)),
+    [...first, next, reply],
+  );
+});
+
+test("transcripts preserve literal user tags and harness messages quoting compact context", () => {
+  const block = wrapCompactContextBlock("Example");
+  const history: LlmMessage[] = [
+    createTextLlmMessage("user", block),
+    { role: "user", content: [{ type: "text", source: "harness", text: "Example: " + block }] },
+  ];
+  assert.deepEqual(buildSessionTranscriptMessages(history), history);
 });
