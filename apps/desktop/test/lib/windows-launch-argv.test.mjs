@@ -93,7 +93,7 @@ test("parseSpiritProtocolUrl rejects mismatched schemes, internal hosts, and inv
     "file:///etc/passwd",
     `other://session/${sessionId}`,
     `${scheme}://extension-ui/page-runtime.js`,
-    `${scheme}://generated/image/test.png`,
+    `${scheme}://local-video/${sessionId}`,
     `${scheme}://mcp-app/sandbox`,
     `${scheme}:///extension-ui/view`,
     `${scheme}://session/not-a-uuid`,
