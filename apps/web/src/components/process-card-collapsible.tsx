@@ -272,7 +272,7 @@ export function ProcessCardCollapsible({
 
               return (
                 <div
-                  key={`${groupId}-${messageIndex}`}
+                  key={`${groupId}-${message.id}`}
                   data-conversation-message-id={String(message.id)}
                   className={thinkingNode && toolNode ? "space-y-3" : undefined}
                 >

@@ -7,10 +7,7 @@ import {
 } from "./process-tool-category.js";
 import type { ProcessToolCounts } from "./process-tool-category.js";
 import {
-  collectExecuteChildTools,
   isElidedForegroundExecuteMessage,
-  isExecuteGroupChildMessage,
-  isBackgroundExecuteGroupTool,
   executeGroupFailed,
   executeGroupIsRunning,
 } from "./execute-tool-group.js";
@@ -19,7 +16,6 @@ import type {
   ConversationMessageSnapshot,
   ConversationSnapshot,
   PendingAssistantAux,
-  ToolBlockSnapshot,
 } from "@spiritagent/api/types";
 
 export type ConversationProcessGroupRenderItem = {
@@ -32,7 +28,7 @@ export type ConversationProcessGroupRenderItem = {
   sealed: boolean;
   /** Message indices of unwrapped foreground execute shells hidden inside the expanded list. */
   elidedMessageIndices?: number[];
-  /** True while an active foreground execute or visible tool in this group is still in-flight. */
+  /** True while an active execute or visible tool in this group is still in-flight. */
   running?: boolean;
   /** The tool batch settled, but the model is still working in this group. */
   awaitingModel?: boolean;
@@ -64,7 +60,6 @@ export function isAssistantBodyTextMessage(
 
 export function isProcessEligibleMetaMessage(
   message: ConversationMessageSnapshot | undefined,
-  standaloneExecuteChildTools?: ReadonlyMap<string, readonly ToolBlockSnapshot[]>,
   pendingAuxKind?: PendingAssistantAux["kind"],
 ): boolean {
   if (!message || message.role !== "assistant") {
@@ -77,16 +72,6 @@ export function isProcessEligibleMetaMessage(
     // A task notice reports prior work. MCP App cards stay interactive in the stream.
     if (message.tool.taskNotification || message.tool.mcpApp) {
       return false;
-    }
-    if (message.tool.toolName === EXECUTE_TOOL_NAME) {
-      if (isBackgroundExecuteGroupTool(message.tool)) {
-        return false;
-      }
-      const toolCallId = message.tool.toolCallId;
-      if (toolCallId && standaloneExecuteChildTools?.has(toolCallId)) {
-        return false;
-      }
-      return true;
     }
     return !isProcessGroupExcludedTool(message.tool);
   }
@@ -165,21 +150,15 @@ export function buildProcessItems(
   messages: readonly ConversationMessageSnapshot[],
   scopeKey: string,
   {
-    executeChildTools = collectExecuteChildTools(messages),
     isBusy = false,
     pendingAuxKind,
     titles,
   }: {
-    executeChildTools?: ReadonlyMap<string, readonly ToolBlockSnapshot[]>;
     isBusy?: boolean;
     pendingAuxKind?: PendingAssistantAux["kind"];
     titles?: ConversationSnapshot["processGroupTitles"];
   } = {},
 ): ConversationProcessItem[] {
-  // Internal deliveries keep their message ids for rewind, but have no visual boundary.
-  const skipped = (message: ConversationMessageSnapshot) =>
-    isHiddenConversationMessage(message) || isExecuteGroupChildMessage(message, executeChildTools);
-
   const hasBodyLater = new Uint8Array(messages.length);
   const parents = new Set<string>();
   const lastChild = new Map<string, number>();
@@ -189,7 +168,7 @@ export function buildProcessItems(
     const message = messages[i]!;
     const tool = message.tool;
     if (tool?.parentToolCallId) parents.add(tool.parentToolCallId);
-    if (skipped(message)) continue;
+    if (isHiddenConversationMessage(message)) continue;
     if (message.role === "user") {
       seenBody = false;
       lastChild.clear();
@@ -201,16 +180,16 @@ export function buildProcessItems(
     if (
       tool?.parentToolCallId &&
       !lastChild.has(tool.parentToolCallId) &&
-      isProcessEligibleMetaMessage(message, executeChildTools, pendingAuxKind)
+      isProcessEligibleMetaMessage(message, pendingAuxKind)
     ) {
       lastChild.set(tool.parentToolCallId, i);
     }
-    if (
-      tool?.toolName === EXECUTE_TOOL_NAME &&
-      !tool.backgroundTask &&
-      executeGroupIsRunning(tool)
-    ) {
-      active.add(lastChild.get(tool.toolCallId ?? "") ?? i);
+    // A background handoff changes liveness, never membership or the title anchor.
+    if (tool?.toolName === EXECUTE_TOOL_NAME) {
+      if (executeGroupIsRunning(tool)) {
+        active.add(lastChild.get(tool.toolCallId ?? "") ?? i);
+      }
+      if (tool.toolCallId) lastChild.delete(tool.toolCallId);
     }
   }
 
@@ -261,11 +240,11 @@ export function buildProcessItems(
   };
 
   for (const [index, message] of messages.entries()) {
-    if (skipped(message)) continue;
+    if (isHiddenConversationMessage(message)) continue;
     const previous = run.at(-1);
     const end = previous === undefined ? undefined : messages[previous]?.turnCompletedAt;
     if (end && end !== message.turnCompletedAt) flush();
-    if (isProcessEligibleMetaMessage(message, executeChildTools, pendingAuxKind)) {
+    if (isProcessEligibleMetaMessage(message, pendingAuxKind)) {
       run.push(index);
     } else {
       flush();

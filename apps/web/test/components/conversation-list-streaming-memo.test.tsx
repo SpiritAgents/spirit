@@ -84,7 +84,6 @@ function createStableHarness() {
     readHostTextFile: vi.fn(),
   } as unknown as ConversationListProps["runtime"];
 
-  const executeChildTools = new Map();
   const pinScrollToTail = vi.fn();
   const processGroupManualOpen = {};
   const processGroupManualOpenKey = (groupId: string) => groupId;
@@ -111,7 +110,6 @@ function createStableHarness() {
         kind: "message" as const,
         messageIndex,
       })),
-      executeChildTools,
       pinScrollToTail,
       subagentViewActive: false,
       sessionId: "session-1",
