@@ -46,7 +46,6 @@ export function ProcessCardCollapsible({
   running = false,
   awaitingModel = false,
   failed = false,
-  awaitsUser = false,
   manualOpen,
   onManualOpenChange,
   playSealAnimation = false,
@@ -68,7 +67,6 @@ export function ProcessCardCollapsible({
   running?: boolean;
   awaitingModel?: boolean;
   failed?: boolean;
-  awaitsUser?: boolean;
   manualOpen?: boolean;
   onManualOpenChange?(open: boolean): void;
   playSealAnimation?: boolean;
@@ -132,27 +130,6 @@ export function ProcessCardCollapsible({
     setAutoExpanded(playSealAnimation);
   }
 
-  // An inner approval or question opens the group; it closes again once answered unless the
-  // user took over the expand state in between.
-  const [autoOpenedForApproval, setAutoOpenedForApproval] = useState(awaitsUser);
-  const [previousApprovalState, setPreviousApprovalState] = useState({ groupId, awaitsUser });
-  if (
-    previousApprovalState.groupId !== groupId ||
-    previousApprovalState.awaitsUser !== awaitsUser
-  ) {
-    const groupChanged = previousApprovalState.groupId !== groupId;
-    setPreviousApprovalState({ groupId, awaitsUser });
-    if (groupChanged) {
-      setAutoOpenedForApproval(awaitsUser);
-    } else if (awaitsUser) {
-      if (!manualOpenValue) {
-        setAutoOpenedForApproval(true);
-      }
-    } else if (autoOpenedForApproval) {
-      setAutoOpenedForApproval(false);
-    }
-  }
-
   // Keyed to the seal edge only: the manual-open callback identity churns with every parent
   // render, and depending on it would rewind the collapse and undo user clicks mid-stream.
   useLayoutEffect(() => {
@@ -172,7 +149,7 @@ export function ProcessCardCollapsible({
   }, [groupId, playSealAnimation]);
 
   const interactive = renderableIndices.length > 0;
-  const expanded = interactive && (manualOpenValue || autoExpanded || autoOpenedForApproval);
+  const expanded = interactive && (manualOpenValue || autoExpanded);
 
   if (!summary) {
     return null;
@@ -203,7 +180,6 @@ export function ProcessCardCollapsible({
           return;
         }
         setAutoExpanded(false);
-        setAutoOpenedForApproval(false);
         setManualOpenValue(open);
       }}
       className="min-w-0 py-0.5"
