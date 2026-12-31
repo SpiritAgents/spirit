@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 
 export type BranchSelectMenuProps = {
   branches: readonly string[];
+  occupiedBranches?: ReadonlyMap<string, string>;
   selectedBranch?: string;
   currentBranch?: string;
   loading?: boolean;
@@ -17,6 +18,8 @@ export function BranchSelectMenu({ loading, ...props }: BranchSelectMenuProps) {
     () => ({
       selectBranch: t("composer.selectBranch"),
       noBranch: t("error.noBranch"),
+      branchCheckedOutAt: (worktreePath: string) =>
+        t("composer.branchCheckedOutAt", { worktreePath }),
     }),
     [t],
   );

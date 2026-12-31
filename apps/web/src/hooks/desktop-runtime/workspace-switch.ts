@@ -5,7 +5,7 @@ export type WorkspaceSelection =
   | { workspaceBinding: "project"; workspaceRoot: string }
   | { workspaceBinding: "none"; workspaceRoot?: never };
 
-type GitPreview = Pick<DesktopGitSnapshot, "isRepository" | "branch" | "branches">;
+type GitPreview = Pick<DesktopGitSnapshot, "isRepository" | "branch" | "branches" | "worktrees">;
 type GitChoice = { selectedBranch: string } | { workLocation: WorkLocationKind };
 
 export type PendingWorkspace = WorkspaceSelection & {
@@ -28,16 +28,34 @@ export function createWorkspacePreviews() {
       isRepository: git.isRepository,
       branch: git.branch,
       branches: git.branches,
+      worktrees: git.worktrees,
     });
     if (recent.size > 24) recent.delete(recent.keys().next().value!);
   }
 
-  return (snapshot: DesktopSnapshot | null, target: WorkspaceSelection) => {
+  return (snapshot: DesktopSnapshot | null, target: WorkspaceSelection, sessionId?: string) => {
     for (const pane of Object.values(snapshot?.paneSessions ?? {})) {
       if (pane.workspaceBinding === "project") remember(pane.workspaceRoot, pane.git);
     }
     if (snapshot?.workspaceBinding === "project") remember(snapshot.workspaceRoot, snapshot.git);
-    return target.workspaceBinding === "project" ? recent.get(target.workspaceRoot) : undefined;
+    if (target.workspaceBinding !== "project") return;
+    // The current repository already knows a sibling's HEAD, even before the first visit.
+    const source =
+      sessionId && sessionId !== snapshot?.activeSession?.sessionId
+        ? snapshot?.paneSessions?.[sessionId]?.git
+        : snapshot?.git;
+    const sibling = source?.worktrees?.find(
+      (tree) => tree.path === target.workspaceRoot && !tree.missing,
+    );
+    if (source && sibling) {
+      return {
+        isRepository: true,
+        branch: sibling.branch,
+        branches: source.branches,
+        worktrees: source.worktrees?.map((tree) => ({ ...tree, isCurrent: tree === sibling })),
+      };
+    }
+    return recent.get(target.workspaceRoot);
   };
 }
 
@@ -56,6 +74,10 @@ export function beginWorkspaceSwitch(
 
   function selectGit(choice: GitChoice) {
     if (!isCurrent()) return;
+    if ("workLocation" in choice && choice.workLocation === "local") {
+      choices.delete("branch");
+      pending = { ...pending, selectedBranch: undefined };
+    }
     choices.set("selectedBranch" in choice ? "branch" : "location", choice);
     pending = { ...pending, ...choice };
     update();

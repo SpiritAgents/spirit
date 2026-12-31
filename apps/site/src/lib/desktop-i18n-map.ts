@@ -97,6 +97,8 @@ const DESKTOP_FALLBACK_KEYS: Record<string, string> = {
   "composer.selectWorkLocation": "composer.selectWorkLocation",
   "composer.workLocationLocal": "composer.workLocationLocal",
   "composer.workLocationNewWorktree": "composer.workLocationNewWorktree",
+  "composer.workLocationWorktrees": "composer.workLocationWorktrees",
+  "composer.searchWorktrees": "composer.searchWorktrees",
   "composer.selectApprovalLevel": "composer.selectApprovalLevel",
   "composer.approvalDefault": "composer.approvalDefault",
   "composer.approvalBypass": "composer.approvalBypass",

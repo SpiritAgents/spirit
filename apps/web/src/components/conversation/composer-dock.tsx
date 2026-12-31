@@ -2,6 +2,7 @@ import {
   forwardRef,
   useCallback,
   useLayoutEffect,
+  useMemo,
   useRef,
   type ClipboardEvent as ReactClipboardEvent,
   type CSSProperties,
@@ -403,6 +404,23 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
     !isolatedSessionId && (runtime.busyAction === "bootstrap" || runtime.busyAction === "session");
   const gitControlsDisabled = workspaceControlsDisabled || commitBusy;
   const git = pendingWorkspace ? pendingWorkspace.git : snapshot?.git;
+  const workLocation =
+    (pendingWorkspace ? pendingWorkspace.workLocation : snapshot?.git.workLocation) ?? "local";
+  const mainTree = git?.worktrees?.find((tree) => tree.isMain && !tree.missing);
+  const occupiedBranches = useMemo(() => {
+    // New worktrees can fork from an occupied branch without checking it out twice.
+    if (workLocation === "worktree" || !git?.worktrees) return;
+    const occupied = new Map<string, string>();
+    for (const tree of git.worktrees) {
+      if (!tree.isCurrent && tree.branch && tree.branch !== git.branch)
+        occupied.set(tree.branch, tree.path);
+    }
+    return occupied;
+  }, [git?.worktrees, git?.branch, workLocation]);
+  const switchProject = (path: string) => {
+    if (isolatedSessionId) void runtime.switchPaneWorkspace(isolatedSessionId, path);
+    else void runtime.switchWorkspaceRoot(path);
+  };
   const waitingForBranches =
     pendingWorkspace?.workspaceBinding === "project" && !git && snapshot?.git.isRepository;
   const approvalLevelMenu = (
@@ -613,7 +631,11 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
               // Keep dark-mode plus-lighter blending local so Chromium can blur this row behind suggestions.
               <div className="isolate flex flex-wrap items-center gap-1 px-1">
                 <EmptyStateWorkspaceSelector
-                  currentWorkspaceRoot={workspace?.workspaceRoot ?? ""}
+                  currentWorkspaceRoot={
+                    mainTree && !mainTree.isCurrent
+                      ? mainTree.path
+                      : (workspace?.workspaceRoot ?? "")
+                  }
                   workspaceBinding={workspace?.workspaceBinding ?? "project"}
                   availableWorkspaces={snapshot?.availableWorkspaces ?? []}
                   disabled={workspaceControlsDisabled}
@@ -625,11 +647,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                     ) {
                       return;
                     }
-                    if (isolatedSessionId) {
-                      void runtime.switchPaneWorkspace(isolatedSessionId, workspaceRoot);
-                      return;
-                    }
-                    void runtime.switchWorkspaceRoot(workspaceRoot);
+                    switchProject(workspaceRoot);
                   }}
                   onSelectNoWorkspace={() => {
                     if (workspace?.workspaceBinding === "none") {
@@ -664,6 +682,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                     <>
                       <BranchSelectMenu
                         branches={git?.branches ?? []}
+                        occupiedBranches={occupiedBranches}
                         loading={waitingForBranches}
                         selectedBranch={
                           pendingWorkspace
@@ -685,11 +704,9 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                         }}
                       />
                       <WorkLocationMenu
-                        workLocation={
-                          (pendingWorkspace
-                            ? pendingWorkspace.workLocation
-                            : snapshot?.git.workLocation) ?? "local"
-                        }
+                        workLocation={workLocation}
+                        worktrees={git?.worktrees}
+                        onSelectWorktree={switchProject}
                         disabled={gitControlsDisabled}
                         onWorkLocationChange={(workLocation) => {
                           if (pendingWorkspace) {

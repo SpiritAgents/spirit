@@ -13,5 +13,5 @@ export function shouldPromptGitBranchCheckoutBeforeSend({
     return false;
   }
   const selectedBranch = git.selectedBranch ?? git.branch;
-  return Boolean(selectedBranch && git.branch && selectedBranch !== git.branch);
+  return Boolean(selectedBranch && selectedBranch !== git.branch);
 }

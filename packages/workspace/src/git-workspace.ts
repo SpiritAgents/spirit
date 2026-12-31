@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import type { Dirent } from "node:fs";
-import { mkdir, open, readdir, readFile, realpath, stat } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, readFile, realpath, rmdir, stat } from "node:fs/promises";
 import path from "node:path";
+import { locks } from "node:worker_threads";
 
-import type { WorkLocationKind } from "@spiritagent/api/types";
+import type { DesktopGitSnapshot, WorkLocationKind } from "@spiritagent/api/types";
 
 import { runGit } from "./git-runner.js";
 import {
@@ -197,6 +198,7 @@ export interface GitDirInfo {
 
 interface CachedGitMetadataEntry {
   primaryRepoRoot: string;
+  worktrees?: { fingerprint: string; entries: GitWorktreeEntry[] };
   branchesFingerprint?: string;
   branches?: string[];
   remotesFingerprint?: string;
@@ -472,7 +474,8 @@ async function readRemotesFingerprint(gitDirInfo: GitDirInfo): Promise<string> {
 async function readLocalBranchRefs(workspaceRoot: string): Promise<string[]> {
   const { stdout } = await runGit(workspaceRoot, [
     "for-each-ref",
-    "--format=%(refname:short)",
+    // Keep names identical to worktree HEADs even when a tag shares the name.
+    "--format=%(refname:strip=2)",
     "refs/heads",
   ]);
   return stdout
@@ -1399,6 +1402,195 @@ export async function listGitWorktrees(repoRoot: string): Promise<GitWorktreeEnt
   return entries;
 }
 
+async function mapWorktreeMetadata<T, R>(items: T[], read: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = [];
+  const batchSize = 16;
+  for (let i = 0; i < items.length; i += batchSize) {
+    results.push(...(await Promise.all(items.slice(i, i + batchSize).map(read))));
+  }
+  return results;
+}
+
+// A checkout in a sibling can change its HEAD without touching any shared branch refs.
+// Keep the warm status path to one Git process, including in linked worktrees.
+async function readRegisteredWorktrees(root: string, info?: GitDirInfo) {
+  if (!info) return listGitWorktrees(root);
+  const dir = path.join(info.commonDir, "worktrees");
+  const names = await readdir(dir).catch(() => []);
+  if (!names.length) return [];
+  const files = [
+    path.join(info.commonDir, "HEAD"),
+    path.join(info.commonDir, "reftable", "tables.list"),
+  ];
+  for (const name of names.sort()) {
+    files.push(
+      path.join(dir, name, "HEAD"),
+      path.join(dir, name, "gitdir"),
+      path.join(dir, name, "reftable", "tables.list"),
+    );
+  }
+  const fingerprint = JSON.stringify([names, await mapWorktreeMetadata(files, statFingerprint)]);
+  const cache = getOrCreateGitMetadataCacheEntry(info);
+  if (cache.worktrees?.fingerprint === fingerprint) return cache.worktrees.entries;
+  const entries = await listGitWorktrees(root);
+  cache.worktrees = { fingerprint, entries };
+  return entries;
+}
+
+async function readWorktreePointer(file: string): Promise<string> {
+  const info = await lstat(file);
+  if (!info.isFile() || info.size > 64 * 1024) return "";
+  return readFile(file, "utf8");
+}
+
+// Never walk up from a stale registration: a replacement directory might be inside
+// the main checkout, or its .git file might belong to another linked worktree.
+async function matchesWorktreeRegistration(root: string, commonDir: string, isMain: boolean) {
+  const dotGit = path.join(root, ".git");
+  if (path.relative(await realpath(root), root) !== "") return false;
+  if (isMain && dotGit === commonDir) return (await lstat(dotGit)).isDirectory();
+  const gitDir = parseGitDirFileContent(await readWorktreePointer(dotGit), root);
+  if (!gitDir) return false;
+  if (isMain) return gitDir === commonDir;
+  if (
+    path.dirname(gitDir) !== path.join(commonDir, "worktrees") ||
+    path.relative(await realpath(gitDir), gitDir) !== ""
+  ) {
+    return false;
+  }
+  const [common, backlink] = await Promise.all([
+    readWorktreePointer(path.join(gitDir, "commondir")),
+    readWorktreePointer(path.join(gitDir, "gitdir")),
+  ]);
+  return (
+    parseGitCommonDirContent(common, gitDir) === commonDir &&
+    path.resolve(gitDir, backlink.replace(/\r?\n$/u, "")) === dotGit
+  );
+}
+
+export async function readWorkspaceCheckouts(
+  workspaceRoot: string,
+  info?: GitDirInfo,
+): Promise<DesktopGitSnapshot["worktrees"]> {
+  const entries = await readRegisteredWorktrees(workspaceRoot, info);
+  if (entries.length < 2) return;
+  const root = await canonicalPath(workspaceRoot);
+  const commonDir = info?.commonDir ?? (await resolveGitDirInfo(root))?.commonDir;
+  if (!commonDir) return;
+  const trees = await mapWorktreeMetadata(
+    entries.filter((entry) => !entry.isBare),
+    async (entry) => {
+      const isMain = entry === entries[0];
+      const valid = await matchesWorktreeRegistration(entry.path, commonDir, isMain).catch(
+        () => false,
+      );
+      return {
+        path: entry.path,
+        ...(entry.branch ? { branch: entry.branch } : {}),
+        isMain,
+        isCurrent: false,
+        ...(!valid ? { missing: true } : {}),
+      };
+    },
+  );
+  // Nested working trees share a prefix. The closest enclosing checkout owns this workspace.
+  const current = trees
+    .filter((tree) => !tree.missing && isPathInsideWorktree(root, tree.path))
+    .sort((a, b) => b.path.length - a.path.length)[0];
+  if (!current) return;
+  current.isCurrent = true;
+  return trees;
+}
+
+/** Claim an existing local branch, returning false only if another worktree owns it. */
+export async function tryAddGitWorktreeForBranch(
+  repoRoot: string,
+  worktreePath: string,
+  branch: string,
+): Promise<boolean> {
+  if (!branch || branch.startsWith("-")) {
+    throw new Error(`Invalid local branch: ${branch}`);
+  }
+
+  // Two simultaneous Git processes can both pass Git's own checkout check before either
+  // writes HEAD. Serialize just the claim, never the potentially slow naming request.
+  return locks.request(`spirit:worktree:${repoRoot}:${branch}`, async () => {
+    const ref = `refs/heads/${branch}`;
+    const { stdout } = await runGit(repoRoot, [
+      "for-each-ref",
+      "--format=%(refname)%00%(objectname)%00%(worktreepath)",
+      "--",
+      ref,
+    ]);
+    // A pattern can match descendants. A tag or remote of the same name isn't a local branch.
+    const [localRef, expectedHead, checkout] = stdout.trimEnd().split("\0");
+    if (localRef !== ref) throw new Error(`Local branch not found: ${branch}`);
+    if (checkout) return false;
+
+    const parent = path.dirname(worktreePath);
+    await mkdir(parent, { recursive: true });
+    const target = path.join(await realpath(parent), path.basename(worktreePath));
+    await mkdir(target);
+    const created = await lstat(target, { bigint: true });
+    const ownsDirectory = async () => {
+      const now = await lstat(target, { bigint: true });
+      return (
+        now.isDirectory() && now.ino !== 0n && now.dev === created.dev && now.ino === created.ino
+      );
+    };
+    let added = false;
+    try {
+      await runGit(repoRoot, ["worktree", "add", "--no-guess-remote", "--", target, branch]);
+      added = true;
+      // A branch deleted between the probe and add can resolve to a same-named tag instead.
+      if ((await readBranchName(target)) !== branch) {
+        throw new Error(`Worktree did not check out local branch: ${branch}`);
+      }
+      return true;
+    } catch (error) {
+      const entries = await listGitWorktrees(repoRoot).catch(() => undefined);
+      const entry = entries?.find((tree) => path.relative(tree.path, target) === "");
+      if (entries && !entry) {
+        if (await ownsDirectory().catch(() => false)) await rmdir(target).catch(() => undefined);
+        if (!added && entries.some((tree) => tree.branch === branch)) return false;
+        throw error;
+      }
+
+      // A failing post-checkout hook can leave the branch registered. Git's normal
+      // worktree remove protects tracked edits but can silently discard ignored files.
+      const rollback = async () => {
+        if (
+          !expectedHead ||
+          entry?.head !== expectedHead ||
+          entry.branch !== (added ? undefined : branch)
+        ) {
+          return false;
+        }
+        if (!(await ownsDirectory())) return false;
+        const info = await resolveGitDirInfo(repoRoot);
+        if (!info || !(await matchesWorktreeRegistration(target, info.commonDir, false))) {
+          return false;
+        }
+        const status = await runGit(target, [
+          "status",
+          "--porcelain",
+          "--ignored",
+          "--untracked-files=all",
+          "--ignore-submodules=none",
+        ]);
+        if (status.stdout || status.stderr || !(await ownsDirectory())) return false;
+        await runGit(repoRoot, ["worktree", "remove", "--", target]);
+        return true;
+      };
+      if (await rollback().catch(() => false)) throw error;
+      throw new Error(
+        `${error instanceof Error ? error.message : error}\nWorktree ${entry ? "remains" : "may be"} registered at ${target}. Inspect it and save any files before using git worktree remove <path> to retry.`,
+        { cause: error },
+      );
+    }
+  });
+}
+
 export async function addGitWorktree(
   repoRoot: string,
   options: AddGitWorktreeOptions,
@@ -1418,7 +1610,7 @@ export async function addGitWorktree(
   }
 
   await mkdir(path.dirname(worktreePath), { recursive: true });
-  await runGit(repoRoot, ["worktree", "add", "-b", branchName, worktreePath, baseBranch]);
+  await runGit(repoRoot, ["worktree", "add", "-b", branchName, "--", worktreePath, baseBranch]);
 }
 
 export async function removeGitWorktree(

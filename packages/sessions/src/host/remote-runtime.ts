@@ -600,6 +600,10 @@ export class RemoteDesktopRuntime {
   get threadModel() {
     return this.snapshot.threadModel;
   }
+  async setWorktreeStarting(active: boolean): Promise<void> {
+    await this.client.call("session.setWorktreeStarting", { sessionId: this.sessionId, active });
+  }
+
   async generateWorktreeNames(input: {
     task: string;
     baseBranch: string;

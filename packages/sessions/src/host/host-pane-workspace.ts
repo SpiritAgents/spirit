@@ -372,6 +372,23 @@ export async function setPanePendingGitBranchCommand(
   });
 }
 
+/** Returning from a new-worktree base to an existing checkout follows its HEAD. */
+export function selectSessionWorkLocation(
+  bundle: SessionBundle,
+  value: SessionBundle["workLocation"],
+) {
+  const workLocation = normalizeWorkLocationKind(value);
+  bundle.workLocation = workLocation;
+  if (workLocation === "local") bundle.pendingGitBranch = undefined;
+  if (bundle.scopedGit) {
+    bundle.scopedGit = {
+      ...bundle.scopedGit,
+      workLocation,
+      selectedBranch: bundle.pendingGitBranch,
+    };
+  }
+}
+
 export async function setPaneWorkLocationCommand(
   ctx: PaneWorkspaceHostContext,
   request: SetPaneWorkLocationRequest,
@@ -391,11 +408,7 @@ export async function setPaneWorkLocationCommand(
     }
 
     const isForeground = registry.getActive() === bundle;
-    const workLocation = normalizeWorkLocationKind(request.workLocation);
-    bundle.workLocation = workLocation;
-    if (bundle.scopedGit) {
-      bundle.scopedGit = { ...bundle.scopedGit, workLocation };
-    }
+    selectSessionWorkLocation(bundle, request.workLocation);
 
     ctx.invalidatePaneSessionSliceCache(sessionId);
     if (!isForeground) {

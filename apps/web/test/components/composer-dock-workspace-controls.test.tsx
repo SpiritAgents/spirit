@@ -2,7 +2,7 @@
 
 import "./setup";
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, test, vi } from "vitest";
 
@@ -115,6 +115,253 @@ function DockHarness({
 }
 
 describe("ComposerDock workspace controls", () => {
+  function renderWorktrees() {
+    const switchWorkspaceRoot = vi.fn(async () => true);
+    const setWorkLocation = vi.fn(async () => true);
+    render(
+      <DockHarness
+        runtime={{ ...createRuntime(), switchWorkspaceRoot, setWorkLocation }}
+        git={{
+          isRepository: true,
+          worktrees: [{ path: "/trees/feature", isMain: false, isCurrent: false }],
+        }}
+      />,
+    );
+    return {
+      location: screen.getByRole("button", { name: "Select Work Location" }),
+      switchWorkspaceRoot,
+      setWorkLocation,
+    };
+  }
+
+  test.each(["New Worktree", "feature"])(
+    "keeps Enter on %s when crossing the open submenu trigger",
+    async (label) => {
+      const { location, switchWorkspaceRoot, setWorkLocation } = renderWorktrees();
+      fireEvent.click(location);
+      const trigger = await screen.findByRole("menuitem", { name: "Worktrees" });
+      fireEvent.pointerMove(trigger, { pointerType: "mouse", clientX: 10 });
+      const input = await screen.findByPlaceholderText("Search worktrees");
+      await waitFor(() => expect(document.activeElement).toBe(input));
+      fireEvent.pointerMove(trigger, { pointerType: "mouse", clientX: 23 });
+      fireEvent.pointerMove(screen.getByText(label), { pointerType: "mouse", clientX: 90 });
+      expect(document.activeElement).toBe(input);
+      fireEvent.keyDown(input, { key: "Enter" });
+      if (label === "feature")
+        expect(switchWorkspaceRoot).toHaveBeenCalledExactlyOnceWith("/trees/feature");
+      else expect(setWorkLocation).toHaveBeenCalledExactlyOnceWith("worktree");
+    },
+  );
+
+  test.each(["New Worktree", "feature", "cancel", "short", "another pointer"])(
+    "handles a held opening press released over a worktree: %s",
+    async (scenario) => {
+      const { location, switchWorkspaceRoot, setWorkLocation } = renderWorktrees();
+      const pointer = {
+        pointerType: "mouse",
+        pointerId: 7,
+        button: 0,
+        isPrimary: true,
+        bubbles: true,
+      };
+      const down = new PointerEvent("pointerdown", pointer);
+      fireEvent(location, down);
+      const trigger = await screen.findByRole("menuitem", { name: "Worktrees" });
+      fireEvent.pointerMove(trigger, { ...pointer, clientX: 20, buttons: 1 });
+      const row = await screen.findByText(
+        scenario === "New Worktree" ? scenario : "/trees/feature",
+      );
+      fireEvent.pointerMove(row, { ...pointer, clientX: 90, buttons: 1 });
+      if (scenario === "cancel") fireEvent.pointerCancel(row, pointer);
+      const up = new PointerEvent("pointerup", {
+        ...pointer,
+        pointerId: scenario === "another pointer" ? 8 : 7,
+      });
+      Object.defineProperty(up, "timeStamp", {
+        value: down.timeStamp + (scenario === "short" ? 199 : 200),
+      });
+      fireEvent(row, up);
+      if (scenario === "feature")
+        expect(switchWorkspaceRoot).toHaveBeenCalledExactlyOnceWith("/trees/feature");
+      else if (scenario === "New Worktree")
+        expect(setWorkLocation).toHaveBeenCalledExactlyOnceWith("worktree");
+      else {
+        expect(switchWorkspaceRoot).not.toHaveBeenCalled();
+        expect(setWorkLocation).not.toHaveBeenCalled();
+        fireEvent.click(row);
+        expect(switchWorkspaceRoot).toHaveBeenCalledExactlyOnceWith("/trees/feature");
+      }
+    },
+  );
+
+  test("keeps clipped rows still on hover without suppressing wheel or keyboard scrolling", async () => {
+    const { location } = renderWorktrees();
+    fireEvent.click(location);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Worktrees" }));
+    const input = await screen.findByPlaceholderText("Search worktrees");
+    const row = screen.getByRole("option", { name: /feature/ });
+    const list = row.closest<HTMLElement>("[data-slot=scroll-area-viewport]")!;
+    list.style.overflowY = "auto";
+    Object.defineProperties(list, { scrollHeight: { value: 1000 }, clientHeight: { value: 200 } });
+    Object.defineProperty(row, "offsetHeight", { value: 48 });
+    vi.spyOn(row, "getBoundingClientRect").mockImplementation(
+      () => new DOMRect(0, 483 - list.scrollTop, 100, 48),
+    );
+    list.scrollTop = 518;
+    fireEvent.pointerMove(row, { pointerType: "mouse", clientX: 20 });
+    expect(input.getAttribute("aria-activedescendant")).toBe(row.id);
+    expect(list.scrollTop).toBe(518);
+    list.scrollTop = 522;
+    fireEvent.scroll(list);
+    await act(async () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    expect(list.scrollTop).toBe(522);
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(list.scrollTop).toBe(483);
+  });
+
+  test("accepts input immediately and preserves keyboard navigation through submenu entry", async () => {
+    const { location, switchWorkspaceRoot, setWorkLocation } = renderWorktrees();
+    fireEvent.click(location);
+    const trigger = await screen.findByRole("menuitem", { name: "Worktrees" });
+    vi.useFakeTimers();
+    try {
+      const open = async () => {
+        fireEvent.keyDown(trigger, { key: "ArrowRight" });
+        await act(async () => vi.advanceTimersByTimeAsync(0));
+        const input = screen.getByRole<HTMLInputElement>("combobox", { name: "Search worktrees" });
+        expect(document.activeElement).toBe(input);
+        return input;
+      };
+      act(() => trigger.focus());
+      const search = await open();
+      fireEvent.input(search, { target: { value: "feat" } });
+      fireEvent.keyDown(search, { key: "Enter", isComposing: true });
+      expect(switchWorkspaceRoot).not.toHaveBeenCalled();
+      fireEvent.keyDown(search, { key: "Escape" });
+      await act(async () => vi.advanceTimersByTimeAsync(300));
+      expect(document.activeElement).toBe(trigger);
+
+      const input = await open();
+      expect(input.value).toBe("");
+      const tree = screen.getByRole("option", { name: /feature/ });
+      const create = screen.getByRole("option", { name: "New Worktree" });
+      const active = () => document.getElementById(input.getAttribute("aria-activedescendant")!);
+      expect(active()).toBe(create);
+      fireEvent.keyDown(input, { key: "ArrowDown" });
+      expect(active()).toBe(tree);
+      expect(document.activeElement).toBe(input);
+      await act(async () => vi.advanceTimersByTimeAsync(300));
+      fireEvent.keyDown(input, { key: "ArrowUp" });
+      expect(active()).toBe(create);
+      expect(document.activeElement).toBe(input);
+      fireEvent.input(input, { target: { value: "unmatched" } });
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(setWorkLocation).not.toHaveBeenCalled();
+      expect(switchWorkspaceRoot).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(input);
+      fireEvent.input(input, { target: { value: "feat" } });
+      expect(active()).toBe(screen.getByRole("option", { name: /feature/ }));
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(switchWorkspaceRoot).toHaveBeenCalledExactlyOnceWith("/trees/feature");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("reveals the first matching worktree after scrolling deep into a long list", async () => {
+    const switchWorkspaceRoot = vi.fn(async () => true);
+    const worktrees = Array.from({ length: 60 }, (_, index) => ({
+      path: `/trees/project-${index}`,
+      isMain: false,
+      isCurrent: false,
+    }));
+    render(
+      <DockHarness
+        runtime={{ ...createRuntime(), switchWorkspaceRoot }}
+        git={{ isRepository: true, worktrees }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Select Work Location" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Worktrees" }), { detail: 1 });
+    const input = await screen.findByPlaceholderText("Search worktrees");
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    const list = screen
+      .getByRole("option", { name: /project-0/ })
+      .closest<HTMLElement>("[data-slot=scroll-area-viewport]")!;
+    list.scrollTop = 1400;
+    fireEvent.scroll(list);
+    fireEvent.input(input, { target: { value: "/trees/" } });
+    expect(list.scrollTop).toBe(0);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(switchWorkspaceRoot).toHaveBeenCalledExactlyOnceWith("/trees/project-0");
+  });
+
+  test.each([undefined, "session-1"])(
+    "targets the matching checkout by full path in %s",
+    async (paneSessionId) => {
+      const switchRoot = vi.fn(async () => true);
+      const runtime = {
+        ...createRuntime(),
+        switchWorkspaceRoot: switchRoot,
+        switchPaneWorkspace: switchRoot,
+      };
+      const git = {
+        isRepository: true,
+        branch: "main",
+        branches: ["main", "one", "two"],
+        worktrees: [
+          { path: "/workspace", isMain: true, isCurrent: true, branch: "main" },
+          { path: "/one/project", isMain: false, isCurrent: false, branch: "one" },
+          { path: "/two/project", isMain: false, isCurrent: false, branch: "two" },
+        ],
+      };
+      const { rerender } = render(
+        <DockHarness runtime={runtime} git={git} paneSessionId={paneSessionId} />,
+      );
+      const location = screen.getByRole("button", { name: "Select Work Location" });
+      fireEvent.click(location);
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Worktrees" }));
+      const input = await screen.findByPlaceholderText("Search worktrees");
+      expect(screen.getAllByText("project")).toHaveLength(2);
+      fireEvent.input(input, { target: { value: "TWO/" } });
+      expect(screen.queryByText("/one/project")).toBeNull();
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(switchRoot).toHaveBeenCalledWith(
+        ...(paneSessionId ? [paneSessionId] : []),
+        "/two/project",
+      );
+      const linked = {
+        ...git,
+        branch: "two",
+        worktrees: git.worktrees.map((tree) => ({ ...tree, isCurrent: tree.branch === "two" })),
+      };
+      rerender(<DockHarness runtime={runtime} git={linked} paneSessionId={paneSessionId} />);
+      await waitFor(() => expect(location.textContent).toBe("project"));
+      const branch = screen.getByRole("combobox", { name: "Select Branch" });
+      expect(branch.textContent).toBe("two");
+      fireEvent.keyDown(branch, { key: "ArrowDown" });
+      const occupied = await screen.findByRole("option", {
+        name: /main.*Checked out in .*workspace/,
+      });
+      expect(occupied.getAttribute("aria-disabled")).toBe("true");
+      expect(screen.getByRole("option", { name: "two" }).getAttribute("aria-disabled")).not.toBe(
+        "true",
+      );
+      rerender(
+        <DockHarness
+          runtime={runtime}
+          git={{ ...linked, workLocation: "worktree" }}
+          paneSessionId={paneSessionId}
+        />,
+      );
+      expect(location.textContent).toBe("New Worktree");
+      expect(
+        (await screen.findByRole("option", { name: "main" })).getAttribute("aria-disabled"),
+      ).not.toBe("true");
+    },
+  );
+
   test.each([undefined, "session-1"])(
     "restores keyboard focus and allows reselecting the original workspace while switching in %s",
     async (paneSessionId) => {

@@ -1079,6 +1079,9 @@ export function DesktopConversationPreview({
       selectWorkLocation: t("composer.selectWorkLocation"),
       local: t("composer.workLocationLocal"),
       newWorktree: t("composer.workLocationNewWorktree"),
+      worktrees: t("composer.workLocationWorktrees"),
+      searchWorktrees: t("composer.searchWorktrees"),
+      noMatches: t("app.noMatches"),
     }),
     [t],
   );

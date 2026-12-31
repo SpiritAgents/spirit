@@ -22,21 +22,22 @@ import {
   isGitCheckoutBlockedByLocalChanges,
   isGitMergeConflictError,
   isInsideDotGitPath,
-  isSpiritBranchName,
   readCommonBranchesFingerprint,
   readGitMergePrecheck,
   readGitPushPrecheck,
   readGitWorkingTreeChanges,
   readGitWorkspaceSnapshot,
+  readWorkspaceCheckouts,
   readWorktreeContext,
   resolveDefaultBranch,
   resolveGitDirInfo,
   resolvePrimaryRepoRoot,
+  tryAddGitWorktreeForBranch,
   type GitCheckoutOptions,
   type GitDirInfo,
   type PushGitBranchOptions,
 } from "./git-workspace.js";
-import type { GeneratedWorktreeNames } from "./worktree-naming.js";
+import { localWorktreeNames, type GeneratedWorktreeNames } from "./worktree-naming.js";
 
 export type WorkspaceGitSnapshotRead = Omit<DesktopGitSnapshot, "revision">;
 
@@ -68,6 +69,21 @@ export function workspaceGitSnapshotsEqual(
   ) {
     return false;
   }
+  if (
+    left.worktrees?.length !== right.worktrees?.length ||
+    left.worktrees?.some((tree, index) => {
+      const other = right.worktrees?.[index];
+      return (
+        !other ||
+        tree.path !== other.path ||
+        tree.branch !== other.branch ||
+        tree.isMain !== other.isMain ||
+        tree.isCurrent !== other.isCurrent ||
+        tree.missing !== other.missing
+      );
+    })
+  )
+    return false;
   if (left.branches.length !== right.branches.length) {
     return false;
   }
@@ -143,7 +159,10 @@ export async function readWorkspaceGitSnapshot(
       })()
     : undefined;
 
-  const snapshot = await snapshotPromise;
+  const [snapshot, worktrees] = await Promise.all([
+    snapshotPromise,
+    readWorkspaceCheckouts(workspaceRoot, gitDirInfo).catch(() => undefined),
+  ]);
   if (!snapshot.isRepository) {
     // Drain any overlapped work so rejected promises never leak.
     await worktreeAndDefaultPromise?.catch(() => undefined);
@@ -175,6 +194,7 @@ export async function readWorkspaceGitSnapshot(
       ? { workingTreeLineDelta: snapshot.workingTreeLineDelta }
       : {}),
     branches: snapshot.branches,
+    ...(worktrees ? { worktrees } : {}),
     aheadCount: snapshot.aheadCount,
     behindCount: snapshot.behindCount,
     needsPush: snapshot.needsPush,
@@ -224,14 +244,24 @@ export async function readWorkspaceGitCommitMessage(
 
 export async function createWorkspaceGitWorktree(
   repoRoot: string,
-  names: GeneratedWorktreeNames,
   baseBranch: string,
+  generateNames: () => Promise<GeneratedWorktreeNames>,
 ): Promise<{ worktreePath: string; branchName: string }> {
+  const directPath = buildWorktreeRootPath(repoRoot, localWorktreeNames().worktreeName);
+  if (await tryAddGitWorktreeForBranch(repoRoot, directPath, baseBranch)) {
+    return { worktreePath: directPath, branchName: baseBranch };
+  }
+
+  const names = await generateNames();
+  // The original checkout may have switched branches while naming was in flight.
+  if (await tryAddGitWorktreeForBranch(repoRoot, directPath, baseBranch)) {
+    return { worktreePath: directPath, branchName: baseBranch };
+  }
   const worktreePath = buildWorktreeRootPath(repoRoot, names.worktreeName);
   await addGitWorktree(repoRoot, {
     worktreePath,
     branchName: names.branchName,
-    baseBranch,
+    baseBranch: `refs/heads/${baseBranch}`,
   });
   return {
     worktreePath,
@@ -304,9 +334,6 @@ export async function mergeWorktreeBranchToMain(
   if (!normalizedBranch) {
     throw new Error("Branch name cannot be empty.");
   }
-  if (!isSpiritBranchName(normalizedBranch)) {
-    throw new Error(`Branch name must match spirit/... format: ${normalizedBranch}`);
-  }
 
   const precheck = await readGitMergePrecheck(primaryRepoRoot);
   if (!precheck.isRepository) {
@@ -316,6 +343,10 @@ export async function mergeWorktreeBranchToMain(
     throw new Error("Primary repository has uncommitted changes. Commit or stash before merging.");
   }
 
+  // Validate the exact local branch before switching the primary checkout. A short
+  // name could also resolve to a tag, and revision expressions aren't branches.
+  const branchRef = `refs/heads/${normalizedBranch}`;
+  await runGit(primaryRepoRoot, ["show-ref", "--verify", "--quiet", branchRef]);
   const defaultBranch = await resolveDefaultBranch(
     primaryRepoRoot,
     precheck.gitDirInfo ? { gitDirInfo: precheck.gitDirInfo } : undefined,
@@ -325,7 +356,7 @@ export async function mergeWorktreeBranchToMain(
   }
 
   try {
-    await runGit(primaryRepoRoot, ["merge", "--no-edit", normalizedBranch]);
+    await runGit(primaryRepoRoot, ["merge", "--no-edit", "--", branchRef]);
   } catch (error) {
     const detail = error instanceof GitCommandError ? error.detail : renderGitError(error);
     if (isGitMergeConflictError(detail)) {

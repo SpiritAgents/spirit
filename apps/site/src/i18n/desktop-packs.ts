@@ -50,6 +50,8 @@ const DESKTOP_PREVIEW_EXACT_KEYS = [
   "composer.selectWorkLocation",
   "composer.workLocationLocal",
   "composer.workLocationNewWorktree",
+  "composer.workLocationWorktrees",
+  "composer.searchWorktrees",
   "composer.selectApprovalLevel",
   "composer.approvalDefault",
   "composer.approvalBypass",

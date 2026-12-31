@@ -40,6 +40,8 @@ export { SelectTrigger as VirtualSelectTrigger } from "@ui-sdk/react/select";
 type Option = {
   value: string;
   label: string;
+  /** A single 16px detail line rendered by the item. */
+  detail?: string;
   /** The first result in each group carries its heading through filtering. */
   heading?: string;
 };
@@ -136,7 +138,7 @@ export function VirtualSelectItem({
 function estimateRow(item: Option, index: number) {
   // Match the 16px heading line plus padding before measurement starts at
   // the end of the entrance animation, so centering needs no correction.
-  return 30 + (item.heading ? 26 + (index ? 8 : 0) : 0);
+  return 30 + (item.detail !== undefined ? 16 : 0) + (item.heading ? 26 + (index ? 8 : 0) : 0);
 }
 
 function VirtualRows<T extends Option>({

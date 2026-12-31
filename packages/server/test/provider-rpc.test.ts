@@ -29,11 +29,13 @@ import {
   PROVIDER_MODELS_REFRESH,
   PROVIDER_MODELS_UPDATE_PREFERENCES,
   PROVIDER_UPDATE_INSTANCE,
+  SERVER_HEALTH,
   SERVER_INITIALIZE,
   SESSION_GENERATE_WORKTREE_NAMES,
   SESSION_ATTACH,
   SESSION_CREATE,
   SESSION_EXPORT_STATE,
+  SESSION_SET_WORKTREE_STARTING,
   SESSION_SUBMIT_USER_TURN,
   SESSION_TURN_FINISHED,
 } from "../src/protocol/index.js";
@@ -849,7 +851,16 @@ describe("daemon provider.* RPC suite", () => {
       workspaceRoot,
       approvalLevel: "default",
     });
+    const setStarting = (active: boolean) =>
+      client.call(SESSION_SET_WORKTREE_STARTING, { sessionId: created.sessionId, active });
+    const activeThreads = async () =>
+      (await client.call<{ activeThreads: number }>(SERVER_HEALTH, {})).activeThreads;
+    await assert.rejects(setStarting(true), /not attached/);
     await client.call(SESSION_ATTACH, { sessionId: created.sessionId });
+    await setStarting(true);
+    assert.equal(await activeThreads(), 1);
+    await setStarting(false);
+    assert.equal(await activeThreads(), 0);
     const worktreeRes = await client.call<{ worktreeName: string; branchName: string }>(
       SESSION_GENERATE_WORKTREE_NAMES,
       {

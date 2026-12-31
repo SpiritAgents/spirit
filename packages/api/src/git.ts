@@ -9,6 +9,14 @@ export interface DesktopGitSnapshot {
   workingTreeLineDelta?: { added: number; removed: number };
   branch?: string;
   branches: string[];
+  /** Registered checkouts, including the main working tree, when linked trees exist. */
+  worktrees?: {
+    path: string;
+    branch?: string;
+    isMain: boolean;
+    isCurrent: boolean;
+    missing?: boolean;
+  }[];
   upstreamRemote?: string;
   upstreamBranch?: string;
   aheadCount: number;

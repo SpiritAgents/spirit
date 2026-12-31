@@ -3,6 +3,7 @@
 import { act, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import { BranchSelectMenu } from "./chrome/branch-select-menu.js";
 import { WorkspaceSelectorMenu } from "./chrome/workspace-selector-menu.js";
 import { TooltipProvider } from "./tooltip.js";
 import { render } from "./test/render.js";
@@ -230,6 +231,99 @@ describe("VirtualSelect", () => {
     await press(trigger, "ArrowDown");
     expect(document.querySelector<HTMLInputElement>("input[role=combobox]")?.value).toBe("");
     expect(document.querySelector("[role=option]")?.textContent).toBe("Option 0");
+  });
+});
+
+describe("Branch selector", () => {
+  function picker(
+    branches: string[],
+    occupiedBranches?: ReadonlyMap<string, string>,
+    select = vi.fn(),
+  ) {
+    const trigger = render(
+      <TooltipProvider>
+        <BranchSelectMenu
+          branches={branches}
+          currentBranch={branches[0]}
+          occupiedBranches={occupiedBranches}
+          labels={{
+            selectBranch: "Choose",
+            noBranch: "None",
+            branchCheckedOutAt: (path) => "Checked out at " + path,
+          }}
+          onBranchChange={select}
+        />
+      </TooltipProvider>,
+    ).querySelector("button")!;
+    act(() => trigger.focus());
+    return { trigger, select };
+  }
+
+  it("shows the complete checkout location on hover without accepting a click", async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers();
+    const path = "/project/worktrees/" + "long-directory-name/".repeat(5) + "feature";
+    vi.spyOn(Element.prototype, "scrollWidth", "get").mockImplementation(function (this: Element) {
+      return this.textContent?.includes(path) ? 600 : 0;
+    });
+    const { trigger, select } = picker(["main", "feature", "next"], new Map([["feature", path]]));
+    await press(trigger, "ArrowDown");
+    const occupied = document.querySelector<HTMLElement>("[role=option][aria-disabled=true]")!;
+    expect(occupied.textContent).toContain("Checked out at " + path);
+    const hitTest = document.elementFromPoint;
+    document.elementFromPoint = () => occupied;
+    onTestFinished(() => {
+      document.elementFromPoint = hitTest;
+    });
+    await act(async () => {
+      occupied.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          pointerType: "mouse",
+          clientX: 5,
+          clientY: 10,
+        }),
+      );
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(document.querySelector("[role=tooltip]")?.textContent).toContain(path);
+    await act(async () => occupied.click());
+    expect(select).not.toHaveBeenCalled();
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    await press(trigger, "ArrowDown");
+    await press(trigger, "Enter");
+    expect(select).toHaveBeenCalledExactlyOnceWith("next");
+  });
+
+  it("blocks Enter when an already highlighted branch becomes occupied", async () => {
+    const branches = ["main", "feature"];
+    const { trigger, select } = picker(branches);
+    await press(trigger, "ArrowDown");
+    await press(trigger, "ArrowDown");
+    expect(
+      document.getElementById(trigger.getAttribute("aria-activedescendant")!)?.textContent,
+    ).toBe("feature");
+    picker(branches, new Map([["feature", "/worktrees/feature"]]), select);
+    await press(trigger, "Enter");
+    expect(select).not.toHaveBeenCalled();
+  });
+
+  it("skips unmounted occupied branches during typeahead and scrolls past their detail lines", async () => {
+    const occupied = new Map(items.map(({ value }) => ["topic-" + value, "/worktrees/" + value]));
+    const { trigger, select } = picker(["main", ...occupied.keys(), "next"], occupied);
+    await press(trigger, "t");
+    expect(select).not.toHaveBeenCalled();
+    await press(trigger, "ArrowDown");
+    const viewport = sizeViewport(46_066);
+    expect(document.querySelectorAll("[role=option]").length).toBeLessThan(30);
+    await press(trigger, "ArrowDown");
+    expect(viewport.scrollTop).toBeGreaterThan(46_000 - viewport.clientHeight);
+    expect(
+      document.getElementById(trigger.getAttribute("aria-activedescendant")!)?.textContent,
+    ).toBe("next");
+    await press(trigger, "Enter");
+    expect(select).toHaveBeenCalledExactlyOnceWith("next");
   });
 });
 

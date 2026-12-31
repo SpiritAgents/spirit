@@ -27,6 +27,7 @@ globalThis.IntersectionObserver ??= class extends LayoutObserver {
   }
 };
 HTMLElement.prototype.scrollIntoView ??= () => {};
+HTMLElement.prototype.scrollTo ??= () => {};
 window.matchMedia ??= (media) =>
   Object.assign(new EventTarget(), {
     media,
