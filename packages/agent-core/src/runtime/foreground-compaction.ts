@@ -1,5 +1,6 @@
 import { type BackgroundCompaction, coversPrefix, adoptPrefix } from "./background-compaction.js";
 import {
+  didCompact,
   startSummary,
   settledLength,
   rebuildAfterCompaction,
@@ -282,7 +283,8 @@ export async function pollPendingForegroundCompaction<Config, State, ToolRequest
     }
 
     runtime.historyStore = compactedHistory;
-    if (result.droppedMessages > 0) {
+    const compacted = didCompact(result);
+    if (compacted) {
       runtime.options.nestedAgentsTracker?.resetForCompaction();
     }
     if (result.summary?.trim()) {
@@ -296,9 +298,10 @@ export async function pollPendingForegroundCompaction<Config, State, ToolRequest
 
     runtime.emitEvent({
       kind: "replace-pending-assistant",
-      text:
-        result.droppedMessages === 0
-          ? MANUAL_COMPACTION_SKIPPED_STATUS
+      text: !compacted
+        ? MANUAL_COMPACTION_SKIPPED_STATUS
+        : result.droppedMessages === 0
+          ? `Compaction complete: context messages ${result.beforeLength} -> ${result.afterLength}.`
           : `Compaction complete: context messages ${result.beforeLength} -> ${result.afterLength}, merged ${result.droppedMessages} history messages.`,
     });
     runtime.emitEvent({ kind: "assistant-response-completed" });
@@ -335,12 +338,13 @@ export async function pollPendingForegroundCompaction<Config, State, ToolRequest
   }
 
   runtime.historyStore = compactedHistory;
-  if (result.droppedMessages > 0) {
+  const compacted = didCompact(result);
+  if (compacted) {
     runtime.options.nestedAgentsTracker?.resetForCompaction();
   }
   pending.turn.compactions.push(result);
 
-  if (result.droppedMessages === 0 && !pending.toolTruncationApplied) {
+  if (!compacted && !pending.toolTruncationApplied) {
     failForegroundCompactionTurn(
       runtime,
       pending,
@@ -358,16 +362,15 @@ export async function pollPendingForegroundCompaction<Config, State, ToolRequest
     });
   }
 
-  const nextState =
-    result.droppedMessages > 0
-      ? rebuildAfterCompaction(
-          runtime,
-          pending.retryState,
-          pending.pendingUserInput,
-          pending.turn,
-          pending.retryHistory,
-        )
-      : pending.retryState;
+  const nextState = compacted
+    ? rebuildAfterCompaction(
+        runtime,
+        pending.retryState,
+        pending.pendingUserInput,
+        pending.turn,
+        pending.retryHistory,
+      )
+    : pending.retryState;
 
   if (pending.resumeAsStreaming) {
     await runtime.startStreamingRound(

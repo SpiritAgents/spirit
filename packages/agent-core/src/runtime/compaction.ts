@@ -1,6 +1,5 @@
 import { findLastMatchingIndex } from "../tool-agent.js";
 import type { LlmMessage } from "../ports.js";
-import { findCompactSummaryTextInHistory } from "../provider-transport.js";
 import { resolveHookSessionContext } from "../hooks/integration.js";
 import { prepareToolOutputTruncationForHistory } from "../tool-output-truncation.js";
 import { buildToolContinuationStateFromHistory, cloneHistory } from "./helpers.js";
@@ -54,26 +53,14 @@ export async function startSummary<C, S, T>(
     { overflow, signal, ...(transcriptDirPath !== undefined ? { transcriptDirPath } : {}) },
   );
   signal.throwIfAborted();
-  const summary = result.droppedMessages > 0 ? findCompactSummaryTextInHistory(history) : undefined;
-  return { history, record: buildCompactionRecord(result, summary, transcriptDirPath) };
+  return {
+    history,
+    record: { ...result, ...(transcriptDirPath !== undefined ? { transcriptDirPath } : {}) },
+  };
 }
 
-function buildCompactionRecord(
-  result: {
-    droppedMessages: number;
-    beforeLength: number;
-    afterLength: number;
-  },
-  summary: string | undefined,
-  transcriptDirPath: string | undefined,
-): RuntimeCompactionRecord {
-  return {
-    droppedMessages: result.droppedMessages,
-    beforeLength: result.beforeLength,
-    afterLength: result.afterLength,
-    ...(summary !== undefined ? { summary } : {}),
-    ...(transcriptDirPath !== undefined ? { transcriptDirPath } : {}),
-  };
+export function didCompact(record: RuntimeCompactionRecord): boolean {
+  return record.summary !== undefined || record.droppedMessages > 0;
 }
 
 function shouldPrepareToolOutputTruncation<Config, State, ToolRequest>(
