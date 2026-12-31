@@ -7,6 +7,7 @@ pub(crate) mod entry;
 pub(crate) mod params;
 pub(crate) mod paths;
 mod resolve;
+pub use resolve::resolve_server_data_dir;
 #[cfg(test)]
 pub(crate) mod runtime;
 #[cfg(not(test))]
