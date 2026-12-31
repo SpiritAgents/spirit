@@ -1,10 +1,21 @@
 import { constants } from "node:fs";
 import { lstat, open, realpath, type FileHandle } from "node:fs/promises";
 import path from "node:path";
-import type { Readable } from "node:stream";
 import { detectSupportedImageFile } from "./image-file-support.js";
-import { generatedDirForKind, type ManagedGeneratedAssetKind } from "./managed-generated-asset.js";
 import { detectSupportedVideoFile } from "./video-file-support.js";
+
+export const GENERATED_IMAGES_DIR = "generated-images";
+export const GENERATED_VIDEOS_DIR = "generated-videos";
+export type GeneratedMediaKind = "image" | "video";
+
+export function generatedDirForKind(kind: GeneratedMediaKind): string {
+  return kind === "image" ? GENERATED_IMAGES_DIR : GENERATED_VIDEOS_DIR;
+}
+
+/** Markdown and attachments use forward slashes. Never collapse dot segments before authorization. */
+export function nativeMediaPath(file: string): string {
+  return path.sep === "\\" ? file.replaceAll("/", "\\") : file;
+}
 
 const GENERATED_FILENAME = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\.[a-z0-9]{1,8}$/iu;
 
@@ -16,7 +27,7 @@ interface MediaFile {
 
 async function openMediaFile(
   file: string,
-  kind: ManagedGeneratedAssetKind,
+  kind: GeneratedMediaKind,
 ): Promise<MediaFile | undefined> {
   const root = path.dirname(file);
   let handle: FileHandle | undefined;
@@ -60,13 +71,13 @@ async function openMediaFile(
 
 /** Open only the canonical path approved by the host. The caller owns the descriptor. */
 export function openAuthorizedImageFile(file: string): Promise<MediaFile | undefined> {
-  return openMediaFile(file, "image");
+  return openMediaFile(nativeMediaPath(file), "image");
 }
 
 /** Open below a canonical data directory. The caller owns the descriptor for subsequent reads. */
 export async function openGeneratedMediaFile(
   canonicalDataDir: string,
-  kind: ManagedGeneratedAssetKind,
+  kind: GeneratedMediaKind,
   basename: string,
 ): Promise<MediaFile | undefined> {
   // Provider output files are issued UUIDs. Never accept an absolute path or a nested name.
@@ -74,17 +85,40 @@ export async function openGeneratedMediaFile(
   return openMediaFile(path.join(canonicalDataDir, generatedDirForKind(kind), basename), kind);
 }
 
-export async function openGeneratedMedia(
+/** Resolve and open only an exact provider output. The caller owns the descriptor. */
+export async function openGeneratedMediaReference(
   dataDir: string,
-  kind: ManagedGeneratedAssetKind,
-  basename: string,
-): Promise<{ mimeType: string; size: number; stream: Readable } | undefined> {
-  const canonical = await realpath(dataDir).catch(() => undefined);
-  if (!canonical) return undefined;
-  const media = await openGeneratedMediaFile(canonical, kind, basename);
+  reference: string,
+  expectedKind?: GeneratedMediaKind,
+) {
+  const file = nativeMediaPath(reference);
+  if (!path.isAbsolute(file)) return undefined;
+  const basename = path.basename(file);
+  if (!GENERATED_FILENAME.test(basename)) return undefined;
+  const directory = path.basename(path.dirname(file));
+  const kind =
+    directory === GENERATED_IMAGES_DIR
+      ? "image"
+      : directory === GENERATED_VIDEOS_DIR
+        ? "video"
+        : undefined;
+  if (!kind || (expectedKind && kind !== expectedKind)) return undefined;
+  const root = await realpath(dataDir).catch(() => undefined);
+  if (!root) return undefined;
+  const canonical = path.join(root, directory, basename);
+  if (file !== canonical && file !== path.join(path.resolve(dataDir), directory, basename))
+    return undefined;
+  const media = await openGeneratedMediaFile(root, kind, basename);
+  return media && { ...media, canonical };
+}
+
+/** Only exact provider outputs qualify for generated-file read authorization. */
+export async function resolveGeneratedMediaPath(
+  dataDir: string,
+  reference: string,
+): Promise<string | undefined> {
+  const media = await openGeneratedMediaReference(dataDir, reference);
   if (!media) return undefined;
-  const { handle, mimeType, size } = media;
-  // Keep the checked descriptor through the response, including disconnects.
-  const stream = handle.createReadStream({ start: 0, end: size - 1 });
-  return { mimeType, size, stream };
+  await media.handle.close();
+  return media.canonical;
 }

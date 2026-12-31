@@ -50,11 +50,12 @@ export interface HostExtensionMcpServerOwnership {
   viewIds: string[];
   /** True only for in-process `extension`-transport MCP servers whose owning extension declared `"sessions"`. */
   sessionContext?: boolean;
-  /** Presentation is bound to the winning in-process server, never to a tool name alone. */
+  /** Model operations are bound to the winning in-process server, never to a tool name alone. */
   modelTools?: Record<
     string,
     {
       artifact: "image" | "video";
+      referenceImagesArgument?: string;
       headlines: import("@spiritagent/provider").LocalizedToolCardHeadlines;
     }
   >;
@@ -210,9 +211,15 @@ export async function collectEnabledExtensionInstructionContributions(
           const modelTools =
             operations?.length && sessionContext
               ? Object.fromEntries(
-                  operations.map(({ tool, output, headlines }) => [
+                  operations.map(({ tool, output, headlines, referenceImages }) => [
                     tool.name,
-                    { artifact: output, headlines },
+                    {
+                      artifact: output,
+                      headlines,
+                      ...(referenceImages
+                        ? { referenceImagesArgument: referenceImages.argument }
+                        : {}),
+                    },
                   ]),
                 )
               : undefined;

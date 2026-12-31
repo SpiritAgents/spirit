@@ -1,7 +1,6 @@
-import { link, readFile, unlink, writeFile } from "node:fs/promises";
+import { link, readFile, symlink, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { generatedImageMarkdownRef } from "@spiritagent/workspace";
 
 import { createHostProviderAssetsAccessor } from "../src/provider-runtime.js";
 import { executeResponse, scriptedRuntime } from "./runtime-fixture.js";
@@ -22,16 +21,18 @@ it("captures a hard-linked chat image and replays it after its contents change",
   expect(JSON.stringify(requests.at(-1)?.messages)).toContain(png.toString("base64"));
 });
 
-it("keeps generated image checks for both paths and managed references in chat", async () => {
+it("rejects linked and redirected generated image paths in chat", async () => {
   const fixture = await sessionFixture();
   const assets = createHostProviderAssetsAccessor(fixture.dataDir);
   const image = await assets.save(Buffer.from("iVBORw0KGgo=", "base64"), "image/png");
-  await link(image.id, join(fixture.workspaceRoot, "copy.png"));
+  const copy = join(fixture.workspaceRoot, "copy.png");
+  await link(image.id, copy);
   const { runtime, requests } = await scriptedRuntime(fixture, []);
 
-  for (const ref of [image.id, generatedImageMarkdownRef(image.id)]) {
-    await expect(runtime.submitUserTurn("Inspect", [ref])).rejects.toThrow(/supported image/u);
-  }
+  await expect(runtime.submitUserTurn("Inspect", [image.id])).rejects.toThrow(/supported image/u);
+  await unlink(image.id);
+  await symlink(copy, image.id);
+  await expect(runtime.submitUserTurn("Inspect", [image.id])).rejects.toThrow(/authorized media/u);
   expect(requests).toHaveLength(0);
 });
 

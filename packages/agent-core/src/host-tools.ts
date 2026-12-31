@@ -120,7 +120,7 @@ export function buildBuiltinHostToolDefinitions(
         properties: {
           path: {
             type: "string",
-            description: `Path to the file to read, or a ${product.name}-managed generated asset ref such as ${product.urlProtocol}://generated/image/<name> or ${product.urlProtocol}://generated/video/<name>.`,
+            description: "Path to the file to read.",
           },
           offset: {
             type: "integer",

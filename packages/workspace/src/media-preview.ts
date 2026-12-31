@@ -2,6 +2,7 @@ import { constants } from "node:fs";
 import { lstat, open, realpath, type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
+import { openGeneratedMediaReference } from "./generated-media.js";
 import { detectPreviewableImageFile, hasSupportedImageExtension } from "./image-file-support.js";
 import { detectSupportedVideoFile, hasSupportedVideoExtension } from "./video-file-support.js";
 
@@ -141,4 +142,21 @@ export async function openMediaPreview(
   } finally {
     await handle?.close();
   }
+}
+
+// Automatic previews stay bounded. Only an explicit save of a verified provider
+// output may stream a larger original, never a large arbitrary file or an SVG.
+export async function openImageDownload(
+  filePath: string,
+  dataDir: string,
+): Promise<MediaPreview | undefined> {
+  const preview = await openMediaPreview(filePath, "image");
+  if (preview || !localPath(filePath) || !hasSupportedImageExtension(filePath)) return preview;
+  const media = await openGeneratedMediaReference(dataDir, filePath, "image");
+  if (!media) return undefined;
+  return {
+    status: 200,
+    headers: { "Content-Type": media.mimeType, "Content-Length": String(media.size) },
+    stream: previewStream(media.handle, 0, media.size - 1),
+  };
 }

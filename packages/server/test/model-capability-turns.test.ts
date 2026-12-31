@@ -7,7 +7,7 @@ import {
   type RuntimeEvent,
 } from "@spiritagent/agent-core";
 import { openSessionStore } from "@spiritagent/sessions/store/session-store";
-import { generatedImageMarkdownRef, generatedVideoMarkdownRef } from "@spiritagent/workspace";
+import { generatedMediaMarkdown } from "@spiritagent/provider";
 import { listSessionModels } from "../src/session-model-catalog.js";
 import { sessionFixture, sessionManager } from "./session-fixture.js";
 import { isTitleRequest, response, titleResponse } from "./model-responses.js";
@@ -181,8 +181,10 @@ it("executes installed generation tools with catalog IDs and attaches managed as
       artifacts: [{ kind: "image", path: expect.stringContaining("generated-images") }],
     },
   ]);
-  const image = generatedImageMarkdownRef(cards()[0]!.artifacts![0]!.path);
-  expect(chats.at(-1)).toContain(`![Generated image](${image})`);
+  const image = cards()[0]!.artifacts![0]!.path;
+  expect(path.isAbsolute(image)).toBe(true);
+  expect(chats.at(-1)).toContain(generatedMediaMarkdown("image", image));
+  expect(chats.at(-1)).toContain("image/png");
   await invoke(
     id,
     `const result = await tools.video.generate({model:"studio::motion",prompt:"Waves",duration:6,aspect_ratio:"16:9"});
@@ -193,8 +195,9 @@ it("executes installed generation tools with catalog IDs and attaches managed as
     request: { mcpToolCard: { artifact: "video", headlines: expect.any(Object) } },
     artifacts: [{ kind: "video", path: expect.stringContaining("generated-videos") }],
   });
-  const video = generatedVideoMarkdownRef(cards()[1]!.artifacts![0]!.path);
-  expect(chats.at(-1)).toContain(video);
+  const video = cards()[1]!.artifacts![0]!.path;
+  expect(path.isAbsolute(video)).toBe(true);
+  expect(chats.at(-1)).toContain(path.basename(video));
   expect(chats.at(-1)).toContain("controls></video>");
   expect(chats.at(-1)).not.toMatch(/data:(image|video)\//u);
   const history = openSessionStore(dataDir).readArchive(id).llmHistory;
@@ -204,7 +207,7 @@ it("executes installed generation tools with catalog IDs and attaches managed as
     ),
   ).toEqual([]);
 
-  await invoke(id, `return await tools.read_file({path:"${image}"});`);
+  await invoke(id, `return await tools.read_file({path:${JSON.stringify(image)}});`);
   expect(chats.at(-1)).toContain("data:image/png;base64,iVBORw0KGgo=");
 });
 
@@ -240,7 +243,7 @@ it("only advertises a session tool path for the active owner of a model operatio
   }
 });
 
-it("carries authorized references through the tool, managed refs and the composer", async () => {
+it("carries authorized references through the tool, generated paths and the composer", async () => {
   const { open, manager, workspaceRoot, invoke, calls, waitIdle, chats } = await studio(true);
   const id = await open("writer");
   const file = path.join(workspaceRoot, "source.png");
@@ -248,11 +251,11 @@ it("carries authorized references through the tool, managed refs and the compose
   await invoke(
     id,
     `const first = await tools.image.generate({model:"editor::gpt-image-test",prompt:"Draft",reference_images:["source.png"]});
-    return await tools.image.generate({model:"editor::gpt-image-test",prompt:"Update",reference_images:[first.images[0].image_ref]});`,
+    return await tools.image.generate({model:"editor::gpt-image-test",prompt:"Update",reference_images:[first.images[0].path]});`,
   );
   const expected = (prompt: string) => ({ prompt, model: "gpt-image-test", bytes: [...png] });
   expect(calls).toEqual([expected("Draft"), expected("Update")]);
-  expect(chats.at(-1)).toContain("generated/image/");
+  expect(chats.at(-1)).toContain("generated-images");
   const { sessionId } = await manager.createSession({
     workspaceRoot,
     hostKind: "desktop",
@@ -278,7 +281,7 @@ it("carries authorized references through the tool, managed refs and the compose
   const image = await manager.providerRuntime.assets.save(png, "image/png");
   await manager.submitUserTurn(sessionId, {
     text: "Reuse",
-    explicitImages: [generatedImageMarkdownRef(image.id)],
+    explicitImages: [image.id],
   });
   await waitIdle();
   expect(calls.at(-1)).toEqual(expected("Reuse"));
@@ -304,29 +307,21 @@ it("rejects mismatched operations, options and inputs before provider dispatch",
   expect(calls).toHaveLength(0);
 });
 
-it("checks the original managed reference against the approved path and file at dispatch", async () => {
-  const { open, manager, invoke, workspaceRoot, calls, chats } = await studio(true);
-  const id = await open("writer");
+it("checks generated paths against the approved path and file at dispatch", async () => {
+  const { manager, workspaceRoot } = await studio(true);
   const { assets } = manager.providerRuntime;
   const image = await assets.save(png, "image/png");
-  const ref = generatedImageMarkdownRef(image.id);
+  const video = await assets.save(mp4, "video/mp4");
   const source = path.join(workspaceRoot, "source.png");
   await writeFile(source, png);
-  await expect(assets.readReferenceImage(ref, source)).rejects.toThrow(/authorized/u);
-  await expect(
-    assets.readReferenceImage(generatedVideoMarkdownRef(image.id), image.id),
-  ).rejects.toThrow(/generated image/u);
+  await expect(assets.readReferenceImage(image.id, source)).rejects.toThrow(/authorized/u);
+  await expect(assets.readReferenceImage(video.id, image.id)).rejects.toThrow(/authorized/u);
   await link(image.id, path.join(workspaceRoot, "copy.png"));
-  await invoke(
-    id,
-    `return await tools.image.generate({model:"editor::gpt-image-test",prompt:"Edit",reference_images:["${ref}"]});`,
-  );
-  expect(chats.at(-1)).toContain("supported image files");
-  expect(calls).toHaveLength(0);
-
+  await expect(assets.readReferenceImage(image.id, image.id)).rejects.toThrow(/supported image/u);
   await unlink(image.id);
   await symlink(source, image.id);
-  await expect(assets.readReferenceImage(ref, image.id)).rejects.toThrow(/supported image/u);
+  await expect(assets.readReferenceImage(image.id, image.id)).rejects.toThrow(/supported image/u);
+  await expect(assets.readReferenceImage(image.id, source)).rejects.toThrow(/authorized/u);
   await unlink(source);
   await symlink(path.join(workspaceRoot, "copy.png"), source);
   await expect(assets.readReferenceImage("source.png", source)).rejects.toThrow(/supported image/u);
@@ -456,10 +451,8 @@ it("shares direct generation between the composer, created threads and follow-up
   expect(await readFile(outputs[1]!.path)).toEqual(mp4);
   const history = openSessionStore(dataDir).readArchive(child.sessionId).llmHistory;
   const summaries = [
-    `![Generated image](${generatedImageMarkdownRef(outputs[0]!.path)})`,
-    ...outputs
-      .slice(1)
-      .map(({ path }) => `<video src="${generatedVideoMarkdownRef(path)}" controls></video>`),
+    generatedMediaMarkdown("image", outputs[0]!.path),
+    ...outputs.slice(1).map(({ path }) => generatedMediaMarkdown("video", path)),
   ];
   expect(
     history.filter((message) => message.role === "tool").map(({ content }) => content),
@@ -470,7 +463,7 @@ it("shares direct generation between the composer, created threads and follow-up
   await waitIdle();
   expect(chats).toHaveLength(before + 1);
   expect(chats.at(-1)).toContain("Explain the scene");
-  expect(chats.at(-1)).toContain(generatedVideoMarkdownRef(outputs[1]!.path));
+  expect(chats.at(-1)).toContain(path.basename(outputs[1]!.path));
 });
 
 it("cancels direct requests without leaving a dangling tool call or blocking the next turn", async () => {
