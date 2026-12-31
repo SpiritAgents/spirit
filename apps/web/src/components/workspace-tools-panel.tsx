@@ -90,7 +90,6 @@ import {
 } from "@/contexts/workspace-tools-chrome-context";
 import { useThreadSidebarChrome } from "@/contexts/thread-sidebar-chrome-context";
 import { useMcpAppWorkspaceTabBridge } from "@/contexts/mcp-app-contexts";
-import { setWorkspacePanelRegionActive } from "@/lib/desktop-keyboard-shortcut-eligibility";
 import { isDarwinElectronShell } from "@/lib/desktop-shell";
 import { useIsRtl } from "@/lib/direction";
 
@@ -345,7 +344,6 @@ function WorkspaceToolsDockShell({
       return;
     }
     asideRef.current?.focus({ preventScroll: true });
-    setWorkspacePanelRegionActive(true);
   });
 
   useEffect(() => {
