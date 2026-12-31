@@ -702,6 +702,15 @@ export interface ToolExecutor<
   getMcpPrompt(name: string, prompt: string, argsJson?: string): Promise<JsonValue>;
 }
 
+export interface CompactionResult {
+  beforeLength: number;
+  afterLength: number;
+  /** Net reduction in message count. A summary can replace a single reply. */
+  droppedMessages: number;
+  /** The generated text, separate from model-only recovery instructions. */
+  summary?: string;
+}
+
 export interface CompactionContext {
   overflow?: boolean;
   transcriptDirPath?: string;
@@ -724,9 +733,5 @@ export interface LlmTransport<Config, State = JsonValue> {
     history: LlmMessage[],
     onProgress?: (message: string) => void,
     context?: CompactionContext,
-  ): Promise<{
-    droppedMessages: number;
-    beforeLength: number;
-    afterLength: number;
-  }>;
+  ): Promise<CompactionResult>;
 }

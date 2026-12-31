@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import type {
   AuthorizationDecision,
+  CompactionResult,
   PermissionMemoryTarget,
   ToolExecutionOutput,
   JsonValue,
@@ -451,10 +452,7 @@ export class CompactTransport implements LlmTransport<undefined, ScriptedState> 
     };
   }
 
-  async compactHistory(
-    _config: undefined,
-    history: LlmMessage[],
-  ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {
+  async compactHistory(_config: undefined, history: LlmMessage[]): Promise<CompactionResult> {
     const beforeLength = history.length;
     const lastUser = [...history].reverse().find((message) => message.role === "user");
     history.splice(
@@ -468,6 +466,7 @@ export class CompactTransport implements LlmTransport<undefined, ScriptedState> 
     );
 
     return {
+      summary: MOCK_COMPACTED_HISTORY_SUMMARY,
       droppedMessages: Math.max(beforeLength - history.length, 0),
       beforeLength,
       afterLength: history.length,
@@ -478,10 +477,7 @@ export class CompactTransport implements LlmTransport<undefined, ScriptedState> 
 export class PollingCompactTransport extends CompactTransport {
   private resolveCompaction: (() => void) | undefined;
 
-  async compactHistory(
-    _config: undefined,
-    history: LlmMessage[],
-  ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {
+  async compactHistory(_config: undefined, history: LlmMessage[]): Promise<CompactionResult> {
     const beforeLength = history.length;
 
     return new Promise((resolve) => {
@@ -498,6 +494,7 @@ export class PollingCompactTransport extends CompactTransport {
         );
 
         resolve({
+          summary: MOCK_COMPACTED_HISTORY_SUMMARY,
           droppedMessages: Math.max(beforeLength - history.length, 0),
           beforeLength,
           afterLength: history.length,
@@ -519,7 +516,7 @@ export class ProgressManualCompactionTransport extends CompactTransport {
     _config: undefined,
     history: LlmMessage[],
     onProgress?: (message: string) => void,
-  ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {
+  ): Promise<CompactionResult> {
     const beforeLength = history.length;
     this.progressCallback = onProgress;
 
@@ -538,6 +535,7 @@ export class ProgressManualCompactionTransport extends CompactTransport {
         );
 
         resolve({
+          summary: MOCK_COMPACTED_HISTORY_SUMMARY,
           droppedMessages: Math.max(beforeLength - history.length, 0),
           beforeLength,
           afterLength: history.length,
@@ -1868,10 +1866,7 @@ export class StreamingCompactionTransport implements LlmTransport<undefined, Scr
     };
   }
 
-  async compactHistory(
-    _config: undefined,
-    history: LlmMessage[],
-  ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {
+  async compactHistory(_config: undefined, history: LlmMessage[]): Promise<CompactionResult> {
     const beforeLength = history.length;
 
     return new Promise((resolve) => {
@@ -1888,6 +1883,7 @@ export class StreamingCompactionTransport implements LlmTransport<undefined, Scr
         );
 
         resolve({
+          summary: MOCK_COMPACTED_HISTORY_SUMMARY,
           droppedMessages: Math.max(beforeLength - history.length, 0),
           beforeLength,
           afterLength: history.length,
