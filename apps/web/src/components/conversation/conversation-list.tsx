@@ -94,8 +94,6 @@ type ProcessGroupRowProps = {
   workspaceRoot: string;
   readLocalImagePreviewDataUrl: DesktopRuntime["readLocalImagePreviewDataUrl"];
   readLocalVideoPreviewUrl: DesktopRuntime["readLocalVideoPreviewUrl"];
-  readManagedImagePreviewDataUrl: DesktopRuntime["readManagedImagePreviewDataUrl"];
-  readManagedVideoPreviewUrl: DesktopRuntime["readManagedVideoPreviewUrl"];
   saveLocalImageAs: DesktopRuntime["saveLocalImageAs"];
   onOpenSubagentViewer: ((toolCallId: string) => void) | undefined;
   onOpenReadFile: ((target: EditorFileTarget) => void) | undefined;
@@ -112,8 +110,6 @@ const ProcessGroupRow = memo(function ProcessGroupRow({
   workspaceRoot,
   readLocalImagePreviewDataUrl,
   readLocalVideoPreviewUrl,
-  readManagedImagePreviewDataUrl,
-  readManagedVideoPreviewUrl,
   saveLocalImageAs,
   onOpenSubagentViewer,
   onOpenReadFile,
@@ -134,7 +130,6 @@ const ProcessGroupRow = memo(function ProcessGroupRow({
         workspaceRoot={workspaceRoot}
         readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
         readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
-        readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
         saveLocalImageAs={saveLocalImageAs}
         onOpenSubagentViewer={onOpenSubagentViewer}
         onOpenReadFile={onOpenReadFile}
@@ -147,7 +142,6 @@ const ProcessGroupRow = memo(function ProcessGroupRow({
       onOpenSubagentViewer,
       readLocalImagePreviewDataUrl,
       readLocalVideoPreviewUrl,
-      readManagedVideoPreviewUrl,
       saveLocalImageAs,
       workspaceRoot,
     ],
@@ -169,12 +163,9 @@ const ProcessGroupRow = memo(function ProcessGroupRow({
       manualOpen={manualOpen}
       onManualOpenChange={handleManualOpenChange}
       renderToolBlock={renderToolBlock}
-      readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
-      readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
       readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
       readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
       localImageBaseDir={workspaceRoot}
-      localImageAllowedRootDir={workspaceRoot}
     />
   );
 }, areProcessGroupRowPropsEqual);
@@ -238,8 +229,6 @@ function areProcessGroupRowPropsEqual(
     prev.workspaceRoot !== next.workspaceRoot ||
     prev.readLocalImagePreviewDataUrl !== next.readLocalImagePreviewDataUrl ||
     prev.readLocalVideoPreviewUrl !== next.readLocalVideoPreviewUrl ||
-    prev.readManagedImagePreviewDataUrl !== next.readManagedImagePreviewDataUrl ||
-    prev.readManagedVideoPreviewUrl !== next.readManagedVideoPreviewUrl ||
     prev.saveLocalImageAs !== next.saveLocalImageAs ||
     prev.onOpenSubagentViewer !== next.onOpenSubagentViewer ||
     prev.onOpenReadFile !== next.onOpenReadFile ||
@@ -920,8 +909,6 @@ export function ConversationList({
                 workspaceRoot={workspaceRoot}
                 readLocalImagePreviewDataUrl={runtime.readLocalImagePreviewDataUrl}
                 readLocalVideoPreviewUrl={runtime.readLocalVideoPreviewUrl}
-                readManagedImagePreviewDataUrl={runtime.readManagedImagePreviewDataUrl}
-                readManagedVideoPreviewUrl={runtime.readManagedVideoPreviewUrl}
                 saveLocalImageAs={runtime.saveLocalImageAs}
                 onOpenSubagentViewer={onOpenSubagentViewer}
                 onOpenReadFile={onOpenReadFile}
@@ -997,8 +984,6 @@ export function ConversationList({
         onModelModeSelect={handleModelModeSelect}
         onModelThinkingEnabledSelect={runtime.setModelThinkingEnabled}
         onModelServiceTierSelect={runtime.setModelServiceTier}
-        readManagedImagePreviewDataUrl={runtime.readManagedImagePreviewDataUrl}
-        readManagedVideoPreviewUrl={runtime.readManagedVideoPreviewUrl}
         readLocalImagePreviewDataUrl={runtime.readLocalImagePreviewDataUrl}
         readLocalVideoPreviewUrl={runtime.readLocalVideoPreviewUrl}
         saveLocalImageAs={runtime.saveLocalImageAs}

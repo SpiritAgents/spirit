@@ -54,10 +54,12 @@ extension pages; they do not import workbench state, navigation controllers, or
 filesystem services.
 
 Pass the resolved theme to `SpiritStreamdownMarkdown`, provide link handling
-through `WorkspaceMarkdownLinkProvider`, and supply media readers explicitly
-when local or managed media is allowed. Localization comes from the caller's
-React i18next provider. Rendering-specific dependencies are optional peers for
-consumers that only use the basic controls.
+through `WorkspaceMarkdownLinkProvider`, and supply host readers explicitly for
+local image and video previews. Relative paths resolve against the document or
+workspace directory; media paths need not be inside the workspace. Only URLs
+returned by those readers are used for playback. Localization comes from the
+caller's React i18next provider. Rendering-specific dependencies are optional
+peers for consumers that only use the basic controls.
 
 ## License
 

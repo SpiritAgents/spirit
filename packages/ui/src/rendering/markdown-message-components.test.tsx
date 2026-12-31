@@ -46,13 +46,10 @@ describe("createMarkdownMessageComponents", () => {
       return <a {...props} data-streaming={String(Boolean(streaming))} />;
     }
     const customComponents = createMarkdownMessageComponents(
-      undefined,
       "default",
-      undefined,
       undefined,
       "default",
       false,
-      undefined,
       undefined,
       undefined,
       undefined,

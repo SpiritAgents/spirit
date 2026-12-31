@@ -23,8 +23,6 @@ import { segmentsToAttachments } from "@spiritagent/ui/composer";
 import type {
   ReadLocalImagePreview,
   ReadLocalVideoPreview,
-  ReadManagedImagePreview,
-  ReadManagedVideoPreview,
   SaveLocalImageAs,
 } from "@/components/tool-call/tool-call-types";
 import { MessageTurnActions } from "@/components/conversation/message-turn-actions";
@@ -149,8 +147,6 @@ function MessageCardImpl({
   showThinkingCollapsible: showThinkingCollapsibleEligible,
   thinkingReasoningLive,
   collapseThinkingDuringToolPreview,
-  readManagedImagePreviewDataUrl,
-  readManagedVideoPreviewUrl,
   readLocalImagePreviewDataUrl,
   readLocalVideoPreviewUrl,
   saveLocalImageAs,
@@ -215,8 +211,6 @@ function MessageCardImpl({
     ref: ModelRef,
     serviceTier: ModelServiceTier | undefined,
   ): void | Promise<boolean>;
-  readManagedImagePreviewDataUrl: ReadManagedImagePreview;
-  readManagedVideoPreviewUrl: ReadManagedVideoPreview;
   readLocalImagePreviewDataUrl: ReadLocalImagePreview;
   readLocalVideoPreviewUrl: ReadLocalVideoPreview;
   saveLocalImageAs: SaveLocalImageAs;
@@ -327,24 +321,18 @@ function MessageCardImpl({
               message={message}
               reasoningLive={thinkingReasoningLive}
               collapseDuringToolPreview={collapseThinkingDuringToolPreview}
-              readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
-              readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
               readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
               readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
               localImageBaseDir={workspaceRoot}
-              localImageAllowedRootDir={workspaceRoot}
             />
           ) : null}
           {showCompactionCollapsible ? (
             <AssistantCompactionCollapsible
               message={message}
               pendingAuxState={pendingAuxState}
-              readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
-              readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
               readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
               readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
               localImageBaseDir={workspaceRoot}
-              localImageAllowedRootDir={workspaceRoot}
             />
           ) : null}
           {isUser && !rewindSelected ? (
@@ -401,12 +389,9 @@ function MessageCardImpl({
                   content={message.content}
                   streaming={message.pending}
                   className="font-sans"
-                  readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
-                  readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
                   readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
                   readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
                   localImageBaseDir={workspaceRoot}
-                  localImageAllowedRootDir={workspaceRoot}
                 />
               </div>
             )
@@ -417,7 +402,6 @@ function MessageCardImpl({
               workspaceRoot={workspaceRoot}
               readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
               readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
-              readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
               saveLocalImageAs={saveLocalImageAs}
               onOpenSubagentViewer={onOpenSubagentViewer}
               onOpenReadFile={onOpenReadFile}

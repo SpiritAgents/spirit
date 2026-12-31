@@ -12,10 +12,6 @@ import {
 import { AppearanceProvider } from "@/hooks/useAppearance";
 import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 
-const previews = {
-  readManagedImagePreviewDataUrl: async () => null,
-  readManagedVideoPreviewUrl: async () => null,
-};
 test.each([
   { kind: "thinking", status: "Thinking", completed: "Thought" },
   { kind: "compaction", status: "Compacting", completed: "Compacted" },
@@ -32,14 +28,12 @@ test.each([
       };
       return kind === "thinking" ? (
         <AssistantThinkingCollapsible
-          {...previews}
           message={message}
           reasoningLive={pending}
           collapseDuringToolPreview={false}
         />
       ) : (
         <AssistantCompactionCollapsible
-          {...previews}
           message={message}
           pendingAuxState={
             pending ? { kind: "compacting", statusText: "| Compacting…" } : undefined

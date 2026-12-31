@@ -32,9 +32,6 @@ import type { ConversationMessageSnapshot, PendingAssistantAux } from "@spiritag
 /** One frame plus layout buffer so AnimatedCollapse can sync height before collapsing. */
 const SEAL_COLLAPSE_LAYOUT_DELAY_MS = 32;
 
-type ReadManagedImagePreview = (reference: string) => Promise<string | null>;
-type ReadManagedVideoPreview = (reference: string) => Promise<string | null>;
-
 export function ProcessCardCollapsible({
   groupId,
   title,
@@ -50,12 +47,9 @@ export function ProcessCardCollapsible({
   onManualOpenChange,
   playSealAnimation = false,
   renderToolBlock,
-  readManagedImagePreviewDataUrl,
-  readManagedVideoPreviewUrl,
   readLocalImagePreviewDataUrl,
   readLocalVideoPreviewUrl,
   localImageBaseDir,
-  localImageAllowedRootDir,
 }: {
   title?: string;
   groupId: string;
@@ -71,12 +65,9 @@ export function ProcessCardCollapsible({
   onManualOpenChange?(open: boolean): void;
   playSealAnimation?: boolean;
   renderToolBlock: (message: ConversationMessageSnapshot, messageIndex: number) => ReactNode;
-  readManagedImagePreviewDataUrl: ReadManagedImagePreview;
-  readManagedVideoPreviewUrl: ReadManagedVideoPreview;
   readLocalImagePreviewDataUrl?: ReadLocalImagePreview;
   readLocalVideoPreviewUrl?: ReadLocalVideoPreview;
   localImageBaseDir?: string;
-  localImageAllowedRootDir?: string;
 }) {
   const { t } = useTranslation();
   const elidedSet = useMemo(
@@ -219,12 +210,9 @@ export function ProcessCardCollapsible({
                       reasoningLive &&
                       shouldCollapseThinkingDuringToolPreview(messages, messageIndex)
                     }
-                    readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
-                    readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
                     readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
                     readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
                     localImageBaseDir={localImageBaseDir}
-                    localImageAllowedRootDir={localImageAllowedRootDir}
                   />
                 ) : null;
 
@@ -232,12 +220,9 @@ export function ProcessCardCollapsible({
                 <AssistantCompactionCollapsible
                   message={message}
                   pendingAuxState={pendingAuxState}
-                  readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
-                  readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
                   readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
                   readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
                   localImageBaseDir={localImageBaseDir}
-                  localImageAllowedRootDir={localImageAllowedRootDir}
                 />
               ) : null;
               const toolNode = message.tool ? renderToolBlock(message, messageIndex) : null;

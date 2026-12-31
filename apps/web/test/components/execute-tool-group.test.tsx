@@ -64,7 +64,6 @@ function renderTool(tool: ToolBlockSnapshot) {
       tool={tool}
       readLocalImagePreviewDataUrl={noopMedia}
       readLocalVideoPreviewUrl={noopMedia}
-      readManagedVideoPreviewUrl={noopMedia}
       saveLocalImageAs={noopSave}
     />
   );
@@ -88,8 +87,6 @@ function renderGroup(children: readonly ToolBlockSnapshot[]) {
         <ProcessCardCollapsible
           {...group}
           messages={messages}
-          readManagedImagePreviewDataUrl={noopMedia}
-          readManagedVideoPreviewUrl={noopMedia}
           renderToolBlock={(message) => renderTool(message.tool!)}
         />
       </TooltipProvider>
@@ -224,7 +221,6 @@ test("a failed background execute keeps its failure on the individual card and i
           tool={tool}
           readLocalImagePreviewDataUrl={noopMedia}
           readLocalVideoPreviewUrl={noopMedia}
-          readManagedVideoPreviewUrl={noopMedia}
           saveLocalImageAs={noopSave}
         />
       ))}
@@ -262,7 +258,6 @@ test("expanding subagent output and opening its viewer are separate actions", ()
         tool={subagent}
         readLocalImagePreviewDataUrl={noopMedia}
         readLocalVideoPreviewUrl={noopMedia}
-        readManagedVideoPreviewUrl={noopMedia}
         saveLocalImageAs={noopSave}
         onOpenSubagentViewer={openViewer}
       />

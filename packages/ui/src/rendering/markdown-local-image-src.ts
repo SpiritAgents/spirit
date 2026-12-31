@@ -1,13 +1,4 @@
 import { looksLikeAbsolutePath, normalizeAbsolutePathInput } from "./file-picker-path.js";
-import {
-  isManagedGeneratedImageRef,
-  isManagedGeneratedVideoRef,
-} from "./managed-generated-asset.js";
-import { tryResolveWorkspaceRelativePath } from "./path-within-root.js";
-
-export type MarkdownImageSrcKind = "managed" | "local" | "invalid";
-
-const SCHEME_PATTERN = /^([a-zA-Z][a-zA-Z0-9+.-]*):/u;
 
 export function parseMarkdownImageSrcSet(
   srcSet: string,
@@ -37,115 +28,37 @@ export function parseMarkdownImageSrcSet(
   return candidates;
 }
 
-/** Reject network URLs and UNC paths before resolving workspace media. */
-export function isBlockedRemoteMarkdownMediaSrc(src: string): boolean {
-  const trimmed = src.trim();
-  return /^(?:https?:|[\\/]{2})/iu.test(trimmed);
+/** Raw host paths are not URLs. A drive letter must be followed by a single separator. */
+export function isLocalFilePath(value: string): boolean {
+  const path = value.trim();
+  // Markdown can collapse a leading UNC pair into a single backslash.
+  if (!path || /\p{Cc}/u.test(value) || /^(?:\\|\/[\\/])/u.test(path)) return false;
+  return !/^[a-z][a-z\d+.-]*:/iu.test(path) || /^[a-z]:[\\/](?![\\/])/iu.test(path);
 }
 
-export function classifyMarkdownImageSrc(src: string): MarkdownImageSrcKind {
-  const trimmed = src.trim();
-  if (!trimmed) {
-    return "invalid";
-  }
-  if (isManagedGeneratedImageRef(trimmed) || isManagedGeneratedVideoRef(trimmed)) {
-    return "managed";
-  }
-  if (isBlockedRemoteMarkdownMediaSrc(trimmed)) {
-    return "invalid";
-  }
-  // A Windows drive letter looks like a scheme.
-  if (looksLikeAbsolutePath(trimmed)) {
-    return "local";
-  }
-  const schemeMatch = SCHEME_PATTERN.exec(trimmed);
-  if (schemeMatch) {
-    return "invalid";
-  }
-  return "local";
-}
-
-/**
- * Resolve a Markdown image src to an absolute filesystem path for local IPC preview.
- * Relative paths require baseDir (Markdown file directory or workspace root).
- * When allowedRootDir is set, the resolved path must stay under that root
- * (blocks absolute paths and `..` escapes outside the workspace / allowed tree).
- */
-export function resolveMarkdownLocalImageFilePath(
-  src: string,
-  baseDir?: string,
-  allowedRootDir?: string,
-): string | null {
-  const trimmed = src.trim();
-  if (!trimmed || classifyMarkdownImageSrc(trimmed) !== "local") {
+/** Decode only Markdown sources, never filesystem paths supplied by the host. */
+export function decodeMarkdownMediaPath(src: string): string | null {
+  if (!isLocalFilePath(src)) return null;
+  try {
+    const decoded = decodeURIComponent(src.trim());
+    return isLocalFilePath(decoded) ? decoded.trim() : null;
+  } catch {
     return null;
   }
-
-  let resolved: string | null;
-  if (looksLikeAbsolutePath(trimmed)) {
-    resolved = normalizeAbsolutePathInput(trimmed);
-  } else {
-    const base = baseDir?.trim();
-    if (!base) {
-      return null;
-    }
-    resolved = resolveRelativeAgainstBase(base, trimmed);
-  }
-
-  if (!resolved) {
-    return null;
-  }
-
-  const allowedRoot = allowedRootDir?.trim();
-  if (allowedRoot && tryResolveWorkspaceRelativePath(allowedRoot, resolved) === null) {
-    return null;
-  }
-
-  return resolved;
 }
 
-type SplitPath = {
-  root: string;
-  parts: string[];
-  useBackslash: boolean;
-};
-
-function splitAbsoluteBase(path: string): SplitPath {
-  const useBackslash = /\\/u.test(path);
-  const normalized = path.replace(/\\/gu, "/").replace(/\/+$/u, "");
-  const windowsDrive = /^([A-Za-z]:)(\/.*)?$/u.exec(normalized);
-  if (windowsDrive) {
-    const rest = (windowsDrive[2] ?? "").split("/").filter(Boolean);
-    return { root: windowsDrive[1] ?? "", parts: rest, useBackslash };
-  }
-  if (normalized.startsWith("//")) {
-    const parts = normalized.split("/").filter(Boolean);
-    return { root: "", parts, useBackslash: true };
-  }
-  if (normalized.startsWith("/")) {
-    return {
-      root: "",
-      parts: normalized.split("/").filter(Boolean),
-      useBackslash: false,
-    };
-  }
-  return {
-    root: "",
-    parts: normalized.split("/").filter(Boolean),
-    useBackslash,
-  };
+export function resolveMarkdownLocalImageFilePath(src: string, baseDir?: string): string | null {
+  const path = decodeMarkdownMediaPath(src);
+  return path ? resolveLocalFilePath(path, baseDir) : null;
 }
 
-function joinSplitPath({ root, parts, useBackslash }: SplitPath): string {
-  const sep = useBackslash ? "\\" : "/";
-  if (root && /^[A-Za-z]:$/u.test(root)) {
-    return parts.length > 0 ? `${root}${sep}${parts.join(sep)}` : `${root}${sep}`;
-  }
-  if (useBackslash && parts.length >= 2 && !root) {
-    // UNC-style after normalize: server/share/...
-    return `${sep}${sep}${parts.join(sep)}`;
-  }
-  return `${sep}${parts.join(sep)}`;
+/** Resolve an already decoded path. Link callers must separately enforce workspace containment. */
+export function resolveLocalFilePath(path: string, baseDir?: string): string | null {
+  if (!isLocalFilePath(path)) return null;
+  if (looksLikeAbsolutePath(path)) return normalizeAbsolutePathInput(path);
+  const base = baseDir?.trim();
+  if (!base || !isLocalFilePath(base) || !looksLikeAbsolutePath(base)) return null;
+  return resolveRelativeAgainstBase(base, path.trim());
 }
 
 /** Parent directory of an absolute path (browser-safe; keeps drive / UNC style). */
@@ -175,22 +88,13 @@ export function dirnameLocalPath(absolutePath: string): string {
 }
 
 function resolveRelativeAgainstBase(baseDir: string, relativePath: string): string {
-  const base = splitAbsoluteBase(baseDir);
-  const relativeSegments = relativePath
-    .replace(/\\/gu, "/")
-    .split("/")
-    .filter((segment) => segment.length > 0 && segment !== ".");
-
-  const parts = [...base.parts];
-  for (const segment of relativeSegments) {
-    if (segment === "..") {
-      if (parts.length > 0) {
-        parts.pop();
-      }
-      continue;
-    }
-    parts.push(segment);
+  const drive = /^[A-Za-z]:/u.exec(baseDir)?.[0] ?? "";
+  const separator = drive && baseDir.includes("\\") ? "\\" : "/";
+  const parts: string[] = [];
+  for (const segment of [baseDir.slice(drive.length), relativePath].join("/").split(/[\\/]/u)) {
+    if (!segment || segment === ".") continue;
+    if (segment === "..") parts.pop();
+    else parts.push(segment);
   }
-
-  return joinSplitPath({ ...base, parts });
+  return drive + separator + parts.join(separator);
 }

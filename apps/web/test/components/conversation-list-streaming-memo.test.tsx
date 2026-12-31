@@ -75,8 +75,6 @@ function createStableHarness() {
     setModelMode: vi.fn(),
     setModelThinkingEnabled: vi.fn(),
     setModelServiceTier: vi.fn(),
-    readManagedImagePreviewDataUrl: vi.fn(),
-    readManagedVideoPreviewUrl: vi.fn(),
     readLocalImagePreviewDataUrl: vi.fn(),
     readLocalVideoPreviewUrl: vi.fn(),
     saveLocalImageAs: vi.fn(),

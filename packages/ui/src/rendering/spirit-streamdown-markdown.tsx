@@ -16,8 +16,6 @@ import { Block, detectTextDirection, Streamdown, type BlockProps } from "streamd
 
 import { DirectionProvider, useDirection } from "../direction.js";
 
-import type { ReadManagedImagePreviewDataUrl } from "./markdown-image.js";
-import type { ReadManagedVideoPreviewUrl } from "./markdown-video.js";
 import type { ReadLocalImagePreview, ReadLocalVideoPreview } from "./media-types.js";
 import { useWorkspaceMarkdownLinkClick } from "./workspace-markdown-link-context.js";
 import {
@@ -66,12 +64,9 @@ export type SpiritStreamdownMarkdownProps = {
   size?: MarkdownSize;
   allowHtml?: boolean;
   singleLineBreaks?: boolean;
-  readManagedImagePreviewDataUrl?: ReadManagedImagePreviewDataUrl;
-  readManagedVideoPreviewUrl?: ReadManagedVideoPreviewUrl;
   readLocalImagePreviewDataUrl?: ReadLocalImagePreview;
   readLocalVideoPreviewUrl?: ReadLocalVideoPreview;
   localImageBaseDir?: string;
-  localImageAllowedRootDir?: string;
   /**
    * Fades in text as it streams. Keep the value stable for the lifetime of a message: changing it
    * remounts every block. Requires `rendering/markdown-stream-fade.css`.
@@ -140,12 +135,9 @@ export function SpiritStreamdownMarkdown({
   size = "default",
   allowHtml = false,
   singleLineBreaks = true,
-  readManagedImagePreviewDataUrl,
-  readManagedVideoPreviewUrl,
   readLocalImagePreviewDataUrl,
   readLocalVideoPreviewUrl,
   localImageBaseDir,
-  localImageAllowedRootDir,
   fadeStreamedText = false,
   linkComponent,
   enableMermaid = true,
@@ -219,15 +211,12 @@ export function SpiritStreamdownMarkdown({
       code: inlineCode,
       ...rest
     } = createMarkdownMessageComponents(
-      readManagedImagePreviewDataUrl,
       tone,
-      readManagedVideoPreviewUrl,
       onMarkdownLinkClick,
       size,
       allowHtml,
       readLocalImagePreviewDataUrl,
       localImageBaseDir,
-      localImageAllowedRootDir,
       readLocalVideoPreviewUrl,
       linkComponent,
     );
@@ -244,13 +233,10 @@ export function SpiritStreamdownMarkdown({
     allowHtml,
     enableMermaid,
     fadeStreamedText,
-    localImageAllowedRootDir,
     localImageBaseDir,
     onMarkdownLinkClick,
     readLocalImagePreviewDataUrl,
     readLocalVideoPreviewUrl,
-    readManagedImagePreviewDataUrl,
-    readManagedVideoPreviewUrl,
     size,
     tone,
     linkComponent,
