@@ -2,7 +2,7 @@
 
 import "./setup";
 
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { ProcessCardCollapsible } from "@/components/process-card-collapsible";
@@ -86,7 +86,6 @@ function renderMergedGroup(messages: ConversationMessageSnapshot[]) {
           awaitingModel={nextGroup.awaitingModel}
           pendingAuxState={pendingAuxState}
           failed={nextGroup.failed}
-          awaitsUser={nextGroup.awaitsUser}
           renderToolBlock={(message) => <p>{message.tool?.headline}</p>}
           readManagedImagePreviewDataUrl={noopPreview}
           readManagedVideoPreviewUrl={noopPreview}
@@ -196,128 +195,19 @@ test("merged foreground executes summarize and expand their children together", 
   expect(screen.getByText("Ran pnpm test")).toBeTruthy();
 });
 
-test("live merged process group auto-opens for pending approval and closes once answered", () => {
-  const base: ConversationMessageSnapshot[] = [
-    { id: 1, role: "user", content: "Run", pending: false },
-    toolMessage(2, { toolName: "execute", toolCallId: "exec-1", phase: "running" }),
-    toolMessage(3, {
-      toolName: "read_file",
-      toolCallId: "exec-1#cm1",
-      parentToolCallId: "exec-1",
-      headline: "Read a.ts",
-    }),
-  ];
-
+test("a shell approval leaves the group closed until the user opens it", () => {
+  const base = [toolMessage(1, { toolName: "read_file", headline: "Read a.ts" })];
+  const shell = (phase: ToolBlockSnapshot["phase"]) =>
+    toolMessage(2, { toolName: "shell", toolCallId: "build", phase, headline: "Run build" });
   const { rerender } = renderMergedGroup(base);
-  expect(screen.getByRole("button", { expanded: false })).toBeTruthy();
 
-  rerender([
-    ...base,
-    toolMessage(4, {
-      toolName: "shell",
-      toolCallId: "exec-1#cm2",
-      parentToolCallId: "exec-1",
-      phase: "pending-approval",
-      headline: "Run build",
-    }),
-  ]);
+  rerender([...base, shell("pending-approval")]);
+  fireEvent.click(screen.getByRole("button", { expanded: false }));
+  expect(screen.getByText("Run build")).toBeTruthy();
+
+  rerender([...base, shell("succeeded")]);
   expect(screen.getByRole("button", { expanded: true })).toBeTruthy();
-
-  rerender([
-    ...base,
-    toolMessage(4, {
-      toolName: "shell",
-      toolCallId: "exec-1#cm2",
-      parentToolCallId: "exec-1",
-      phase: "succeeded",
-      headline: "Run build",
-    }),
-  ]);
-  expect(screen.getByRole("button", { expanded: false })).toBeTruthy();
-});
-
-test("pending approval arriving during seal-collapse window keeps the process group open", () => {
-  vi.useFakeTimers();
-  try {
-    const messages: ConversationMessageSnapshot[] = [
-      { id: 1, role: "user", content: "Run", pending: false },
-      toolMessage(2, {
-        toolName: "read_file",
-        toolCallId: "c1",
-        headline: "Read a.ts",
-      }),
-    ];
-    const renderCard = (props: {
-      groupId: string;
-      playSealAnimation: boolean;
-      awaitsUser: boolean;
-    }) => (
-      <TooltipProvider>
-        <ProcessCardCollapsible
-          groupId={props.groupId}
-          messageIndices={[1]}
-          messages={messages}
-          toolCounts={makeToolCounts({ explore: 1 })}
-          playSealAnimation={props.playSealAnimation}
-          awaitsUser={props.awaitsUser}
-          renderToolBlock={(message) => <p>{message.tool?.headline}</p>}
-          readManagedImagePreviewDataUrl={noopPreview}
-          readManagedVideoPreviewUrl={noopPreview}
-        />
-      </TooltipProvider>
-    );
-
-    const view = render(renderCard({ groupId: "g1", playSealAnimation: true, awaitsUser: false }));
-    expect(screen.getByRole("button", { expanded: true })).toBeTruthy();
-
-    // Approval arrives before the 32ms seal-collapse timer fires.
-    view.rerender(renderCard({ groupId: "g1", playSealAnimation: true, awaitsUser: true }));
-    act(() => {
-      vi.advanceTimersByTime(100);
-    });
-    expect(screen.getByRole("button", { expanded: true })).toBeTruthy();
-
-    view.rerender(renderCard({ groupId: "g1", playSealAnimation: true, awaitsUser: false }));
-    expect(screen.getByRole("button", { expanded: false })).toBeTruthy();
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
-test("changing groupId resets approval auto-open state to the new group's awaitsUser", () => {
-  const messages: ConversationMessageSnapshot[] = [
-    { id: 1, role: "user", content: "Run", pending: false },
-    toolMessage(2, {
-      toolName: "shell",
-      toolCallId: "c1",
-      phase: "pending-approval",
-      headline: "Run build",
-    }),
-  ];
-  const renderCard = (groupId: string, awaitsUser: boolean) => (
-    <TooltipProvider>
-      <ProcessCardCollapsible
-        groupId={groupId}
-        messageIndices={[1]}
-        messages={messages}
-        toolCounts={makeToolCounts({ run: 1 })}
-        awaitsUser={awaitsUser}
-        renderToolBlock={(message) => <p>{message.tool?.headline}</p>}
-        readManagedImagePreviewDataUrl={noopPreview}
-        readManagedVideoPreviewUrl={noopPreview}
-      />
-    </TooltipProvider>
-  );
-
-  const view = render(renderCard("group-a", true));
-  expect(screen.getByRole("button", { expanded: true })).toBeTruthy();
-
-  // User collapses group-a while awaitsUser is still true.
-  fireEvent.click(screen.getByRole("button", { expanded: true }));
-  expect(screen.getByRole("button", { expanded: false })).toBeTruthy();
-
-  view.rerender(renderCard("group-b", true));
-  expect(screen.getByRole("button", { expanded: true })).toBeTruthy();
+  expect(screen.getByText("Run build")).toBeTruthy();
 });
 
 test("renders assistant thinking above tool block when a tool message includes reasoning", () => {
