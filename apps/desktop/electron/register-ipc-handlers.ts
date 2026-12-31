@@ -18,6 +18,7 @@ import type { DesktopLiveUpdate, DesktopSnapshot } from "@spiritagent/api/types"
 import i18nHost from "@spiritagent/i18n/host";
 import { callDesktopRemoteControl } from "@spiritagent/sessions/host/remote-control-client";
 import { spiritDataDir } from "@spiritagent/sessions/host/storage";
+import { hasSupportedImageExtension } from "@spiritagent/workspace/image-file-support";
 
 import { rememberEditCommandState } from "./application-menu.js";
 import { readClipboardFilePathsFromReader } from "./clipboard-file-paths.js";
@@ -31,6 +32,7 @@ import { buildRemoteControlParams, createDesktopInvokeDispatcher } from "./deskt
 import { emailComposerUrl } from "./email-composer.js";
 import type { ExtensionWebViewManager } from "./extension-web-view.js";
 import { createTrustedIpcRegistrar } from "./ipc-sender-guard.js";
+import { readLocalImagePreviewDataUrl, type RegisterLocalVideo } from "./local-media-preview.js";
 import type { DesktopHostServiceModule, MainRuntimeState } from "./main-runtime-state.js";
 import {
   applyNativeWindowBackdrop,
@@ -46,11 +48,6 @@ import {
 import {
   assertReadableImageFileForSave,
   buildSaveImageDialogOptions,
-  imagePreviewMimeType,
-  managedGeneratedVideoRefFromPath,
-  readImagePreviewDataUrlFromPath,
-  readLocalVideoPreviewUrlFromPath,
-  resolveManagedGeneratedAssetPath,
   writeClipboardPastePng,
 } from "./media-preview-assets.js";
 import { openSystemTerminalInDirectory } from "./open-system-terminal.js";
@@ -147,6 +144,7 @@ export function registerHostEventSubscriptions(deps: HostEventSubscriptionDeps):
 }
 
 export interface DesktopIpcHandlerDeps {
+  registerLocalVideo: RegisterLocalVideo;
   devServerUrl: string | undefined;
   rendererDistDir: () => string;
   configFlags: DesktopConfigFlagsReader;
@@ -264,39 +262,16 @@ export function registerDesktopIpcHandlers(deps: DesktopIpcHandlerDeps): void {
     "desktop:read-local-image-preview",
     async (_event, payload: { filePath?: string }) => {
       const filePath = typeof payload?.filePath === "string" ? payload.filePath.trim() : "";
-      return filePath ? readImagePreviewDataUrlFromPath(filePath) : null;
-    },
-  );
-
-  trustedIpc.handle(
-    "desktop:read-managed-image-preview",
-    async (_event, payload: { reference?: string }) => {
-      const reference = typeof payload?.reference === "string" ? payload.reference.trim() : "";
-      if (!reference) {
-        return null;
-      }
-      const filePath = await resolveManagedGeneratedAssetPath(reference);
-      return filePath ? readImagePreviewDataUrlFromPath(filePath) : null;
-    },
-  );
-
-  trustedIpc.handle(
-    "desktop:read-managed-video-preview",
-    async (_event, payload: { reference?: string }) => {
-      const reference = typeof payload?.reference === "string" ? payload.reference.trim() : "";
-      if (!reference) {
-        return null;
-      }
-      const filePath = await resolveManagedGeneratedAssetPath(reference);
-      return filePath ? managedGeneratedVideoRefFromPath(filePath) : null;
+      return filePath ? readLocalImagePreviewDataUrl(filePath) : null;
     },
   );
 
   trustedIpc.handle(
     "desktop:read-local-video-preview",
-    async (_event, payload: { filePath?: string }) => {
+    async (event, payload: { filePath?: string }) => {
       const filePath = typeof payload?.filePath === "string" ? payload.filePath.trim() : "";
-      return filePath ? readLocalVideoPreviewUrlFromPath(filePath) : null;
+      const frame = event.senderFrame;
+      return filePath && frame ? deps.registerLocalVideo(filePath, frame) : null;
     },
   );
 
@@ -309,8 +284,7 @@ export function registerDesktopIpcHandlers(deps: DesktopIpcHandlerDeps): void {
       }
 
       const extension = path.extname(sourcePath).toLowerCase();
-      const mimeType = imagePreviewMimeType(extension);
-      if (!mimeType) {
+      if (!hasSupportedImageExtension(sourcePath)) {
         throw new Error(i18nHost.t("app.saveImageAsUnsupportedFormat"));
       }
 

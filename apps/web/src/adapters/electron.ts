@@ -139,9 +139,7 @@ const ELECTRON_PASSTHROUGH_METHODS = [
   "getPathForDroppedFile",
   "ingestClipboardImage",
   "readLocalImagePreviewDataUrl",
-  "readManagedImagePreviewDataUrl",
   "readLocalVideoPreviewUrl",
-  "readManagedVideoPreviewUrl",
   "saveLocalImageAs",
 ] as const satisfies readonly SharedBridgeMethodKey[];
 
