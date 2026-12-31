@@ -76,7 +76,7 @@ export function isProcessEligibleMetaMessage(
   }
   // Before the first reasoning chunk the host supplies an empty pending row and a separate status.
   if (message.pending && pendingAuxKind === "compacting") return false;
-  if (message.aux?.compaction?.trim()) return !message.pending;
+  if (message.aux?.compaction?.trim()) return !message.pending && !message.aux.manualCompaction;
   return Boolean(
     message.aux?.thinking?.trim() || (message.pending && pendingAuxKind === "thinking"),
   );

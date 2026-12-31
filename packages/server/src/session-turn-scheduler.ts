@@ -95,6 +95,7 @@ export interface SessionTurnSchedulerHost {
     stopReason: TurnStopReason,
     result?: ServerTurnResult,
     clientTurnId?: string,
+    manualSummary?: string,
   ): void;
   onQueuedTurnFinished(
     stopReason: TurnStopReason,
@@ -534,7 +535,12 @@ export class SessionTurnScheduler {
           toolExecutions: [],
         });
       } else {
-        await this.finishTurn(this.generation, "completed");
+        await this.finishTurn(
+          this.generation,
+          "completed",
+          undefined,
+          compactionResult.result.summary,
+        );
       }
       return;
     }
@@ -598,6 +604,7 @@ export class SessionTurnScheduler {
     generation: number,
     stopReason: TurnStopReason,
     result?: ServerTurnResult,
+    manualSummary?: string,
   ): Promise<void> {
     if (this.generation !== generation || !this.turnActive) {
       return;
@@ -605,7 +612,7 @@ export class SessionTurnScheduler {
     const clientTurnId = this.activeClientTurnIdValue;
     this.clearActiveTurn();
     await this.host.getRuntimeResult().persist();
-    this.host.onActiveTurnFinished(stopReason, result, clientTurnId);
+    this.host.onActiveTurnFinished(stopReason, result, clientTurnId, manualSummary);
     await this.drainQueue();
   }
 

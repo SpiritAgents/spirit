@@ -243,6 +243,14 @@ const SESSION_COLUMNS = `id, kind, workspace_root, title, title_source, git_bran
   pinned_at, created_at, updated_at, origin, initialized, client_state,
   json_extract(runtime_state, '$.requestSource') AS request_source`;
 
+type ForkPointKey = string | { compaction: string };
+
+function forkPointHash(key: ForkPointKey): string {
+  return typeof key === "string"
+    ? hashText(key.trim())
+    : `compaction:${hashText(key.compaction.trim())}`;
+}
+
 function hashText(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("base64url").slice(0, 22);
 }
@@ -1384,7 +1392,7 @@ export class SessionStore {
   }
 
   /** Pin the exact model chain and side state before subsequent compaction or background work. */
-  saveForkPoint(sessionId: string, assistantText: string): void {
+  saveForkPoint(sessionId: string, key: ForkPointKey): void {
     this.database.transaction(() => {
       const point = this.captureRewindPoint(sessionId);
       if (point.historyHead === null) return;
@@ -1394,7 +1402,7 @@ export class SessionStore {
          VALUES (?, ?, ?, ?, ?)`,
         sessionId,
         point.sequence,
-        hashText(assistantText.trim()),
+        forkPointHash(key),
         point.historyHead,
         JSON.stringify(point.state),
       );
@@ -1405,7 +1413,7 @@ export class SessionStore {
   readForkPoint(
     sessionId: string,
     anchor: {
-      answer: string;
+      answer: ForkPointKey;
       newerOccurrences: number;
       after: number;
       before: number;
@@ -1416,11 +1424,13 @@ export class SessionStore {
        WHERE session_id = ? AND answer_hash = ? AND sequence > ? AND sequence < ?
        ORDER BY sequence DESC LIMIT 1 OFFSET ?`,
       sessionId,
-      hashText(anchor.answer.trim()),
+      forkPointHash(anchor.answer),
       anchor.after,
       anchor.before,
       anchor.newerOccurrences,
     );
+    // A later rewind checkpoint cannot disambiguate consecutive manual compactions.
+    if (!row && typeof anchor.answer !== "string") return undefined;
     // Sessions predating reply checkpoints may still have the exact pre-next-turn snapshot.
     const checkpoint =
       row ??

@@ -211,7 +211,10 @@ function hydrateMessage(
         content: aux.compaction,
         pending: false,
         canContinue: message.canContinue,
-        aux: { compaction: aux.compaction },
+        aux: {
+          compaction: aux.compaction,
+          ...(aux.manualCompaction ? { manualCompaction: true } : {}),
+        },
       }),
     );
     return;

@@ -1,6 +1,6 @@
 import { isHiddenConversationMessage } from "@/lib/conversation-process-groups";
 import { displayableCompactionText } from "@/lib/conversation-compaction-ui";
-import { lastUserMessageIndexBefore } from "@/lib/message-turn-actions-ui";
+import { assistantTurnStartIndex, startsAssistantTurn } from "@/lib/message-turn-actions-ui";
 import { formatToolCallSummaryPlainText } from "@/lib/tool-call-display";
 import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 
@@ -8,12 +8,13 @@ export function assistantTurnMessageIndices(
   messages: readonly ConversationMessageSnapshot[],
   anchorIndex: number,
 ): number[] {
-  const turnStart = lastUserMessageIndexBefore(messages, anchorIndex);
+  if (messages[anchorIndex]?.aux?.manualCompaction) return [anchorIndex];
+  const turnStart = assistantTurnStartIndex(messages, anchorIndex);
   const indices: number[] = [];
   for (let index = turnStart + 1; index < messages.length; index += 1) {
     const message = messages[index];
     if (isHiddenConversationMessage(message)) continue;
-    if (!message || message.role === "user") {
+    if (!message || startsAssistantTurn(message)) {
       break;
     }
     if (message.role === "assistant") {

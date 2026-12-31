@@ -295,6 +295,39 @@ test.each(["stopped", "failed"] as const)(
   },
 );
 
+test("manual compaction persists one completed summary card after the previous reply", () => {
+  const { timeline, orchestrator } = createHarness();
+  timeline.beginUserTurn("Inspect");
+  timeline.beginAssistantSegment();
+  timeline.appendAssistantTextChunk("Final report");
+  timeline.completeActiveAssistantSegment();
+  const end = new Date(3000).toISOString();
+  timeline.markActiveTurnCompleted(end, "completed");
+  const manualCompletedAt = new Date(4000).toISOString();
+  orchestrator.applyRuntimeHostEvents([
+    { kind: "begin-assistant-response", auxKind: "compacting", origin: "manual-compaction" },
+    { kind: "update-pending-assistant-compaction", text: "Partial" },
+    {
+      kind: "update-pending-assistant-compaction",
+      text: "Summary",
+      finalized: true,
+      manualCompletedAt,
+    },
+    { kind: "assistant-response-completed" },
+  ]);
+  const rows = timelinePersistedSnapshotToMessages(
+    normalizeTimelineSnapshotForPersistence(timeline.snapshot()),
+  );
+  assert.equal(rows.length, 3);
+  assert.equal(rows[1]?.turnCompletedAt, end);
+  const card = rows[2]!;
+  assert.equal(card.content, "");
+  assert.deepEqual(card.aux, { compaction: "Summary", manualCompaction: true });
+  assert.equal(card.turnCompletedAt, manualCompletedAt);
+  assert.equal(card.turnOutcome, "completed");
+  assert.ok(!card.pending);
+});
+
 test("automatic compaction keeps prior work in the active response", () => {
   const { timeline, orchestrator } = createHarness();
   timeline.beginUserTurn("Inspect");

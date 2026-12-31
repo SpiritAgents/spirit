@@ -183,6 +183,8 @@ export type RuntimeEvent<ToolRequest> =
       kind: "update-pending-assistant-compaction";
       text: string;
       finalized?: true;
+      /** Manual compaction ends its own turn without a text response. */
+      manualCompletedAt?: string;
     }
   | {
       kind: "assistant-chunk";

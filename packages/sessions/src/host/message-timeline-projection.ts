@@ -429,6 +429,7 @@ export function cloneAux(aux: MessageAuxSnapshot): MessageAuxSnapshot {
   return {
     ...(aux.thinking ? { thinking: aux.thinking } : {}),
     ...(aux.compaction ? { compaction: aux.compaction } : {}),
+    ...(aux.manualCompaction ? { manualCompaction: true } : {}),
     ...(aux.turnError ? { turnError: true } : {}),
     ...(aux.turnErrorDetail ? { turnErrorDetail: { ...aux.turnErrorDetail } } : {}),
     ...(aux.turnErrorRetry ? { turnErrorRetry: { ...aux.turnErrorRetry } } : {}),

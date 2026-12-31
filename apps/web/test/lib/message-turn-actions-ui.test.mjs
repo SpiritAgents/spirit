@@ -9,7 +9,7 @@ import {
   hasLaterAssistantMessagesInTurn,
   isAssistantReasoningLiveWithTurnIndex,
   isMessageInActiveStreamingTurn,
-  lastUserMessageIndexBefore,
+  assistantTurnStartIndex,
   messageShowsAssistantTurnActions,
   resolveTurnActionsToolbarHostIndex,
   shouldShowAssistantThinkingCollapsibleWithTurnIndex,
@@ -22,7 +22,10 @@ import {
   shouldCollapseThinkingDuringToolPreview,
   shouldShowAssistantThinkingCollapsible,
 } from "../../src/lib/conversation-thinking-ui.ts";
-import { canCopyAssistantTurn } from "../../src/lib/message-turn-copy.ts";
+import {
+  canCopyAssistantTurn,
+  formatAssistantTurnCopyText,
+} from "../../src/lib/message-turn-copy.ts";
 
 test("messageShowsAssistantTurnActions only allows the last assistant body in a turn", () => {
   const messages = [
@@ -255,7 +258,7 @@ test("buildConversationTurnIndex matches linear helpers across multi-turn, tool-
       const msg = messages[i];
       assert.equal(
         turnIndex.turnStartByIndex[i],
-        lastUserMessageIndexBefore(messages, i),
+        assistantTurnStartIndex(messages, i),
         `${scenario.name}[${i}]: turnStartByIndex`,
       );
       assert.equal(
@@ -313,6 +316,33 @@ test("buildConversationTurnIndex matches linear helpers across multi-turn, tool-
   }
 });
 
+test("manual compactions each own a toolbar, copy range and fork anchor", () => {
+  const messages = [
+    { id: 1, role: "user", content: "Check", pending: false },
+    { id: 2, role: "assistant", content: "Done", pending: false },
+    ...["First summary", "Second summary"].map((compaction, i) => ({
+      id: 3 + i,
+      role: "assistant",
+      content: "",
+      aux: { compaction, manualCompaction: true },
+      pending: false,
+    })),
+  ];
+  const index = buildConversationTurnIndex(messages);
+  assert.deepEqual([...index.turnActionsEligible], [0, 1, 1, 1]);
+  assert.deepEqual([...index.turnStartByIndex], [0, 0, 2, 3]);
+  assert.deepEqual([...index.forkAnchorByIndex], [-1, 1, 2, 3]);
+  assert.equal(resolveTurnActionsToolbarHostIndex(messages), 3);
+  assert.equal(formatAssistantTurnCopyText(messages, 1), "Done");
+  assert.equal(formatAssistantTurnCopyText(messages, 2), "First summary");
+  assert.equal(formatAssistantTurnCopyText(messages, 3), "Second summary");
+  assert.ok(
+    buildConversationRenderItems(messages, "main", { isBusy: false }).every(
+      (item) => item.kind === "message",
+    ),
+  );
+});
+
 test("actions move from the final answer to its trailing background summary", () => {
   const messages = [
     { id: 1, role: "user", content: "Check", pending: false },
@@ -325,8 +355,7 @@ test("actions move from the final answer to its trailing background summary", ()
   assert.equal(findLastAssistantTurnActionsListIndex(messages), 2);
 });
 
-test("hidden deliveries keep the toolbar and copied turn on the visible answer", async () => {
-  const { formatAssistantTurnCopyText } = await import("../../src/lib/message-turn-copy.ts");
+test("hidden deliveries keep the toolbar and copied turn on the visible answer", () => {
   const messages = [
     { role: "user", content: "Prompt" },
     { role: "assistant", content: "Starting" },

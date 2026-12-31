@@ -789,9 +789,15 @@ function replayPresentationEntries(
         }
         if (text && activeAssistantIndex !== undefined && messages[activeAssistantIndex]) {
           const current = messages[activeAssistantIndex]!;
+          const completedAt = readNonEmptyString(event["manualCompletedAt"]);
           messages[activeAssistantIndex] = {
             ...current,
-            aux: { ...current.aux, compaction: text },
+            ...(completedAt ? { turnCompletedAt: completedAt, turnOutcome: "completed" } : {}),
+            aux: {
+              ...current.aux,
+              compaction: text,
+              ...(completedAt ? { manualCompaction: true } : {}),
+            },
           };
         }
         break;

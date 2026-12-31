@@ -138,6 +138,28 @@ test("remounting a conversation surface never waits a frame to populate its virt
   }
 });
 
+test("a manual compaction toolbar copies only the summary and forks at the card", async () => {
+  const card: ConversationMessageSnapshot = {
+    id: 71,
+    role: "assistant",
+    content: "",
+    aux: { compaction: "Checked files", manualCompaction: true },
+    pending: false,
+    turnOutcome: "completed",
+    turnCompletedAt: new Date(2000).toISOString(),
+  };
+  const { container } = render(<ConversationSurface rows={[...messages, card]} />);
+  const actions = within(
+    container.querySelector<HTMLElement>('[data-conversation-message-id="71"]')!,
+  );
+  await act(async () => {
+    fireEvent.click(actions.getByRole("button", { name: "Copy" }));
+  });
+  expect(copyTextToClipboard).toHaveBeenLastCalledWith("Checked files");
+  fireEvent.click(actions.getByRole("button", { name: "Fork Thread" }));
+  expect(listProps.onForkMessage).toHaveBeenLastCalledWith(card, 2);
+});
+
 test("a trailing summary hosts the toolbar and forks at the last body or tool in its turn", async () => {
   const summary: ConversationMessageSnapshot = {
     id: 71,

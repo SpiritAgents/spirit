@@ -622,7 +622,10 @@ export class DesktopMessageTimeline {
     );
   }
 
-  finalizeCompactionSegment(text: string): ConversationMessageSnapshot | undefined {
+  finalizeCompactionSegment(
+    text: string,
+    manualCompletedAt?: string,
+  ): ConversationMessageSnapshot | undefined {
     if (!text.trim()) {
       return undefined;
     }
@@ -636,9 +639,10 @@ export class DesktopMessageTimeline {
       section: resolveThinkingRowSection(segment, "after-stream"),
       content: text,
       pending: false,
-      aux: { compaction: text },
+      aux: { compaction: text, ...(manualCompletedAt ? { manualCompaction: true } : {}) },
     });
     segment.rows.push(row);
+    if (manualCompletedAt) this.markActiveTurnCompleted(manualCompletedAt, "completed");
     return rowToMessage(row);
   }
 
