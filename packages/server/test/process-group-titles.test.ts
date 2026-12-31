@@ -76,7 +76,7 @@ test("coalesces changes behind a single flight then seals against the whole grou
   ]);
 });
 
-test("a background handoff after edits revises the same title when its tools split and rejoin", async () => {
+test("background handoff and polling extend the original title without sealing it", async () => {
   const { service, sample, add, sequence } = fixture();
   add("first");
   await vi.advanceTimersByTimeAsync(800);
@@ -101,7 +101,12 @@ test("a background handoff after edits revises the same title when its tools spl
     elapsedMs: 1,
   } as const;
   service.observe({ kind: "background-task-changed", task });
-  await vi.advanceTimersByTimeAsync(0);
+  add("poll", "execute");
+  add("wait", "delay", "poll");
+  await vi.advanceTimersByTimeAsync(800);
+  expect(sample).toHaveBeenCalledTimes(2);
+  expect(sample.mock.calls.at(-1)?.[0].final).toBe(false);
+  expect(service.titles).toMatchObject([{ firstCallId: "first", throughCallId: "wait" }]);
   expect(sample.mock.calls.at(-1)?.[0].previous).toBe("Review files");
   sample.mockResolvedValueOnce("Update files");
   service.observe({
@@ -111,8 +116,69 @@ test("a background handoff after edits revises the same title when its tools spl
   service.finish();
   await vi.advanceTimersByTimeAsync(0);
   expect(service.titles).toEqual([
-    { sequence: 1, firstCallId: "first", throughCallId: "edit", title: "Update files" },
+    { sequence: 1, firstCallId: "first", throughCallId: "wait", title: "Update files" },
   ]);
+});
+
+function pollingFixture() {
+  const context = fixture();
+  context.add("exec", "execute");
+  context.add("first", "read_file", "exec");
+  context.add("poll", "execute");
+  context.add("wait", "delay", "poll");
+  return context;
+}
+
+test("late children inserted before a wait keep the original five-second deadline", async () => {
+  const { sample, add } = pollingFixture();
+  for (let i = 1; i <= 9; i++) {
+    await vi.advanceTimersByTimeAsync(500);
+    add(String(i), "read_file", "exec");
+  }
+  await vi.advanceTimersByTimeAsync(499);
+  expect(sample).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(sample).toHaveBeenCalledTimes(1);
+  expect(sample.mock.calls[0]?.[0].actions.slice(-2)).toEqual(["read_file 9", "delay wait"]);
+});
+
+test("late children coalesce behind the pending final title after assistant text", async () => {
+  const { service, sample, add } = pollingFixture();
+  let resolve!: (title: string) => void;
+  sample.mockReturnValueOnce(
+    new Promise<string>((done) => {
+      resolve = done;
+    }),
+  );
+  service.observe({ kind: "assistant-chunk", text: "Summary" });
+  expect(sample.mock.calls[0]?.[0].final).toBe(true);
+  add("second", "read_file", "exec");
+  add("third", "read_file", "exec");
+  service.finish();
+  expect(sample).toHaveBeenCalledTimes(1);
+  expect(sample.mock.calls[0]?.[1].aborted).toBe(false);
+  resolve("Check files");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(sample).toHaveBeenCalledTimes(2);
+  expect(sample.mock.calls[1]?.[0]).toEqual({
+    actions: ["read_file first", "read_file second", "read_file third", "delay wait"],
+    previous: "Check files",
+    final: true,
+  });
+});
+
+test("a confirmed subagent splitting a group cancels its pending title", async () => {
+  const { service, sample, add, publish } = fixture();
+  add("first");
+  add("thread", "tool_call");
+  add("last");
+  vi.advanceTimersByTime(800);
+  service.confirmSubagent("thread");
+  expect(sample.mock.calls[0]?.[1].aborted).toBe(true);
+  service.finish();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(publish).toHaveBeenCalledTimes(2);
+  expect(service.titles.map((title) => title.throughCallId)).toEqual(["first", "last"]);
 });
 
 test("places delayed children next to their parent and ignores children from a previous turn", () => {
