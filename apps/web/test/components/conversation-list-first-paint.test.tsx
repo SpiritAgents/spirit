@@ -34,7 +34,6 @@ const runtime = {
 } satisfies Partial<ConversationListProps["runtime"]>;
 
 const listProps = {
-  executeChildTools: new Map(),
   pinScrollToTail: vi.fn(),
   subagentViewActive: false,
   sessionId: "session",

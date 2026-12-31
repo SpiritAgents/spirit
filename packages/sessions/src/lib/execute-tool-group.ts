@@ -1,62 +1,8 @@
-import {
-  EXECUTE_TOOL_NAME,
-  HIDDEN_TOOL_NAMES,
-  collectProcessCategoryOrder,
-  aggregateProcessToolCounts,
-  type ProcessToolCategory,
-  type ProcessToolCounts,
-} from "./process-tool-category.js";
+import { EXECUTE_TOOL_NAME } from "./process-tool-category.js";
 import { toolCallPhaseShowsShimmer } from "./tool-call-shimmer.js";
 import type { ConversationMessageSnapshot, ToolBlockSnapshot } from "@spiritagent/api/types";
 
 export { EXECUTE_TOOL_NAME };
-
-/** Only live background tasks need an independent group for asynchronous child events. */
-export function isBackgroundExecuteGroupTool(tool: ToolBlockSnapshot | undefined): boolean {
-  return Boolean(
-    tool?.toolName === EXECUTE_TOOL_NAME &&
-    !tool.taskNotification &&
-    tool.backgroundTask &&
-    executeGroupIsRunning(tool),
-  );
-}
-
-function ownsChild(tool: ToolBlockSnapshot): boolean {
-  return !tool.artifact && !tool.mcpApp && tool.toolName !== "subagent";
-}
-
-export function collectExecuteChildTools(
-  messages: readonly ConversationMessageSnapshot[],
-): ReadonlyMap<string, readonly ToolBlockSnapshot[]> {
-  const children = new Map<string, ToolBlockSnapshot[]>();
-  for (const message of messages) {
-    const toolCallId = message.tool?.toolCallId;
-    if (toolCallId && isBackgroundExecuteGroupTool(message.tool)) {
-      children.set(toolCallId, []);
-    }
-  }
-  if (children.size === 0) {
-    return children;
-  }
-  for (const message of messages) {
-    const tool = message.tool;
-    if (!tool?.parentToolCallId || !ownsChild(tool)) {
-      continue;
-    }
-    children.get(tool.parentToolCallId)?.push(tool);
-  }
-  return children;
-}
-
-export function isExecuteGroupChildMessage(
-  message: ConversationMessageSnapshot | undefined,
-  executeChildTools: ReadonlyMap<string, readonly ToolBlockSnapshot[]>,
-): boolean {
-  const tool = message?.tool;
-  return Boolean(
-    tool?.parentToolCallId && executeChildTools.has(tool.parentToolCallId) && ownsChild(tool),
-  );
-}
 
 export function executeToolHasExpandableOutput(tool: ToolBlockSnapshot): boolean {
   return (
@@ -91,23 +37,6 @@ export function isElidedForegroundExecuteMessage(
   return !executeToolHasExpandableOutput(tool);
 }
 
-export function visibleExecuteGroupChildTools(
-  children: readonly ToolBlockSnapshot[],
-): ToolBlockSnapshot[] {
-  return children.filter((child) => !HIDDEN_TOOL_NAMES.has(child.toolName));
-}
-
-export function executeGroupChildCounts(children: readonly ToolBlockSnapshot[]): {
-  counts: ProcessToolCounts;
-  order: ProcessToolCategory[];
-} {
-  const visible = visibleExecuteGroupChildTools(children);
-  return {
-    counts: aggregateProcessToolCounts(visible),
-    order: collectProcessCategoryOrder(visible),
-  };
-}
-
 export function executeGroupIsRunning(tool: ToolBlockSnapshot): boolean {
   if (tool.backgroundTask) {
     const { status, endedAtUnixMs } = tool.backgroundTask;
@@ -125,8 +54,4 @@ export function executeGroupIsRunning(tool: ToolBlockSnapshot): boolean {
 /** A backgrounded execute keeps its handoff phase; the task record carries the real outcome. */
 export function executeGroupFailed(tool: ToolBlockSnapshot): boolean {
   return tool.phase === "failed" || tool.backgroundTask?.status === "failed";
-}
-
-export function executeGroupAwaitsUser(children: readonly ToolBlockSnapshot[]): boolean {
-  return children.some((child) => child.phase === "pending-approval");
 }
