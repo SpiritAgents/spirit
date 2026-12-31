@@ -15,11 +15,16 @@ import {
 
 function summarize(history: LlmMessage[]) {
   const beforeLength = history.length;
-  history.splice(0, beforeLength, {
+  history.splice(1, beforeLength - 1, {
     role: "user",
     content: createLlmMessageContentFromText(wrapCompactSummaryBlock("Prepared summary")),
   });
-  return { beforeLength, afterLength: 1, droppedMessages: beforeLength - 1 };
+  return {
+    beforeLength,
+    afterLength: history.length,
+    droppedMessages: beforeLength - history.length,
+    summary: "Prepared summary",
+  };
 }
 
 function deferred<T>() {
@@ -122,7 +127,7 @@ test("completed work is announced once and suffix tool batches stay paired acros
     .toBe(true);
   expect(llmMessageTextContent(runtime.history()[0]!.content)).toContain("Original");
   await runtime.submitUserTurn("Next");
-  expect(runtime.history().slice(1, 5)).toEqual(suffix);
+  expect(runtime.history().slice(2, 6)).toEqual(suffix);
   expect(requests).toHaveLength(4);
   expect(runtime.drainEvents().some((e) => e.kind === "update-pending-assistant-compaction")).toBe(
     false,
@@ -202,6 +207,7 @@ test.each(["running", "ready"])(
     expect(archived).toEqual([output]);
     expect(requests[2]?.at(-1)).toMatchObject({ role: "tool", content: output });
     expect(requests[3]).toMatchObject([
+      { role: "user", content: expect.stringContaining("Start") },
       { role: "user", content: expect.stringContaining("Prepared summary") },
       { role: "user", content: expect.stringContaining("Read") },
       { role: "assistant", tool_calls: [{ id: "read" }] },

@@ -41,6 +41,7 @@ export {
   type ChatArchive,
   type ChatRole,
   type CompactionContext,
+  type CompactionResult,
   type JsonObject,
   type JsonPrimitive,
   type JsonValue,

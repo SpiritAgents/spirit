@@ -1,5 +1,6 @@
 import type { SessionTranscriptMessage } from "../transcript.js";
 import type {
+  CompactionResult,
   AskQuestionsRequest,
   JsonObject,
   JsonValue,
@@ -106,11 +107,7 @@ export interface EarlyStreamApprovalQueueItem<State, ToolRequest> {
 
 export type PendingApprovalSource = "early-stream" | "formal" | "code-mode";
 
-export interface RuntimeCompactionRecord {
-  droppedMessages: number;
-  beforeLength: number;
-  afterLength: number;
-  summary?: string;
+export interface RuntimeCompactionRecord extends CompactionResult {
   transcriptDirPath?: string;
 }
 

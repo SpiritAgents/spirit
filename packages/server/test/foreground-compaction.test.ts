@@ -147,7 +147,7 @@ test("foreground compaction forks the previous request before sending the next u
   expect(users[1]?.content).toContain("Pending edit");
   const updates = events.filter((e) => e.kind === "update-pending-assistant-compaction");
   expect(updates[0]?.text).toEqual("Reviewed the draft.");
-  expect(updates.at(-1)?.text).toContain("Second prompt");
+  expect(updates.at(-1)?.text).toEqual("Reviewed the draft.");
 });
 
 test("changing the background setting does not interrupt foreground compaction after a tool batch", async () => {

@@ -37,7 +37,12 @@ function summarize(history: LlmMessage[]) {
     role: "user",
     content: createLlmMessageContentFromText(wrapCompactSummaryBlock("Previous work")),
   });
-  return { beforeLength, afterLength: 1, droppedMessages: beforeLength - 1 };
+  return {
+    beforeLength,
+    afterLength: 1,
+    droppedMessages: beforeLength - 1,
+    summary: "Previous work",
+  };
 }
 
 test.each([
@@ -268,7 +273,12 @@ test("a context retry after approval archives the full tool output and sends an 
         role: "system",
         content: createLlmMessageContentFromText(summary),
       });
-      return { droppedMessages: beforeLength - 1, beforeLength, afterLength: 1 };
+      return {
+        droppedMessages: beforeLength - 1,
+        beforeLength,
+        afterLength: 1,
+        summary: "compact summary",
+      };
     },
   });
   options.syncSessionTranscript = async ({ messages }) => {
@@ -443,7 +453,7 @@ test("missing usage waits for overflow and retries only once even if the retry o
         role: "user",
         content: createLlmMessageContentFromText(wrapCompactSummaryBlock("Ready")),
       });
-      return { beforeLength, afterLength: 1, droppedMessages: beforeLength - 1 };
+      return { beforeLength, afterLength: 1, droppedMessages: beforeLength - 1, summary: "Ready" };
     },
   });
   const runtime = new AgentRuntime({ ...options, contextLength: 1000 });

@@ -24,6 +24,7 @@ import { boundedErrorMessage, describeError } from "./errors.js";
 import { includesCompactSummaryBlock, unwrapCompactSummaryBlock } from "./llm-context-block.js";
 import type {
   CompactionContext,
+  CompactionResult,
   JsonObject,
   JsonValue,
   LlmContentPart,
@@ -735,7 +736,7 @@ export class ProviderContractLlmTransport implements LlmTransport<
     history: LlmMessage[],
     onProgress?: (message: string) => void,
     context?: CompactionContext,
-  ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {
+  ): Promise<CompactionResult> {
     const beforeLength = history.length;
     if (beforeLength < 2) return { beforeLength, afterLength: beforeLength, droppedMessages: 0 };
     if (!this.createSummaryFork) throw new Error("A summary fork is unavailable.");
@@ -752,7 +753,7 @@ export class ProviderContractLlmTransport implements LlmTransport<
     signal.throwIfAborted();
     const message = buildCompactionMessage(history, summary, context?.transcriptDirPath);
     history.splice(0, beforeLength, message);
-    return { beforeLength, afterLength: 1, droppedMessages: beforeLength - 1 };
+    return { beforeLength, afterLength: 1, droppedMessages: beforeLength - 1, summary };
   }
 }
 
