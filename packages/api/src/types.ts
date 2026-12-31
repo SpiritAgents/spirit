@@ -1913,6 +1913,8 @@ export interface TurnErrorDetailSnapshot {
 export interface MessageAuxSnapshot {
   thinking?: string;
   compaction?: string;
+  /** Standalone /compact turn, separate from the previous assistant reply. */
+  manualCompaction?: true;
   /** Turn-level LLM/transport failure: show the error copy as a card instead of normal Agent body text */
   turnError?: boolean;
   /** Structured upstream error metadata for localized error cards and recovery actions */

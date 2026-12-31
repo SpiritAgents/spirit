@@ -291,19 +291,18 @@ export async function pollPendingForegroundCompaction<Config, State, ToolRequest
       runtime.compactionTextStore = result.summary;
       runtime.emitEvent({
         finalized: true,
+        manualCompletedAt: new Date().toISOString(),
         kind: "update-pending-assistant-compaction",
         text: runtime.compactionTextStore,
       });
     }
 
-    runtime.emitEvent({
-      kind: "replace-pending-assistant",
-      text: !compacted
-        ? MANUAL_COMPACTION_SKIPPED_STATUS
-        : result.droppedMessages === 0
-          ? `Compaction complete: context messages ${result.beforeLength} -> ${result.afterLength}.`
-          : `Compaction complete: context messages ${result.beforeLength} -> ${result.afterLength}, merged ${result.droppedMessages} history messages.`,
-    });
+    if (!compacted) {
+      runtime.emitEvent({
+        kind: "replace-pending-assistant",
+        text: MANUAL_COMPACTION_SKIPPED_STATUS,
+      });
+    }
     runtime.emitEvent({ kind: "assistant-response-completed" });
     runtime.compactionTextStore = "";
     runtime.completedManualForegroundCompactionResultStore = {

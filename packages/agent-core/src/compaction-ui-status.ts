@@ -12,9 +12,6 @@ export function isManualCompactionUiStatusText(text: string): boolean {
   if (normalized === MANUAL_COMPACTION_SKIPPED_STATUS) {
     return true;
   }
-  if (normalized.startsWith("Compaction complete: context messages")) {
-    return true;
-  }
   if (normalized.startsWith("Compaction failed:")) {
     return true;
   }

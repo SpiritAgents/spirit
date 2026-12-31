@@ -23,13 +23,13 @@ import type { ConversationMessageSnapshot, PendingAssistantAux } from "@spiritag
 
 export type ConversationTurnIndex = {
   readonly length: number;
-  /** Index of the final user message in `messages`, or `-1` when there is none. */
+  /** Index of the final user message or manual compaction in `messages`, or `-1` when there is none. */
   readonly activeTurnStart: number;
   readonly currentTurnHasAssistantTool: boolean;
   readonly currentTurnHasNonTerminalTool: boolean;
   readonly lastTurnActionsListIndex: number | null;
   readonly turnStartByIndex: Int32Array;
-  /** Latest completed body or tool through this row in its turn, or -1. */
+  /** Latest forkable assistant message through this row in its turn, or -1. */
   readonly forkAnchorByIndex: Int32Array;
   readonly hasLaterAssistantInTurn: Uint8Array;
   readonly hasLaterBodyInTurn: Uint8Array;
@@ -37,6 +37,11 @@ export type ConversationTurnIndex = {
   readonly turnActionsEligible: Uint8Array;
   readonly canCopyTurnByIndex: Uint8Array;
 };
+
+/** Manual compaction is a one-card turn with no user row. */
+export function startsAssistantTurn(message: ConversationMessageSnapshot): boolean {
+  return message.role === "user" || message.aux?.manualCompaction === true;
+}
 
 function messageHasCopyableContent(message: ConversationMessageSnapshot): boolean {
   if (message.content.trim().length > 0) {
@@ -109,15 +114,13 @@ export function buildConversationTurnIndex(
       turnStartByIndex[index] = currentTurnStart;
       continue;
     }
-    if (message.role === "user") {
+    if (startsAssistantTurn(message)) {
       flushCopyableSegment(index);
       turnSegmentStart = index;
       turnCanCopy = false;
       currentTurnStart = index;
       currentTurnHasAssistantTool = false;
       currentTurnHasNonTerminalTool = false;
-      turnStartByIndex[index] = index;
-      continue;
     }
     turnStartByIndex[index] = currentTurnStart;
     if (message.role === "assistant") {
@@ -141,6 +144,13 @@ export function buildConversationTurnIndex(
 
   for (let index = n - 1; index >= 0; index -= 1) {
     const message = messages[index];
+    // A /compact card is a complete turn even if another command follows without a user row.
+    const standalone = message?.aux?.manualCompaction;
+    if (standalone) {
+      seenLaterAssistant = false;
+      seenLaterBody = false;
+      seenLaterTool = false;
+    }
     hasLaterAssistantInTurn[index] = seenLaterAssistant ? 1 : 0;
     hasLaterBodyInTurn[index] = seenLaterBody ? 1 : 0;
     hasLaterToolInTurn[index] = seenLaterTool ? 1 : 0;
@@ -151,6 +161,7 @@ export function buildConversationTurnIndex(
         lastTurnActionsListIndex = index;
       }
     }
+    if (standalone) continue;
     if (!message) {
       seenLaterAssistant = false;
     } else if (message.role === "user") {
@@ -300,27 +311,29 @@ export function shouldShowAssistantThinkingCollapsibleWithTurnIndex(
   return isAssistantReasoningLiveWithTurnIndex(message, pendingAuxState, turnIndex, listIndex);
 }
 
-export function lastUserMessageIndexBefore(
+export function assistantTurnStartIndex(
   messages: readonly ConversationMessageSnapshot[],
   messageIndex: number,
 ): number {
   for (let index = messageIndex; index >= 0; index -= 1) {
-    if (messages[index]?.role === "user" && !isHiddenConversationMessage(messages[index])) {
+    const message = messages[index];
+    if (message && startsAssistantTurn(message) && !isHiddenConversationMessage(message)) {
       return index;
     }
   }
   return -1;
 }
 
-/** Any later assistant row in the same user turn (tools, thinking, trailing body, etc.). */
+/** Any later assistant row in the same turn (tools, thinking, trailing body, etc.). */
 export function hasLaterAssistantMessagesInTurn(
   messages: readonly ConversationMessageSnapshot[],
   messageIndex: number,
 ): boolean {
+  if (messages[messageIndex]?.aux?.manualCompaction) return false;
   for (let index = messageIndex + 1; index < messages.length; index += 1) {
     const message = messages[index];
     if (isHiddenConversationMessage(message)) continue;
-    if (!message || message.role === "user") {
+    if (!message || startsAssistantTurn(message)) {
       break;
     }
     if (message.role === "assistant") {
@@ -339,7 +352,7 @@ export function isMessageInActiveStreamingTurn(
   if (!conversationIsBusy || messages.length === 0) {
     return false;
   }
-  const activeTurnStart = lastUserMessageIndexBefore(messages, messages.length - 1);
+  const activeTurnStart = assistantTurnStartIndex(messages, messages.length - 1);
   return messageIndex > activeTurnStart;
 }
 
@@ -348,12 +361,12 @@ export function findLastAssistantBodyTextIndexInTurn(
   messages: readonly ConversationMessageSnapshot[],
   messageIndex: number,
 ): number | null {
-  const turnStart = lastUserMessageIndexBefore(messages, messageIndex);
+  const turnStart = assistantTurnStartIndex(messages, messageIndex);
   let lastIndex: number | null = null;
   for (let index = turnStart + 1; index < messages.length; index += 1) {
     const message = messages[index];
     if (isHiddenConversationMessage(message)) continue;
-    if (!message || message.role === "user") {
+    if (!message || startsAssistantTurn(message)) {
       break;
     }
     if (isAssistantBodyTextMessage(message) && isTurnActionsEligibleMessage(message)) {
@@ -390,10 +403,13 @@ export function findLastAssistantTurnActionsListIndex(
       continue;
     }
     if (message.role === "assistant") {
-      if (!seenLaterAssistant && isTurnActionsEligibleMessage(message)) {
+      if (
+        (!seenLaterAssistant || message.aux?.manualCompaction) &&
+        isTurnActionsEligibleMessage(message)
+      ) {
         return index;
       }
-      seenLaterAssistant = true;
+      seenLaterAssistant = !message.aux?.manualCompaction;
     }
   }
   return null;
@@ -427,13 +443,13 @@ export function assistantTurnStartIndexForRenderItem(
     if (turnIndex && renderItem.messageIndex >= 0 && renderItem.messageIndex < turnIndex.length) {
       return turnIndex.turnStartByIndex[renderItem.messageIndex]!;
     }
-    return lastUserMessageIndexBefore(messages, renderItem.messageIndex);
+    return assistantTurnStartIndex(messages, renderItem.messageIndex);
   }
   const anchorIndex = renderItem.messageIndices[0] ?? 0;
   if (turnIndex && anchorIndex >= 0 && anchorIndex < turnIndex.length) {
     return turnIndex.turnStartByIndex[anchorIndex]!;
   }
-  return lastUserMessageIndexBefore(messages, anchorIndex);
+  return assistantTurnStartIndex(messages, anchorIndex);
 }
 
 export function shouldClearAssistantTurnHoverForRelatedTurnStart(

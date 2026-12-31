@@ -1209,7 +1209,7 @@ export class SessionManager {
         if (session.agentTurn && session.info.sessionKind === "default")
           this.callbacks.onBackgroundSessionChanged?.(sessionId, true);
       },
-      onActiveTurnFinished: (stopReason, result, clientTurnId) => {
+      onActiveTurnFinished: (stopReason, result, clientTurnId, manualSummary) => {
         const session = getSession();
         session.processTitles?.finish();
         if (
@@ -1218,6 +1218,8 @@ export class SessionManager {
           session.info.sessionKind !== "dream-collector"
         ) {
           this.store.saveForkPoint(sessionId, result.assistantText);
+        } else if (manualSummary?.trim()) {
+          this.store.saveForkPoint(sessionId, { compaction: manualSummary });
         }
         if (session.info.sessionKind === "subagent") {
           this.syncStoredSubagentFromStore(sessionId);

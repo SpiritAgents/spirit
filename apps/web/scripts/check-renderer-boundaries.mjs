@@ -50,6 +50,7 @@ const SAFE_SUBPATHS = new Map([
       "lib/conversation-thinking-ui",
       "lib/edit-file-line-delta",
       "lib/execute-tool-group",
+      "lib/fork-session-utils",
       "lib/process-groups",
       "lib/process-tool-category",
       "lib/subagent-display",

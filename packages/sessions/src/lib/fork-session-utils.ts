@@ -2,12 +2,16 @@ import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 
 const FORK_DISPLAY_NAME_PREFIX = /^\((\d+)\)\s+([\s\S]*)$/;
 
-/** Matches UI fork anchor: completed assistant row with body text or a tool card. */
+/** A manual summary has its own checkpoint. Automatic summaries belong to their reply. */
 export function isForkableForkAnchor(message: ConversationMessageSnapshot): boolean {
   if (message.role !== "assistant" || message.pending) {
     return false;
   }
-  return Boolean(message.content.trim() || message.tool);
+  return Boolean(
+    message.content.trim() ||
+    message.tool ||
+    (message.aux?.manualCompaction && message.aux.compaction?.trim()),
+  );
 }
 
 /** Stackable fork title: `My Chat` → `(1) My Chat` → `(2) My Chat`. */

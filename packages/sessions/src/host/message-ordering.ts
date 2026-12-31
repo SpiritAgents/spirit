@@ -992,6 +992,7 @@ export function normalizeMessageAuxSnapshot(
   return {
     ...(thinking ? { thinking } : {}),
     ...(compaction ? { compaction } : {}),
+    ...(compaction && aux.manualCompaction === true ? { manualCompaction: true } : {}),
     ...(turnError ? { turnError: true } : {}),
     ...(turnErrorDetail ? { turnErrorDetail } : {}),
     ...(turnErrorRetry ? { turnErrorRetry } : {}),
