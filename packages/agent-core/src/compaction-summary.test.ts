@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { ProviderChatCapability, ProviderFinishReason } from "@spiritagent/provider";
-import { buildCompactionMessage, sampleCompactionSummary } from "./compaction-summary.js";
+import { buildCompactedHistory, sampleCompactionSummary } from "./compaction-summary.js";
 import { llmMessageTextContent, type LlmMessage } from "./ports.js";
 import { prepareSubmittedUserTurn } from "./runtime/context.js";
 import {
@@ -138,16 +138,34 @@ it("preserves user text once per submission through repeated compactions, exclud
   });
   enqueueDeferredUserGuidance(turn, "Keep going");
   applyDeferredUserGuidance(runtime, state, body, turn);
-  const first = buildCompactionMessage(cloneHistory(runtime.historyStore), "Earlier", "/one");
-  const second = buildCompactionMessage(cloneHistory([first, user("Next")]), "Latest", "/two");
-  const rendered = llmMessageTextContent(second.content);
-  expect(
-    rendered.startsWith(
-      "<compact_summary>\nLatest\n\n[User Messages]\n\n" +
-        body +
-        "\n\n" +
-        body +
-        "\n\nKeep going\n\nNext\n\n[Transcript]\n/two\n",
-    ),
-  ).toBe(true);
+  const first = buildCompactedHistory(cloneHistory(runtime.historyStore), "Earlier", "/one");
+  const second = buildCompactedHistory(cloneHistory([...first, user("Next")]), "Latest", "/two");
+  expect(second.map((message) => message.role)).toEqual(Array(5).fill("user"));
+  expect(second.slice(0, -1).map((message) => llmMessageTextContent(message.content))).toEqual([
+    body,
+    body,
+    "Keep going",
+    "Next",
+  ]);
+  const context = llmMessageTextContent(second.at(-1)!.content);
+  expect(context).toContain("\n\nLatest\n\n[Transcript]\n/two\n");
+  expect(context).not.toContain(body);
+});
+
+it("recovers original whitespace from multipart archives and preserves it on subsequent compactions", () => {
+  const archive: LlmMessage = {
+    role: "user",
+    content: [
+      { type: "text", source: "harness", text: "Previous context" },
+      { type: "text", source: "compacted-user", text: "\n\n\n\nFirst" },
+      { type: "text", source: "compacted-user", text: "\n\nSecond" },
+      { type: "text", text: "Footer" },
+    ],
+  };
+  const first = buildCompactedHistory([archive], "One");
+  const next = buildCompactedHistory(first, "Two");
+  expect(next.slice(0, -1).map((m) => llmMessageTextContent(m.content))).toEqual([
+    "\n\nFirst",
+    "Second",
+  ]);
 });

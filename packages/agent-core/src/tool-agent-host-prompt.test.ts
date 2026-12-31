@@ -94,8 +94,8 @@ test("rebuildToolAgentStateAfterCompaction preserves host UI guidance before dyn
   const rebuilt = rebuildToolAgentStateAfterCompaction({
     history: [
       {
-        role: "system",
-        content: [{ type: "text", text: "<compact_summary>summary</compact_summary>" }],
+        role: "user",
+        content: [{ type: "text", text: "<compact_context>summary</compact_context>" }],
       },
     ],
     retryState,
