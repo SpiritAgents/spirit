@@ -155,7 +155,7 @@ pub(crate) fn read_server_token(data_dir: &Path) -> Result<String> {
     Ok(token)
 }
 
-pub(crate) fn resolve_server_data_dir() -> PathBuf {
+pub fn resolve_server_data_dir() -> PathBuf {
     std::env::var("SPIRIT_SERVER_DATA_DIR")
         .ok()
         .map(|value| value.trim().to_owned())
