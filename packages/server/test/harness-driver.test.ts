@@ -1,4 +1,4 @@
-import { readFile, writeFile, unlink } from "node:fs/promises";
+import { readFile, writeFile, unlink, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -16,6 +16,7 @@ import { createServerRuntime, type ServerRuntimeOptions } from "../src/runtime-f
 import * as instructions from "../src/runtime-factory/instructions-assembly.js";
 import { response } from "./model-responses.js";
 import { readUsage } from "./daemon-data.js";
+import { streamLog } from "../src/stream-log.js";
 import { sessionFixture } from "./session-fixture.js";
 
 async function setup(preToolUse?: HookRunner["runPreToolUse"]) {
@@ -112,6 +113,33 @@ async function setup(preToolUse?: HookRunner["runPreToolUse"]) {
     },
   };
 }
+
+it("reports native events without fabricating transport activity", async () => {
+  const f = await setup();
+  f.run.mockImplementationOnce(async (_config, _id, req) => {
+    req.emit({ type: "text-delta", delta: "private-harness-reply" });
+    return { stopReason: "end_turn" };
+  });
+  await f.runtime.startUserTurnStreaming("private-harness-input");
+  await f.complete();
+  await streamLog(f.spiritDataDir).flush();
+  const dir = join(f.spiritDataDir, "logs", "stream-diagnostics");
+  const files = (await readdir(dir)).filter((name) => name.endsWith(".jsonl"));
+  const content = await readFile(join(dir, files[0]!), "utf8");
+  expect(content).not.toContain("private-harness-");
+  const end = content
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line))
+    .find((row) => row.purpose === "harness" && row.kind === "end");
+  expect(end).toMatchObject({
+    attempt: 0,
+    provider: { byType: { "text-delta": 1 } },
+    finishReason: "end_turn",
+    outcome: "completed",
+  });
+  expect(end.transport).toBeUndefined();
+});
 
 it("preserves usage details and suggestions without requiring a native session", async () => {
   const f = await setup();
