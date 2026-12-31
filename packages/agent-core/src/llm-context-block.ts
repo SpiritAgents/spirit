@@ -6,7 +6,7 @@ export const LLM_CONTEXT_TAGS = {
   extensions: "extensions",
   dreams: "dreams",
   basic_info: "basic_info",
-  compact_summary: "compact_summary",
+  compact_context: "compact_context",
   compact_progress: "compact_progress",
   dream_collector: "dream_collector",
   nested_agents: "nested_agents",
@@ -57,16 +57,17 @@ export function findEarliestContextBlockIndex(content: string, tags: readonly st
   return Math.min(...indices);
 }
 
-export function wrapCompactSummaryBlock(summary: string): string {
-  return wrapLlmContextBlock(LLM_CONTEXT_TAGS.compact_summary, summary);
+export function wrapCompactContextBlock(context: string): string {
+  return wrapLlmContextBlock(LLM_CONTEXT_TAGS.compact_context, context);
 }
 
-export function unwrapCompactSummaryBlock(text: string): string | undefined {
-  return unwrapLlmContextBlock(LLM_CONTEXT_TAGS.compact_summary, text);
+export function unwrapCompactContextBlock(text: string): string | undefined {
+  return unwrapLlmContextBlock(LLM_CONTEXT_TAGS.compact_context, text);
 }
 
-export function includesCompactSummaryBlock(text: string): boolean {
-  return includesLlmContextBlock(text, LLM_CONTEXT_TAGS.compact_summary);
+export function isCompactContextBlock(text: string): boolean {
+  const tag = LLM_CONTEXT_TAGS.compact_context;
+  return text.startsWith(llmContextOpenTag(tag)) && text.endsWith(llmContextCloseTag(tag));
 }
 
 export const COMPACT_PROGRESS_TEXT = wrapLlmContextBlock(

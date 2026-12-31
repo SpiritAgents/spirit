@@ -140,14 +140,15 @@ test("foreground compaction forks the previous request before sending the next u
   expect(fork!.messages.slice(0, previous!.messages.length)).toEqual(previous!.messages);
   expect(fork!.messages.at(-2)?.content).toContain("Second reply");
   const users = resumed!.messages.filter((m) => m.role === "user");
-  expect(users).toHaveLength(2);
-  expect(users[0]?.content).toContain(
-    "Reviewed the draft.\n\n[User Messages]\n\nFirst prompt\n\nSecond prompt\n\n[Transcript]",
-  );
-  expect(users[1]?.content).toContain("Pending edit");
+  expect(users.map((m) => m.content)).toEqual([
+    "First prompt",
+    "Second prompt",
+    expect.stringContaining("Reviewed the draft.\n\n[Transcript]"),
+    expect.stringContaining("Pending edit"),
+  ]);
   const updates = events.filter((e) => e.kind === "update-pending-assistant-compaction");
   expect(updates[0]?.text).toEqual("Reviewed the draft.");
-  expect(updates.at(-1)?.text).toContain("Second prompt");
+  expect(updates.at(-1)?.text).toEqual("Reviewed the draft.");
 });
 
 test("changing the background setting does not interrupt foreground compaction after a tool batch", async () => {
@@ -165,10 +166,10 @@ test("changing the background setting does not interrupt foreground compaction a
   expect(result.kind).toBe("completed");
   expect(result.compactions).toHaveLength(1);
   expect(requests[1]?.messages.at(-2)?.role).toBe("tool");
-  expect(requests[2]?.messages.filter((m) => m.role !== "system").map((m) => m.role)).toEqual([
-    "user",
+  expect(requests[2]?.messages.filter((m) => m.role !== "system")).toMatchObject([
+    { role: "user", content: "Check the value" },
+    { role: "user", content: expect.stringContaining("The probe returned 42.") },
   ]);
-  expect(requests[2]?.messages.at(-1)?.content).toContain("Check the value");
 });
 
 test("unknown capacity allows normal requests until overflow", async () => {
@@ -260,11 +261,52 @@ test("a completed background fork is visible before the next request adopts its 
   expect((await runtime.waitForCompletedTurnResult()).kind).toBe("completed");
   expect(requests).toHaveLength(3);
   const users = requests[2]!.messages.filter((m) => m.role === "user");
-  expect(users).toHaveLength(2);
-  expect(users[0]?.content).toContain(
-    "Draft prepared.\n\n[User Messages]\n\nStart draft\n\n[Transcript]",
-  );
-  expect(users[1]?.content).toContain("Revise");
+  expect(users.map((m) => m.content)).toEqual([
+    "Start draft",
+    expect.stringContaining("Draft prepared.\n\n[Transcript]"),
+    expect.stringContaining("Revise"),
+  ]);
   expect(events.filter((e) => e.kind === "background-compaction-completed")).toHaveLength(1);
   expect(events.some((e) => e.kind === "update-pending-assistant-compaction")).toBe(false);
+});
+
+test("repeated compaction replaces only the context and keeps user submissions in order", async () => {
+  const { runtime, requests } = await scriptedRuntime(await fixture(), [
+    "Ready",
+    JSON.stringify({ summary: "First summary." }),
+    "Reviewed",
+    JSON.stringify({ summary: "Latest summary." }),
+    "Done",
+  ]);
+  const original = "<compact_context>Keep this literally.</compact_context>";
+  await runtime.submitUserTurn(original);
+  expect(await runtime.runForegroundCompaction()).toMatchObject({
+    beforeLength: 2,
+    afterLength: 2,
+    droppedMessages: 0,
+    summary: "First summary.",
+  });
+  expect((await runtime.runForegroundCompaction()).summary).toBeUndefined();
+  await runtime.submitUserTurn("Review");
+  await runtime.runForegroundCompaction();
+  await runtime.submitUserTurn("Continue");
+  expect(requests).toHaveLength(5);
+  const history = (index: number) => requests[index]!.messages.filter((m) => m.role !== "system");
+  expect(history(3)[1]).toMatchObject({
+    role: "user",
+    content: expect.stringContaining("First summary."),
+  });
+  const resumed = history(4);
+  expect(resumed).toMatchObject([
+    { role: "user", content: original },
+    { role: "user", content: "Review" },
+    {
+      role: "user",
+      content: expect.stringMatching(
+        /^<compact_context>\n[\s\S]*Latest summary\.\n\n\[Transcript\][\s\S]*\n<\/compact_context>$/,
+      ),
+    },
+    { role: "user", content: expect.stringContaining("Continue") },
+  ]);
+  expect(resumed[2]!.content).not.toContain("First summary.");
 });

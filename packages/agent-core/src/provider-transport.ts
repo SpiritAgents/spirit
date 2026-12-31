@@ -1,4 +1,4 @@
-import { buildCompactionMessage, sampleCompactionSummary } from "./compaction-summary.js";
+import { buildCompactedHistory, sampleCompactionSummary } from "./compaction-summary.js";
 import type { ForkRequestContext } from "./request-fork.js";
 import type {
   EffectiveModelKnobs,
@@ -21,9 +21,10 @@ import {
 } from "@spiritagent/provider";
 
 import { boundedErrorMessage, describeError } from "./errors.js";
-import { includesCompactSummaryBlock, unwrapCompactSummaryBlock } from "./llm-context-block.js";
+import { isCompactContextBlock, unwrapCompactContextBlock } from "./llm-context-block.js";
 import type {
   CompactionContext,
+  CompactionResult,
   JsonObject,
   JsonValue,
   LlmContentPart,
@@ -424,17 +425,16 @@ export function exportNeutralHistory(history: readonly LlmMessage[]): JsonValue[
   }));
 }
 
-/** Finds the latest compact summary block from neutral history. */
-export function findCompactSummaryTextInHistory(
+/** User-authored markup must never be mistaken for a compact context. */
+export function findCompactContextTextInHistory(
   history: readonly LlmMessage[],
 ): string | undefined {
   for (let i = history.length - 1; i >= 0; i -= 1) {
     const msg = history[i];
-    if (!msg) continue;
-    const text = llmMessageTextContent(msg.content);
-    if (includesCompactSummaryBlock(text)) {
-      return unwrapCompactSummaryBlock(text);
-    }
+    if (msg?.role !== "user" || msg.content.length !== 1) continue;
+    const part = msg.content[0];
+    if (part?.type !== "text" || part.source !== "harness") continue;
+    if (isCompactContextBlock(part.text)) return unwrapCompactContextBlock(part.text);
   }
   return undefined;
 }
@@ -735,9 +735,11 @@ export class ProviderContractLlmTransport implements LlmTransport<
     history: LlmMessage[],
     onProgress?: (message: string) => void,
     context?: CompactionContext,
-  ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {
+  ): Promise<CompactionResult> {
     const beforeLength = history.length;
-    if (beforeLength < 2) return { beforeLength, afterLength: beforeLength, droppedMessages: 0 };
+    if (beforeLength < 2 || !history.some((m) => m.role === "assistant" || m.role === "tool")) {
+      return { beforeLength, afterLength: beforeLength, droppedMessages: 0 };
+    }
     if (!this.createSummaryFork) throw new Error("A summary fork is unavailable.");
     const signal = context?.signal ?? new AbortController().signal;
     const fork = await this.createSummaryFork(history);
@@ -750,9 +752,16 @@ export class ProviderContractLlmTransport implements LlmTransport<
       onProgress,
     );
     signal.throwIfAborted();
-    const message = buildCompactionMessage(history, summary, context?.transcriptDirPath);
-    history.splice(0, beforeLength, message);
-    return { beforeLength, afterLength: 1, droppedMessages: beforeLength - 1 };
+    const compacted = buildCompactedHistory(history, summary, context?.transcriptDirPath);
+    history.length = 0;
+    for (const message of compacted) history.push(message);
+    const afterLength = history.length;
+    return {
+      beforeLength,
+      afterLength,
+      droppedMessages: Math.max(0, beforeLength - afterLength),
+      summary,
+    };
   }
 }
 

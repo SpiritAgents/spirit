@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { wrapCompactSummaryBlock } from "../llm-context-block.js";
+import { wrapCompactContextBlock } from "../llm-context-block.js";
 import {
   createLlmMessageContentFromText,
   llmMessageTextContent,
@@ -35,9 +35,14 @@ function summarize(history: LlmMessage[]) {
   const beforeLength = history.length;
   history.splice(0, beforeLength, {
     role: "user",
-    content: createLlmMessageContentFromText(wrapCompactSummaryBlock("Previous work")),
+    content: createLlmMessageContentFromText(wrapCompactContextBlock("Previous work")),
   });
-  return { beforeLength, afterLength: 1, droppedMessages: beforeLength - 1 };
+  return {
+    beforeLength,
+    afterLength: 1,
+    droppedMessages: beforeLength - 1,
+    summary: "Previous work",
+  };
 }
 
 test.each([
@@ -88,7 +93,7 @@ test("skipped manual compaction does not finalize an existing summary again", as
     },
   });
   const runtime = new AgentRuntime(options, [
-    { role: "user", content: createLlmMessageContentFromText(wrapCompactSummaryBlock("Earlier")) },
+    { role: "user", content: createLlmMessageContentFromText(wrapCompactContextBlock("Earlier")) },
   ]);
   assert.equal((await runtime.runForegroundCompaction()).summary, undefined);
   assert.ok(
@@ -233,7 +238,7 @@ test("a context retry after approval archives the full tool output and sends an 
   const output = "x".repeat(40_000);
   const archivePath = "/sessions/test/tool-outputs/read.txt";
   const transcriptDir = "/sessions/test/transcript";
-  const summary = wrapCompactSummaryBlock("compact summary");
+  const summary = wrapCompactContextBlock("compact summary");
   const read = { id: "read", name: "read_file", argumentsJson: '{"path":"README.md"}' };
   const history: LlmMessage[] = [
     { role: "user", content: createLlmMessageContentFromText("inspect") },
@@ -265,10 +270,15 @@ test("a context retry after approval archives the full tool output and sends an 
       assert.ok(excerpt.length < output.length);
       const beforeLength = messages.length;
       messages.splice(0, beforeLength, {
-        role: "system",
+        role: "user",
         content: createLlmMessageContentFromText(summary),
       });
-      return { droppedMessages: beforeLength - 1, beforeLength, afterLength: 1 };
+      return {
+        droppedMessages: beforeLength - 1,
+        beforeLength,
+        afterLength: 1,
+        summary: "compact summary",
+      };
     },
   });
   options.syncSessionTranscript = async ({ messages }) => {
@@ -441,9 +451,9 @@ test("missing usage waits for overflow and retries only once even if the retry o
       const beforeLength = history.length;
       history.splice(0, beforeLength, {
         role: "user",
-        content: createLlmMessageContentFromText(wrapCompactSummaryBlock("Ready")),
+        content: createLlmMessageContentFromText(wrapCompactContextBlock("Ready")),
       });
-      return { beforeLength, afterLength: 1, droppedMessages: beforeLength - 1 };
+      return { beforeLength, afterLength: 1, droppedMessages: beforeLength - 1, summary: "Ready" };
     },
   });
   const runtime = new AgentRuntime({ ...options, contextLength: 1000 });
