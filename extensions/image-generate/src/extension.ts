@@ -25,7 +25,7 @@ const inputSchema = options.extend({
     .min(1)
     .max(10)
     .optional()
-    .describe("Local paths or generated image references to edit or use as visual guidance."),
+    .describe("Local image paths to edit or use as visual guidance."),
 });
 
 export function createServer({ host }: SpiritExtensionMcpServerContext) {
@@ -51,9 +51,8 @@ export function createServer({ host }: SpiritExtensionMcpServerContext) {
       if (!session || !token) throw new Error("Missing authorized image generation call.");
       const result = await host.models.invoke(session.sessionId, token);
       const images = result.assets.map((asset) => ({
-        image_ref: asset.ref,
-        read_file_path: asset.ref,
-        embed_markdown: generatedMediaMarkdown("image", asset.ref),
+        path: asset.path,
+        embed_markdown: generatedMediaMarkdown("image", asset.path),
         mime_type: asset.mimeType,
         revised_prompt: asset.revisedPrompt,
       }));

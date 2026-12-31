@@ -15,7 +15,6 @@ import type {
   HostWritableFileToolRequest,
 } from "@spiritagent/api/tools";
 import { APPROVAL_FILE_PREVIEW_MAX_BYTES } from "@spiritagent/permissions/approval-file-preview";
-import { product } from "@spiritagent/product";
 import { applyDiff } from "@spiritagent/workspace/apply-diff";
 import {
   createHostFileSnapshotFromContent,
@@ -29,14 +28,11 @@ import {
   hasSupportedImageExtension,
 } from "@spiritagent/workspace/image-file-support";
 import {
-  generatedDirForKind,
-  parseManagedGeneratedAssetReference,
-} from "@spiritagent/workspace/managed-generated-asset";
-import {
-  canonicalizePath,
-  isRelativePathEscape,
-  pathHasPrefix,
-} from "@spiritagent/workspace/path-containment";
+  GENERATED_IMAGES_DIR,
+  openGeneratedMediaFile,
+  resolveGeneratedMediaPath,
+} from "@spiritagent/workspace/generated-media";
+import { canonicalizePath, isRelativePathEscape } from "@spiritagent/workspace/path-containment";
 import {
   detectSupportedVideoFile,
   hasSupportedVideoExtension,
@@ -54,8 +50,7 @@ const READ_FILE_STREAM_CHUNK_BYTES = 256 * 1024;
 
 export interface ResolvedReadFileTarget {
   canonicalPath: string;
-  displayPath: string;
-  managed: boolean;
+  generated: boolean;
 }
 
 export type SpiritDataWritePathKind =
@@ -98,15 +93,6 @@ export async function resolveExistingAbsoluteDirectory(input: string): Promise<s
   return canonical;
 }
 
-async function resolveExistingFilePath(workspaceRoot: string, input: string): Promise<string> {
-  const trimmed = input.trim();
-  if (!trimmed) {
-    throw new Error("path must not be empty");
-  }
-  const raw = path.isAbsolute(trimmed) ? trimmed : path.resolve(workspaceRoot, trimmed);
-  return realpath(raw);
-}
-
 export async function resolveReadFileTarget(
   ctx: Pick<ToolServiceContext, "workspaceRoot" | "spiritDataDir">,
   input: string,
@@ -116,21 +102,11 @@ export async function resolveReadFileTarget(
     throw new Error("path must not be empty");
   }
 
-  const managedCanonical = await tryResolveManagedGeneratedAssetPath(ctx.spiritDataDir, trimmed);
-  if (managedCanonical) {
-    return {
-      canonicalPath: managedCanonical,
-      displayPath: trimmed,
-      managed: true,
-    };
-  }
-
-  const canonicalPath = await resolveExistingFilePath(ctx.workspaceRoot, trimmed);
-  return {
-    canonicalPath,
-    displayPath: canonicalPath,
-    managed: false,
-  };
+  const generated = await resolveGeneratedMediaPath(ctx.spiritDataDir, trimmed);
+  if (generated) return { canonicalPath: generated, generated: true };
+  // Let realpath traverse absolute paths before collapsing any symlink/.. segments.
+  const raw = path.isAbsolute(trimmed) ? trimmed : path.resolve(ctx.workspaceRoot, trimmed);
+  return { canonicalPath: await realpath(raw), generated: false };
 }
 
 export function resolveWorkspaceWriteTarget(
@@ -392,41 +368,54 @@ export async function executeReadFile(
     ToolServiceContext,
     "workspaceRoot" | "spiritDataDir" | "getModelCompatibilityProfile" | "persistMedia"
   >,
-  inputPath: string,
+  inputPath: string | ResolvedReadFileTarget,
   offset?: number,
   limit?: number,
 ): Promise<HostToolExecutionOutput> {
-  const target = await resolveReadFileTarget(ctx, inputPath);
+  const target =
+    typeof inputPath === "string" ? await resolveReadFileTarget(ctx, inputPath) : inputPath;
   const canonical = target.canonicalPath;
-  const errorPath = target.managed ? target.displayPath : canonical;
 
   let fh: FileHandle | undefined;
   let sniff: Buffer;
   let sniffReachedEof: boolean;
   try {
-    const st = await lstat(canonical);
-    if (!st.isFile()) {
-      throw new Error(`Not a file: ${errorPath}`);
+    let size: number;
+    if (target.generated) {
+      // Never fall back to a normal read if the exempt file changed after authorization.
+      const directory = path.dirname(canonical);
+      const kind = path.basename(directory) === GENERATED_IMAGES_DIR ? "image" : "video";
+      const media = await openGeneratedMediaFile(
+        path.dirname(directory),
+        kind,
+        path.basename(canonical),
+      );
+      if (!media) throw new Error(`Generated media changed after authorization: ${canonical}`);
+      fh = media.handle;
+      size = media.size;
+    } else {
+      const st = await lstat(canonical);
+      if (!st.isFile()) throw new Error(`Not a file: ${canonical}`);
+      fh = await open(canonical, "r");
+      size = st.size;
     }
-
-    fh = await open(canonical, "r");
-    const prefix = await readSniffPrefix(fh, st.size);
+    const prefix = await readSniffPrefix(fh, size);
     sniff = prefix.sniff;
     sniffReachedEof = prefix.reachedEof;
   } catch (error) {
     if (fh) {
       await fh.close().catch(() => {});
     }
-    if (error instanceof Error && error.message.includes(errorPath)) {
+    if (error instanceof Error && error.message.includes(canonical)) {
       throw error;
     }
-    throw new Error(`Failed to read file: ${errorPath}`, { cause: error });
+    throw new Error(`Failed to read file: ${canonical}`, { cause: error });
   }
 
   try {
     const image = detectSupportedImageFile(canonical, sniff);
     if (image) {
-      const output = createImageToolOutput(ctx, target.displayPath, canonical, image.mimeType);
+      const output = createImageToolOutput(ctx, canonical, canonical, image.mimeType);
       const part = output.content.find((item) => item.type === "image");
       if (part && ctx.persistMedia) {
         const bytes = await fh.readFile();
@@ -438,12 +427,12 @@ export async function executeReadFile(
     }
 
     if (hasSupportedImageExtension(canonical)) {
-      throw new Error(`Image file validation failed: ${errorPath}`);
+      throw new Error(`Image file validation failed: ${canonical}`);
     }
 
     const video = detectSupportedVideoFile(canonical, sniff);
     if (video) {
-      const output = createVideoToolOutput(ctx, target.displayPath, canonical, video.mimeType);
+      const output = createVideoToolOutput(ctx, canonical, canonical, video.mimeType);
       const part = output.content.find((item) => item.type === "video");
       if (part && ctx.persistMedia) {
         const bytes = await fh.readFile();
@@ -455,11 +444,11 @@ export async function executeReadFile(
     }
 
     if (hasSupportedVideoExtension(canonical)) {
-      throw new Error(`Video file validation failed: ${errorPath}`);
+      throw new Error(`Video file validation failed: ${canonical}`);
     }
 
     if (sniff.includes(0)) {
-      throw new Error(`Reading binary files as text is not supported: ${errorPath}`);
+      throw new Error(`Reading binary files as text is not supported: ${canonical}`);
     }
 
     const start = offset ?? 1;
@@ -473,18 +462,18 @@ export async function executeReadFile(
 
     let sliced;
     try {
-      sliced = await readTextFileSlice(fh, sniff, sniffReachedEof, start, limit, errorPath);
+      sliced = await readTextFileSlice(fh, sniff, sniffReachedEof, start, limit, canonical);
     } catch (error) {
-      if (error instanceof Error && error.message.includes(errorPath)) {
+      if (error instanceof Error && error.message.includes(canonical)) {
         throw error;
       }
-      throw new Error(`Failed to read file: ${errorPath}`, { cause: error });
+      throw new Error(`Failed to read file: ${canonical}`, { cause: error });
     }
 
     return createHostToolTextOutput(
       JSON.stringify({
         kind: "text",
-        path: target.displayPath,
+        path: canonical,
         startLine: sliced.startLine,
         endLine: sliced.endLine,
         totalLines: sliced.totalLines,
@@ -801,68 +790,6 @@ export function replaceSingleMatchAllowingNewlineDifferences(
   const matchedSlice = source.slice(sourceStart, sourceEnd);
   const replacement = rewriteLineEndings(newText, preferredLineEndingStyle(matchedSlice, source));
   return { updated: `${source.slice(0, sourceStart)}${replacement}${source.slice(sourceEnd)}` };
-}
-
-async function tryResolveManagedGeneratedAssetPath(
-  spiritDataDir: string,
-  reference: string,
-): Promise<string | undefined> {
-  const parsed = parseManagedGeneratedAssetReference(reference);
-  if (!parsed) {
-    return undefined;
-  }
-
-  const { kind, basename, reference: trimmed } = parsed;
-  const assetLabel = kind === "image" ? "image" : "video";
-
-  const managedRoot = path.join(spiritDataDir, generatedDirForKind(kind));
-  const candidatePath = path.join(managedRoot, basename);
-  try {
-    const managedRootStats = await lstat(managedRoot);
-    if (!managedRootStats.isDirectory() || managedRootStats.isSymbolicLink()) {
-      throw new Error(`Invalid ${product.name}-managed ${assetLabel} directory: ${trimmed}`);
-    }
-
-    const candidate = await lstat(candidatePath);
-    if (candidate.isSymbolicLink()) {
-      throw new Error(
-        `${product.name}-managed ${assetLabel} reference must not be a symlink: ${trimmed}`,
-      );
-    }
-    if (!candidate.isFile()) {
-      throw new Error(`${product.name}-managed ${assetLabel} not found: ${trimmed}`);
-    }
-
-    const [canonicalSpiritRoot, canonicalRoot, canonical] = await Promise.all([
-      realpath(spiritDataDir),
-      realpath(managedRoot),
-      realpath(candidatePath),
-    ]);
-    if (!pathHasPrefix(canonicalRoot, canonicalSpiritRoot)) {
-      throw new Error(
-        `${product.name}-managed ${assetLabel} directory escapes allowed root: ${trimmed}`,
-      );
-    }
-    if (!pathHasPrefix(canonical, canonicalRoot)) {
-      throw new Error(
-        `${product.name}-managed ${assetLabel} reference escapes allowed root: ${trimmed}`,
-      );
-    }
-
-    const st = await lstat(canonical);
-    if (st.isSymbolicLink() || !st.isFile()) {
-      throw new Error(`${product.name}-managed ${assetLabel} not found: ${trimmed}`);
-    }
-
-    return canonical;
-  } catch (error) {
-    if (error instanceof Error && error.message.includes(trimmed)) {
-      throw error;
-    }
-    throw new Error(`${product.name}-managed ${assetLabel} not found: ${trimmed}`, {
-      cause: error,
-    });
-  }
 }
 
 /**

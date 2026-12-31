@@ -83,7 +83,16 @@ function serveFakeExtensionServer(transport: Transport, log: ServerLog): void {
             {
               name: "export_snapshot",
               inputSchema: { type: "object" },
-              _meta: { "spirit/access": { perCall: true, resolveInBypass: true } },
+              _meta: {
+                "spirit/access": {
+                  perCall: true,
+                  resolveInBypass: true,
+                  paths: [
+                    { argument: "refs", access: "read" },
+                    { argument: "other", access: "read" },
+                  ],
+                },
+              },
             },
             {
               name: "files.read",
@@ -205,6 +214,7 @@ function serveFakeExtensionServer(transport: Transport, log: ServerLog): void {
 
 function createHarness(options?: {
   sessionContext?: boolean;
+  modelTools?: import("../mcp/spirit-ui.js").ExtensionMcpServerOwnership["modelTools"];
   idleTimeoutMs?: number;
   configSource?: McpConfigSource;
 }) {
@@ -241,6 +251,7 @@ function createHarness(options?: {
             extensionId: "ext",
             viewIds: [],
             ...(options?.sessionContext ? { sessionContext: true } : {}),
+            ...(options?.modelTools ? { modelTools: options.modelTools } : {}),
           },
         },
       }),
@@ -254,15 +265,17 @@ function createHarness(options?: {
         shellDisplayName: "shell",
         commandParameterDescription: "",
       }),
-      resolveReadFilePath: async (input: string) => path.posix.resolve("/ws", input),
-      authorize: async (request: JsonValue): Promise<AuthorizationDecision> => {
-        const target = String((request as { path?: string }).path);
-        return target.startsWith("/outside")
-          ? {
-              kind: "need-approval",
-              approval: { kind: "read_path", operation: "read_file", path: target },
-            }
-          : { kind: "allowed" };
+      authorizeReadFilePath: async (input: string, allowGeneratedMedia = false) => {
+        const target = path.posix.resolve("/ws", input);
+        const decision: AuthorizationDecision =
+          target.startsWith("/outside") &&
+          !(allowGeneratedMedia && target === "/outside/generated.png")
+            ? {
+                kind: "need-approval",
+                approval: { kind: "read_path", operation: "read_file", path: target },
+              }
+            : { kind: "allowed" };
+        return { canonicalPath: target, decision };
       },
     } as unknown as LocalHostToolService);
     return executor;
@@ -634,6 +647,57 @@ test("extension-transport MCP servers bypass shared cache and keep listChanged c
   } finally {
     await mcpA.dispose();
     await mcpB.dispose();
+  }
+});
+
+test("only the owned per-call model reference parameter can exempt a generated path", async () => {
+  const card = { artifact: "image" as const, headlines: { en: { default: "Export" } } };
+  const options = {
+    sessionContext: true,
+    modelTools: {
+      export_snapshot: { ...card, referenceImagesArgument: "refs" },
+      "files.upload": { ...card, referenceImagesArgument: "paths" },
+    },
+  };
+  const { log, mcp, createExecutor } = createHarness(options);
+  try {
+    await mcp.ensureToolingCache();
+    const executor = createExecutor();
+    executor.setActiveSession({ sessionId: "s1", sessionKind: "default" });
+    const paths = ["/outside/generated.png"];
+    const request = async (toolCallId: string) =>
+      executor.attachRequestMetadata(await call(executor, "export_snapshot", { refs: paths }), {
+        toolCallId,
+      });
+    const reference = await request("call");
+    assert.ok(mcp.isLazyToolGatewayToolRequest(reference));
+    assert.deepEqual(reference.mcpToolCard, card);
+    const decision = await executor.authorize(reference);
+    assert.equal(decision.kind === "need-approval" && decision.approval.kind, "mcp_access");
+    await executor.execute(reference);
+    assert.deepEqual(log.calls.at(-1)?.arguments.refs, paths);
+    // The extra path and the tool's own prompt require two independent approvals.
+    const other = await call(executor, "export_snapshot", { other: paths });
+    assert.equal((await executor.authorize(other)).kind, "denied");
+    await executor.execute(await call(executor, "snapshot", { tabId: "t1" }));
+    const upload = await call(executor, "files.upload", { tabId: "t1", paths });
+    const ordinary = await executor.authorize(upload);
+    assert.equal(ordinary.kind === "need-approval" && ordinary.approval.kind, "read_path");
+
+    const pending = await request("pending");
+    assert.equal((await executor.authorize(pending)).kind, "need-approval");
+    options.modelTools = {
+      ...options.modelTools,
+      export_snapshot: { ...card, referenceImagesArgument: "other" },
+    };
+    await mcp.refreshConfig();
+    await assert.rejects(executor.execute(pending), /approval again/);
+    assert.deepEqual(
+      log.calls.map(({ name }) => name),
+      ["export_snapshot", "snapshot"],
+    );
+  } finally {
+    await mcp.dispose();
   }
 });
 

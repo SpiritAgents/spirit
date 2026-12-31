@@ -41,6 +41,7 @@ import {
   resolveExistingAbsoluteDirectory,
   resolveReadFileTarget,
   resolveWorkspaceWriteTarget,
+  type ResolvedReadFileTarget,
   type SpiritDataWritePathKind,
 } from "./fs-tools.js";
 import { canonicalWorkspaceRoot, type ToolServiceContext } from "./tool-service-context.js";
@@ -69,6 +70,27 @@ export class ToolApprovalController<QuestionSpec = HostAskQuestionsQuestionSpec>
 
   constructor(private readonly ctx: ToolServiceContext) {
     this.permissionConfigLoader = createPermissionConfigLoader(ctx.spiritDataDir);
+  }
+
+  private readonly readTargets = new WeakMap<object, ResolvedReadFileTarget>();
+
+  readTargetFor(request: object) {
+    return this.readTargets.get(request);
+  }
+
+  async authorizeReadFile(request: { path: string }, allowGeneratedMedia = false) {
+    this.readTargets.delete(request);
+    const target = await resolveReadFileTarget(this.ctx, request.path);
+    const decision = await this.authorizeExternalReadPath(
+      target.canonicalPath,
+      "read_file",
+      this.ctx.getApprovalLevel?.() === "bypass-approval" ||
+        this.ctx.requestMetadataFor(request)?.userInitiated === true,
+      // Only consumers that revalidate the opened file can claim this exemption.
+      allowGeneratedMedia && target.generated,
+    );
+    if (decision.kind !== "denied") this.readTargets.set(request, target);
+    return { canonicalPath: target.canonicalPath, decision };
   }
 
   async authorize(
@@ -154,18 +176,8 @@ export class ToolApprovalController<QuestionSpec = HostAskQuestionsQuestionSpec>
           bypassHighRiskApproval || this.ctx.requestMetadataFor(request)?.userInitiated === true,
         );
       }
-      case "read_file": {
-        const target = await resolveReadFileTarget(this.ctx, request.path);
-        if (target.managed) {
-          return { kind: "allowed" };
-        }
-        const canonical = target.canonicalPath;
-        return this.authorizeExternalReadPath(
-          canonical,
-          "read_file",
-          bypassHighRiskApproval || this.ctx.requestMetadataFor(request)?.userInitiated === true,
-        );
-      }
+      case "read_file":
+        return (await this.authorizeReadFile(request, true)).decision;
       case "create_file":
         return this.authorizeWriteTool(request.path, bypassHighRiskApproval, () =>
           this.describeCreateFileApproval(request),
@@ -208,7 +220,8 @@ export class ToolApprovalController<QuestionSpec = HostAskQuestionsQuestionSpec>
           return this.buildReadPathApprovalDescriptor(canonical, "ls");
         }
         case "read_file": {
-          const target = await resolveReadFileTarget(this.ctx, request.path);
+          const target =
+            this.readTargetFor(request) ?? (await resolveReadFileTarget(this.ctx, request.path));
           return this.buildReadPathApprovalDescriptor(target.canonicalPath, "read_file");
         }
         case "create_file":
@@ -534,6 +547,7 @@ export class ToolApprovalController<QuestionSpec = HostAskQuestionsQuestionSpec>
     canonical: string,
     operation: "read_file" | "ls",
     foldAskToAllow: boolean,
+    generated = false,
   ): Promise<HostAuthorizationDecision<QuestionSpec>> {
     const workspaceRoot = canonicalWorkspaceRoot(this.ctx.workspaceRoot);
     if (this.ctx.restrictFilesystemToWorkspace) {
@@ -567,7 +581,7 @@ export class ToolApprovalController<QuestionSpec = HostAskQuestionsQuestionSpec>
       }
       return { kind: "allowed" };
     }
-    if (this.isAllowedReadLocation(canonical) || foldAskToAllow) {
+    if (generated || this.isAllowedReadLocation(canonical) || foldAskToAllow) {
       return { kind: "allowed" };
     }
     return this.needReadPathApproval(canonical, operation);
