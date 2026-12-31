@@ -234,7 +234,8 @@ export default defineConfig(({ command }) => ({
     proxy: {
       "/api": {
         target: "http://127.0.0.1:7788",
-        changeOrigin: true,
+        // Preserve the browser host for same-origin media requests.
+        changeOrigin: false,
       },
     },
   },
