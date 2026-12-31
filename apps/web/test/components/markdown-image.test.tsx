@@ -1,6 +1,5 @@
 /** @vitest-environment jsdom */
 
-import { product } from "@spiritagent/product";
 import "./setup";
 
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
@@ -34,8 +33,6 @@ test.each([false, true])(
         localImageBaseDir="/workspace"
         readLocalImagePreviewDataUrl={read}
         readLocalVideoPreviewUrl={read}
-        readManagedImagePreviewDataUrl={read}
-        readManagedVideoPreviewUrl={read}
       />,
     );
     await waitFor(() => expect(container.querySelectorAll('[role="img"]')).toHaveLength(4));
@@ -73,17 +70,16 @@ test.each([false, true])(
   "a linked picture can select approved candidates over a blocked fallback (allowHtml=%s)",
   async (allowHtml) => {
     const href = "https://example.com/action";
-    const managed = `${product.urlProtocol}://generated/image/preview.png`;
-    const readLocal = vi.fn(async () => lightPreview);
-    const readManaged = vi.fn(async () => darkPreview);
+    const readLocal = vi.fn(async (path: string) =>
+      path.endsWith("preview.svg") ? lightPreview : darkPreview,
+    );
     const { container, getByRole } = render(
       <SpiritStreamdownMarkdown
         resolvedDark={false}
         allowHtml={allowHtml}
-        content={`<a href="${href}"><picture><source media="(min-width: 600px)" srcset="https://example.com/remote.png 3x, ./preview.svg 1x, ${managed} 2x"><img src="https://example.com/fallback.png" alt="Diagram" width="120"></picture></a>`}
+        content={`<a href="${href}"><picture><source media="(min-width: 600px)" srcset="https://example.com/remote.png 3x, ./preview.svg 1x, ../different.png 2x"><img src="https://example.com/fallback.png" alt="Diagram" width="120"></picture></a>`}
         localImageBaseDir="/workspace"
         readLocalImagePreviewDataUrl={readLocal}
-        readManagedImagePreviewDataUrl={readManaged}
       />,
     );
     await waitFor(() =>
@@ -91,8 +87,9 @@ test.each([false, true])(
         `${lightPreview} 1x, ${darkPreview} 2x`,
       ),
     );
-    expect(readLocal).toHaveBeenCalledExactlyOnceWith("/workspace/preview.svg");
-    expect(readManaged).toHaveBeenCalledExactlyOnceWith(managed);
+    expect(readLocal).toHaveBeenCalledWith("/workspace/preview.svg");
+    expect(readLocal).toHaveBeenCalledWith("/different.png");
+    expect(readLocal).toHaveBeenCalledTimes(2);
     expect(getByRole("link").getAttribute("href")).toBe(href);
     const image = container.querySelector<HTMLImageElement>("picture > img")!;
     expect(image.src).toMatch(/^data:image\//u);
@@ -115,14 +112,11 @@ test("raw Markdown picture resolves both theme sources through the local image r
     filePath.endsWith("logo-light.svg") ? lightPreview : darkPreview,
   );
   const components = createMarkdownMessageComponents(
-    undefined,
     "default",
-    undefined,
     undefined,
     "default",
     true,
     readLocal,
-    "/workspace",
     "/workspace",
   );
   const { container } = render(
@@ -164,7 +158,6 @@ test("picture sources keep local density descriptors and discard remote URLs con
         media="(min-width: 600px)"
         readLocalImagePreviewDataUrl={readLocal}
         localImageBaseDir="/workspace"
-        localImageAllowedRootDir="/workspace"
       />
     </picture>,
   );
@@ -174,7 +167,7 @@ test("picture sources keep local density descriptors and discard remote URLs con
   expect(readLocal).toHaveBeenCalledExactlyOnceWith("/workspace/logo.svg");
 });
 
-test("picture sources reject unsafe URLs and paths outside the allowed workspace", async () => {
+test("picture sources allow parent paths but reject unsafe URLs", async () => {
   const readLocal = vi.fn(async () => darkPreview);
   const { container } = render(
     <picture>
@@ -182,14 +175,17 @@ test("picture sources reject unsafe URLs and paths outside the allowed workspace
         srcSet="../../outside.svg 1x, http://example.com/logo.svg 2x, //example.com/logo.svg 3x, javascript:alert(1) 4x, data:image/png;base64,abc 5x, ./logo.svg 6x"
         readLocalImagePreviewDataUrl={readLocal}
         localImageBaseDir="/workspace/docs"
-        localImageAllowedRootDir="/workspace"
       />
     </picture>,
   );
   await waitFor(() => {
-    expect(container.querySelector("source")?.getAttribute("srcset")).toBe(`${darkPreview} 6x`);
+    expect(container.querySelector("source")?.getAttribute("srcset")).toBe(
+      darkPreview + " 1x, " + darkPreview + " 6x",
+    );
   });
-  expect(readLocal).toHaveBeenCalledExactlyOnceWith("/workspace/docs/logo.svg");
+  expect(readLocal).toHaveBeenCalledTimes(2);
+  expect(readLocal).toHaveBeenCalledWith("/outside.svg");
+  expect(readLocal).toHaveBeenCalledWith("/workspace/docs/logo.svg");
 });
 
 test("an unavailable source leaves the fallback image available", async () => {
@@ -212,23 +208,6 @@ test("an unavailable source leaves the fallback image available", async () => {
   expect(container.querySelector("img")?.getAttribute("src")).toBe(darkPreview);
 });
 
-test("picture sources use the managed image reader", async () => {
-  const reference = `${product.urlProtocol}://generated/image/preview.png`;
-  const readManaged = vi.fn(async () => darkPreview);
-  const { container } = render(
-    <picture>
-      <MarkdownImageSource
-        srcSet={`${reference} 2x`}
-        readManagedImagePreviewDataUrl={readManaged}
-      />
-    </picture>,
-  );
-  await waitFor(() => {
-    expect(container.querySelector("source")?.getAttribute("srcset")).toBe(`${darkPreview} 2x`);
-  });
-  expect(readManaged).toHaveBeenCalledExactlyOnceWith(reference);
-});
-
 test("picture sources ignore late results after srcset changes", async () => {
   let resolveFirst!: (value: string | null) => void;
   const readLocal = vi.fn((filePath: string) =>
@@ -246,6 +225,7 @@ test("picture sources ignore late results after srcset changes", async () => {
     />,
   );
   expect(container.querySelector("source")?.getAttribute("srcset")).toBeNull();
+  await waitFor(() => expect(readLocal).toHaveBeenCalledExactlyOnceWith("/workspace/first.svg"));
   rerender(
     <MarkdownImageSource
       srcSet="./second.svg"
@@ -256,28 +236,55 @@ test("picture sources ignore late results after srcset changes", async () => {
   await waitFor(() => {
     expect(container.querySelector("source")?.getAttribute("srcset")).toBe(lightPreview);
   });
+  expect(readLocal).toHaveBeenCalledWith("/workspace/second.svg");
   await act(async () => resolveFirst(darkPreview));
   expect(container.querySelector("source")?.getAttribute("srcset")).toBe(lightPreview);
 });
 
-test("managed Markdown images and videos still resolve through their host readers", async () => {
-  const image = `${product.urlProtocol}://generated/image/preview.png`;
-  const video = `${product.urlProtocol}://generated/video/preview.mp4`;
-  const readImage = vi.fn(async () => darkPreview);
-  const readVideo = vi.fn(async () => "blob:preview");
+test.each([true, false])(
+  "local media survives URL sanitization without exposing raw attributes (streaming=%s)",
+  async (streaming) => {
+    const readImage = vi.fn(async () => darkPreview);
+    const readVideo = vi.fn(async () => "/media/playback");
+    const { container } = render(
+      <SpiritStreamdownMarkdown
+        resolvedDark={false}
+        streaming={streaming}
+        content={
+          '![Preview](D:/outside/a%20%28copy%29%23%2520.png)\n\n<video src="C:/outside/clip%20one.mp4" poster="https://example.com/poster.png"><source src="https://example.com/fallback.mp4"></video>\n\n![Parent](../shared/b%20c.png)\n\n![Drive](C:\\outside\\image.png)'
+        }
+        localImageBaseDir="/workspace"
+        readLocalImagePreviewDataUrl={readImage}
+        readLocalVideoPreviewUrl={readVideo}
+      />,
+    );
+    await waitFor(() => {
+      expect(container.querySelectorAll("img")).toHaveLength(3);
+      expect(container.querySelector("img")?.getAttribute("src")).toBe(darkPreview);
+      expect(container.querySelector("video")?.getAttribute("src")).toBe("/media/playback");
+    });
+    expect(container.querySelector("[poster], [srcset], source, a")).toBeNull();
+    expect(readImage).toHaveBeenCalledWith("D:/outside/a (copy)#%20.png");
+    expect(readImage).toHaveBeenCalledWith("/shared/b c.png");
+    expect(readImage).toHaveBeenCalledWith("C:\\outside\\image.png");
+    expect(readVideo).toHaveBeenCalledExactlyOnceWith("C:/outside/clip one.mp4");
+  },
+);
+
+test("untrusted schemes and encoded shares never become local reads or navigation targets", async () => {
+  const read = vi.fn(async () => darkPreview);
   const { container } = render(
     <SpiritStreamdownMarkdown
       resolvedDark={false}
-      content={`![Preview](${image})\n\n<video src="${video}" poster="https://example.com/poster.png"></video>`}
-      readManagedImagePreviewDataUrl={readImage}
-      readManagedVideoPreviewUrl={readVideo}
+      content={
+        '![One](custom://host/asset.png)\n\n![Two](%2F%2Fhost/share.png)\n\n![Three](\\\\host\\share\\file.png)\n\n<video src="file:///data/movie.mp4"></video>\n\n<video src="custom%3A%2F%2Fhost/clip.webm"></video>'
+      }
+      localImageBaseDir="/workspace"
+      readLocalImagePreviewDataUrl={read}
+      readLocalVideoPreviewUrl={read}
     />,
   );
-  await waitFor(() => {
-    expect(container.querySelector("img")?.getAttribute("src")).toBe(darkPreview);
-    expect(container.querySelector("video")?.getAttribute("src")).toBe("blob:preview");
-  });
-  expect(container.querySelector("[poster]")).toBeNull();
-  expect(readImage).toHaveBeenCalledExactlyOnceWith(image);
-  expect(readVideo).toHaveBeenCalledExactlyOnceWith(video);
+  await waitFor(() => expect(container.querySelectorAll('[role="img"]')).toHaveLength(5));
+  expect(container.querySelector("[src], [poster], [srcset], [href]")).toBeNull();
+  expect(read).not.toHaveBeenCalled();
 });

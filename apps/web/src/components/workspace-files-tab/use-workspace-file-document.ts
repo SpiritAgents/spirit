@@ -80,6 +80,12 @@ export function useWorkspaceFileDocument({
     }
   }, [documentTargetKey]);
 
+  useLayoutEffect(() => {
+    return () => {
+      documentGenerationRef.current += 1;
+    };
+  }, []);
+
   const updateDraftText = useCallback((nextText: string) => {
     draftSavedRef.current = { ...draftSavedRef.current, draftText: nextText };
     setDraftText(nextText);
@@ -148,20 +154,21 @@ export function useWorkspaceFileDocument({
     if (!entry || entry.kind !== "workspace") {
       return;
     }
-    const { draftText: currentDraft, savedText: currentSaved } = draftSavedRef.current;
-    if (currentDraft !== currentSaved) {
-      return;
-    }
     if (!workspaceContentInvalidationTouchesPath(invalidation, entry.relativePath)) {
       return;
     }
 
+    // Only a revision affecting this file can supersede its in-flight refresh.
+    documentGenerationRef.current += 1;
     const generation = documentGenerationRef.current;
+    const { draftText: currentDraft, savedText: currentSaved } = draftSavedRef.current;
+    if (currentDraft !== currentSaved) {
+      return;
+    }
     const targetPath = entry.relativePath;
-    let cancelled = false;
     void readWorkspaceFileForInvalidation(targetPath)
       .then((result) => {
-        if (cancelled || documentGenerationRef.current !== generation) {
+        if (documentGenerationRef.current !== generation) {
           return;
         }
         const latestEntry = selectedEntryRef.current;
@@ -176,7 +183,15 @@ export function useWorkspaceFileDocument({
         if (latestDraftSaved.draftText !== latestDraftSaved.savedText) {
           return;
         }
-        if (result.binary || result.image || result.text === latestDraftSaved.draftText) {
+        const image = result.image;
+        if (image) {
+          // A replacement can have the same path and MIME type. Give its preview a new identity.
+          setDoc((prev) =>
+            prev?.status === "image" ? { ...prev, mimeType: image.mimeType } : prev,
+          );
+          return;
+        }
+        if (result.binary || result.text === latestDraftSaved.draftText) {
           return;
         }
         draftSavedRef.current = { draftText: result.text, savedText: result.text };
@@ -196,9 +211,6 @@ export function useWorkspaceFileDocument({
       .catch(() => {
         // Keep the current buffer when a background reload fails; the next invalidation retries.
       });
-    return () => {
-      cancelled = true;
-    };
   }, [workspaceContentInvalidation?.revision]);
 
   const onEditorSave = useCallback(

@@ -4,7 +4,6 @@ import { GeneratedMediaToolCard } from "@/components/tool-call/generated-media-t
 import type {
   ReadLocalImagePreview,
   ReadLocalVideoPreview,
-  ReadManagedVideoPreview,
   SaveLocalImageAs,
 } from "@/components/tool-call/tool-call-types";
 import type { EditorFileTarget } from "@/lib/workspace-editor-navigation";
@@ -15,7 +14,6 @@ export function ToolCallCollapsible({
   workspaceRoot = "",
   readLocalImagePreviewDataUrl,
   readLocalVideoPreviewUrl,
-  readManagedVideoPreviewUrl,
   saveLocalImageAs,
   onOpenSubagentViewer,
   onOpenReadFile,
@@ -25,7 +23,6 @@ export function ToolCallCollapsible({
   workspaceRoot?: string;
   readLocalImagePreviewDataUrl: ReadLocalImagePreview;
   readLocalVideoPreviewUrl: ReadLocalVideoPreview;
-  readManagedVideoPreviewUrl: ReadManagedVideoPreview;
   saveLocalImageAs: SaveLocalImageAs;
   onOpenSubagentViewer?: (toolCallId: string) => void;
   onOpenReadFile?: (target: EditorFileTarget) => void;
@@ -34,10 +31,10 @@ export function ToolCallCollapsible({
   if (tool.artifact) {
     return (
       <GeneratedMediaToolCard
+        workspaceRoot={workspaceRoot}
         tool={tool}
         readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
         readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
-        readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
         saveLocalImageAs={saveLocalImageAs}
       />
     );

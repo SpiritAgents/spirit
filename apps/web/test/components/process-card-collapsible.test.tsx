@@ -42,8 +42,6 @@ function toolMessage(
   };
 }
 
-const noopPreview = async () => null;
-
 function makeToolCounts(overrides: Partial<ProcessToolCounts> = {}): ProcessToolCounts {
   return {
     explore: 0,
@@ -87,8 +85,6 @@ function renderMergedGroup(messages: ConversationMessageSnapshot[]) {
           pendingAuxState={pendingAuxState}
           failed={nextGroup.failed}
           renderToolBlock={(message) => <p>{message.tool?.headline}</p>}
-          readManagedImagePreviewDataUrl={noopPreview}
-          readManagedVideoPreviewUrl={noopPreview}
         />
       </TooltipProvider>
     );
@@ -232,8 +228,6 @@ test("renders assistant thinking above tool block when a tool message includes r
         toolCounts={makeToolCounts({ explore: 1 })}
         manualOpen
         renderToolBlock={(message) => <p>{message.tool?.headline}</p>}
-        readManagedImagePreviewDataUrl={noopPreview}
-        readManagedVideoPreviewUrl={noopPreview}
       />
     </TooltipProvider>,
   );
@@ -279,8 +273,6 @@ test("stamps data-conversation-message-id on standalone thinking and tool items 
         toolCounts={makeToolCounts({ run: 1 })}
         manualOpen
         renderToolBlock={(message) => <p>{message.tool?.headline}</p>}
-        readManagedImagePreviewDataUrl={noopPreview}
-        readManagedVideoPreviewUrl={noopPreview}
       />
     </TooltipProvider>,
   );

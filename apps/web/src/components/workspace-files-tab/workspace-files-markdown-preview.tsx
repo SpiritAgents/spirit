@@ -24,11 +24,7 @@ import type {
   EditorFileRevealLocation,
   WorkspaceEditorViewMode,
 } from "@/lib/workspace-editor-navigation";
-import {
-  resolveMarkdownPreviewImageAllowedRootDir,
-  resolveMarkdownPreviewImageBaseDir,
-  scrollAreaViewport,
-} from "./helpers";
+import { resolveMarkdownPreviewImageBaseDir, scrollAreaViewport } from "./helpers";
 import type { SelectedEntry } from "./types";
 
 export type WorkspaceFilesMarkdownPreviewProps = {
@@ -39,7 +35,6 @@ export type WorkspaceFilesMarkdownPreviewProps = {
   selectedPath: string;
   useTranslucency: boolean;
   selectionEnabled: boolean;
-  readManagedImagePreviewDataUrl?: (reference: string) => Promise<string | null>;
   readLocalImagePreviewDataUrl?: ReadLocalImagePreview;
   readLocalVideoPreviewUrl?: ReadLocalVideoPreview;
   onOpenWorkspaceFile?: (
@@ -62,7 +57,6 @@ export function WorkspaceFilesMarkdownPreview({
   selectedPath,
   useTranslucency,
   selectionEnabled,
-  readManagedImagePreviewDataUrl,
   readLocalImagePreviewDataUrl,
   readLocalVideoPreviewUrl,
   onOpenWorkspaceFile,
@@ -78,15 +72,6 @@ export function WorkspaceFilesMarkdownPreview({
   const markdownPreviewImageBaseDir = useMemo(
     () => resolveMarkdownPreviewImageBaseDir(selectedEntry, workspaceRoot),
     [selectedEntry, workspaceRoot],
-  );
-  const markdownPreviewImageAllowedRootDir = useMemo(
-    () =>
-      resolveMarkdownPreviewImageAllowedRootDir(
-        selectedEntry,
-        workspaceRoot,
-        markdownPreviewImageBaseDir,
-      ),
-    [markdownPreviewImageBaseDir, selectedEntry, workspaceRoot],
   );
 
   useLayoutEffect(() => {
@@ -157,11 +142,9 @@ export function WorkspaceFilesMarkdownPreview({
                 className="text-sm"
                 allowHtml
                 singleLineBreaks={false}
-                readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
                 readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
                 readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
                 localImageBaseDir={markdownPreviewImageBaseDir}
-                localImageAllowedRootDir={markdownPreviewImageAllowedRootDir}
               />
             </WorkspaceMarkdownLinkProvider>
           ) : (

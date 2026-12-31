@@ -67,41 +67,6 @@ export function snapshotToComposerAttachmentView(
   };
 }
 
-// Preview values can be MB-sized data URLs; the LRU cap prevents unbounded growth in long
-// sessions / many attachments.
-// The generated-image/video tool cards and composer attachments share this cache (keyed by the
-// normalized path or managed reference), avoiding repeated IPC fetches when virtualized
-// scrolling remounts cards.
-export const LOCAL_FILE_PREVIEW_CACHE_MAX_ENTRIES = 20;
-
-const localFilePreviewDataUrlCache = new Map<string, string>();
-
-export function rememberLocalFilePreviewDataUrl(path: string, previewDataUrl: string): void {
-  const normalizedPath = normalizeSlashPath(path);
-  if (!previewDataUrl) {
-    return;
-  }
-  // Map iteration follows insertion order; delete+set moves the hit entry to the tail, implementing LRU
-  localFilePreviewDataUrlCache.delete(normalizedPath);
-  localFilePreviewDataUrlCache.set(normalizedPath, previewDataUrl);
-  if (localFilePreviewDataUrlCache.size > LOCAL_FILE_PREVIEW_CACHE_MAX_ENTRIES) {
-    const oldestKey = localFilePreviewDataUrlCache.keys().next().value;
-    if (oldestKey !== undefined) {
-      localFilePreviewDataUrlCache.delete(oldestKey);
-    }
-  }
-}
-
-export function readCachedLocalFilePreviewDataUrl(path: string): string | undefined {
-  const normalizedPath = normalizeSlashPath(path);
-  const cached = localFilePreviewDataUrlCache.get(normalizedPath);
-  if (cached !== undefined) {
-    localFilePreviewDataUrlCache.delete(normalizedPath);
-    localFilePreviewDataUrlCache.set(normalizedPath, cached);
-  }
-  return cached;
-}
-
 export function localFileAttachmentsSnapshotKey(
   snapshots: readonly LocalFileAttachmentSnapshot[] | undefined,
 ): string {
@@ -127,11 +92,7 @@ export function mergeComposerAttachmentViews(
   return next.map((item) => {
     const normalizedPath = normalizeSlashPath(item.path);
     const prior = previousByPath.get(normalizedPath);
-    const cachedPreview = readCachedLocalFilePreviewDataUrl(normalizedPath);
-    const previewDataUrl = item.previewDataUrl ?? prior?.previewDataUrl ?? cachedPreview ?? null;
-    if (previewDataUrl) {
-      rememberLocalFilePreviewDataUrl(normalizedPath, previewDataUrl);
-    }
+    const previewDataUrl = item.previewDataUrl ?? prior?.previewDataUrl ?? null;
     return previewDataUrl === item.previewDataUrl ? item : { ...item, previewDataUrl };
   });
 }
@@ -142,10 +103,7 @@ export function snapshotsToComposerAttachmentViews(
   if (!snapshots?.length) {
     return [];
   }
-  return mergeComposerAttachmentViews(
-    [],
-    snapshots.map((snapshot) => snapshotToComposerAttachmentView(snapshot)),
-  );
+  return snapshots.map(snapshotToComposerAttachmentView);
 }
 
 /**

@@ -1,7 +1,6 @@
 import { memo } from "react";
 
 import { SpiritStreamdownMarkdown } from "@/components/spirit-streamdown-markdown";
-import type { ReadManagedImagePreviewDataUrl } from "@spiritagent/ui/rendering/markdown-image";
 import type {
   ReadLocalImagePreview,
   ReadLocalVideoPreview,
@@ -18,11 +17,9 @@ export const MarkdownMessage = memo(function MarkdownMessage({
   size = "default",
   allowHtml = false,
   singleLineBreaks = true,
-  readManagedImagePreviewDataUrl,
   readLocalImagePreviewDataUrl,
   readLocalVideoPreviewUrl,
   localImageBaseDir,
-  localImageAllowedRootDir,
 }: {
   content: string;
   className?: string;
@@ -30,11 +27,9 @@ export const MarkdownMessage = memo(function MarkdownMessage({
   size?: MarkdownSize;
   allowHtml?: boolean;
   singleLineBreaks?: boolean;
-  readManagedImagePreviewDataUrl?: ReadManagedImagePreviewDataUrl;
   readLocalImagePreviewDataUrl?: ReadLocalImagePreview;
   readLocalVideoPreviewUrl?: ReadLocalVideoPreview;
   localImageBaseDir?: string;
-  localImageAllowedRootDir?: string;
 }) {
   return (
     <SpiritStreamdownMarkdown
@@ -45,11 +40,9 @@ export const MarkdownMessage = memo(function MarkdownMessage({
       size={size}
       allowHtml={allowHtml}
       singleLineBreaks={singleLineBreaks}
-      readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
       readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
       readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
       localImageBaseDir={localImageBaseDir}
-      localImageAllowedRootDir={localImageAllowedRootDir}
     />
   );
 });

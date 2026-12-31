@@ -3,7 +3,7 @@ import {
   localMarkdownFileHref,
   isMarkdownLocalPathUrl,
 } from "@spiritagent/ui/rendering/markdown-local-url";
-import { resolveMarkdownLocalImageFilePath } from "@spiritagent/ui/rendering/markdown-local-image-src";
+import { resolveLocalFilePath } from "@spiritagent/ui/rendering/markdown-local-image-src";
 import { tryResolveWorkspaceRelativePath } from "@/lib/read-file-tool-navigation";
 import type {
   EditorFileRevealLocation,
@@ -64,11 +64,7 @@ export function resolveMarkdownWorkspaceLink(
   if (!pathPart) return null;
   const reveal = fragments.length === 1 ? lineSelection(fragments[0]) : undefined;
   const trailingSlash = pathPart.endsWith("/");
-  const absolutePath = resolveMarkdownLocalImageFilePath(
-    pathPart,
-    options.baseDir,
-    options.workspaceRoot,
-  );
+  const absolutePath = resolveLocalFilePath(pathPart, options.baseDir);
   if (!absolutePath) {
     return null;
   }
