@@ -115,6 +115,17 @@ Task completion rows retain their task ID, terminal event ID, source, output pre
 
 Restarting a daemon never resumes old processes or invokes the model automatically. It verifies the previous host's unique local IPC identity and records interrupted tasks using their last persisted elapsed time. Worktree children rebuild workspace-bound instructions, Git information, tools, MCP, LSP, and hooks from the isolated checkout; started worktrees and branches are retained.
 
+## Inspect a stalled stream
+
+Run `spirit debug stream <session-id>` for the latest samples or add `--json` for all retained JSON Lines. The command reads the local server data directory offline. Match records by `requestId` and check the purpose before comparing a foreground round with a background fork. Times are Unix milliseconds. Ages in the summary are relative to the sample.
+
+- Compare HTTP bytes and SSE frames with SDK parts and provider events. A read in progress is waiting for bytes. An outstanding downstream pull is a different condition. The observer sees bytes read from fetch, so it cannot prove what a remote peer sent. Native harnesses may only expose provider events.
+- Compare enqueued and consumed events with the oldest queued timestamp. Check the poll phase, the last timeout check, its decision counts and timer lag. A delayed event loop also delays the sampler.
+- Inspect argument growth, whitespace, completion, dispatch and presentation activity. A later dispatch record can follow the end of a model request. A broadcast or timeline acknowledgement does not prove that a client painted a frame.
+- Check terminal frames, EOF, usage and the finish reason separately. An SDK finish without a terminal frame can leave a partial preview.
+
+The daemon buffers five-second samples in memory. It writes the timeline for requests lasting at least a minute and for abnormal endings. Short successful requests normally have just start and end records. The logs in `logs/stream-diagnostics/` rotate locally with a seven-day retention policy and a 100 MB budget. Writes are best effort. Records omit prompts, message text, tool arguments, raw stream data, URLs, headers and credentials.
+
 ## Remote access
 
 Remote access is **off by default**: the daemon binds loopback and requires the home-level token. Passing `--hostname 0.0.0.0` exposes the LAN and is reserved for a future phase with explicit pairing; do not rely on it yet.

@@ -2370,6 +2370,11 @@ export class SessionManager {
     this.callbacks.broadcastRuntimeEvent(sessionId, event, presentationSequence);
     const session = this.sessions.get(sessionId);
     if (session && !session.closing) {
+      const pump = session.runtimeResult.streamDiagnostics?.pump;
+      if (pump && presentationSequence !== undefined) {
+        pump.lastBroadcastAt = Date.now();
+        pump.broadcastSequence = presentationSequence;
+      }
       session.processTitles?.observe(event);
       this.ensurePump(session, { immediate: event.kind === "background-task-changed" });
     }
@@ -2489,20 +2494,28 @@ export class SessionManager {
       return;
     }
     session.polling = true;
+    const diagnostics = session.runtimeResult.streamDiagnostics;
+    diagnostics?.poll("queued");
     session.pumpDirty = false;
     void this.serializeSession(
       session,
       async () => {
         if (this.sessions.get(session.info.sessionId) !== session || session.closing) return;
         const { runtime } = session.runtimeResult;
+        diagnostics?.poll("refresh-caches");
         await session.runtimeResult.toolExecutor.refreshCaches();
+        diagnostics?.poll("runtime-poll");
         await runtime.poll({ allowBackgroundWakeup: false });
+        diagnostics?.poll("sync-input");
         this.syncDelegatedInputState(session);
         // The bridge had clients drive this on a timer; the daemon pump owns it now.
+        diagnostics?.poll("timeout-check");
         runtime.handleStreamStallTimeout();
+        diagnostics?.poll("drain");
         const drainedEvents = runtime.drainEvents();
         this.broadcastNativeSubagentEvents(session, drainedEvents);
 
+        diagnostics?.poll("advance");
         if (!session.cancellingBackgroundWork) await session.turns.advanceAfterPoll();
         this.backgroundSessions.afterPoll(session.info.sessionId);
       },
@@ -2526,6 +2539,7 @@ export class SessionManager {
         );
       })
       .finally(() => {
+        diagnostics?.poll("idle");
         session.polling = false;
         if (session.closing || this.sessions.get(session.info.sessionId) !== session) {
           this.stopPump(session);
@@ -3063,6 +3077,11 @@ export class SessionManager {
         throw new Error("The timeline is older than the saved presentation cursor.");
       }
       session.runtimeResult.presentation.acknowledge(presentationSequence);
+      const pump = session.runtimeResult.streamDiagnostics?.pump;
+      if (pump) {
+        pump.lastAckAt = Date.now();
+        pump.ackSequence = presentationSequence;
+      }
       const revision = this.store.transaction(() => {
         for (const subagentTimeline of subagentTimelines) {
           this.store.applyTimeline(sessionId, subagentTimeline);
