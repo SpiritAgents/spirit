@@ -37,6 +37,15 @@ function titleKey(sequence: number, firstCallId: string) {
   return `${sequence}:${firstCallId}`;
 }
 
+// Late execute children can precede a wait. A split removes calls from the original group.
+function retainsCallsInOrder(previous: string[], calls: string[]) {
+  let next = 0;
+  for (const id of calls) {
+    if (id === previous[next]) next++;
+  }
+  return next === previous.length;
+}
+
 // Use short, model-authored purpose hints. Never duplicate command bodies, file contents,
 // reasoning, tool output or attachment data in the instruction.
 function actionHint(name: string, request: JsonValue | undefined) {
@@ -119,16 +128,6 @@ export class ProcessGroupTitleService {
     if (event.kind === "assistant-chunk" || event.kind === "replace-pending-assistant") {
       if (!event.text.trim() || !this.rows.at(-1)?.tool) return;
       this.rows.push({ id: this.rows.length, role: "assistant", content: "body", pending: false });
-    } else if (event.kind === "background-task-changed") {
-      const tool = this.tools.get(event.task.toolCallId);
-      if (
-        !tool ||
-        !event.task.background ||
-        tool.toolName !== "execute" ||
-        tool.backgroundTask?.status === event.task.status
-      )
-        return;
-      tool.backgroundTask = event.task;
     } else if (event.kind === "tool-execution-finished") {
       const finished = event.execution;
       const tool = this.tools.get(finished.toolCallId);
@@ -136,8 +135,7 @@ export class ProcessGroupTitleService {
       if (!tool) return;
       tool.phase = finished.failed ? "failed" : "succeeded";
       if (finished.hostUi?.mcpApp) tool.mcpApp = finished.hostUi.mcpApp;
-      if (finished.hostUi?.backgroundTask) tool.backgroundTask = finished.hostUi.backgroundTask;
-      if (!tool.mcpApp && !tool.backgroundTask) return;
+      if (!tool.mcpApp) return;
     } else if (event.kind === "tool-call-started" || event.kind === "provider-tool") {
       const { toolCallId, toolName, request } =
         event.kind === "provider-tool"
@@ -207,12 +205,11 @@ export class ProcessGroupTitleService {
       const final = ended || index < items.length - 1;
       const existing = this.groups.get(anchor);
       const prev = existing?.latest;
-      const extendsPrevious = prev && prev.calls.every((id, i) => id === calls[i]);
+      const extendsPrevious = prev && retainsCallsInOrder(prev.calls, calls);
       if (extendsPrevious && calls.length === prev.calls.length && final === prev.final) continue;
       if (existing && !extendsPrevious) this.cancel(existing);
       const latest = { calls, final, actions: tools.map((tool) => tool.headline) };
-      // Background handoffs can split and rejoin a group after file edits advance the
-      // rewind cursor. Keep its title keyed to the same turn even if the group disappears.
+      // File edits can advance the rewind cursor between revisions of the same title.
       this.turnSequence ??= this.host.sequence();
       const group: Group =
         existing && extendsPrevious
