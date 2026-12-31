@@ -121,7 +121,7 @@ export function DelayToolDuration({ tool }: { tool: ToolBlockSnapshot }) {
   }, [outgoing]);
   return (
     <span
-      className="spirit-delay-duration"
+      className="spirit-delay-duration spirit-text-crossfade"
       style={{ width }}
       role="timer"
       aria-label={text}
