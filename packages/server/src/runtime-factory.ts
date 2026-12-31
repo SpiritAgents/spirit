@@ -1,3 +1,4 @@
+import { StreamDiagnostics } from "./stream-diagnostics.js";
 import { createHarnessDriver } from "./runtime-factory/harness-driver.js";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -193,6 +194,7 @@ interface ServerRuntimeBindings extends ReturnType<ReturnType<typeof createReque
   enabledSkillCatalog: ToolAgentEnabledSkillCatalogEntry[];
   /** Mutable array reference — turn handlers read it, slash activation mutates it. */
   activeSkills: ToolAgentActiveSkill[];
+  streamDiagnostics?: StreamDiagnostics;
   setApprovalLevel: (level: ApprovalLevel) => void;
   approvalLevelSnapshot: () => ApprovalLevel;
   /** Re-read installed extensions and refresh system prompts, instructions, and MCP. */
@@ -634,7 +636,9 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       }));
 
   const lifetime = new AbortController();
+  const diagnostics = new StreamDiagnostics(spiritDataDir, sessionId);
   const disposeOwnedResources = async (): Promise<void> => {
+    diagnostics.dispose();
     lifetime.abort();
     transcriptWriter.evictSession(sessionId);
     const cleanups: Promise<void>[] = [];
@@ -674,6 +678,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       }
     };
     const providerSession = await resolveProviderSessionBinding({
+      diagnostics,
       recordUsage,
       sessionId,
       providerRuntime,
@@ -809,6 +814,8 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
     const runtimeOptions: AgentRuntimeOptions<ProviderRuntimeConfig, ToolAgentState, JsonValue> = {
       toolExecutor,
       ...stateFactories,
+      observeStream: (turn) =>
+        diagnostics.begin(turn, isDreamCollector ? "dream-collector" : "agent"),
       appendToolResultMessage,
       assistantToolCallMessageFromState,
       finalAssistantHistoryMessageFromState,
@@ -820,6 +827,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       ...(extensionBinding?.harness
         ? {
             harnessTurn: createHarnessDriver({
+              diagnostics,
               recordUsage,
               onTitle: (title) => publishTitle?.(title),
               service: wiredExecutor.service,
@@ -890,6 +898,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
         if (event.kind === "context-usage-updated") {
           latestInputTokens = event.usage.contextWindow?.used ?? event.usage.inputTokens;
         }
+        diagnostics.event(event);
         onEvent(event);
       },
     };
@@ -900,6 +909,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       disposeOwnedResources,
       ...(hostPromptProviderId ? { providerId: hostPromptProviderId } : {}),
       bind: (runtime) => ({
+        streamDiagnostics: diagnostics,
         runtime,
         toolExecutor,
         mcpService,

@@ -507,18 +507,29 @@ export function handleStreamStallTimeout<Config, State, ToolRequest>(
 ): void {
   const pending = runtime.pendingStreamingRound;
   if (!pending || pending.streamEnded || !pending.receivedStreamEvent) {
+    pending?.observer?.check(
+      pending.streamEnded ? "ended" : "awaiting-first-event",
+      stallTimeoutMs,
+    );
     return;
   }
 
   if (hasPendingRawEvents(pending)) {
+    pending.observer?.check("pending-raw-events", stallTimeoutMs);
     return;
   }
 
   const lastEventAt = runtime.pendingLastEventAtStore;
   if (lastEventAt === undefined || nowMs - lastEventAt < stallTimeoutMs) {
+    pending.observer?.check(
+      lastEventAt === undefined ? "no-clock" : "within-limit",
+      stallTimeoutMs,
+      lastEventAt === undefined ? undefined : nowMs - lastEventAt,
+    );
     return;
   }
 
+  pending.observer?.check("expired", stallTimeoutMs, nowMs - lastEventAt);
   flushAllPendingStreamingPreviews(runtime, pending, nowMs);
 
   const timeoutMessage = "Streaming response timed out; the connection was interrupted.";
@@ -596,6 +607,7 @@ export async function startStreamingRound<Config, State, ToolRequest>(
     streamConsumerFinished: false,
     cancel: undefined,
   };
+  if (runtime.options.observeStream) pending.observer = runtime.options.observeStream(turn);
   runtime.pendingStreamingRound = pending;
 
   beginResponse();
@@ -632,7 +644,11 @@ export async function startStreamingRound<Config, State, ToolRequest>(
             }
 
             pending.cancel = started.cancel;
-            void consumeStreamEvents(runtime, pending, started.eventStream);
+            const consume = () => {
+              void consumeStreamEvents(runtime, pending, started.eventStream);
+            };
+            if (pending.observer) pending.observer.run(consume);
+            else consume();
             void started.completion
               .then((completion) => {
                 pending.completion = completion;
@@ -886,6 +902,13 @@ export function clearPendingStreamingState<Config, State, ToolRequest>(
   // Normal completion/error/stall paths flush before clearing; abort and history resets discard
   // buffered previews so no post-terminal preview events leak after completion or removal.
   discardPendingStreamingPreviews(pending);
+  pending?.observer?.close(
+    pending.completion?.kind === "failure"
+      ? "failed"
+      : pending.completionHandled
+        ? "completed"
+        : "cancelled",
+  );
   pending?.cancel?.();
   runtime.pendingStreamingRound = undefined;
   clearStreamingUiState(runtime);
@@ -898,14 +921,14 @@ export async function consumeStreamEvents<Config, State, ToolRequest>(
 ): Promise<void> {
   try {
     for await (const event of eventStream) {
+      pending.observer?.enqueue(event);
       pending.rawEvents.push(event);
       runtime.notifyStateChange?.();
     }
   } catch (error) {
-    pending.rawEvents.push({
-      kind: "error",
-      error: renderError(error),
-    });
+    const failure = { kind: "error" as const, error: renderError(error) };
+    pending.observer?.enqueue(failure);
+    pending.rawEvents.push(failure);
     runtime.notifyStateChange?.();
   } finally {
     pending.streamConsumerFinished = true;
@@ -927,6 +950,7 @@ async function handlePendingStreamEventWithState<Config, State, ToolRequest>(
   state: StreamingRoundInternalState,
   event: LlmStreamEvent,
 ): Promise<boolean> {
+  pending.observer?.consume(event, peekNextRawEvent(pending, state));
   pending.receivedStreamEvent = true;
   const now = Date.now();
   runtime.pendingLastEventAtStore = now;
