@@ -123,7 +123,7 @@ const summaryResultDetailToneClass: Record<ToolSummaryResultDetailTone, string> 
   failed: toolCardFailedStatusClass,
 };
 
-export const ToolCallSummaryRow = memo(function ToolCallSummaryRow({
+const ToolCallSummaryRow = memo(function ToolCallSummaryRow({
   tool,
   headline,
   detail,

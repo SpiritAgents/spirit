@@ -4,7 +4,6 @@ import {
   findRenderIndexForMessageId,
 } from "../../src/lib/conversation-process-groups.ts";
 import { resolveTurnContinuePresentation } from "../../src/lib/conversation-continue-ui.ts";
-import { collectExecuteChildTools } from "@spiritagent/sessions/lib/execute-tool-group";
 
 const user = (second) => ({ role: "user", content: "Request", startedAtMs: second * 1000 });
 const text = (second) => ({ content: "Report", startedAtMs: second * 1000 });
@@ -135,7 +134,7 @@ test("empty responses sharing a timestamp are not approval guidance", () => {
   ]);
 });
 
-test("a late hidden child of an earlier background task keeps the next work expanded", () => {
+test("a late child of an earlier background task keeps the next work expanded", () => {
   const messages = [
     user(0),
     ...response([tool(1, { toolName: "execute", toolCallId: "parent", backgroundTask: {} })], 3),
@@ -147,7 +146,7 @@ test("a late hidden child of an earlier background task keeps the next work expa
   const updated = [...messages.slice(0, 2), child, ...messages.slice(2)];
   expect(build(updated)).toMatchObject([
     { messageIndex: 0 },
-    { kind: "worked-group", messageIndices: [1] },
+    { kind: "worked-group", messageIndices: [1, 2] },
     { messageIndex: 3 },
     { kind: "worked-group", groupId: openId, messageIndices: [4] },
     { messageIndex: 5 },
@@ -183,7 +182,6 @@ test("MCP Apps split elapsed time, including inside a background execute, while 
       15,
     ),
   ];
-  expect(collectExecuteChildTools(messages).get("p")).toEqual([]);
   expect(build(messages)).toMatchObject([
     { messageIndex: 0 },
     { durationMs: 3000, messageIndices: [1, 2] },

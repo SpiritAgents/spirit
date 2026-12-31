@@ -10,6 +10,7 @@ import {
 import {
   EXECUTE_TOOL_NAME,
   executeGroupFailed,
+  executeGroupIsRunning,
   executeToolHasExpandableOutput,
 } from "@spiritagent/sessions/lib/execute-tool-group";
 import {
@@ -329,7 +330,7 @@ export function getToolCallSummaryParts(tool: ToolBlockSnapshot): ToolCallSummar
   }
 
   if (tool.toolName === EXECUTE_TOOL_NAME) {
-    const ctx = phaseToVerbContext(tool.phase);
+    const ctx = executeGroupIsRunning(tool) ? "running" : phaseToVerbContext(tool.phase);
     return {
       headline: i18n.t("tool.execute", ctx ? { context: ctx } : {}),
     };

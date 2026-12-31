@@ -102,7 +102,6 @@ const LazyToolCardPreviewDemoGallery = lazyToolCardPreviewDemoGallery.Component;
 export type ConversationListSectionProps = {
   messages: readonly ConversationMessageSnapshot[];
   conversationRenderItems: readonly ConversationRenderItem[];
-  executeChildTools: ReadonlyMap<string, readonly ToolBlockSnapshot[]>;
   sessionId: string;
   conversationListScopeKey: string;
   conversationListRemountEpoch: number;
@@ -996,7 +995,6 @@ export function ConversationView({
                             <LazyConversationList
                               messages={list.messages}
                               conversationRenderItems={list.conversationRenderItems}
-                              executeChildTools={list.executeChildTools}
                               pinScrollToTail={pinScrollToTail}
                               releaseTailFollow={releaseTailFollow}
                               pauseTailFollow={pauseTailFollow}

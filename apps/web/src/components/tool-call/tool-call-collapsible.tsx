@@ -1,6 +1,5 @@
 import { MinimalToolCallCard } from "@/components/minimal-tool-call-card";
 import { McpAppToolCard } from "@/components/mcp-app/mcp-app-tool-card";
-import { ExecuteToolGroup } from "@/components/tool-call/execute-tool-group";
 import { GeneratedMediaToolCard } from "@/components/tool-call/generated-media-tool-card";
 import type {
   ReadLocalImagePreview,
@@ -8,7 +7,6 @@ import type {
   ReadManagedVideoPreview,
   SaveLocalImageAs,
 } from "@/components/tool-call/tool-call-types";
-import { isBackgroundExecuteGroupTool } from "@spiritagent/sessions/lib/execute-tool-group";
 import type { EditorFileTarget } from "@/lib/workspace-editor-navigation";
 import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
@@ -47,27 +45,6 @@ export function ToolCallCollapsible({
 
   if (tool.mcpApp) {
     return <McpAppToolCard tool={tool} />;
-  }
-
-  if (isBackgroundExecuteGroupTool(tool)) {
-    return (
-      <ExecuteToolGroup
-        tool={tool}
-        renderChildTool={(child) => (
-          <ToolCallCollapsible
-            tool={child}
-            workspaceRoot={workspaceRoot}
-            readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
-            readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
-            readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
-            saveLocalImageAs={saveLocalImageAs}
-            onOpenSubagentViewer={onOpenSubagentViewer}
-            onOpenReadFile={onOpenReadFile}
-            onAbortShell={onAbortShell}
-          />
-        )}
-      />
-    );
   }
 
   return (
