@@ -71,7 +71,6 @@ function createHarness() {
         kind: "message" as const,
         messageIndex,
       })),
-      executeChildTools: new Map(),
       pinScrollToTail,
       cancelSendTop,
       releaseTailFollow,

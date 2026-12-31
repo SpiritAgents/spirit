@@ -7,11 +7,6 @@ import { resolveDoodle, resolveDoodleVariantForSession } from "@/lib/doodle";
 import { resolveWorkspaceDisplayLabel } from "@spiritagent/ui/chrome/workspace-display-label";
 import { resolveConversationListScopeKey } from "@/lib/conversation-list-scope";
 import { buildConversationRenderItems } from "@/lib/conversation-process-groups";
-import {
-  EMPTY_EXECUTE_CHILD_TOOLS,
-  stabilizeExecuteChildTools,
-} from "@/components/tool-call/execute-child-tools-context";
-import { collectExecuteChildTools } from "@spiritagent/sessions/lib/execute-tool-group";
 import { resolveTurnContinuePresentation } from "@/lib/conversation-continue-ui";
 import { useProcessSealAnimationGate } from "@/lib/process-seal-animation";
 import { resolveEffectiveEmptySession } from "@/lib/conversation-empty-session";
@@ -36,7 +31,6 @@ import type {
   ConversationMessageSnapshot,
   DesktopSnapshot,
   PendingAssistantAux,
-  ToolBlockSnapshot,
 } from "@spiritagent/api/types";
 import {
   countVisiblePaneSessions,
@@ -72,18 +66,6 @@ function createPendingAuxStabilizer() {
       return committed && next && jsonLikeEquals(committed, next) ? committed : next;
     },
     commit(next: PendingAssistantAux | undefined) {
-      committed = next;
-    },
-  };
-}
-
-function createExecuteChildToolsStabilizer() {
-  let committed: ReadonlyMap<string, readonly ToolBlockSnapshot[]> = EMPTY_EXECUTE_CHILD_TOOLS;
-  return {
-    stabilize(next: ReadonlyMap<string, readonly ToolBlockSnapshot[]>) {
-      return stabilizeExecuteChildTools(committed, next);
-    },
-    commit(next: ReadonlyMap<string, readonly ToolBlockSnapshot[]>) {
       committed = next;
     },
   };
@@ -277,14 +259,6 @@ export function useConversationViewState({
     approvalPreviewDemoActive: effectiveApprovalPreviewDemoActive,
     toolCardPreviewDemoActive: effectiveToolCardPreviewDemoActive,
   });
-  const [executeChildToolsStabilizer] = useState(createExecuteChildToolsStabilizer);
-  const executeChildTools = useMemo(
-    () => executeChildToolsStabilizer.stabilize(collectExecuteChildTools(messages)),
-    [executeChildToolsStabilizer, messages],
-  );
-  useLayoutEffect(() => {
-    executeChildToolsStabilizer.commit(executeChildTools);
-  }, [executeChildTools, executeChildToolsStabilizer]);
   const conversationViewKey = `${sessionId.trim() || "__no-session__"}:${conversationListScopeKey}`;
   const processGroupManualOpenKey = useCallback(
     (groupId: string) => `${conversationViewKey}:${groupId}`,
@@ -315,12 +289,11 @@ export function useConversationViewState({
   const conversationRenderItems = useMemo(
     () =>
       buildConversationRenderItems(messages, conversationListScopeKey, {
-        executeChildTools,
         isBusy: isTurnBusy,
         titles,
         pendingAuxKind,
       }),
-    [conversationListScopeKey, executeChildTools, isTurnBusy, messages, pendingAuxKind, titles],
+    [conversationListScopeKey, isTurnBusy, messages, pendingAuxKind, titles],
   );
 
   const historyLength = historyLengthForRemount(sessionMessages);
@@ -503,7 +476,6 @@ export function useConversationViewState({
     messages,
     conversationListScopeKey,
     conversationRenderItems,
-    executeChildTools,
     conversationViewKey,
     processGroupManualOpenKey,
     conversationPendingAuxState,

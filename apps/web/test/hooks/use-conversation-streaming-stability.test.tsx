@@ -8,20 +8,12 @@ import { describe, expect, test, vi } from "vitest";
 import type { TFunction } from "i18next";
 
 import {
-  EMPTY_EXECUTE_CHILD_TOOLS,
-  stabilizeExecuteChildTools,
-} from "@/components/tool-call/execute-child-tools-context";
-import {
   ComposerChipNavigateProvider,
   NavigableChipShell,
 } from "@/contexts/composer-chip-navigate-context";
 import { useConversationPaneController } from "@/hooks/useConversationPaneController";
 import { useComposerChipNavigate } from "@spiritagent/ui/composer";
-import type {
-  ConversationMessageSnapshot,
-  DesktopSnapshot,
-  ToolBlockSnapshot,
-} from "@spiritagent/api/types";
+import type { ConversationMessageSnapshot, DesktopSnapshot } from "@spiritagent/api/types";
 
 const mockSplitState = {
   layout: null as ReturnType<
@@ -120,7 +112,7 @@ function makeSnapshot(messages: ConversationMessageSnapshot[]): DesktopSnapshot 
 }
 
 describe("streaming callback and context stability", () => {
-  test("useConversationPaneController keeps onOpenSubagentViewer and executeChildTools stable across deltas", () => {
+  test("useConversationPaneController keeps onOpenSubagentViewer stable across deltas", () => {
     const compactionStop = vi.fn();
     const longListStop = vi.fn();
     const approvalStop = vi.fn();
@@ -135,7 +127,6 @@ describe("streaming callback and context stability", () => {
 
     const captured: Array<{
       onOpenSubagentViewer: ((toolCallId: string) => void) | undefined;
-      executeChildTools: ReadonlyMap<string, readonly ToolBlockSnapshot[]>;
       paneIsEmptySession: boolean;
     }> = [];
 
@@ -204,7 +195,6 @@ describe("streaming callback and context stability", () => {
 
       captured.push({
         onOpenSubagentViewer: pane.list.onOpenSubagentViewer,
-        executeChildTools: pane.list.executeChildTools,
         paneIsEmptySession: pane.paneIsEmptySession,
       });
       return null;
@@ -236,8 +226,6 @@ describe("streaming callback and context stability", () => {
     const first = captured[0]!;
     for (const entry of captured.slice(1)) {
       expect(entry.onOpenSubagentViewer).toBe(first.onOpenSubagentViewer);
-      expect(entry.executeChildTools).toBe(EMPTY_EXECUTE_CHILD_TOOLS);
-      expect(entry.executeChildTools).toBe(first.executeChildTools);
     }
 
     // Invoking onOpenSubagentViewer stops all demos and opens the target subagent.
@@ -253,60 +241,6 @@ describe("streaming callback and context stability", () => {
     expect(captured.at(-1)?.paneIsEmptySession).toBe(true);
     rerender(<Harness snapshot={makeSnapshot([])} isFocused={true} compactionActive={true} />);
     expect(captured.at(-1)?.paneIsEmptySession).toBe(false);
-  });
-
-  test("stabilizeExecuteChildTools reuses empty map, unchanged maps, and unchanged per-key lists", () => {
-    const emptyA = stabilizeExecuteChildTools(EMPTY_EXECUTE_CHILD_TOOLS, new Map());
-    expect(emptyA).toBe(EMPTY_EXECUTE_CHILD_TOOLS);
-
-    const toolA: ToolBlockSnapshot = {
-      toolName: "read_file",
-      toolCallId: "exec-1#1",
-      parentToolCallId: "exec-1",
-      phase: "succeeded",
-      headline: "Read",
-      detailLines: [],
-    };
-    const toolB: ToolBlockSnapshot = {
-      toolName: "grep",
-      toolCallId: "exec-2#1",
-      parentToolCallId: "exec-2",
-      phase: "running",
-      headline: "Grep",
-      detailLines: [],
-    };
-    const toolB2: ToolBlockSnapshot = { ...toolB, phase: "succeeded" };
-
-    const map1 = stabilizeExecuteChildTools(
-      EMPTY_EXECUTE_CHILD_TOOLS,
-      new Map([
-        ["exec-1", [toolA]],
-        ["exec-2", [toolB]],
-      ]),
-    );
-    const map2 = stabilizeExecuteChildTools(
-      map1,
-      new Map([
-        ["exec-1", [toolA]],
-        ["exec-2", [toolB]],
-      ]),
-    );
-    expect(map2).toBe(map1);
-
-    // When exec-2 updates, exec-1 still reuses its previous array reference.
-    const map3 = stabilizeExecuteChildTools(
-      map1,
-      new Map([
-        ["exec-1", [toolA]],
-        ["exec-2", [toolB2]],
-      ]),
-    );
-    expect(map3).not.toBe(map1);
-    expect(map3.get("exec-1")).toBe(map1.get("exec-1"));
-    expect(map3.get("exec-2")).toEqual([toolB2]);
-
-    // Returning to empty converges back to the shared EMPTY_EXECUTE_CHILD_TOOLS singleton.
-    expect(stabilizeExecuteChildTools(map3, new Map())).toBe(EMPTY_EXECUTE_CHILD_TOOLS);
   });
 
   test("ComposerChipNavigateProvider avoids context churn on token deltas and updates on real target changes without stale closures", () => {
