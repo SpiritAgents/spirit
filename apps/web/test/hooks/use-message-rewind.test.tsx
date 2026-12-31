@@ -55,7 +55,6 @@ function RewindHarness({
     messages: [userMessage],
     subagentViewer,
     messageRewindComposerEnabled: true,
-    activeSessionReadOnly: false,
   });
 
   const rewindSelected = rewind.rewindDraft?.listIndex === 0;

@@ -171,7 +171,6 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
       syncHostActiveModelToActiveBundle: (bundle) =>
         controllers.sessions.syncHostActiveModelToActiveBundle(bundle),
       isBundleConversationBusy: (bundle) => controllers.sessions.isBundleConversationBusy(bundle),
-      findEphemeralSession: (sessionId) => controllers.sessions.findEphemeralSession(sessionId),
       runtimeActivationSignature: (bundle) =>
         controllers.sessions.runtimeActivationSignature(bundle),
       openSession: (sessionId) => controllers.sessions.openSession(sessionId),

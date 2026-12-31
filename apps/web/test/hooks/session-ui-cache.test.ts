@@ -74,7 +74,7 @@ describe("SessionUiLruCache", () => {
   test("collectProtectedSessionUiKeys combines active, snapshot split panes, and mounted panes", () => {
     const keys = collectProtectedSessionUiKeys({
       snapshot: {
-        activeSession: { sessionId: " sess-active ", displayName: "A", readOnly: false },
+        activeSession: { sessionId: " sess-active ", displayName: "A" },
         paneSessions: {
           "sess-pane-1": {} as never,
           "sess-pane-2": {} as never,

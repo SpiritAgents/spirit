@@ -40,7 +40,6 @@ export type UseMessageRewindOptions = {
   messages: readonly ConversationMessageSnapshot[];
   subagentViewer: SubagentViewer;
   messageRewindComposerEnabled: boolean;
-  activeSessionReadOnly: boolean;
 };
 
 export function useMessageRewind({
@@ -48,7 +47,6 @@ export function useMessageRewind({
   messages,
   subagentViewer,
   messageRewindComposerEnabled,
-  activeSessionReadOnly,
 }: UseMessageRewindOptions) {
   // `runtime` is a new object on every render. These callbacks reach memoized message rows, so
   // depend on its stable members to keep streaming deltas from re-rendering the whole history.
@@ -272,7 +270,7 @@ export function useMessageRewind({
 
   const handleRewindComposerPaste = useCallback(
     (event: ReactClipboardEvent<HTMLTextAreaElement>) => {
-      if (activeSessionReadOnly || hostKind !== "electron" || !rewindDraft) {
+      if (hostKind !== "electron" || !rewindDraft) {
         return;
       }
 
@@ -301,7 +299,6 @@ export function useMessageRewind({
       });
     },
     [
-      activeSessionReadOnly,
       attachRewindMediaFilePath,
       getPathForDroppedFile,
       hostKind,
@@ -313,7 +310,7 @@ export function useMessageRewind({
 
   const handleRewindComposerDragOver = useCallback(
     (event: ReactDragEvent<HTMLElement>) => {
-      if (activeSessionReadOnly || hostKind !== "electron" || !rewindDraft) {
+      if (hostKind !== "electron" || !rewindDraft) {
         return;
       }
       if (!isComposerFileDropAccepted(event.dataTransfer)) {
@@ -322,12 +319,12 @@ export function useMessageRewind({
       event.preventDefault();
       event.dataTransfer.dropEffect = resolveComposerDropEffect(event.dataTransfer);
     },
-    [activeSessionReadOnly, hostKind, rewindDraft],
+    [hostKind, rewindDraft],
   );
 
   const handleRewindComposerDrop = useCallback(
     (event: ReactDragEvent<HTMLElement>) => {
-      if (activeSessionReadOnly || hostKind !== "electron" || !rewindDraft) {
+      if (hostKind !== "electron" || !rewindDraft) {
         return;
       }
       if (!isComposerFileDropAccepted(event.dataTransfer)) {
@@ -343,7 +340,6 @@ export function useMessageRewind({
       }
     },
     [
-      activeSessionReadOnly,
       getPathForDroppedFile,
       hostKind,
       rewindDraft,

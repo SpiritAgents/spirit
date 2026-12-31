@@ -35,7 +35,7 @@ import { conversationMessageStableId } from "@/lib/conversation-list-scope";
 import { isSubagentStatusSurfaceMessage } from "@/lib/subagent-display";
 import { cn } from "@spiritagent/ui/cn";
 import type { EditorFileTarget } from "@/lib/workspace-editor-navigation";
-import { canForkMessage, canShowForkMessage } from "@/lib/fork-eligibility";
+import { isForkableAssistantMessage } from "@/lib/fork-eligibility";
 import type {
   ConversationMessageSnapshot,
   ModelRef,
@@ -108,7 +108,6 @@ function MessageCardImpl({
   onQueueSendNow,
   onQueueDelete,
   conversationIsBusy = false,
-  activeSessionReadOnly = false,
   forkBusy = false,
   forkAnchor,
   forkAnchorIndex = -1,
@@ -191,7 +190,6 @@ function MessageCardImpl({
   onQueueSendNow?(queueId: string): void;
   onQueueDelete?(queueId: string): void;
   conversationIsBusy?: boolean;
-  activeSessionReadOnly?: boolean;
   forkBusy?: boolean;
   forkAnchor?: ConversationMessageSnapshot;
   forkAnchorIndex?: number;
@@ -228,18 +226,8 @@ function MessageCardImpl({
     showTurnActions &&
     forkAnchor !== undefined &&
     forkAnchorIndex >= 0 &&
-    canShowForkMessage({
-      message: forkAnchor,
-      activeSessionReadOnly,
-    });
-  const canFork =
-    showForkAction &&
-    canForkMessage({
-      message: forkAnchor,
-      conversationBusy: conversationIsBusy,
-      activeSessionReadOnly,
-      forkBusy,
-    });
+    isForkableAssistantMessage(forkAnchor);
+  const canFork = showForkAction && !conversationIsBusy && !forkBusy;
   const canCopy = showTurnActions && canCopyTurn;
   return (
     <div

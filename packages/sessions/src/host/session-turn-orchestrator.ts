@@ -141,9 +141,6 @@ export async function submitUserTurnAfterInitializedCommand(
   }
 
   ctx.requireState();
-  if (bundle.activeSession?.readOnly) {
-    throw new Error(i18n.t("error.readonlySessionSend"));
-  }
   if (!options.preserveRewindWarnings) {
     bundle.rewindWarnings = [];
   }
@@ -214,9 +211,6 @@ export async function sendQueuedUserTurnNowCommand(
   const index = findQueuedUserTurnIndex(bundle, queueId);
   if (index < 0) {
     throw new Error(i18n.t("error.queuedUserTurnNotFound"));
-  }
-  if (bundle.activeSession?.readOnly === true) {
-    throw new Error(i18n.t("error.readonlySessionSend"));
   }
   if (isSessionBundleQueueBlocked(bundle)) {
     throw new Error(i18n.t("error.pendingApprovalSend"));
@@ -488,9 +482,6 @@ export async function continueAssistantCompletionCommand(
     }
 
     ctx.requireState();
-    if (ctx.activeBundle().activeSession?.readOnly) {
-      throw new Error(i18n.t("error.readonlySessionContinue"));
-    }
 
     const continuable = ctx.latestContinuableAssistantMessage();
     if (!continuable || continuable.id !== messageId) {

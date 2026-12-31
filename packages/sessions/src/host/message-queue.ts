@@ -35,9 +35,6 @@ export function isSessionBundleQueueBlocked(bundle: SessionBundle): boolean {
 }
 
 export function canEnqueueUserTurn(bundle: SessionBundle): boolean {
-  if (bundle.activeSession?.readOnly === true) {
-    return false;
-  }
   if (!isSessionBundleBusy(bundle)) {
     return false;
   }
@@ -107,9 +104,6 @@ export async function enqueueUserTurnCommand(
   const trimmed = input.text.trim();
   if (!trimmed && explicitWorkspaceFiles.length === 0) {
     throw new Error(i18n.t("error.messageRequired"));
-  }
-  if (bundle.activeSession?.readOnly === true) {
-    throw new Error(i18n.t("error.readonlySessionSend"));
   }
   if (!canEnqueueUserTurn(bundle)) {
     throw new Error(i18n.t("error.pendingApprovalSend"));

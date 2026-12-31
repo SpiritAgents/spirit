@@ -34,7 +34,7 @@ test("parseWindowsLaunchArgv rejects session values that are not a session ID", 
     `C:\\Users\\me\\${sessionId}`,
     `sessions/${sessionId}`,
     "chat-1700000000.json",
-    "ephemeral://commit-message/1",
+    "invalid://session/1",
     "--new-session",
   ]) {
     assert.equal(parseWindowsLaunchArgv(["Spirit.exe", "--session", value]), null, value);

@@ -126,7 +126,6 @@ function createStableHarness() {
       workspaceRoot: "",
       runtime,
       turnContinue: undefined,
-      activeSessionReadOnly: false,
       conversationIsBusy: true,
       continueBusy: true,
       rewindDraft: null,

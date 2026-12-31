@@ -146,7 +146,7 @@ export function useConversationPaneController({
       return;
     }
     ref.current = {
-      eligible: conversation.conversationInterruptible && !conversation.activeSessionReadOnly,
+      eligible: conversation.conversationInterruptible,
       sessionId: useIsolatedPane ? sessionId : undefined,
     };
     return () => {
@@ -155,7 +155,6 @@ export function useConversationPaneController({
       }
     };
   }, [
-    conversation.activeSessionReadOnly,
     conversation.conversationInterruptible,
     conversationAbortShortcutTargetRef,
     isFocused,
@@ -169,7 +168,6 @@ export function useConversationPaneController({
     snapshot: paneSnapshot,
     t,
     isEmptySession: paneIsEmptySession,
-    activeSessionReadOnly: conversation.activeSessionReadOnly,
     compactionDemoActive: paneCompactionDemoActive,
     longConversationListDemoActive: paneLongConversationListDemoActive,
     approvalPreviewDemoActive: paneApprovalPreviewDemoActive,
@@ -188,7 +186,6 @@ export function useConversationPaneController({
     messages: conversation.messages,
     subagentViewer,
     messageRewindComposerEnabled: composer.messageRewindComposerEnabled,
-    activeSessionReadOnly: conversation.activeSessionReadOnly,
   });
 
   // Callbacks passed into MessageCard (memoized row) must be reference-stable; no inline closures rebuilt every render
@@ -235,7 +232,6 @@ export function useConversationPaneController({
     shouldPlayProcessSealAnimation: conversation.shouldPlayProcessSealAnimation,
     runtime,
     turnContinue: conversation.turnContinue,
-    activeSessionReadOnly: conversation.activeSessionReadOnly,
     continueBusy: conversation.continueBusy,
     rewindDraft: messageRewind.rewindDraft,
     onRewindDraftChange: messageRewind.setRewindDraft,

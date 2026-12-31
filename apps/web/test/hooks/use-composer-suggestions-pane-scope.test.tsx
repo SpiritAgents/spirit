@@ -67,7 +67,6 @@ test("scopes /fork, /compact, and /export-session to paneSessionId when isolated
     useComposerSuggestions({
       runtime,
       snapshot,
-      activeSessionReadOnly: false,
       isPaneIsolated: true,
       paneSessionId: "sess-pane-2",
       composerSegments: [],
@@ -119,7 +118,6 @@ test("omits paneSessionId when pane is not isolated", () => {
     useComposerSuggestions({
       runtime,
       snapshot,
-      activeSessionReadOnly: false,
       isPaneIsolated: false,
       paneSessionId: "sess-pane-2",
       composerSegments: [],

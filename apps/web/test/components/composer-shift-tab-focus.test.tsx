@@ -103,7 +103,6 @@ function ComposerControllerHarness({
     snapshot,
     t: identityT,
     isEmptySession: true,
-    activeSessionReadOnly: false,
     compactionDemoActive: false,
     longConversationListDemoActive: false,
     approvalPreviewDemoActive: false,

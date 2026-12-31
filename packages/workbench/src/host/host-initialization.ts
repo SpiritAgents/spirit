@@ -29,7 +29,6 @@ import type {
   DesktopMarketplaceSource,
   DesktopWorkspaceListItem,
 } from "@spiritagent/api/types";
-import type { EphemeralSessionRecord } from "@spiritagent/sessions/host/sessions";
 import { ensureBuiltInSkills, ensurePersonalMarketplace } from "@spiritagent/extensions";
 import type { HostExtensionInstructionContributions } from "@spiritagent/extensions";
 import {
@@ -53,7 +52,6 @@ export interface InitializationState {
   marketplaceWarnings: string[];
   extensionCss: DesktopExtensionCssLayer[];
   extensionInstructionContributions: HostExtensionInstructionContributions;
-  ephemeralSessions: EphemeralSessionRecord[];
 }
 
 export interface HostInitializationContext {
@@ -270,7 +268,6 @@ export async function ensureInitializedCommand(
       skills: [],
       rules: [],
     },
-    ephemeralSessions: state?.ephemeralSessions ?? [],
   };
   ctx.setState(nextState);
   ctx.setInitialized(true);

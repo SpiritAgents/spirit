@@ -149,7 +149,6 @@ describe("conversation-scroll-occlude-mask and ComposerDock mask syncing", () =>
               {...fixture}
               getScrollViewport={getScrollViewport}
               isEmptySession={false}
-              activeSessionReadOnly={false}
               snapshot={null}
               runtime={runtime}
               continueBusy={false}

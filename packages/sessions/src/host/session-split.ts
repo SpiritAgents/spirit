@@ -18,7 +18,7 @@ import { isSessionNotFound, loadDaemonSession } from "./daemon-sessions.js";
 import { resolveStoredSessionWorkspaceRoot } from "./resolve-session-workspace-root.js";
 import { sameWorkspaceRoot } from "./service-utils.js";
 import { markClientStatePersisted, markTimelinesPersisted } from "./session-persistence.js";
-import { isEphemeralDebugSessionId, restoreStoredSessionState } from "./sessions.js";
+import { restoreStoredSessionState } from "./sessions.js";
 import {
   ensureVisiblePaneActiveModels,
   freezePaneActiveModelIfNeeded,
@@ -44,19 +44,16 @@ export async function ensureActiveFromVisiblePaneSessions(
   }
 
   for (const sessionId of visibleSessionIds) {
-    let bundle = registry.get(sessionId);
-    if (!bundle) {
-      try {
-        bundle = (await ensureStoredSessionBundleRegistered(ctx, sessionId)) ?? undefined;
-      } catch {
-        // Persisted layout may reference a deleted session.
-      }
+    let bundle: SessionBundle;
+    try {
+      bundle = await ensureStoredSessionBundleRegistered(ctx, sessionId);
+    } catch {
+      // The persisted layout may reference a deleted session.
+      continue;
     }
-    if (bundle) {
-      registry.activate(bundle);
-      ctx.syncActiveRuntimePointer();
-      return;
-    }
+    registry.activate(bundle);
+    ctx.syncActiveRuntimePointer();
+    return;
   }
 
   registry.ensureDraft(ctx.requireState().workspaceRoot);
@@ -121,7 +118,7 @@ export async function registerVisiblePaneSessions(
   const registry = ctx.sessionRegistry();
   const prefetched = await Promise.all(
     visible.map(async (sessionId): Promise<PrefetchedPaneSession> => {
-      if (registry.get(sessionId) || isEphemeralDebugSessionId(sessionId)) {
+      if (registry.get(sessionId)) {
         return { kind: "cached" };
       }
       try {

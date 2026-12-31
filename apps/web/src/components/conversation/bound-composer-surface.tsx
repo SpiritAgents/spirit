@@ -64,7 +64,6 @@ export type BoundComposerSurfaceProps = BoundComposerSurfaceLayoutProps & {
   dock: BoundComposerDockBindings;
   paneSessionId?: string;
   useIsolatedPaneWorkspace?: boolean;
-  activeSessionReadOnly: boolean;
   useTranslucency: boolean;
   richInputRef: RefObject<ComposerRichInputHandle | null>;
 };
@@ -75,7 +74,6 @@ export function buildBoundComposerSurfaceProps({
   dock,
   paneSessionId,
   useIsolatedPaneWorkspace = false,
-  activeSessionReadOnly,
   useTranslucency,
   richInputRef,
   ...layoutProps
@@ -140,7 +138,6 @@ export function buildBoundComposerSurfaceProps({
     hasComposerPayload: dock.composerHasPayload,
     canAbort: dock.conversationInterruptible,
     busy: dock.composerBusy,
-    readOnly: activeSessionReadOnly,
     showAddContextButton: true,
     canPickLocalFile: runtime.hostKind === "electron",
     onPickLocalFile: dock.onPickLocalFileFromPalette,
@@ -164,7 +161,6 @@ export function BoundComposerSurface(props: BoundComposerSurfaceProps) {
     conversation?.messages.length &&
     (!paneSessionId || sessionId === paneSessionId) &&
     !props.contentInert &&
-    !props.activeSessionReadOnly &&
     runtime.settings.composerPredictions !== false &&
     !snapshot.subagentViewer &&
     !conversation.pendingQuestions &&

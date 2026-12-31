@@ -143,7 +143,7 @@ function buildProps(overrides?: {
   const sessionId = overrides?.sessionId ?? "session-a";
   const snapshot = {
     workspaceRoot: "/workspace",
-    activeSession: { sessionId, displayName: "Thread", readOnly: false },
+    activeSession: { sessionId, displayName: "Thread" },
     config: { activeModel: { providerId: "prov-1", name: "model-1" } },
     conversation: { isBusy: false, messages: [] },
   } as unknown as DesktopSnapshot;
@@ -196,7 +196,6 @@ function buildProps(overrides?: {
         openExtensionLink: vi.fn(async () => true),
       } as never,
       turnContinue: { canContinue: false } as never,
-      activeSessionReadOnly: false,
       continueBusy: false,
       rewindDraft: null,
       onRewindDraftChange: vi.fn(),

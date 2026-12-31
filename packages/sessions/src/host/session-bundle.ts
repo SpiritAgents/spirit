@@ -261,7 +261,6 @@ export function draftActiveSession(
   return {
     sessionId: id,
     displayName: DRAFT_SESSION_DISPLAY_NAME,
-    kind: "stored",
     draft: true,
     ...(sessionKind === "side-chat" ? { sideChat: true } : {}),
     ...(paneId ? { paneId } : {}),
@@ -286,10 +285,7 @@ export function sessionBundleFromRestored(
 ): SessionBundle {
   const id = restored.activeSession.sessionId;
   // A stored session without a turn is a draft another launch left behind.
-  const draft =
-    restored.activeSession.kind !== "ephemeral" &&
-    restored.messages.length === 0 &&
-    restored.archiveHistory.length === 0;
+  const draft = restored.messages.length === 0 && restored.archiveHistory.length === 0;
   const messageTimeline = createTimeline(restored.messages, restored.desktopMessageTimeline);
   const messages = messageTimeline.toMessages();
   return {
@@ -297,7 +293,7 @@ export function sessionBundleFromRestored(
     draft,
     sessionKind: restored.sessionKind,
     ...(restored.paneId ? { paneId: restored.paneId } : {}),
-    storedInDaemon: restored.activeSession.kind !== "ephemeral",
+    storedInDaemon: true,
     persisted: { timeline: [], subagentTimelines: new Map(), clientState: "{}" },
     workspaceRoot,
     activeSession: {

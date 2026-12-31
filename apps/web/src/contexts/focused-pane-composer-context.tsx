@@ -29,7 +29,6 @@ export type FocusedPaneComposerBinding = {
   baseSnapshot: DesktopSnapshot | null;
   runtime: DesktopRuntime;
   workspaceTools: WorkspaceTools;
-  activeSessionReadOnly: boolean;
   composerDock: ComposerDockSectionProps;
   onPaneKeyDown?: (event: ReactKeyboardEvent<HTMLElement>) => void;
 };

@@ -412,7 +412,6 @@ export function useConversationViewState({
     ? Boolean(panePendingQuestions)
     : Boolean(pendingQuestions);
 
-  const activeSessionReadOnly = snapshot?.activeSession?.readOnly === true;
   const paneSendBusy =
     useIsolatedPane && Boolean(sessionId) && runtime.paneSendBusySessionId === sessionId;
   const conversationInterruptible = useIsolatedPane
@@ -421,11 +420,10 @@ export function useConversationViewState({
   const continueBusy = useIsolatedPane
     ? resolvePaneComposerBusy(snapshot, paneSendBusy)
     : Boolean(runtime.busyAction) || snapshot?.conversation.isBusy === true;
-  const conversationAbortShortcutEligible = conversationInterruptible && !activeSessionReadOnly;
   const conversationAbortShortcutEligibleRef = useRef(false);
   useLayoutEffect(() => {
-    conversationAbortShortcutEligibleRef.current = conversationAbortShortcutEligible;
-  }, [conversationAbortShortcutEligible]);
+    conversationAbortShortcutEligibleRef.current = conversationInterruptible;
+  }, [conversationInterruptible]);
 
   const hasMultipleVisiblePanes = countVisiblePaneSessions(snapshot) > 1;
   useLayoutEffect(() => {
@@ -433,18 +431,14 @@ export function useConversationViewState({
       return;
     }
     conversationAbortShortcutTargetRef.current = {
-      eligible: conversationAbortShortcutEligible,
+      eligible: conversationInterruptible,
     };
     return () => {
       if (!conversationAbortShortcutTargetRef.current.sessionId) {
         conversationAbortShortcutTargetRef.current = { eligible: false };
       }
     };
-  }, [
-    conversationAbortShortcutEligible,
-    conversationAbortShortcutTargetRef,
-    hasMultipleVisiblePanes,
-  ]);
+  }, [conversationInterruptible, conversationAbortShortcutTargetRef, hasMultipleVisiblePanes]);
 
   const closeSubagentViewer = subagentViewer.close;
   const subagentViewerToolCallId = subagentViewer.toolCallId;
@@ -521,7 +515,6 @@ export function useConversationViewState({
     onConversationScrollOccludeMaskStyleChange,
     pendingQuestions,
     showPendingQuestionsInComposer,
-    activeSessionReadOnly,
     conversationInterruptible,
     continueBusy,
     conversationAbortShortcutEligibleRef,

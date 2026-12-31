@@ -54,7 +54,6 @@ const EMPTY_SESSION_CANDIDATES: ReturnType<typeof sessionCandidatesFromListItems
 export interface UseComposerSuggestionsOptions {
   runtime: DesktopRuntime;
   snapshot: DesktopSnapshot | null;
-  activeSessionReadOnly: boolean;
   isPaneIsolated?: boolean;
   paneSessionId?: string;
   composerSegments: RichSegment[];
@@ -72,7 +71,6 @@ export interface UseComposerSuggestionsOptions {
 export function useComposerSuggestions({
   runtime,
   snapshot,
-  activeSessionReadOnly,
   isPaneIsolated = false,
   paneSessionId,
   composerSegments,
@@ -130,7 +128,6 @@ export function useComposerSuggestions({
     const messageId = findLastForkableAssistantMessageId(messages ?? []);
     const showSideChat = canBeginSideChat({
       conversationBusy: isBusy === true,
-      activeSessionReadOnly,
       forkBusy: runtime.busyAction === "fork",
       sideChatBusy: runtime.busyAction === "side-chat",
       hasForkableAssistantMessage: Boolean(messageId),
@@ -139,15 +136,7 @@ export function useComposerSuggestions({
       return suggestions;
     }
     return suggestions.filter((item) => item.kind !== "side-chat");
-  }, [
-    activeSessionReadOnly,
-    runtime.busyAction,
-    slashQuery,
-    isBusy,
-    messages,
-    settingsSkills,
-    extensionSkillList,
-  ]);
+  }, [runtime.busyAction, slashQuery, isBusy, messages, settingsSkills, extensionSkillList]);
 
   if (dismissedKey !== null && dismissedKey !== queryKey) {
     setDismissedKey(null);
@@ -333,7 +322,6 @@ export function useComposerSuggestions({
       !messageId ||
       !canForkSession({
         conversationBusy,
-        activeSessionReadOnly,
         forkBusy,
         hasForkableAssistantMessage: true,
       })
@@ -350,7 +338,6 @@ export function useComposerSuggestions({
         }
       });
   }, [
-    activeSessionReadOnly,
     resetComposerAfterSend,
     runtime,
     scopedPaneSessionId,
@@ -427,18 +414,12 @@ export function useComposerSuggestions({
       const messageId = findLastForkableAssistantMessageId(snapshot?.conversation.messages ?? []);
       return canBeginSideChat({
         conversationBusy: snapshot?.conversation.isBusy === true,
-        activeSessionReadOnly,
         forkBusy: runtime.busyAction === "fork",
         sideChatBusy: runtime.busyAction === "side-chat",
         hasForkableAssistantMessage: Boolean(messageId),
       });
     },
-    [
-      activeSessionReadOnly,
-      runtime.busyAction,
-      snapshot?.conversation.isBusy,
-      snapshot?.conversation.messages,
-    ],
+    [runtime.busyAction, snapshot?.conversation.isBusy, snapshot?.conversation.messages],
   );
 
   const isActionPickerItemDisabled = useCallback(

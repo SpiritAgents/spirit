@@ -44,7 +44,7 @@ function createSnapshot({
     workspaceRoot: "/workspace",
     workspaceBinding: "project",
     availableWorkspaces: [],
-    activeSession: { sessionId, readOnly: false },
+    activeSession: { sessionId },
     config: { models: [] },
     conversation: {
       isBusy: false,

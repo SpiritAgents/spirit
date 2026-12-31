@@ -86,7 +86,6 @@ function createHarness() {
       workspaceRoot: "",
       runtime,
       turnContinue: undefined,
-      activeSessionReadOnly: false,
       conversationIsBusy: true,
       continueBusy: false,
       rewindDraft: null,

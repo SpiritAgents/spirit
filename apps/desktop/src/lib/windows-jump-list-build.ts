@@ -80,7 +80,6 @@ export function buildWindowsJumpListCategories(input: {
       type: "custom",
       name: input.recentLabel,
       items: recentSessions.flatMap((session) => {
-        // In-memory debug sessions have no session ID a later launch could open.
         const sessionId = parseJumpListSessionId(session.sessionId);
         if (!sessionId) {
           return [];

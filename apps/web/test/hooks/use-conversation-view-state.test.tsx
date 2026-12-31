@@ -49,7 +49,7 @@ function makeSnapshot(
     workspaceRoot: "/repo",
     workspaceBinding: "project",
     availableWorkspaces: [],
-    activeSession: { sessionId: "session-1", readOnly: false },
+    activeSession: { sessionId: "session-1" },
     config: { models: [] },
     conversation: {
       isBusy: true,

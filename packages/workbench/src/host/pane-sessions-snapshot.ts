@@ -176,7 +176,6 @@ export function buildPaneSessionsSnapshot(
       busy ? 1 : 0,
       bundle.draft ? 1 : 0,
       bundle.activeSession?.displayName ?? "",
-      bundle.activeSession?.readOnly ? 1 : 0,
       pendingAuxFingerprint,
       pendingApproval?.toolCallId ?? "",
       pendingApproval?.requestId ?? "",

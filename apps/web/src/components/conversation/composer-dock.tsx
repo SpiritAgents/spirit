@@ -67,7 +67,6 @@ export type ComposerDockProps = {
   snapshot: DesktopSnapshot | null;
   runtime: DesktopRuntime;
   commitBusy: boolean;
-  activeSessionReadOnly: boolean;
   rewindWarnings: NonNullable<DesktopSnapshot["conversation"]["rewindWarnings"]>;
   showPendingApprovalInComposer: boolean;
   pendingApproval: DesktopSnapshot["conversation"]["pendingToolApproval"];
@@ -137,7 +136,6 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
     snapshot,
     runtime,
     commitBusy,
-    activeSessionReadOnly,
     rewindWarnings,
     showPendingApprovalInComposer,
     pendingApproval,
@@ -182,9 +180,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
   const sessionDrop = useComposerSessionDrop(
     localRichInputRef,
     paneSessionId ?? snapshot?.activeSession?.sessionId,
-    !activeSessionReadOnly && !floatingComposerActive
-      ? { onComposerDragOver, onComposerDrop }
-      : null,
+    !floatingComposerActive ? { onComposerDragOver, onComposerDrop } : null,
     onPaneFocus,
   );
   const composerChromeRef = useRef<HTMLDivElement | null>(null);
@@ -426,7 +422,6 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
   const approvalLevelMenu = (
     <ApprovalLevelMenu
       approvalLevel={snapshot?.conversation.approvalLevel ?? "default"}
-      disabled={activeSessionReadOnly}
       onApprovalLevelChange={(level) => {
         void runtime.setApprovalLevel(level, isolatedSessionId);
       }}
@@ -603,7 +598,6 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                   }}
                   paneSessionId={paneSessionId}
                   useIsolatedPaneWorkspace={useIsolatedPaneWorkspace}
-                  activeSessionReadOnly={activeSessionReadOnly}
                   useTranslucency={useTranslucency}
                   richInputRef={localRichInputRef}
                   suggestionMenu={floatingComposerActive ? undefined : suggestionMenu}

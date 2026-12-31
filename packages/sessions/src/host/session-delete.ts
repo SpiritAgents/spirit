@@ -7,14 +7,12 @@ import {
 } from "./session-activation.js";
 import type { SessionBundle } from "./session-bundle.js";
 import type { SessionSplitHostContext } from "./session-split.js";
-import { isEphemeralDebugSessionId } from "./sessions.js";
 import { deleteDaemonSession } from "./daemon-sessions.js";
 
 export interface SessionDeleteContext
   extends
     SessionActivationContext,
     Pick<SessionSplitHostContext, "visiblePaneSessionIds" | "setVisiblePaneSessionIds"> {
-  removeEphemeralSession(sessionId: string): void;
   bundleRuntimeIsBusy(sessionId: string): boolean;
   /** Detaches from the bundle's daemon session before the session is deleted. */
   disposeSessionRuntime(bundle: SessionBundle): Promise<void>;
@@ -59,17 +57,11 @@ export async function deleteSessionCommand(
     let successor: SessionBundle | undefined;
     if (needsSuccessor && deletedFromMultiPane) {
       for (const visibleId of nextVisible) {
-        let candidate = registry.get(visibleId);
-        if (!candidate) {
-          try {
-            candidate = (await ensureStoredSessionBundleRegistered(ctx, visibleId)) ?? undefined;
-          } catch {
-            // the persisted layout may reference a deleted session
-          }
-        }
-        if (candidate) {
-          successor = candidate;
+        try {
+          successor = await ensureStoredSessionBundleRegistered(ctx, visibleId);
           break;
+        } catch {
+          // The persisted layout may reference a deleted session.
         }
       }
     }
@@ -106,9 +98,7 @@ export async function deleteSessionCommand(
       }
       await finishSessionActivationCommand(ctx, newActive);
     }
-    if (isEphemeralDebugSessionId(deletedId)) {
-      ctx.removeEphemeralSession(deletedId);
-    } else if (deletedBundle?.storedInDaemon !== false) {
+    if (deletedBundle?.storedInDaemon !== false) {
       await deleteDaemonSession(deletedId);
     }
     registry.markDeleted(deletedId);

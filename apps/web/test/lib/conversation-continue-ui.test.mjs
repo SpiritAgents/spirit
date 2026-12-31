@@ -96,7 +96,7 @@ test("shouldShowContinueToolbarOnProcessGroup when continuable thinking is seale
   ];
   const turnContinue = resolveTurnContinuePresentation(messages);
   assert.ok(turnContinue);
-  assert.equal(shouldShowContinueToolbarOnProcessGroup([1, 2], turnContinue, false, false), true);
+  assert.equal(shouldShowContinueToolbarOnProcessGroup([1, 2], turnContinue, false), true);
 });
 
 test("aborted Code Mode run after intro body text anchors Continue on the trailing process group", () => {
@@ -150,12 +150,7 @@ test("aborted Code Mode run after intro body text anchors Continue on the traili
   assert.equal(turnContinue.continuableMessage.id, 2);
   assert.equal(turnContinue.showContinueAtIndex, 3);
   assert.equal(
-    shouldShowContinueToolbarOnProcessGroup(
-      trailingGroup.messageIndices,
-      turnContinue,
-      false,
-      false,
-    ),
+    shouldShowContinueToolbarOnProcessGroup(trailingGroup.messageIndices, turnContinue, false),
     true,
   );
   assert.notEqual(turnContinue.showContinueAtIndex, 1);
@@ -218,12 +213,7 @@ test("aborted Code Mode turn with trailing hidden inner tool or elided execute a
   assert.equal(groupItem?.kind, "process-group");
   if (groupItem?.kind === "process-group") {
     assert.equal(
-      shouldShowContinueToolbarOnProcessGroup(
-        groupItem.messageIndices,
-        hiddenTailContinue,
-        false,
-        false,
-      ),
+      shouldShowContinueToolbarOnProcessGroup(groupItem.messageIndices, hiddenTailContinue, false),
       true,
     );
   }

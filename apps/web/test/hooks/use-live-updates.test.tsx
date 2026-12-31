@@ -25,7 +25,6 @@ function makeSnapshot(overrides?: {
     activeSession: {
       sessionId: overrides?.sessionId ?? "session-1",
       displayName: "Session 1",
-      readOnly: false,
     },
     config: {
       activeModel: { providerId: "prov-1", name: "model-a" },

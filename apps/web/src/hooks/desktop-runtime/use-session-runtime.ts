@@ -181,11 +181,6 @@ export function useSessionRuntime({
           ? resolvePaneDesktopSnapshot(latestSnapshot, targetSessionId)
           : latestSnapshot;
 
-      if (effectiveSnapshot?.activeSession?.readOnly) {
-        setRuntimeError(i18n.t("error.readonlySessionSend"));
-        return false;
-      }
-
       const canEnqueueWhileBusy =
         effectiveSnapshot?.conversation.isBusy === true &&
         !effectiveSnapshot.conversation.pendingToolApproval &&

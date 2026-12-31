@@ -61,14 +61,12 @@ function Pane({
   floating = false,
   visible = true,
   overrides,
-  readOnly = false,
   onFocus,
 }: {
   id: string;
   floating?: boolean;
   visible?: boolean;
   overrides?: Parameters<typeof useComposerDockFixture>[0];
-  readOnly?: boolean;
   onFocus?: () => void;
 }) {
   const [segments, setSegments] = useState<RichSegment[]>([{ kind: "text", value: "abcdef" }]);
@@ -92,7 +90,6 @@ function Pane({
             baseSnapshot: null,
             runtime,
             workspaceTools: {} as FocusedPaneComposerBinding["workspaceTools"],
-            activeSessionReadOnly: readOnly,
             composerDock: dock,
           }}
         />
@@ -101,7 +98,6 @@ function Pane({
           {...dock}
           snapshot={null}
           runtime={runtime}
-          activeSessionReadOnly={readOnly}
           isEmptySession={false}
           continueBusy={false}
           useTranslucency={false}
@@ -228,21 +224,14 @@ test("a collapsed fullscreen input opens for a sidebar drag and accepts the refe
   expect(screen.queryByRole("button", { name: "Expand Composer" })).toBeNull();
 });
 
-test("read-only and source panes leave the drag available for splitting", async () => {
-  renderPanes(
-    <>
-      <Pane id="source" />
-      <Pane id="locked" readOnly />
-    </>,
-  );
+test("the source pane leaves the drag available for splitting", async () => {
+  renderPanes(<Pane id="source" />);
   await act(async () => {});
   const row = screen.getByRole("button", { name: "Notes" });
   const dataTransfer = dragTransfer();
   fireEvent.dragStart(row, { dataTransfer });
-  for (const id of ["source", "locked"]) {
-    expect(fireEvent.drop(surface(id), { dataTransfer })).toBe(true);
-    expect(draft(id)).toEqual([{ kind: "text", value: "abcdef" }]);
-  }
+  expect(fireEvent.drop(surface("source"), { dataTransfer })).toBe(true);
+  expect(draft("source")).toEqual([{ kind: "text", value: "abcdef" }]);
 });
 
 test("only removing the drag source ends the split preview and restores file drops", async () => {

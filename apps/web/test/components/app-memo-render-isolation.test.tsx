@@ -89,8 +89,6 @@ function createBaseSnapshot(): DesktopSnapshot {
     activeSession: {
       sessionId: "sess-1",
       displayName: "Session 1",
-      kind: "stored",
-      readOnly: false,
     },
   } as unknown as DesktopSnapshot;
 }

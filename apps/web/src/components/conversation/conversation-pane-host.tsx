@@ -143,7 +143,6 @@ export const ConversationPaneHost = memo(function ConversationPaneHost({
       baseSnapshot: controllerInput.baseSnapshot,
       runtime: controllerInput.runtime,
       workspaceTools: controllerInput.workspaceTools,
-      activeSessionReadOnly: pane.list.activeSessionReadOnly,
       composerDock: pane.composerDock,
       onPaneKeyDown: pane.onPaneKeyDown,
     });
@@ -154,7 +153,6 @@ export const ConversationPaneHost = memo(function ConversationPaneHost({
     focusedPaneComposerStore,
     isFocused,
     pane.composerDock,
-    pane.list.activeSessionReadOnly,
     pane.onPaneKeyDown,
     pane.paneSnapshot,
     paneId,
@@ -234,7 +232,6 @@ export const ConversationPaneHost = memo(function ConversationPaneHost({
     Boolean(findLastForkableAssistantMessageId(pane.paneSnapshot?.conversation.messages ?? [])) &&
     canBeginSideChat({
       conversationBusy: pane.paneSnapshot?.conversation.isBusy === true,
-      activeSessionReadOnly: pane.paneSnapshot?.activeSession?.readOnly === true,
       forkBusy: controllerInput.runtime.busyAction === "fork",
       sideChatBusy: controllerInput.runtime.busyAction === "side-chat",
       hasForkableAssistantMessage: true,

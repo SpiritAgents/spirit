@@ -174,7 +174,6 @@ export default function App() {
     snapshot,
     t,
     isEmptySession: surfaceNav.isEmptySession,
-    activeSessionReadOnly: conversation.activeSessionReadOnly,
     compactionDemoActive: compactionDemo.active,
     longConversationListDemoActive: longConversationListDemo.active,
     approvalPreviewDemoActive: approvalPreviewDemo.active,
@@ -194,7 +193,6 @@ export default function App() {
     messages: conversation.messages,
     subagentViewer,
     messageRewindComposerEnabled: composer.messageRewindComposerEnabled,
-    activeSessionReadOnly: conversation.activeSessionReadOnly,
   });
 
   const handleSelectSession = useCallback(

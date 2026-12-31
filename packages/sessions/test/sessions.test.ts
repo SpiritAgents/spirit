@@ -40,7 +40,6 @@ test("restoreStoredSessionState hydrates messages from the stored timeline under
   assert.deepEqual(restored.activeSession, {
     sessionId: FIXTURE_SESSION_ID,
     displayName: "Inspect this file",
-    kind: "stored",
   });
   assert.equal(restored.messages.length, 1);
   assert.equal(restored.messages[0]?.content, "Inspect this file");

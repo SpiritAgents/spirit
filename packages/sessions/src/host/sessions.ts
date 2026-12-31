@@ -40,19 +40,6 @@ import {
 import { cloneArchiveHistory, cloneArchiveSubagentSessions } from "./service-utils.js";
 import { normalizeContextUsageSnapshot } from "../lib/context-usage.js";
 
-export const EPHEMERAL_COMMIT_SESSION_PREFIX = "ephemeral://commit-message/";
-export const EPHEMERAL_WORKTREE_SESSION_PREFIX = "ephemeral://worktree-naming/";
-
-export interface EphemeralSessionRecord {
-  sessionId: string;
-  displayName: string;
-  workspaceRoot: string;
-  modifiedAtUnixMs: number;
-  messages: ConversationMessageSnapshot[];
-  llmHistory: ChatArchive["llmHistory"];
-  readOnly: true;
-}
-
 export interface RestoredSessionState {
   messages: ConversationMessageSnapshot[];
   desktopMessageTimeline?: DesktopTimelineTurnSnapshot[];
@@ -74,57 +61,6 @@ export interface RestoredSessionState {
   workLocation?: import("@spiritagent/api/work-location").WorkLocationKind;
   worktreePath?: string;
   worktreeBranch?: string;
-}
-
-export function isEphemeralCommitSessionId(sessionId: string): boolean {
-  return sessionId.startsWith(EPHEMERAL_COMMIT_SESSION_PREFIX);
-}
-
-export function isEphemeralWorktreeSessionId(sessionId: string): boolean {
-  return sessionId.startsWith(EPHEMERAL_WORKTREE_SESSION_PREFIX);
-}
-
-export function isEphemeralDebugSessionId(sessionId: string): boolean {
-  return isEphemeralCommitSessionId(sessionId) || isEphemeralWorktreeSessionId(sessionId);
-}
-
-export function removeEphemeralSessionRecord(
-  sessions: EphemeralSessionRecord[],
-  sessionId: string,
-): EphemeralSessionRecord[] {
-  return sessions.filter((session) => session.sessionId !== sessionId);
-}
-
-export function ephemeralSessionsToListItems(
-  sessions: EphemeralSessionRecord[],
-): SessionListItem[] {
-  return sessions.map((session) => ({
-    sessionId: session.sessionId,
-    displayName: session.displayName,
-    modifiedAtUnixMs: session.modifiedAtUnixMs,
-    workspaceRoot: session.workspaceRoot,
-    kind: "ephemeral",
-    readOnly: true,
-    transcriptPath: "",
-  }));
-}
-
-export function restoreEphemeralSessionState(record: EphemeralSessionRecord): RestoredSessionState {
-  return {
-    messages: cloneConversationMessages(record.messages),
-    activeSession: {
-      sessionId: record.sessionId,
-      displayName: record.displayName,
-      kind: "ephemeral",
-      readOnly: true,
-    },
-    archiveHistory: cloneArchiveHistory(record.llmHistory),
-    archiveSubagentSessions: [],
-    childSessions: [],
-    rewindableMessageIds: [],
-    sessionKind: "default",
-    approvalLevel: "default",
-  };
 }
 
 /** Small state of a session only the Workbench reads; the daemon stores it as is. */
@@ -181,7 +117,6 @@ export function restoreStoredSessionState(document: StoredSessionDocument): Rest
     activeSession: {
       sessionId: document.sessionId,
       displayName: document.displayName,
-      kind: "stored",
     },
     archiveHistory: cloneArchiveHistory(document.llmHistory),
     archiveSubagentSessions: cloneSubagentSessions(document.subagentSessions),

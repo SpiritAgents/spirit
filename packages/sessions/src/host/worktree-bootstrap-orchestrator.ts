@@ -92,9 +92,6 @@ export async function startWorktreeBootstrapTurnCommand(
   }
 
   ctx.requireState();
-  if (bundle.activeSession?.readOnly) {
-    throw new Error(i18n.t("error.readonlySessionSend"));
-  }
   bundle.rewindWarnings = [];
   ctx.clearAssistantContinuationMarkers(bundle);
   markSessionStarted(bundle);

@@ -279,7 +279,7 @@ export function useDesktopRuntime(): DesktopRuntime {
 
   const markCurrentSessionDraftDirty = useCallback(() => {
     const activeSession = snapshotRef.current?.activeSession;
-    if (!activeSession || activeSession.readOnly) {
+    if (!activeSession) {
       return;
     }
     const key = sessionUiKey(activeSession.sessionId);
@@ -390,9 +390,6 @@ export function useDesktopRuntime(): DesktopRuntime {
   const stashSessionUi = useCallback(
     (targetSnapshot: Pick<DesktopSnapshot, "activeSession"> | null | undefined) => {
       const snapshotLike = targetSnapshot ?? snapshotRef.current;
-      if (snapshotLike?.activeSession?.readOnly) {
-        return;
-      }
       const key = sessionUiKey(snapshotLike?.activeSession?.sessionId);
       if (!key) {
         return;
@@ -426,7 +423,7 @@ export function useDesktopRuntime(): DesktopRuntime {
     (targetSnapshot: Pick<DesktopSnapshot, "activeSession"> | null | undefined) => {
       const snapshotLike = targetSnapshot ?? snapshotRef.current;
       const key = sessionUiKey(snapshotLike?.activeSession?.sessionId);
-      if (snapshotLike?.activeSession?.readOnly || !key) {
+      if (!key) {
         setComposerSegments(emptySegments());
         draftDirtySessionKeyRef.current = null;
         setQuestionDraftsState({});
@@ -456,7 +453,7 @@ export function useDesktopRuntime(): DesktopRuntime {
   const applyComposerSeed = useCallback(
     (seed: string, targetSnapshot: Pick<DesktopSnapshot, "activeSession">) => {
       const key = sessionUiKey(targetSnapshot.activeSession?.sessionId);
-      if (!key || targetSnapshot.activeSession?.readOnly) return false;
+      if (!key) return false;
       const paneKey = buildPaneComposerDraftKey(key);
       const cached = sessionUiCacheRef.current.peek(key);
       // Reset can return the workspace's existing draft. Check both the shared
@@ -485,8 +482,7 @@ export function useDesktopRuntime(): DesktopRuntime {
   const isDraftPersistBlocked =
     pendingWorkspaceSwitches.has(undefined) ||
     busyAction === "bootstrap" ||
-    isSessionNavigationAction(busyAction) ||
-    snapshot?.activeSession?.readOnly === true;
+    isSessionNavigationAction(busyAction);
   const activeDraftSessionKey = isDraftPersistBlocked
     ? ""
     : sessionUiKey(snapshot?.activeSession?.sessionId);

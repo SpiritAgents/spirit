@@ -57,7 +57,7 @@ export function resolvePaneDesktopSnapshot(
       return {
         ...snapshot,
         runtimeReady: false,
-        activeSession: { sessionId, displayName: "", kind: "stored", readOnly: false },
+        activeSession: { sessionId, displayName: "" },
         conversation: {
           ...snapshot.conversation,
           composerPrediction: undefined,

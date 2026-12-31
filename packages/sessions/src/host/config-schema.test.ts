@@ -140,7 +140,6 @@ test("forgetWorkspaceRootCommand does not overwrite config.recentWorkspaces or r
       ],
       config: await loadConfig(),
       git: {} as never,
-      ephemeralSessions: [],
     };
     const ctx = {
       runSerialized: async <T>(work: () => Promise<T>) => work(),

@@ -297,7 +297,7 @@ export async function persistDesktopSessionBundle(
   bundle: SessionBundle,
   runtime: TimelinePushTarget | undefined = bundle.runtime,
 ): Promise<void> {
-  if (bundle.activeSession?.kind === "ephemeral" || !bundle.storedInDaemon) {
+  if (!bundle.storedInDaemon) {
     return;
   }
   // The user turn of a worktree bootstrap is shown before the daemon has started it, and

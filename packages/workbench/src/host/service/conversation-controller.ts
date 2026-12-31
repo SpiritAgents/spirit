@@ -242,9 +242,6 @@ export class ConversationController {
 
   private async compactPrepared(): Promise<DesktopSnapshot> {
     const runtime = this.ctx.requireRuntime();
-    if (this.ctx.activeBundle().activeSession?.readOnly) {
-      throw new Error(i18n.t("error.readonlySessionCompact"));
-    }
     if (runtime.currentPendingApproval() || runtime.currentPendingQuestions()) {
       throw new Error(i18n.t("error.pendingApprovalCompact"));
     }

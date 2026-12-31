@@ -41,9 +41,6 @@ export async function forkSessionBundle(
   if (!sourceBundle?.activeSession) {
     throw new Error("Session not found.");
   }
-  if (sourceBundle.activeSession.readOnly) {
-    throw new Error(i18n.t("error.forkReadOnlySession"));
-  }
   if (
     isSessionBundleBusy(sourceBundle) ||
     sourceBundle.runtime?.currentPendingApproval() !== undefined ||

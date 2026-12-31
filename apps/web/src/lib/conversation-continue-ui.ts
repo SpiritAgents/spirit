@@ -83,9 +83,8 @@ export function shouldShowContinueToolbarOnProcessGroup(
   messageIndices: readonly number[],
   turnContinue: TurnContinuePresentation | undefined,
   conversationIsBusy: boolean,
-  activeSessionReadOnly: boolean,
 ): boolean {
-  if (!turnContinue || conversationIsBusy || activeSessionReadOnly) {
+  if (!turnContinue || conversationIsBusy) {
     return false;
   }
   return messageIndices.includes(turnContinue.showContinueAtIndex);

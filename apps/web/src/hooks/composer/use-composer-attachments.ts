@@ -32,7 +32,6 @@ import type { DesktopSnapshot } from "@spiritagent/api/types";
 export interface UseComposerAttachmentsOptions {
   runtime: DesktopRuntime;
   snapshot: DesktopSnapshot | null;
-  activeSessionReadOnly: boolean;
   composerRichInputRef: RefObject<ComposerRichInputHandle | null>;
   setComposerLocalFileAttachments: Dispatch<SetStateAction<ComposerLocalFileAttachmentView[]>>;
   ensureConversationSurface: () => void;
@@ -41,7 +40,6 @@ export interface UseComposerAttachmentsOptions {
 export function useComposerAttachments({
   runtime,
   snapshot,
-  activeSessionReadOnly,
   composerRichInputRef,
   setComposerLocalFileAttachments,
   ensureConversationSurface,
@@ -147,7 +145,7 @@ export function useComposerAttachments({
 
   const handleComposerPaste = useCallback(
     (event: ReactClipboardEvent<HTMLTextAreaElement>) => {
-      if (activeSessionReadOnly || runtime.hostKind !== "electron") {
+      if (runtime.hostKind !== "electron") {
         return;
       }
 
@@ -175,12 +173,12 @@ export function useComposerAttachments({
         }
       });
     },
-    [activeSessionReadOnly, attachLocalFilePath, runtime],
+    [attachLocalFilePath, runtime],
   );
 
   const handleComposerDragOver = useCallback(
     (event: ReactDragEvent<HTMLElement>) => {
-      if (activeSessionReadOnly || runtime.hostKind !== "electron") {
+      if (runtime.hostKind !== "electron") {
         return;
       }
       if (!isComposerFileDropAccepted(event.dataTransfer)) {
@@ -189,12 +187,12 @@ export function useComposerAttachments({
       event.preventDefault();
       event.dataTransfer.dropEffect = resolveComposerDropEffect(event.dataTransfer);
     },
-    [activeSessionReadOnly, runtime.hostKind],
+    [runtime.hostKind],
   );
 
   const handleComposerDrop = useCallback(
     (event: ReactDragEvent<HTMLElement>) => {
-      if (activeSessionReadOnly || runtime.hostKind !== "electron") {
+      if (runtime.hostKind !== "electron") {
         return;
       }
       if (!isComposerFileDropAccepted(event.dataTransfer)) {
@@ -209,13 +207,7 @@ export function useComposerAttachments({
         void attachLocalFilePath(filePath);
       }
     },
-    [
-      activeSessionReadOnly,
-      attachLocalFilePath,
-      runtime.getPathForDroppedFile,
-      runtime.hostKind,
-      snapshot?.workspaceRoot,
-    ],
+    [attachLocalFilePath, runtime.getPathForDroppedFile, runtime.hostKind, snapshot?.workspaceRoot],
   );
 
   return {

@@ -2,7 +2,6 @@ import { resolveEffectivePaneActiveModel } from "./active-model-sync.js";
 
 import type { SessionEndHookInput, SessionStartHookInput } from "@spiritagent/agent-core";
 
-import i18n from "@spiritagent/i18n/host";
 import type {
   ConversationMessageSnapshot,
   DesktopGitSnapshot,
@@ -14,12 +13,7 @@ import type { SessionRegistry } from "./session-registry.js";
 import type { DesktopConfigFile, DesktopWorkspaceBinding } from "./storage.js";
 import { markClientStatePersisted, markTimelinesPersisted } from "./session-persistence.js";
 import { loadDaemonSession } from "./daemon-sessions.js";
-import {
-  isEphemeralDebugSessionId,
-  restoreEphemeralSessionState,
-  restoreStoredSessionState,
-  type EphemeralSessionRecord,
-} from "./sessions.js";
+import { restoreStoredSessionState } from "./sessions.js";
 import type { DesktopTimelineTurnSnapshot, DesktopMessageTimeline } from "./message-timeline.js";
 import { sameWorkspaceRoot } from "./service-utils.js";
 import type { HostExtensionEvent } from "@spiritagent/extensions";
@@ -52,7 +46,6 @@ export interface SessionActivationContext {
   /** Prepares a new empty session for use: tool executor and todo snapshot. */
   prepareNewSessionBundle(bundle: SessionBundle): Promise<void>;
   resetStreamingPlacementState(full: boolean, bundle: SessionBundle): void;
-  findEphemeralSession(sessionId: string): EphemeralSessionRecord | undefined;
   createMessageTimelineFromMessages(
     messages: ConversationMessageSnapshot[],
     timelineSnapshot?: DesktopTimelineTurnSnapshot[],
@@ -115,15 +108,8 @@ async function loadSessionBundle(
 export async function ensureStoredSessionBundleRegistered(
   ctx: SessionActivationContext,
   sessionId: string,
-): Promise<SessionBundle | null> {
-  const existing = ctx.sessionRegistry().get(sessionId);
-  if (existing) {
-    return existing;
-  }
-  if (isEphemeralDebugSessionId(sessionId)) {
-    return null;
-  }
-  return loadSessionBundle(ctx, sessionId);
+): Promise<SessionBundle> {
+  return ctx.sessionRegistry().get(sessionId) ?? loadSessionBundle(ctx, sessionId);
 }
 
 export async function resetSessionCommand(ctx: SessionActivationContext): Promise<DesktopSnapshot> {
@@ -152,50 +138,16 @@ export async function resetSessionCommand(ctx: SessionActivationContext): Promis
   });
 }
 
-async function registerEphemeralSessionBundle(
-  ctx: SessionActivationContext,
-  sessionId: string,
-): Promise<SessionBundle> {
-  const ephemeral = ctx.findEphemeralSession(sessionId);
-  if (!ephemeral) {
-    throw new Error(i18n.t("error.ephemeralSessionExpired"));
-  }
-  const sameWorkspace = Boolean(
-    ctx.isInitialized() &&
-    ctx.currentWorkspaceRoot() &&
-    sameWorkspaceRoot(ctx.currentWorkspaceRoot()!, ephemeral.workspaceRoot),
-  );
-  await ctx.ensureInitialized(ephemeral.workspaceRoot, {
-    preserveRecentWorkspaces: true,
-    ...(sameWorkspace ? { fastPath: true } : { deferRuntimeRefresh: true }),
-  });
-  return ctx
-    .sessionRegistry()
-    .registerRestored(
-      ephemeral.workspaceRoot,
-      restoreEphemeralSessionState(ephemeral),
-      (messages, timeline) => ctx.createMessageTimelineFromMessages(messages, timeline),
-    );
-}
-
 export async function openSessionCommand(
   ctx: SessionActivationContext,
   sessionId: string,
 ): Promise<DesktopSnapshot> {
   return ctx.runSerialized(async () => {
     const leaving = ctx.sessionRegistry().getActive();
-    if (leaving && leaving.activeSession?.kind !== "ephemeral" && !leaving.draft) {
+    if (leaving && !leaving.draft) {
       cancelPendingWorktreeBootstrapOnBundle(leaving);
       await ctx.runSessionEndForBundle?.(leaving, "switch");
       await ctx.persistSessionBundle(leaving);
-    }
-
-    if (isEphemeralDebugSessionId(sessionId)) {
-      const bundle = await registerEphemeralSessionBundle(ctx, sessionId);
-      ctx.sessionRegistry().activate(bundle);
-      await finishSessionActivationCommand(ctx, bundle, { sessionStartSource: "open" });
-      ctx.setLastRuntimeError("");
-      return ctx.buildSnapshot();
     }
 
     const loaded = ctx.sessionRegistry().get(sessionId);
@@ -219,21 +171,6 @@ export async function openSessionCommand(
     }
     return ctx.buildSnapshot();
   });
-}
-
-/** The loaded bundle of any session a page can open; the foreground does not change. */
-export async function loadSessionBundleForPage(
-  ctx: SessionActivationContext,
-  sessionId: string,
-): Promise<SessionBundle> {
-  const loaded = ctx.sessionRegistry().get(sessionId);
-  if (loaded) {
-    return loaded;
-  }
-  if (isEphemeralDebugSessionId(sessionId)) {
-    return registerEphemeralSessionBundle(ctx, sessionId);
-  }
-  return loadSessionBundle(ctx, sessionId);
 }
 
 export function runtimeActivationSignature(

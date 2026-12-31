@@ -47,7 +47,6 @@ import { listSessionsCommand } from "@spiritagent/sessions/host/host-workspace-g
 import { basicInfoHostFromClientHost } from "@spiritagent/sessions/host/service-utils";
 import {
   ensureStoredSessionBundleRegistered,
-  loadSessionBundleForPage,
   openSessionCommand,
   resetSessionCommand,
   runtimeActivationSignature as computeRuntimeActivationSignature,
@@ -77,10 +76,6 @@ import {
   syncSplitPaneSessionsCommand,
   type SessionSplitHostContext,
 } from "@spiritagent/sessions/host/session-split";
-import {
-  removeEphemeralSessionRecord,
-  type EphemeralSessionRecord,
-} from "@spiritagent/sessions/host/sessions";
 import {
   beginSideChatPaneSessionCommand,
   forkSessionIntoSideChatCommand,
@@ -126,7 +121,6 @@ export class SessionsController {
       prepareNewSessionBundle: (bundle) => this.ctx.runtime.prepareNewSessionBundle(bundle),
       resetStreamingPlacementState: (full, bundle) =>
         this.ctx.runtime.resetStreamingPlacementState(full, bundle),
-      findEphemeralSession: (sessionId) => this.findEphemeralSession(sessionId),
       createMessageTimelineFromMessages: (messages, timelineSnapshot) =>
         this.ctx.runtime.createMessageTimelineFromMessages(messages, timelineSnapshot),
       refreshHostMetadata: () => this.ctx.runtime.refreshHostMetadata(),
@@ -185,7 +179,6 @@ export class SessionsController {
       visiblePaneSessionIds: panes.get,
       setVisiblePaneSessionIds: panes.set,
       isBundleConversationBusy: (bundle) => this.isBundleConversationBusy(bundle),
-      isBundleReadOnly: (bundle) => bundle.activeSession?.readOnly === true,
     };
   }
 
@@ -294,7 +287,6 @@ export class SessionsController {
     return {
       ...split,
       isBundleConversationBusy: (bundle) => this.isBundleConversationBusy(bundle),
-      isBundleReadOnly: (bundle) => bundle.activeSession?.readOnly === true,
     };
   }
 
@@ -339,10 +331,6 @@ export class SessionsController {
       ...this.sessionActivationContext(),
       visiblePaneSessionIds: split.visiblePaneSessionIds,
       setVisiblePaneSessionIds: split.setVisiblePaneSessionIds,
-      removeEphemeralSession: (sessionId) => {
-        const state = this.ctx.requireState();
-        state.ephemeralSessions = removeEphemeralSessionRecord(state.ephemeralSessions, sessionId);
-      },
       bundleRuntimeIsBusy: (sessionId) =>
         isSessionBundleBusy(this.ctx.sessionRegistry.get(sessionId)),
       disposeSessionRuntime: async (bundle) => {
@@ -355,10 +343,6 @@ export class SessionsController {
 
   runtimeActivationSignature(bundle: SessionBundle): string {
     return computeRuntimeActivationSignature(this.sessionActivationContext(), bundle);
-  }
-
-  findEphemeralSession(sessionId: string): EphemeralSessionRecord | undefined {
-    return this.ctx.state()?.ephemeralSessions.find((session) => session.sessionId === sessionId);
   }
 
   buildPaneSessionsSnapshot(
@@ -396,7 +380,7 @@ export class SessionsController {
   ): Promise<DesktopSnapshot> {
     if (options?.activate === false) {
       return this.ctx.runSerialized(async () => {
-        await loadSessionBundleForPage(this.backgroundActivationContext(), sessionId);
+        await ensureStoredSessionBundleRegistered(this.backgroundActivationContext(), sessionId);
         return this.ctx.runtime.buildSnapshot();
       });
     }
@@ -499,9 +483,6 @@ export class SessionsController {
       this.backgroundActivationContext(),
       sessionId,
     );
-    if (!reloaded) {
-      return;
-    }
     if (wasActive && !this.ctx.sessionRegistry.hasActive()) {
       this.ctx.sessionRegistry.activate(reloaded);
     }

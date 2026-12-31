@@ -1,6 +1,6 @@
 import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 
-function isForkableAssistantMessage(message: ConversationMessageSnapshot): boolean {
+export function isForkableAssistantMessage(message: ConversationMessageSnapshot): boolean {
   return (
     message.role === "assistant" &&
     !message.pending &&
@@ -13,44 +13,11 @@ function isForkableAssistantMessage(message: ConversationMessageSnapshot): boole
   );
 }
 
-export type ForkMessageEligibilityInput = {
-  message: ConversationMessageSnapshot;
-  conversationBusy: boolean;
-  activeSessionReadOnly: boolean;
-  forkBusy: boolean;
-};
-
 export type ForkSessionEligibilityInput = {
   conversationBusy: boolean;
-  activeSessionReadOnly: boolean;
   forkBusy: boolean;
   hasForkableAssistantMessage: boolean;
 };
-
-export function canShowForkMessage({
-  message,
-  activeSessionReadOnly,
-}: Pick<ForkMessageEligibilityInput, "message" | "activeSessionReadOnly">): boolean {
-  if (activeSessionReadOnly) {
-    return false;
-  }
-  return isForkableAssistantMessage(message);
-}
-
-export function canForkMessage({
-  message,
-  conversationBusy,
-  activeSessionReadOnly,
-  forkBusy,
-}: ForkMessageEligibilityInput): boolean {
-  if (!canShowForkMessage({ message, activeSessionReadOnly })) {
-    return false;
-  }
-  if (forkBusy || conversationBusy) {
-    return false;
-  }
-  return true;
-}
 
 export type SideChatEligibilityInput = ForkSessionEligibilityInput & {
   sideChatBusy: boolean;
@@ -58,11 +25,10 @@ export type SideChatEligibilityInput = ForkSessionEligibilityInput & {
 
 export function canForkSession({
   conversationBusy,
-  activeSessionReadOnly,
   forkBusy,
   hasForkableAssistantMessage,
 }: ForkSessionEligibilityInput): boolean {
-  if (activeSessionReadOnly || forkBusy || conversationBusy) {
+  if (forkBusy || conversationBusy) {
     return false;
   }
   return hasForkableAssistantMessage;

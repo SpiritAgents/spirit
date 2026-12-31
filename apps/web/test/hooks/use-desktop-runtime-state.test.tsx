@@ -72,7 +72,6 @@ function makeSnapshot(overrides?: {
     activeSession: {
       sessionId,
       displayName: overrides?.displayName ?? "Initial Title",
-      readOnly: false,
     },
     ...(overrides?.extensionsList ? { extensionsList: overrides.extensionsList } : {}),
     ...(overrides?.marketplaceCatalogAll
@@ -1395,7 +1394,6 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
       activeSession: {
         sessionId: "session-pinned",
         displayName: "Pinned Split",
-        readOnly: false,
       },
       conversation: {
         revision: 1,

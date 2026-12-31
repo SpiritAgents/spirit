@@ -113,7 +113,6 @@ export type ConversationListSectionProps = {
   shouldPlayProcessSealAnimation: (groupId: string) => boolean;
   runtime: DesktopRuntime;
   turnContinue: TurnContinuePresentation | undefined;
-  activeSessionReadOnly: boolean;
   continueBusy: boolean;
   rewindDraft: MessageRewindDraftState | null;
   onRewindDraftChange: (
@@ -1018,7 +1017,6 @@ export function ConversationView({
                               workspaceRoot={snapshot?.workspaceRoot ?? ""}
                               runtime={list.runtime}
                               turnContinue={list.turnContinue}
-                              activeSessionReadOnly={list.activeSessionReadOnly}
                               conversationIsBusy={snapshot?.conversation.isBusy === true}
                               continueBusy={list.continueBusy}
                               rewindDraft={list.rewindDraft}
@@ -1090,7 +1088,6 @@ export function ConversationView({
                   snapshot={snapshot}
                   runtime={list.runtime}
                   commitBusy={composerDock.commitBusy}
-                  activeSessionReadOnly={list.activeSessionReadOnly}
                   rewindWarnings={composerDock.rewindWarnings}
                   showPendingApprovalInComposer={composerDock.showPendingApprovalInComposer}
                   pendingApproval={composerDock.pendingApproval}

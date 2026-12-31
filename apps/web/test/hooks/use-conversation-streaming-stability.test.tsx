@@ -105,7 +105,7 @@ function makeSnapshot(messages: ConversationMessageSnapshot[]): DesktopSnapshot 
     workspaceRoot: "/workspace",
     workspaceBinding: "project",
     availableWorkspaces: [],
-    activeSession: { sessionId: "sess-1", displayName: "Thread", readOnly: false },
+    activeSession: { sessionId: "sess-1", displayName: "Thread" },
     config: { models: [], activeModel: { providerId: "p", name: "m" } },
     conversation: {
       isBusy: true,

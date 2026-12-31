@@ -1242,8 +1242,6 @@ export interface DesktopRuleListItem {
 export interface ActiveSessionSnapshot {
   sessionId: string;
   displayName: string;
-  kind?: "stored" | "ephemeral";
-  readOnly?: boolean;
   /** True until the first user turn is submitted; a draft is not in the session list. */
   draft?: boolean;
   /** True for a side chat, which belongs to its split pane and is never listed. */
@@ -1253,7 +1251,6 @@ export interface ActiveSessionSnapshot {
 }
 
 export interface SessionListItem {
-  /** Session ID; an `ephemeral://` ID for in-memory debug sessions. */
   sessionId: string;
   displayName: string;
   modifiedAtUnixMs: number;
@@ -1261,9 +1258,7 @@ export interface SessionListItem {
   gitBranch?: string;
   /** Unix ms when the session was pinned; absent when the session is not pinned. */
   pinnedAtUnixMs?: number;
-  kind?: "stored" | "ephemeral";
-  readOnly?: boolean;
-  /** Absolute path of the session's transcript.jsonl; empty for in-memory debug sessions. */
+  /** Absolute path of the session's transcript.jsonl. */
   transcriptPath: string;
   /** Agent turn in progress for this session (in-memory registry). */
   isBusy?: boolean;

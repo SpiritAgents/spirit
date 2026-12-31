@@ -49,11 +49,7 @@ import {
   readWorkspaceGitCommitMessage,
   readWorkspaceGitWorkingTree,
 } from "@spiritagent/workspace/git";
-import {
-  ephemeralSessionsToListItems,
-  sessionListActivityFromBundle,
-  storedSessionListItem,
-} from "./sessions.js";
+import { sessionListActivityFromBundle, storedSessionListItem } from "./sessions.js";
 import type { SessionBundle } from "./session-bundle.js";
 import {
   listWorkspaceExplorerChildren as listWorkspaceExplorerChildrenFromDisk,
@@ -71,7 +67,6 @@ import {
   type WorkspaceEntryKind,
 } from "@spiritagent/workspace/workspace-file-operations";
 import { spiritDataDir, type DesktopConfigFile } from "./storage.js";
-import type { EphemeralSessionRecord } from "./sessions.js";
 import { listDaemonSessions } from "./daemon-sessions.js";
 
 interface HostWorkspaceGitState {
@@ -79,7 +74,6 @@ interface HostWorkspaceGitState {
   availableWorkspaces: DesktopWorkspaceListItem[];
   config: DesktopConfigFile;
   git: DesktopGitSnapshot;
-  ephemeralSessions: EphemeralSessionRecord[];
 }
 
 interface HostWorkspaceGitBundle {
@@ -268,17 +262,11 @@ export async function listSessionsCommand(
     const state = ctx.requireState();
     const activeId = ctx.activeSessionId();
     // Dream debug mode also lists the sessions the dream collector ran in.
-    const stored = (
-      await listDaemonSessions(
-        state.config.dreams.debugMode ? ["default", "automation", "dream-collector"] : undefined,
-      )
-    ).map(storedSessionListItem);
-    const ephemeral: SessionListItem[] = ephemeralSessionsToListItems(state.ephemeralSessions);
-    const merged = [...stored, ...ephemeral].sort(
-      (left, right) => right.modifiedAtUnixMs - left.modifiedAtUnixMs,
+    const stored = await listDaemonSessions(
+      state.config.dreams.debugMode ? ["default", "automation", "dream-collector"] : undefined,
     );
-    return merged.map((item) => ({
-      ...item,
+    return stored.map((item) => ({
+      ...storedSessionListItem(item),
       ...sessionListActivityFromBundle(ctx.bundleForSessionId(item.sessionId)),
       ...(item.sessionId === activeId ? { isActive: true } : {}),
     }));

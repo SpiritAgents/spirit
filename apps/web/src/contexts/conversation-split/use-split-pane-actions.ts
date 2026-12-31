@@ -171,14 +171,12 @@ export function useSplitPaneActions({
       const messages = paneSnapshot?.conversation.messages ?? [];
       const messageId = findLastForkableAssistantMessageId(messages);
       const conversationBusy = paneSnapshot?.conversation.isBusy === true;
-      const activeSessionReadOnly = paneSnapshot?.activeSession?.readOnly === true;
       const sideChatBusy = runtime.busyAction === "side-chat";
       const forkBusy = runtime.busyAction === "fork";
       if (
         !messageId ||
         !canBeginSideChat({
           conversationBusy,
-          activeSessionReadOnly,
           forkBusy,
           sideChatBusy,
           hasForkableAssistantMessage: true,

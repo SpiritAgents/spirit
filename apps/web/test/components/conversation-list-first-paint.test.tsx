@@ -43,7 +43,6 @@ const listProps = {
   workspaceRoot: "",
   runtime: runtime as unknown as ConversationListProps["runtime"],
   turnContinue: undefined,
-  activeSessionReadOnly: false,
   conversationIsBusy: false,
   continueBusy: false,
   rewindDraft: null,

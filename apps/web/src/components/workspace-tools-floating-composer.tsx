@@ -217,7 +217,7 @@ function WorkspaceToolsFloatingComposerActive({
   const sessionDrop = useComposerSessionDrop(
     floatingRichInputRef,
     binding?.sessionId,
-    effectiveVisible && !binding.activeSessionReadOnly ? binding.composerDock : null,
+    effectiveVisible ? binding.composerDock : null,
   );
   const acceptingSession = Boolean(sessionDrop);
 
@@ -711,7 +711,6 @@ function WorkspaceToolsFloatingComposerActive({
     baseSnapshot,
     runtime,
     workspaceTools,
-    activeSessionReadOnly,
     composerDock,
     onPaneKeyDown,
   } = binding;
@@ -994,7 +993,6 @@ function WorkspaceToolsFloatingComposerActive({
                   dock={sessionDrop ? { ...composerDock, ...sessionDrop } : composerDock}
                   paneSessionId={paneSessionId}
                   useIsolatedPaneWorkspace={useIsolatedPaneWorkspace}
-                  activeSessionReadOnly={activeSessionReadOnly}
                   useTranslucency={useTranslucency}
                   richInputRef={floatingRichInputRef}
                   suggestionMenu={

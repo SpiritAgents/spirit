@@ -17,14 +17,13 @@ import { isSessionNotFound } from "@spiritagent/sessions/host/daemon-sessions";
 import { forkSessionBundle } from "@spiritagent/sessions/host/fork-session-host";
 import { basicInfoHostFromClientHost } from "@spiritagent/sessions/host/service-utils";
 import { resolvePaneModelRef } from "@spiritagent/sessions/host/model-config-access";
-import { loadSessionBundleForPage } from "@spiritagent/sessions/host/session-activation";
+import { ensureStoredSessionBundleRegistered } from "@spiritagent/sessions/host/session-activation";
 import type { SessionBundle } from "@spiritagent/sessions/host/session-bundle";
 import {
   beginSplitPaneSessionCommand,
   closeSplitPaneSessionCommand,
   registerVisiblePaneSessions,
 } from "@spiritagent/sessions/host/session-split";
-import { isEphemeralDebugSessionId } from "@spiritagent/sessions/host/sessions";
 import {
   beginSideChatPaneSessionCommand,
   forkSessionIntoSideChatCommand,
@@ -503,7 +502,7 @@ export class PagesController {
     try {
       bundle = view.sessionId && !isDeleted ? await this.loadBundle(view.sessionId) : undefined;
     } catch (error) {
-      if (!isSessionNotFound(error) && !isEphemeralDebugSessionId(view.sessionId)) {
+      if (!isSessionNotFound(error)) {
         throw error;
       }
     }
@@ -531,7 +530,7 @@ export class PagesController {
 
   private async loadBundle(sessionId: string): Promise<SessionBundle> {
     await this.ctx.ensureInitialized(undefined, { fastPath: true });
-    return loadSessionBundleForPage(
+    return ensureStoredSessionBundleRegistered(
       this.controllers.sessions.backgroundActivationContext(),
       sessionId,
     );

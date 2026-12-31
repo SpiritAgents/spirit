@@ -96,8 +96,6 @@ function createSnapshotInput(): BuildDesktopSnapshotInput {
     activeSession: {
       sessionId: "sess-active",
       displayName: "Active",
-      kind: "stored",
-      readOnly: false,
     },
     paneSessions: {
       "sess-active": {
@@ -105,8 +103,6 @@ function createSnapshotInput(): BuildDesktopSnapshotInput {
         activeSession: {
           sessionId: "sess-active",
           displayName: "Active",
-          kind: "stored",
-          readOnly: false,
         },
         isForegroundActive: true,
       },
@@ -115,8 +111,6 @@ function createSnapshotInput(): BuildDesktopSnapshotInput {
         activeSession: {
           sessionId: "sess-secondary",
           displayName: "Secondary",
-          kind: "stored",
-          readOnly: false,
         },
         isForegroundActive: false,
       },

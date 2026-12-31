@@ -399,7 +399,6 @@ export type ConversationListProps = {
   workspaceRoot: string;
   runtime: DesktopRuntime;
   turnContinue: TurnContinuePresentation | undefined;
-  activeSessionReadOnly: boolean;
   conversationIsBusy: boolean;
   continueBusy: boolean;
   rewindDraft: MessageRewindDraftState | null;
@@ -449,7 +448,6 @@ export function ConversationList({
   workspaceRoot,
   runtime,
   turnContinue,
-  activeSessionReadOnly,
   conversationIsBusy,
   continueBusy,
   rewindDraft,
@@ -964,7 +962,6 @@ export function ConversationList({
           renderItem.messageIndices,
           turnContinue,
           conversationIsBusy === true,
-          activeSessionReadOnly,
         );
       return (
         <div
@@ -1005,7 +1002,6 @@ export function ConversationList({
           renderItem.messageIndices,
           turnContinue,
           conversationIsBusy === true,
-          activeSessionReadOnly,
         );
       const activeExecuteToolCallId = renderItem.activeExecuteToolCallId;
       const moveBackgroundShortcutEligibleForGroup =
@@ -1056,10 +1052,7 @@ export function ConversationList({
     const forkAnchorIndex = turnIndex.forkAnchorByIndex[index]!;
     const rewindSelected = rewindDraft?.listIndex === index;
     const showContinueButton =
-      !insideWorked &&
-      turnContinue?.showContinueAtIndex === index &&
-      !activeSessionReadOnly &&
-      conversationIsBusy !== true;
+      !insideWorked && turnContinue?.showContinueAtIndex === index && conversationIsBusy !== true;
     // Derived booleans are computed with the full aux (shouldShow… inspects adjacent rows' live
     // state); only MessageCard's pendingAuxState prop is gated by message.pending — live aux only
     // concerns the pending row itself, so non-pending rows get undefined to keep memo from being
@@ -1156,7 +1149,6 @@ export function ConversationList({
         onQueueSendNow={handleQueueSendNow}
         onQueueDelete={handleQueueDelete}
         conversationIsBusy={conversationIsBusy}
-        activeSessionReadOnly={activeSessionReadOnly}
         forkBusy={runtime.busyAction === "fork"}
         forkAnchor={forkAnchorIndex >= 0 ? messages[forkAnchorIndex] : undefined}
         forkAnchorIndex={forkAnchorIndex}

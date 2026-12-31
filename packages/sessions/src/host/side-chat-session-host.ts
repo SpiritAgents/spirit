@@ -14,7 +14,6 @@ import type { SessionSplitHostContext } from "./session-split.js";
 
 export interface SideChatSessionHostContext extends SessionSplitHostContext {
   isBundleConversationBusy(bundle: SessionBundle): boolean;
-  isBundleReadOnly(bundle: SessionBundle): boolean;
 }
 
 /** Gives a split pane an empty side chat, replacing the one it showed before. */
@@ -65,9 +64,6 @@ export async function forkSessionIntoSideChatCommand(
     if (!sourceBundle?.activeSession) {
       throw new Error(i18n.t("error.hostNotInitialized"));
     }
-    if (ctx.isBundleReadOnly(sourceBundle)) {
-      throw new Error(i18n.t("error.forkReadOnlySession"));
-    }
     if (ctx.isBundleConversationBusy(sourceBundle)) {
       throw new Error(i18n.t("error.runtimeBusy"));
     }
@@ -92,9 +88,6 @@ export async function forkSessionIntoSideChatCommand(
     });
     registry.remove(targetBundle.id);
     const sideChat = await ensureStoredSessionBundleRegistered(ctx, targetBundle.id);
-    if (!sideChat) {
-      throw new Error("Side-chat session not found.");
-    }
     sideChat.activeModel = sourceBundle.activeModel;
     if (wasActive) {
       registry.activate(sideChat);

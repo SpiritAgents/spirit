@@ -97,7 +97,6 @@ test("slash autocomplete ignores Enter and navigation keys during IME compositio
     useComposerSuggestions({
       runtime,
       snapshot,
-      activeSessionReadOnly: false,
       composerSegments: segments,
       composerText: "/co",
       setComposerSegments: vi.fn(),
@@ -164,7 +163,6 @@ test("mention (@) autocomplete ignores Enter and navigation keys during IME comp
     useComposerSuggestions({
       runtime,
       snapshot,
-      activeSessionReadOnly: false,
       composerSegments: segments,
       composerText: "@app",
       setComposerSegments: vi.fn(),
@@ -254,7 +252,6 @@ test("derives selection without extra renders during streaming and typing", asyn
       return useComposerSuggestions({
         runtime,
         snapshot,
-        activeSessionReadOnly: false,
         composerSegments: segments,
         composerText: text,
         setComposerSegments,
@@ -365,7 +362,6 @@ test("thread navigation steps back before dismissing and commits the chosen sess
     useComposerSuggestions({
       runtime,
       snapshot,
-      activeSessionReadOnly: false,
       composerSegments: segments,
       composerText: "@",
       setComposerSegments: vi.fn(),
@@ -425,7 +421,6 @@ test("multiword menus follow matches at the caret without intercepting prose", a
       return useComposerSuggestions({
         runtime,
         snapshot,
-        activeSessionReadOnly: false,
         composerSegments: segments,
         composerText: text,
         setComposerSegments: vi.fn(),

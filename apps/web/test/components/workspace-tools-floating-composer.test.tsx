@@ -169,7 +169,7 @@ function useBinding({
   } as unknown as DesktopRuntime;
   const snapshot = {
     workspaceRoot: "/workspace",
-    activeSession: { sessionId: "session-1", readOnly: false },
+    activeSession: { sessionId: "session-1" },
     config: { activeModel: modelAlpha.ref, models: [] },
     git: { isRepository: true, hasChanges: true, workingTreeLineDelta: { added: 5, removed: 1 } },
     conversation: {
@@ -196,7 +196,6 @@ function useBinding({
     baseSnapshot: snapshot,
     runtime,
     workspaceTools: {} as WorkspaceToolsController,
-    activeSessionReadOnly: false,
     composerDock,
     onPaneKeyDown,
   };
@@ -224,7 +223,6 @@ function SyncedDocks({
                   isEmptySession={false}
                   snapshot={binding.snapshot}
                   runtime={binding.runtime}
-                  activeSessionReadOnly={false}
                   continueBusy={false}
                   useTranslucency={useTranslucency}
                 />

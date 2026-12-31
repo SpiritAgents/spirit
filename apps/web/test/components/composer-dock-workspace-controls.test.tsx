@@ -104,7 +104,6 @@ function DockHarness({
             paneSessionId={paneSessionId}
             snapshot={snapshot}
             runtime={runtime}
-            activeSessionReadOnly={false}
             continueBusy={false}
             useTranslucency={false}
           />

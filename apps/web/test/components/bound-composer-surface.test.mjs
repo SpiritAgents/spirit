@@ -75,7 +75,6 @@ describe("buildBoundComposerSurfaceProps", () => {
       dock,
       paneSessionId: "sess-pane-2",
       useIsolatedPaneWorkspace: true,
-      activeSessionReadOnly: false,
       useTranslucency: true,
       richInputRef: { current: null },
     });
@@ -114,13 +113,11 @@ describe("buildBoundComposerSurfaceProps", () => {
       dock,
       paneSessionId: "sess-1",
       useIsolatedPaneWorkspace: false,
-      activeSessionReadOnly: true,
       useTranslucency: false,
       richInputRef: { current: null },
     });
 
     assert.equal(props.canPickLocalFile, false);
-    assert.equal(props.readOnly, true);
     assert.deepEqual(props.activeModel, activeA);
 
     props.onAbort();

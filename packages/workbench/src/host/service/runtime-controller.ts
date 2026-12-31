@@ -740,10 +740,6 @@ export class RuntimeController {
     options: RuntimeRefreshOptions = {},
   ): Promise<void> {
     const state = this.ctx.requireState();
-    if (bundle.activeSession?.kind === "ephemeral") {
-      if (options.selectedModel) throw new Error(i18n.t("error.readonlySessionSend"));
-      return;
-    }
     const onConfigDeferred = () => {
       if (options.selectedModel) throw new Error(i18n.t("error.runtimeBusy"));
       deferRuntimeRefreshWhileBusy(bundle, {
@@ -1106,10 +1102,7 @@ export class RuntimeController {
       extensionSkills: projectExtensionSkills(state.extensionInstructionContributions.skills),
       ...(this.ctx.extensions.extensionsLoading() ? { extensionsLoading: true } : {}),
       dreamCollectorStatus: this.ctx.dreams.dreamCollectorStatus(),
-      runtimeReady:
-        bundle.runtime !== undefined ||
-        bundle.activeSession?.kind === "ephemeral" ||
-        view.isPage === true,
+      runtimeReady: bundle.runtime !== undefined || view.isPage === true,
       runtimeError:
         (isForeground ? this.ctx.lastRuntimeError() : bundle.runtimeError) ||
         mcpServersResult.errorMessage ||
@@ -1632,7 +1625,7 @@ export class RuntimeController {
 
   async shutdown(): Promise<void> {
     for (const bundle of this.ctx.sessionRegistry.all()) {
-      if (!bundle.activeSession || bundle.activeSession.kind === "ephemeral") {
+      if (!bundle.activeSession) {
         continue;
       }
       try {

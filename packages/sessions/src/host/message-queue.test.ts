@@ -22,7 +22,7 @@ function createBundle(overrides: Record<string, unknown> = {}): SessionBundle {
   const bundle = createEmptySessionBundle("/tmp/workspace");
   return {
     ...bundle,
-    activeSession: { sessionId: bundle.id, displayName: "Test", kind: "stored" },
+    activeSession: { sessionId: bundle.id, displayName: "Test" },
     queuedUserTurns: [],
     ...overrides,
   } as SessionBundle;

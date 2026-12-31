@@ -43,7 +43,6 @@ import type { RemoteDesktopRuntime } from "@spiritagent/sessions/host/remote-run
 import type { DesktopRuntimeEventOrchestrator } from "@spiritagent/sessions/host/runtime-event-orchestrator";
 import type { SessionBundle } from "@spiritagent/sessions/host/session-bundle";
 import type { SessionRegistry } from "@spiritagent/sessions/host/session-registry";
-import type { EphemeralSessionRecord } from "@spiritagent/sessions/host/sessions";
 import type {
   DesktopConfigFile,
   DesktopWorkspaceBinding,
@@ -80,7 +79,6 @@ export interface HostState {
   marketplaceWarnings: string[];
   extensionCss: DesktopExtensionCssLayer[];
   extensionInstructionContributions: HostExtensionInstructionContributions;
-  ephemeralSessions: EphemeralSessionRecord[];
 }
 
 export interface EnsureInitializedOptions {
@@ -253,7 +251,6 @@ export interface WorkbenchServiceContext {
     adoptActiveModelForForeground(modelRef: ModelRef): Promise<void>;
     syncHostActiveModelToActiveBundle(bundle?: SessionBundle): Promise<boolean>;
     isBundleConversationBusy(bundle: SessionBundle): boolean;
-    findEphemeralSession(sessionId: string): EphemeralSessionRecord | undefined;
     runtimeActivationSignature(bundle: SessionBundle): string;
     openSession(sessionId: string): Promise<DesktopSnapshot>;
     listSessions(): Promise<import("@spiritagent/api/types").SessionListItem[]>;

@@ -15,7 +15,6 @@ export type UseComposerControllerOptions = {
   snapshot: DesktopSnapshot | null;
   t: TFunction;
   isEmptySession: boolean;
-  activeSessionReadOnly: boolean;
   compactionDemoActive: boolean;
   longConversationListDemoActive: boolean;
   approvalPreviewDemoActive: boolean;
@@ -38,7 +37,6 @@ export function useComposerController({
   snapshot,
   t,
   isEmptySession,
-  activeSessionReadOnly,
   compactionDemoActive,
   longConversationListDemoActive,
   approvalPreviewDemoActive,
@@ -69,7 +67,6 @@ export function useComposerController({
   const suggestions = useComposerSuggestions({
     runtime,
     snapshot,
-    activeSessionReadOnly,
     isPaneIsolated: draft.isPaneIsolated,
     paneSessionId,
     composerSegments: draft.composerSegments,
@@ -87,7 +84,6 @@ export function useComposerController({
   const attachments = useComposerAttachments({
     runtime,
     snapshot,
-    activeSessionReadOnly,
     composerRichInputRef,
     setComposerLocalFileAttachments: draft.setComposerLocalFileAttachments,
     ensureConversationSurface,
@@ -110,9 +106,8 @@ export function useComposerController({
     ? resolveComposerDirectMedia(snapshot.config.activeModel, runtime.providerInstances)
     : undefined;
 
-  const composerPlaceholder = activeSessionReadOnly
-    ? t("app.readOnlySession")
-    : composerDirectMediaMode === "image"
+  const composerPlaceholder =
+    composerDirectMediaMode === "image"
       ? t("composer.placeholderGenerateImage")
       : composerDirectMediaMode === "video"
         ? t("composer.placeholderGenerateVideo")
@@ -126,7 +121,6 @@ export function useComposerController({
     !approvalPreviewDemoActive &&
     !toolCardPreviewDemoActive &&
     !subagentViewActive &&
-    !activeSessionReadOnly &&
     !pendingApproval &&
     !pendingQuestions &&
     runtime.busyAction !== "rewind" &&
@@ -143,7 +137,6 @@ export function useComposerController({
     !toolCardPreviewDemoActive &&
     !subagentViewActive &&
     draft.composerHasPayload &&
-    !activeSessionReadOnly &&
     !send.workspaceSwitchPending &&
     runtime.busyAction !== "session" &&
     runtime.busyAction !== "reset" &&
