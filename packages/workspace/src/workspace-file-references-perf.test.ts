@@ -42,6 +42,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 });
 
 import {
+  classifyLocalFileComposerRoute,
   clearWorkspaceFileReferenceIndexCache,
   collectWorkspaceFileReferenceIndex,
   getWorkspaceFileReferenceIndexSnapshot,
@@ -129,6 +130,13 @@ test("localFileAttachmentFromPath validates media, binary, and oversized text fi
 
     const logPath = join(root, "large.log");
     await writeFile(logPath, Buffer.alloc(2 * 1024 * 1024, 0x61));
+
+    readByteCountsByPath.clear();
+    assert.equal(await classifyLocalFileComposerRoute(logPath), "reference");
+    assert.equal(await classifyLocalFileComposerRoute(binPath), "reference");
+    assert.equal(readByteCountsByPath.size, 0);
+    assert.equal(await classifyLocalFileComposerRoute(mp4Path), "media");
+    assert.ok((readByteCountsByPath.get(mp4Path) ?? 0) > 0);
 
     readByteCountsByPath.clear();
     const mp4Attachment = await localFileAttachmentFromPath(mp4Path);
