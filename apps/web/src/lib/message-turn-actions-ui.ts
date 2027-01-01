@@ -43,15 +43,21 @@ export function startsAssistantTurn(message: ConversationMessageSnapshot): boole
   return message.role === "user" || message.aux?.manualCompaction === true;
 }
 
-function messageHasCopyableContent(message: ConversationMessageSnapshot): boolean {
-  if (message.content.trim().length > 0) {
-    return true;
-  }
-  if (displayableCompactionText(message)) {
-    return true;
-  }
-  if (message.tool && formatToolCallSummaryPlainText(message.tool).trim().length > 0) {
-    return true;
+function hasCopyableToolSummary(
+  messages: readonly ConversationMessageSnapshot[],
+  start: number,
+  endExclusive: number,
+): boolean {
+  for (let index = start; index < endExclusive; index += 1) {
+    const message = messages[index];
+    if (
+      message?.role === "assistant" &&
+      message.tool &&
+      !isHiddenConversationMessage(message) &&
+      formatToolCallSummaryPlainText(message.tool).trim()
+    ) {
+      return true;
+    }
   }
   return false;
 }
@@ -86,10 +92,15 @@ export function buildConversationTurnIndex(
   let currentTurnHasAssistantTool = false;
   let currentTurnHasNonTerminalTool = false;
   let turnSegmentStart = 0;
-  let turnCanCopy = false;
+  let turnHasCopyableText = false;
 
   const flushCopyableSegment = (endExclusive: number) => {
-    if (turnCanCopy) {
+    // Only build localized tool summaries when the turn has no copyable text.
+    if (
+      turnHasCopyableText ||
+      (currentTurnHasAssistantTool &&
+        hasCopyableToolSummary(messages, turnSegmentStart, endExclusive))
+    ) {
       canCopyTurnByIndex.fill(1, turnSegmentStart, endExclusive);
     }
   };
@@ -110,14 +121,14 @@ export function buildConversationTurnIndex(
     if (!message) {
       flushCopyableSegment(index);
       turnSegmentStart = index + 1;
-      turnCanCopy = false;
+      turnHasCopyableText = false;
       turnStartByIndex[index] = currentTurnStart;
       continue;
     }
     if (startsAssistantTurn(message)) {
       flushCopyableSegment(index);
       turnSegmentStart = index;
-      turnCanCopy = false;
+      turnHasCopyableText = false;
       currentTurnStart = index;
       currentTurnHasAssistantTool = false;
       currentTurnHasNonTerminalTool = false;
@@ -130,8 +141,8 @@ export function buildConversationTurnIndex(
           currentTurnHasNonTerminalTool = true;
         }
       }
-      if (!turnCanCopy && messageHasCopyableContent(message)) {
-        turnCanCopy = true;
+      if (!turnHasCopyableText && (message.content.trim() || displayableCompactionText(message))) {
+        turnHasCopyableText = true;
       }
     }
   }
