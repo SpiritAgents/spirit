@@ -222,8 +222,9 @@ async function waitForEventCount(
 test("LspProviderSession evicts LRU open documents with didClose and suppresses duplicate didChange notifications", async () => {
   const workspaceRoot = await mkdtemp(path.join(tmpdir(), "spirit-lsp-lru-"));
   const logPath = path.join(workspaceRoot, "events.ndjson");
-  const fileA = path.join(workspaceRoot, "a.py");
-  const fileB = path.join(workspaceRoot, "b.py");
+  // A literal escape sequence and the character it encodes must stay distinct.
+  const fileA = path.join(workspaceRoot, "part #1.py");
+  const fileB = path.join(workspaceRoot, "part %231.py");
   const fileC = path.join(workspaceRoot, "c.py");
   const fileD = path.join(workspaceRoot, "d.py");
 
@@ -255,7 +256,8 @@ test("LspProviderSession evicts LRU open documents with didClose and suppresses 
 
     const diagA1 = await session.getDiagnosticsForPath(fileA);
     assert.equal(diagA1[0]?.message, "v1");
-    await session.getDiagnosticsForPath(fileB);
+    const diagB = await session.getDiagnosticsForPath(fileB);
+    assert.equal(diagB[0]?.message, "v1");
     await session.getDiagnosticsForPath(fileC);
 
     const diagA2 = await session.getDiagnosticsForPath(fileA);
@@ -263,7 +265,7 @@ test("LspProviderSession evicts LRU open documents with didClose and suppresses 
 
     await session.syncFileChange({
       kind: "edit_file",
-      path: "a.py",
+      path: path.basename(fileA),
       resolvedPath: fileA,
       before: { exists: true, content: "const a = 1;\n" },
       after: { exists: true, content: "const a = 1;\n" },
@@ -286,6 +288,8 @@ test("LspProviderSession evicts LRU open documents with didClose and suppresses 
       .filter((event) => event.method === "textDocument/didClose")
       .map((event) => (event.params?.textDocument as { uri?: string } | undefined)?.uri);
     assert.deepEqual(closedUris, [fileUriForResolvedPath(fileB)]);
+    assert.deepEqual(session.getCachedDiagnosticsForResolvedPath(fileB), []);
+    assert.deepEqual(session.getCachedDiagnosticsForResolvedPath(fileA), diagA1);
 
     await writeFile(fileA, "const a = 2;\n");
     const diagAEdited = await session.getDiagnosticsForPath(fileA);
