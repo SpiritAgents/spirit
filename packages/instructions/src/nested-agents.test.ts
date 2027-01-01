@@ -273,6 +273,25 @@ test("shell command extractor tracks cd, flags, external paths, and avoids false
   });
 });
 
+test("shell reminders keep first argument order across slow paths, duplicates and directory changes", async () => {
+  await withTempFixture(async (_root, workspaceRoot, createTracker) => {
+    const folders = ["later", "first", "other", "last"];
+    const files = folders.map((folder) => path.join(workspaceRoot, folder, "AGENTS.md"));
+    for (const file of files) {
+      await mkdir(path.dirname(file));
+      await writeFile(file, "# Rules\n");
+    }
+
+    // A missing nested path needs multiple probes to find an existing ancestor.
+    const command =
+      "cat later/missing/sub/file --file=first/AGENTS.md later other > first/out && cd last && cat AGENTS.md";
+    assert.deepEqual(
+      await discover(createTracker(), { name: "shell", command }),
+      files.map((file) => ({ path: file, reason: "new" })),
+    );
+  });
+});
+
 test("respects disabled root AGENTS.md, permission deny rules, symlinks, and state snapshot/restore", async () => {
   await withTempFixture(async (root, workspaceRoot, createTracker) => {
     const rootAgents = path.join(workspaceRoot, "AGENTS.md");
