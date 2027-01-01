@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { getEventListeners } from "node:events";
 import { afterEach, beforeEach, describe, test, vi } from "vitest";
 
 import { coalesceConversationDeltas, createWebHostApi } from "../src/adapters/web.ts";
@@ -47,6 +48,7 @@ function fakeHost(routes = {}) {
         start(controller) {
           stream.send = (frame) => controller.enqueue(encoder.encode(`${JSON.stringify(frame)}\n`));
           stream.raw = (chunk) => controller.enqueue(chunk);
+          stream.close = () => controller.close();
           init.signal?.addEventListener("abort", () => {
             stream.cancelled = true;
             controller.error(init.signal.reason);
@@ -602,6 +604,71 @@ describe("createWebHostApi extension and pending request routes", () => {
     } finally {
       vi.useRealTimers();
       unsubscribe();
+    }
+  });
+
+  test("each stream retry releases its abort listener on timeout or cancellation", async () => {
+    const host = fakeHost();
+    const api = createWebHostApi();
+    await api.bootstrap();
+    vi.useFakeTimers();
+    // The subscription outlives the individual connections and their retry timers.
+    let subscription;
+    vi.stubGlobal(
+      "AbortController",
+      class extends AbortController {
+        constructor() {
+          super();
+          subscription ??= this.signal;
+        }
+      },
+    );
+    const revisions = [];
+    const unsubscribe = api.subscribeDreamUpdates((update) =>
+      revisions.push(update.snapshot.conversation.revision),
+    );
+    try {
+      for (let i = 0; i < 4; i++) {
+        await vi.advanceTimersByTimeAsync(i === 0 ? 0 : 250);
+        assert.equal(host.streams.length, i + 1);
+        const stream = host.streams[i];
+        stream.send(fullFrame(1, sessionSnapshot("session-a", i + 1), stream.page));
+        stream.close();
+        await vi.advanceTimersByTimeAsync(0);
+        assert.equal(getEventListeners(subscription, "abort").length, 1);
+      }
+      assert.deepEqual(revisions, [1, 2, 3, 4]);
+      unsubscribe();
+      assert.equal(getEventListeners(subscription, "abort").length, 0);
+      assert.equal(vi.getTimerCount(), 0);
+      await vi.advanceTimersByTimeAsync(10_000);
+      assert.equal(host.streams.length, 4);
+    } finally {
+      unsubscribe();
+      vi.useRealTimers();
+    }
+  });
+
+  test("unsubscribing as the stream goes offline leaves no retry timer", async () => {
+    const host = fakeHost();
+    const api = createWebHostApi();
+    await api.bootstrap();
+    vi.useFakeTimers();
+    const unsubscribe = api.subscribeDreamUpdates(() => {});
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      const health = [];
+      api.subscribeEventStreamHealth((healthy) => {
+        health.push(healthy);
+        if (!healthy) unsubscribe();
+      });
+      host.streams[0].close();
+      await vi.advanceTimersByTimeAsync(0);
+      assert.deepEqual(health, [true, false]);
+      assert.equal(vi.getTimerCount(), 0);
+    } finally {
+      unsubscribe();
+      vi.useRealTimers();
     }
   });
 
