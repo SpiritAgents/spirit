@@ -118,8 +118,7 @@ export function forkStoredSession(
         ...(snapshot.internalSenders.length ? { internalSenders: snapshot.internalSenders } : {}),
       },
     });
-    store.copyForkPoints(source.id, sessionId, snapshot.through);
-    store.saveArchive(sessionId, snapshot.archive);
+    store.saveForkArchive(source.id, sessionId, snapshot.archive, snapshot.through);
     store.savePresentation(sessionId, snapshot.presentation);
     store.replaceTimeline(sessionId, snapshot.timeline, { presentationSequence: snapshot.cursor });
     // Child timelines can advance independently. Historical forks project them from
