@@ -51,12 +51,21 @@ export function normalizeWorkspaceReferenceDirectoryPath(path: string): string {
 }
 
 export function deriveWorkspaceDirectoryPathsFromFiles(files: readonly string[]): string[] {
+  return deriveWorkspaceDirectories(files).paths;
+}
+
+function deriveWorkspaceDirectories(files: readonly string[]) {
   const directories = new Set<string>();
+  let filesHasDirectoryEntries = false;
 
   for (const file of files) {
     let slashIndex = file.lastIndexOf("/");
     if (slashIndex <= 0) {
       continue;
+    }
+
+    if (slashIndex === file.length - 1) {
+      filesHasDirectoryEntries = true;
     }
 
     // Fast path for canonical relative paths without leading, trailing, or repeated slashes:
@@ -81,7 +90,7 @@ export function deriveWorkspaceDirectoryPathsFromFiles(files: readonly string[])
     }
   }
 
-  return Array.from(directories);
+  return { paths: Array.from(directories), filesHasDirectoryEntries };
 }
 
 interface PreparedReferenceCandidate {
@@ -95,8 +104,8 @@ interface PreparedReferenceCandidate {
 }
 
 interface PreparedReferenceIndex {
-  files: PreparedReferenceCandidate[];
-  directories: PreparedReferenceCandidate[];
+  files?: PreparedReferenceCandidate[];
+  directories?: PreparedReferenceCandidate[];
   filesHasDirectoryEntries: boolean;
 }
 
@@ -178,27 +187,7 @@ function preparedReferenceIndexForFiles(files: readonly string[]): PreparedRefer
     return cached;
   }
 
-  const preparedFiles: PreparedReferenceCandidate[] = [];
-  let filesHasDirectoryEntries = false;
-  for (let index = 0; index < files.length; index += 1) {
-    const candidate = prepareReferenceCandidate(files[index]!);
-    if (candidate.isDirectory) {
-      filesHasDirectoryEntries = true;
-    }
-    preparedFiles.push(candidate);
-  }
-
-  const derivedDirectories = deriveWorkspaceDirectoryPathsFromFiles(files);
-  const preparedDirectories: PreparedReferenceCandidate[] = [];
-  for (let index = 0; index < derivedDirectories.length; index += 1) {
-    preparedDirectories.push(prepareReferenceCandidate(derivedDirectories[index]!));
-  }
-
-  const prepared: PreparedReferenceIndex = {
-    files: preparedFiles,
-    directories: preparedDirectories,
-    filesHasDirectoryEntries,
-  };
+  const prepared: PreparedReferenceIndex = { filesHasDirectoryEntries: false };
   preparedReferenceIndexCache.set(files, prepared);
   return prepared;
 }
@@ -400,7 +389,16 @@ export function computeWorkspaceFileReferenceSuggestions(
   const index = preparedReferenceIndexForFiles(files);
   const heap: ScoredReferenceCandidate[] = [];
 
+  // A file-only picker and a bare @ can each use just one side of the index.
+  // Prepare the other side on demand when the same workspace changes modes.
+  let directoryCount = 0;
   if (includeDirectories) {
+    if (!index.directories) {
+      const derived = deriveWorkspaceDirectories(files);
+      index.directories = derived.paths.map(prepareReferenceCandidate);
+      index.filesHasDirectoryEntries = derived.filesHasDirectoryEntries;
+    }
+    directoryCount = index.directories.length;
     collectTopCandidates(index.directories, preparedQuery, heap, DEFAULT_SUGGESTION_LIMIT, 0);
   }
 
@@ -412,12 +410,13 @@ export function computeWorkspaceFileReferenceSuggestions(
     heap[0]!.score <= 0 ||
     index.filesHasDirectoryEntries
   ) {
+    index.files ??= files.map(prepareReferenceCandidate);
     collectTopCandidates(
       index.files,
       preparedQuery,
       heap,
       DEFAULT_SUGGESTION_LIMIT,
-      includeDirectories ? index.directories.length : 0,
+      directoryCount,
     );
   }
 
