@@ -109,16 +109,25 @@ export function runShell(options: RunShellOptions): RunShellHandle {
   let pendingWrites = 0;
   const append = (stream: "stdout" | "stderr", text: string): void => {
     if (!text) return;
-    const bytes = Buffer.from(text, "utf8");
-    const remaining = Math.max(0, limit - (stream === "stdout" ? stdoutBytes : stderrBytes));
-    const kept = new StringDecoder("utf8").write(bytes.subarray(0, remaining));
-    if (bytes.length > remaining) truncated = true;
-    if (stream === "stdout") {
-      stdout += kept;
-      stdoutBytes += Buffer.byteLength(kept);
+    const remaining = limit - (stream === "stdout" ? stdoutBytes : stderrBytes);
+    if (remaining === 0) {
+      truncated = true;
     } else {
-      stderr += kept;
-      stderrBytes += Buffer.byteLength(kept);
+      let kept = text;
+      let keptBytes = Buffer.byteLength(text);
+      if (keptBytes > remaining) {
+        // Only the retained prefix can end mid-codepoint. Stream the original text below.
+        kept = new StringDecoder("utf8").write(Buffer.from(text).subarray(0, remaining));
+        keptBytes = Buffer.byteLength(kept);
+        truncated = true;
+      }
+      if (stream === "stdout") {
+        stdout += kept;
+        stdoutBytes += keptBytes;
+      } else {
+        stderr += kept;
+        stderrBytes += keptBytes;
+      }
     }
     if (!options.onOutputChunk || failure) return;
     supervisor.stdout?.pause();
