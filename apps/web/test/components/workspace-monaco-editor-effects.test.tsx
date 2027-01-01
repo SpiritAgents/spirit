@@ -789,6 +789,50 @@ describe("WorkspaceMonacoEditor effect regressions", () => {
     expect(onDirtyChange).toHaveBeenLastCalledWith(false);
   });
 
+  test.each([false, true])(
+    "keeps newer edits when saving a cached model (reopened: %s)",
+    async (reopen) => {
+      const write = Promise.withResolvers<void>();
+      const onTextChange = vi.fn();
+      const onDirtyChange = vi.fn();
+      const ref = { current: null as WorkspaceMonacoEditorHandle | null };
+      const view = (path: string) => (
+        <WorkspaceMonacoEditor
+          ref={ref}
+          relativePath={path}
+          initialText="original"
+          baselineText="original"
+          onSave={() => write.promise}
+          onTextChange={onTextChange}
+          onDirtyChange={onDirtyChange}
+        />
+      );
+      const { rerender } = render(view("notes.md"));
+      await act(async () => Promise.resolve());
+      const editor = createdEditors[0]!;
+      act(() => editor.simulateUserEdit("submitted"));
+      const save = ref.current!.save();
+      if (reopen) {
+        rerender(view("other.md"));
+        rerender(view("notes.md"));
+      }
+      act(() => editor.simulateUserEdit("still typing"));
+      onDirtyChange.mockClear();
+      await act(async () => {
+        write.resolve();
+        await save;
+      });
+      expect(onTextChange).toHaveBeenLastCalledWith("still typing");
+      if (reopen) {
+        expect(onDirtyChange).not.toHaveBeenCalled();
+      } else {
+        expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+      }
+      act(() => editor.simulateUserEdit(reopen ? "original" : "submitted"));
+      expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    },
+  );
+
   test("does not leak onTextChange or onDirtyChange when an async save resolves after switching files", async () => {
     const saveDeferred = Promise.withResolvers<void>();
     const onSave = vi.fn(() => saveDeferred.promise);

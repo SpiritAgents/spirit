@@ -245,6 +245,149 @@ describe("useWorkspaceFileDocument effect regressions", () => {
   });
 });
 
+describe("workspace file saves", () => {
+  async function startSave() {
+    const write = Promise.withResolvers<void>();
+    const { Harness, latest } = makeDocHarness();
+    const view = (path: string, root = "/ws", revision = 0) => (
+      <Harness
+        workspaceRoot={root}
+        selectedEntry={{ kind: "workspace", relativePath: path }}
+        selectedPath={path}
+        readWorkspaceTextFile={async () => ({ text: `${root}/${path}` })}
+        writeWorkspaceTextFile={() => write.promise}
+        readHostTextFile={vi.fn()}
+        writeHostTextFile={vi.fn()}
+        onClearEditorRevealLocation={vi.fn()}
+        workspaceContentInvalidation={{ revision, paths: [path], reason: "agent-file-change" }}
+      />
+    );
+    const { rerender, unmount } = render(view("notes.md"));
+    await act(async () => Promise.resolve());
+    act(() => latest.current!.setDraftText("submitted"));
+    const save = latest.current!.onEditorSave("submitted");
+    return { latest, write, save, view, rerender, unmount };
+  }
+
+  test.each([
+    { path: "other.md", root: "/ws" },
+    { path: "notes.md", root: "/ws" },
+    { path: "notes.md", root: "/other" },
+  ])(
+    "keeps edits to a newly opened $root/$path when the old save succeeds",
+    async ({ path, root }) => {
+      const { latest, write, save, view, rerender } = await startSave();
+      if (root === "/ws" && path === "notes.md") {
+        rerender(view("other.md"));
+      }
+      rerender(view(path, root));
+      await act(async () => Promise.resolve());
+      act(() => latest.current!.setDraftText("new edits"));
+      await act(async () => {
+        write.resolve();
+        await save;
+      });
+      expect(latest.current).toMatchObject({
+        draftText: "new edits",
+        savedText: `${root}/${path}`,
+        doc: { status: "ready", text: `${root}/${path}`, subtitle: path },
+      });
+    },
+  );
+
+  test("applies a disk refresh after overlapping saves of a buffer without live draft updates", async () => {
+    const first = Promise.withResolvers<void>();
+    const second = Promise.withResolvers<void>();
+    const writeWorkspaceTextFile = vi
+      .fn<UseWorkspaceFileDocumentOptions["writeWorkspaceTextFile"]>()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    const { Harness, latest } = makeDocHarness();
+    const view = (revision: number) => (
+      <Harness
+        workspaceRoot="/ws"
+        selectedEntry={{ kind: "workspace", relativePath: "main.ts" }}
+        selectedPath="main.ts"
+        readWorkspaceTextFile={async () => ({ text: revision === 0 ? "A" : "D" })}
+        writeWorkspaceTextFile={writeWorkspaceTextFile}
+        readHostTextFile={vi.fn()}
+        writeHostTextFile={vi.fn()}
+        onClearEditorRevealLocation={vi.fn()}
+        workspaceContentInvalidation={{ revision, paths: ["main.ts"], reason: "agent-file-change" }}
+      />
+    );
+    const { rerender } = render(view(0));
+    await act(async () => Promise.resolve());
+    expect(latest.current!.draftText).toBe("A");
+
+    const saveB = latest.current!.onEditorSave("B");
+    const saveC = latest.current!.onEditorSave("C");
+    await act(async () => {
+      first.resolve();
+      await saveB;
+    });
+    await act(async () => {
+      second.resolve();
+      await saveC;
+    });
+    expect(latest.current).toMatchObject({
+      draftText: "C",
+      savedText: "C",
+      doc: { status: "ready", text: "C" },
+    });
+
+    rerender(view(1));
+    await act(async () => Promise.resolve());
+    expect(latest.current).toMatchObject({
+      draftText: "D",
+      savedText: "D",
+      doc: { status: "ready", text: "D" },
+    });
+  });
+
+  test.each([
+    { action: "typing", draftText: "still typing" },
+    { action: "undo", draftText: "/ws/notes.md" },
+  ])(
+    "preserves Markdown $action and updates the baseline across a matching invalidation",
+    async ({ draftText }) => {
+      const { latest, write, save, view, rerender } = await startSave();
+      rerender(view("notes.md", "/ws", 1));
+      act(() => latest.current!.setDraftText(draftText));
+      await act(async () => {
+        write.resolve();
+        await save;
+      });
+      expect(latest.current).toMatchObject({
+        draftText,
+        savedText: "submitted",
+        doc: { status: "ready", text: "submitted" },
+      });
+    },
+  );
+
+  test.each(["current", "reopened", "unmounted"])(
+    "reports a failed save only to its original document (%s)",
+    async (target) => {
+      const { latest, write, save, view, rerender, unmount } = await startSave();
+      if (target === "reopened") {
+        rerender(view("other.md"));
+        rerender(view("notes.md"));
+        await act(async () => Promise.resolve());
+      } else if (target === "unmounted") {
+        unmount();
+      }
+      const error = new Error("Write failed");
+      await act(async () => {
+        write.reject(error);
+        await expect(save).rejects.toBe(error);
+      });
+      expect(latest.current!.saveError).toBe(target === "current" ? error.message : "");
+      expect(latest.current!.savedText).toBe("/ws/notes.md");
+    },
+  );
+});
+
 describe("useWorkspaceFilesTabCallbacks & useFileTreeResize regressions", () => {
   test("resets dirty state on entry change without effect setState and stays StrictMode-safe", () => {
     const onTitleChange = vi.fn();
