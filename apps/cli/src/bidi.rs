@@ -631,21 +631,14 @@ pub fn reorder_spans_for_display(
         return spans;
     }
 
-    let mut span_byte_ranges: Vec<(usize, usize, Style)> = Vec::with_capacity(spans.len());
-    let mut offset = 0usize;
-    for span in &spans {
-        let len = span.content.len();
-        span_byte_ranges.push((offset, offset + len, span.style));
-        offset += len;
-    }
-    let style_at = |byte_idx: usize| -> Style {
-        for &(start, end, style) in &span_byte_ranges {
-            if byte_idx >= start && byte_idx < end {
-                return style;
-            }
-        }
-        Style::default()
-    };
+    let mut offset = 0;
+    let span_ends: Vec<_> = spans
+        .iter()
+        .map(|span| {
+            offset += span.content.len();
+            offset
+        })
+        .collect();
 
     let level = match base_dir {
         TextDirection::Ltr => Level::ltr(),
@@ -661,11 +654,18 @@ pub fn reorder_spans_for_display(
     for run in runs {
         let is_rtl = levels[run.start].is_rtl();
         let slice = &plain[run.clone()];
+        // Runs arrive in visual order, but each run visits graphemes in increasing
+        // byte order before reversal. A split grapheme takes its first byte's style.
+        let mut span_index = span_ends.partition_point(|&end| end <= run.start);
         let mut graphemes: Vec<(&str, Style)> = slice
             .grapheme_indices(true)
             .map(|(rel_byte, g)| {
+                let byte = run.start + rel_byte;
+                while span_ends[span_index] <= byte {
+                    span_index += 1;
+                }
                 let text = if is_rtl { mirror_bidi_bracket(g) } else { g };
-                (text, style_at(run.start + rel_byte))
+                (text, spans[span_index].style)
             })
             .collect();
         if is_rtl {
@@ -873,6 +873,33 @@ mod tests {
         assert_eq!(
             slice_logical_row_by_visual_cols(rtl, TextDirection::Rtl, 10, 0, 10),
             "أبج"
+        );
+    }
+
+    #[test]
+    fn visual_order_keeps_styles_across_runs_empty_spans_and_split_graphemes() {
+        use ratatui::style::Color;
+        let red = Style::default().fg(Color::Red);
+        let blue = Style::default().fg(Color::Blue);
+        let spans = vec![
+            Span::styled("", red),
+            Span::styled("x ", blue),
+            Span::styled("(", red),
+            Span::styled("א", blue),
+            Span::styled("", red),
+            Span::styled("\u{05b8}ב", red),
+            Span::styled(")", blue),
+            Span::styled("", red),
+        ];
+        assert_eq!(
+            reorder_spans_for_display(spans, TextDirection::Rtl, BidiDisplayMode::Visual),
+            vec![
+                Span::styled("(", blue),
+                Span::styled("ב", red),
+                Span::styled("א\u{05b8}", blue),
+                Span::styled(")", red),
+                Span::styled(" x", blue),
+            ]
         );
     }
 
