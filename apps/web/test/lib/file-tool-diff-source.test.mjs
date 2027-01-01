@@ -62,6 +62,33 @@ test("resolveFileToolDiffSource prefers the executor fileChangeDiff pair over th
   });
 });
 
+test("resolveFileToolDiffSource enforces the UTF-8 limit independently on both sides", () => {
+  const limit = 2 * 1024 * 1024;
+  const resolve = (before, after) =>
+    resolveFileToolDiffSource(
+      {
+        toolName: "apply_patch",
+        phase: "succeeded",
+        headline: "Edited",
+        detailLines: [],
+        fileChangeDiff: { path: "data.txt", before, after },
+      },
+      { open: true },
+    );
+
+  const original = "🌲".repeat(limit / 4);
+  const prefix = "文".repeat(Math.floor(limit / 3));
+  const modified = prefix + "é";
+  assert.deepEqual(resolve(original, modified), {
+    relativePath: "data.txt",
+    languageId: "plaintext",
+    original,
+    modified,
+  });
+  assert.equal(resolve(original + "x", ""), "too-large");
+  assert.equal(resolve("", prefix + "\ud800"), "too-large");
+});
+
 test("resolveFileToolDiffSource renders an executor delete diff for apply_patch", () => {
   const tool = {
     toolName: "apply_patch",
