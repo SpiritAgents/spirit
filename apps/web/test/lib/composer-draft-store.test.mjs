@@ -4,6 +4,7 @@ import { test } from "vitest";
 import {
   COMPOSER_DRAFT_STORAGE_KEY,
   readComposerDraft,
+  resolvePaneComposerDraft,
   writeComposerDraft,
 } from "../../src/lib/composer-draft-store.ts";
 
@@ -73,4 +74,47 @@ test("readComposerDraft returns undefined for corrupted storage", () => {
   storage.setItem(COMPOSER_DRAFT_STORAGE_KEY, "{not-json");
 
   assert.equal(readComposerDraft("any-session", storage), undefined);
+});
+
+test("pane fallback uses a consistent shared draft and sees later edits on the next restore", () => {
+  const storage = createMemoryStorage();
+  writeComposerDraft(
+    "session",
+    { localFilePaths: ["/project/file.png"], segments: [{ kind: "text", value: "Shared" }] },
+    storage,
+  );
+  const shared = readComposerDraft("session", storage);
+  const first = storage.getItem(COMPOSER_DRAFT_STORAGE_KEY);
+  writeComposerDraft(
+    "pane:session",
+    { localFilePaths: [], segments: [{ kind: "text", value: "Edited" }] },
+    storage,
+  );
+  writeComposerDraft("session", { localFilePaths: [], segments: [] }, storage);
+  const edited = readComposerDraft("pane:session", storage);
+  const getItem = storage.getItem;
+  storage.getItem = () => {
+    storage.getItem = getItem;
+    return first;
+  };
+
+  assert.deepEqual(resolvePaneComposerDraft(" pane:session ", " session ", storage), {
+    ...shared,
+    fromShared: true,
+  });
+  assert.deepEqual(resolvePaneComposerDraft("pane:session", "session", storage), edited);
+});
+
+test("a transient storage error during pane lookup still permits the session fallback", () => {
+  const storage = createMemoryStorage();
+  writeComposerDraft("session", { localFilePaths: ["/project/file.png"], segments: [] }, storage);
+  const getItem = storage.getItem;
+  storage.getItem = () => {
+    storage.getItem = getItem;
+    throw new Error("Storage unavailable");
+  };
+
+  const draft = resolvePaneComposerDraft("pane:session", "session", storage);
+  assert.equal(draft?.fromShared, true);
+  assert.deepEqual(draft?.localFilePaths, ["/project/file.png"]);
 });
