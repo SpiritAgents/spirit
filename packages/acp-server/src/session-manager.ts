@@ -464,6 +464,7 @@ export class SessionManager {
     try {
       const params = {
         workspaceRoot,
+        skillCatalogOnly: true,
         ...(workspaceBinding ? { workspaceBinding } : {}),
       };
       const metadata = client

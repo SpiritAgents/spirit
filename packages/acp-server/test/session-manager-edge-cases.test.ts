@@ -1451,6 +1451,7 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
     assert.equal(manager.getSession(created.sessionId)?.workspaceBinding, "none");
     assert.equal(metadataCalls.at(-1)?.["workspaceBinding"], "none");
     assert.equal(metadataCalls.at(-1)?.["workspaceRoot"], homeRoot);
+    assert.ok(metadataCalls.every((params) => params["skillCatalogOnly"] === true));
 
     await manager.resolveActiveSkill(created.sessionId, {
       id: "skill:user",

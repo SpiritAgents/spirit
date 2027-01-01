@@ -184,11 +184,28 @@ test("host.resolveActiveSkill resolves extension skills with base-name precedenc
     const metadata = (await service.handle("host.loadCliMetadata", {
       workspaceRoot,
       hostKind: "cli",
-    })) as { extensionSkillEntries: Array<{ name: string }> };
+    })) as {
+      skillEntries: Array<{ enabled: boolean; source: { name: string }; content: string }>;
+      extensionSkillEntries: Array<{ name: string; content: string }>;
+    };
     assert.deepEqual(
       metadata.extensionSkillEntries.map((entry) => entry.name),
       ["extension-only"],
     );
+    assert.equal(
+      metadata.skillEntries.find((entry) => entry.source.name === "shared")?.content,
+      "Use the base skill.",
+    );
+    const { content, ...extensionSkill } = metadata.extensionSkillEntries[0]!;
+    assert.equal(content, "Use Extension skill.");
+    const catalog = await service.handle("host.loadCliMetadata", {
+      workspaceRoot,
+      skillCatalogOnly: true,
+    });
+    assert.deepEqual(catalog, {
+      skillEntries: metadata.skillEntries.map(({ enabled, source }) => ({ enabled, source })),
+      extensionSkillEntries: [extensionSkill],
+    });
     const shared = (await service.handle("host.resolveActiveSkill", {
       workspaceRoot,
       skill: { name: "shared" },
