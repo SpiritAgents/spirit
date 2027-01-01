@@ -165,8 +165,10 @@ export function normalizeMarkdownWhitespace(text: string): string {
   const out: string[] = [];
   let blankRun = 0;
   for (const line of normalized.split("\n")) {
-    const trimmed = line.replace(/\s+$/u, "");
-    if (trimmed.trim().length === 0) {
+    // Scan from the end so long runs of indentation or column padding are
+    // never retried as possible trailing whitespace.
+    const trimmed = line.trimEnd();
+    if (trimmed.length === 0) {
       blankRun += 1;
       if (blankRun <= 1) {
         out.push("");
