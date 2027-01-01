@@ -48,12 +48,13 @@ const EMPTY_MESSAGES: readonly ConversationMessageSnapshot[] = [];
 const EMPTY_REWIND_WARNINGS: NonNullable<DesktopSnapshot["conversation"]["rewindWarnings"]> = [];
 
 function createConversationMessagesStabilizer() {
-  let committed: readonly ConversationMessageSnapshot[] = EMPTY_MESSAGES;
+  let committed = { input: EMPTY_MESSAGES, messages: EMPTY_MESSAGES };
   return {
-    stabilize(next: readonly ConversationMessageSnapshot[]) {
-      return stabilizeConversationMessages(committed, next);
+    stabilize(input: readonly ConversationMessageSnapshot[]) {
+      const messages = stabilizeConversationMessages(committed.messages, input, committed.input);
+      return { input, messages };
     },
-    commit(next: readonly ConversationMessageSnapshot[]) {
+    commit(next: typeof committed) {
       committed = next;
     },
   };
@@ -147,23 +148,27 @@ export function jsonLikeEquals(a: unknown, b: unknown): boolean {
 export function stabilizeConversationMessages(
   previous: readonly ConversationMessageSnapshot[],
   next: readonly ConversationMessageSnapshot[],
+  previousInput = previous,
 ): readonly ConversationMessageSnapshot[] {
-  if (previous === next) {
-    return next;
+  if (previous === next || previousInput === next) {
+    return previous;
   }
-  let allReused = previous.length === next.length;
-  const merged: ConversationMessageSnapshot[] = Array.from({ length: next.length });
+  let merged = previous.length === next.length ? null : previous.slice(0, next.length);
   for (let index = 0; index < next.length; index += 1) {
     const prevMessage = previous[index];
     const nextMessage = next[index]!;
-    if (prevMessage && jsonLikeEquals(prevMessage, nextMessage)) {
-      merged[index] = prevMessage;
-    } else {
-      merged[index] = nextMessage;
-      allReused = false;
+    // After a full refresh, deltas share the refreshed objects even when the UI
+    // kept older, equivalent ones.
+    if (
+      prevMessage &&
+      (previousInput[index] === nextMessage || jsonLikeEquals(prevMessage, nextMessage))
+    ) {
+      continue;
     }
+    merged ??= previous.slice();
+    merged[index] = nextMessage;
   }
-  return allReused ? previous : merged;
+  return merged ?? previous;
 }
 
 export type UseConversationViewStateOptions = {
@@ -244,13 +249,14 @@ export function useConversationViewState({
   // Every poll snapshot rebuilds all objects; structural sharing against the last committed
   // snapshot keeps unchanged rows and arrays reference-stable without setState during render.
   const [messagesStabilizer] = useState(createConversationMessagesStabilizer);
-  const messages = useMemo(
+  const history = useMemo(
     () => messagesStabilizer.stabilize(reconcileConversationHistory(rawMessages)),
     [messagesStabilizer, rawMessages],
   );
+  const { messages } = history;
   useLayoutEffect(() => {
-    messagesStabilizer.commit(messages);
-  }, [messages, messagesStabilizer]);
+    messagesStabilizer.commit(history);
+  }, [history, messagesStabilizer]);
   const conversationListScopeKey = resolveConversationListScopeKey({
     subagentViewActive,
     subagentToolCallId: subagentViewer.toolCallId,
