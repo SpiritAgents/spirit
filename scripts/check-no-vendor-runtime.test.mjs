@@ -197,3 +197,32 @@ otherKey: true
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("preserves unquoted legacy tokens and diagnostic order alongside quoted imports and branches", () => {
+  const root = createFixtureWorkspace();
+  try {
+    const file = "packages/provider/src/index.ts";
+    writeFixture(
+      root,
+      file,
+      [
+        "const id = 42;",
+        "const result = providerUi(llmVendor, llmVendor);",
+        "const other = llmVendor;",
+        "import 'ai'; const flag = providerId === 'acme';",
+        "if (providerId === \"acme-secondary\") return providerUi;",
+      ].join("\r\n"),
+    );
+    assert.deepEqual(runVendorRuntimeCheck(root).hits, [
+      `${file}:2 — forbidden legacy vendor token: llmVendor`,
+      `${file}:2 — forbidden legacy vendor token: providerUi`,
+      `${file}:3 — forbidden legacy vendor token: llmVendor`,
+      `${file}:4 — forbidden provider import: ai`,
+      `${file}:4 — forbidden provider identity branch: providerId === 'acme'`,
+      `${file}:5 — forbidden legacy vendor token: providerUi`,
+      `${file}:5 — forbidden provider identity branch: providerId === "acme-secondary"`,
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
