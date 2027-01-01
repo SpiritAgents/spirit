@@ -6,6 +6,7 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import {
   createHostAutomationStore,
   type AutomationTriggerPollResult,
+  type HostAutomationStore,
   type RegisteredAutomationTriggerContribution,
 } from "@spiritagent/automations";
 import type {
@@ -294,6 +295,120 @@ test("a provider change can take over scheduling after a peer adds the first tas
     await f.scheduler.dispose();
     vi.useRealTimers();
   }
+});
+
+function holdRunCleanup(store: HostAutomationStore, after: "history write" | "lease removal") {
+  const entered = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+  const pause = () => {
+    entered.resolve();
+    return gate.promise;
+  };
+  if (after === "history write") {
+    const update = store.updateRun.bind(store);
+    vi.spyOn(store, "updateRun").mockImplementationOnce(async (...args) => {
+      const saved = await update(...args);
+      await pause();
+      return saved;
+    });
+  } else {
+    const start = store.startRun.bind(store);
+    vi.spyOn(store, "startRun").mockImplementationOnce(async (...args) => {
+      const reservation = await start(...args);
+      if (!reservation) return undefined;
+      return {
+        ...reservation,
+        async release() {
+          await reservation.release();
+          await pause();
+        },
+      };
+    });
+  }
+  return { entered: entered.promise, resume: gate.resolve, fail: gate.reject };
+}
+
+test.each(["history write", "lease removal"] as const)(
+  "a manual rerun waits for cleanup after the previous %s",
+  async (after) => {
+    const f = await fixture({ time: true });
+    const cleanup = holdRunCleanup(f.store, after);
+    const result = Promise.withResolvers<SpiritBackgroundSessionResult>();
+    f.start.mockResolvedValueOnce({ result: result.promise });
+    const first = await f.scheduler.run(f.task);
+    try {
+      await expect(f.scheduler.run(f.task)).rejects.toThrow(/already has an active run/);
+      result.resolve(completed());
+      await cleanup.entered;
+      expect((await f.saved()).runs).toMatchObject([{ id: first.runId, status: "completed" }]);
+      const rerun = f.scheduler.run(f.task);
+      const duplicate = f.scheduler.run(f.task);
+      cleanup.resume();
+      const [second] = await Promise.all([
+        rerun,
+        expect(duplicate).rejects.toThrow(/already has an active run/),
+      ]);
+      await f.scheduler.dispose();
+      expect((await f.saved()).runs).toMatchObject([
+        { id: first.runId, status: "completed" },
+        { id: second.runId, status: "completed" },
+      ]);
+      expect(second.runId).not.toBe(first.runId);
+      expect(f.start).toHaveBeenCalledTimes(2);
+    } finally {
+      result.resolve(completed());
+      cleanup.resume();
+    }
+  },
+);
+
+test("a waiting manual rerun cannot take a lease acquired by a peer during cleanup", async () => {
+  const f = await fixture({ time: true });
+  const cleanup = holdRunCleanup(f.store, "lease removal");
+  await f.scheduler.run(f.task);
+  await cleanup.entered;
+  const rerun = expect(f.scheduler.run(f.task)).rejects.toThrow(/already has an active run/);
+  const peer = createHostAutomationStore(f.task.workspaceRoot);
+  const reservation = await peer.startRun(f.task, { kind: "manual" });
+  try {
+    cleanup.resume();
+    await rerun;
+    expect(f.start).toHaveBeenCalledOnce();
+    expect((await f.saved()).runs).toMatchObject([
+      { status: "completed" },
+      { id: reservation!.run.id, status: "running" },
+    ]);
+  } finally {
+    cleanup.resume();
+    await reservation?.release();
+  }
+});
+
+test("a manual rerun reports a cleanup failure and a later request can recover", async () => {
+  const f = await fixture({ time: true });
+  const cleanup = holdRunCleanup(f.store, "lease removal");
+  await f.scheduler.run(f.task);
+  await cleanup.entered;
+  const rerun = f.scheduler.run(f.task);
+  const error = new Error("Failed to close the lease");
+  cleanup.fail(error);
+  await expect(rerun).rejects.toBe(error);
+  expect(f.start).toHaveBeenCalledOnce();
+  await f.scheduler.run(f.task);
+  expect(f.start).toHaveBeenCalledTimes(2);
+});
+
+test("shutdown prevents a manual rerun from starting after cleanup", async () => {
+  const f = await fixture({ time: true });
+  const cleanup = holdRunCleanup(f.store, "history write");
+  await f.scheduler.run(f.task);
+  await cleanup.entered;
+  const rerun = f.scheduler.run(f.task);
+  const shutdown = f.scheduler.dispose();
+  cleanup.resume();
+  await expect(rerun).rejects.toThrow(/already has an active run/);
+  await shutdown;
+  expect(f.start).toHaveBeenCalledOnce();
 });
 
 test("a paused task can run manually after a live peer exits without finishing", async () => {
