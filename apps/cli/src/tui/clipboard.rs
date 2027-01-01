@@ -103,7 +103,7 @@ pub(super) fn save_clipboard_rgba_image(
 
     let width = u32::try_from(width).ok()?;
     let height = u32::try_from(height).ok()?;
-    let img = match ImageBuffer::<Rgba<u8>, _>::from_vec(width, height, rgba_bytes.to_vec()) {
+    let img = match ImageBuffer::<Rgba<u8>, _>::from_raw(width, height, rgba_bytes) {
         Some(image) => image,
         None => {
             logging::log_event("[clipboard] image format conversion failed");
@@ -171,6 +171,20 @@ mod tests {
         assert_eq!(decoded.dimensions(), (2, 1));
         assert_eq!(decoded.get_pixel(0, 0).0, [255, 0, 0, 255]);
         assert_eq!(decoded.get_pixel(1, 0).0, [0, 0, 255, 255]);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn save_clipboard_rgba_image_rejects_short_buffers_and_ignores_trailing_bytes() {
+        let dir = unique_test_dir("bounds");
+        let bytes = [8, 16, 32, 128, 255];
+        assert!(save_clipboard_rgba_image(2, 1, &bytes, &dir).is_none());
+
+        let path = save_clipboard_rgba_image(1, 1, &bytes, &dir).expect("clipboard PNG saved");
+        let decoded = image::open(path).expect("decode saved PNG").to_rgba8();
+        assert_eq!(decoded.dimensions(), (1, 1));
+        assert_eq!(decoded.as_raw(), &bytes[..4]);
 
         let _ = fs::remove_dir_all(&dir);
     }
