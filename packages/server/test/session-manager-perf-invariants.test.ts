@@ -197,14 +197,11 @@ it("serves snapshot subagent summaries from an indexed cache without rescanning 
     requireExisting: true,
   });
 
-  const mgrStore = (manager as unknown as { store: any }).store;
-  const origListSessions = mgrStore.listSessions.bind(mgrStore);
+  const listSubagents = store.listSubagentIndexEntries.bind(store);
   let subagentListCalls = 0;
-  mgrStore.listSessions = (filter: { kinds?: readonly string[] } | undefined) => {
-    if (filter?.kinds?.includes("subagent")) {
-      subagentListCalls += 1;
-    }
-    return origListSessions(filter);
+  store.listSubagentIndexEntries = () => {
+    subagentListCalls += 1;
+    return listSubagents();
   };
 
   // First snapshot populates the index once; repeated snapshots perform zero SQLite scans.

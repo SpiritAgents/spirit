@@ -93,6 +93,61 @@ it("lists initialized user-facing sessions by recent activity without drafts or 
   expect(store.updateSession(older, { pinnedAtUnixMs: null }).pinnedAtUnixMs).toBeUndefined();
 });
 
+it("indexes initialized subagent links and summary fields across workspaces in listing order", async () => {
+  const { store } = await fixture();
+  const parentSessionId = newSession(store);
+  store.updateSession(parentSessionId, { initialized: true });
+  const origin = { subagentOrigin: { parentSessionId, parentToolCallId: "inspect" } };
+  const first = newSession(store, {
+    kind: "subagent",
+    title: "Review",
+    origin,
+    createdAtUnixMs: 10,
+    updatedAtUnixMs: 30,
+    worktreePath: "/workspace/review",
+    worktreeBranch: "topic",
+    modelRef: { providerId: "fixture", name: "model" },
+    clientState: { paneId: "main" },
+  });
+  const other = newSession(store, {
+    kind: "subagent",
+    workspaceRoot: "/other",
+    createdAtUnixMs: 20,
+  });
+  newSession(store, { kind: "subagent", origin });
+  for (const id of [other, first]) store.updateSession(id, { initialized: true });
+
+  expect(store.listSubagentIndexEntries()).toEqual([
+    {
+      id: first,
+      title: "Review",
+      origin,
+      createdAtUnixMs: 10,
+      updatedAtUnixMs: 30,
+      worktreePath: "/workspace/review",
+      worktreeBranch: "topic",
+    },
+    { id: other, createdAtUnixMs: 20, updatedAtUnixMs: 20 },
+  ]);
+});
+
+it("reports corrupt private metadata only for indexed subagents", async () => {
+  const { dataDir, store } = await fixture();
+  const draft = newSession(store, { kind: "subagent" });
+  const child = newSession(store, { kind: "subagent" });
+  store.updateSession(child, { initialized: true });
+  const database = new DatabaseSync(sessionsDatabasePath(dataDir));
+  try {
+    const damage = database.prepare("UPDATE sessions SET client_state = ? WHERE id = ?");
+    damage.run("{", draft);
+    expect(store.listSubagentIndexEntries()).toHaveLength(1);
+    damage.run("{}\u0000", child);
+    expect(() => store.listSubagentIndexEntries()).toThrow(SyntaxError);
+  } finally {
+    database.close();
+  }
+});
+
 it("rejects session IDs that are not canonical UUIDs", async () => {
   const { store } = await fixture();
   expect(() => store.createSession({ id: "../escape", workspaceRoot: "/workspace" })).toThrow(
