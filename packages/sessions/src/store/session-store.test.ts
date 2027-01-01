@@ -128,6 +128,21 @@ it("writes bytes proportional to the change, not to the session size", async () 
 
   const walBytes = statSync(`${sessionsDatabasePath(dataDir)}-wal`).size;
   expect(walBytes).toBeLessThan(64 * 1024);
+  expect(historyTexts(store.readArchive(id))).toEqual([...texts, "one more message"]);
+});
+
+it("reports the oldest malformed entry when multiple history records are corrupt", async () => {
+  const { dataDir, store } = await fixture();
+  const id = newSession(store);
+  store.saveArchive(id, archive(["first", "second"]));
+
+  query(
+    dataDir,
+    `UPDATE history_entries
+     SET payload = CASE WHEN parent_id IS NULL THEN 'oldest-invalid' ELSE 'latest-invalid' END`,
+  );
+
+  expect(() => store.readArchive(id)).toThrow(/oldest-invalid/);
 });
 
 it("starts a new chain when history diverges and drops the unreachable one", async () => {
