@@ -16,8 +16,7 @@ import {
 import {
   isSkillMarkdownPath,
   lineRangeForReadFile,
-  parseReadFilePathFromToolSnapshot,
-  parseReadFileRequestRecordFromArgsExcerpt,
+  readFilePathFromArgs,
   storedReadFileHeadlineUsesSkillVerb,
 } from "@/lib/read-file-skill-display";
 import { readFileToolHeadlineDetail, readFileVerbKey } from "@/lib/read-file-tool-display";
@@ -123,8 +122,10 @@ const APPLY_PATCH_VERB_VARIANTS: ReadonlyArray<{ key: string; values: Set<string
   },
 ];
 
-function resolveShellToolReason(tool: ToolBlockSnapshot): string | undefined {
-  const parsed = parseToolArgsExcerpt(tool.argsExcerpt);
+function resolveShellToolReason(
+  tool: ToolBlockSnapshot,
+  parsed: Record<string, unknown> | null,
+): string | undefined {
   if (parsed) {
     const raw = typeof parsed.reason === "string" ? parsed.reason.trim() : "";
     return raw || undefined;
@@ -154,10 +155,11 @@ function resolveShellToolReason(tool: ToolBlockSnapshot): string | undefined {
 
 function shellToolSummary(
   tool: ToolBlockSnapshot,
+  parsed: Record<string, unknown> | null,
 ): Pick<ToolCallSummaryParts, "headline" | "shellSummary"> {
   const ctx = phaseToVerbContext(tool.phase);
   const verb = i18n.t("tool.run", ctx ? { context: ctx } : {});
-  const reason = resolveShellToolReason(tool);
+  const reason = resolveShellToolReason(tool, parsed);
   if (!reason) {
     return { headline: verb };
   }
@@ -229,14 +231,16 @@ function diagnosticsFailureReason(outputExcerpt: string | undefined): string | u
   return firstLine ? truncateSummaryDetail(firstLine) : undefined;
 }
 
-function readFileToolSummaryParts(tool: ToolBlockSnapshot): ToolCallSummaryParts {
+function readFileToolSummaryParts(
+  tool: ToolBlockSnapshot,
+  argsRecord: Record<string, unknown> | null,
+): ToolCallSummaryParts {
   const ctx = phaseToVerbContext(tool.phase);
   const tOpts = ctx ? { context: ctx } : {};
   const snapshotDetail = tool.headlineDetail?.trim();
-  const rawPath = parseReadFilePathFromToolSnapshot(tool);
+  const rawPath = readFilePathFromArgs(argsRecord);
 
   if (rawPath) {
-    const argsRecord = parseReadFileRequestRecordFromArgsExcerpt(tool.argsExcerpt);
     const lineRange =
       typeof argsRecord?.rangeLabel === "string"
         ? " · " + argsRecord.rangeLabel
@@ -267,7 +271,17 @@ function readFileToolSummaryParts(tool: ToolBlockSnapshot): ToolCallSummaryParts
   };
 }
 
-export function getToolCallSummaryParts(tool: ToolBlockSnapshot): ToolCallSummaryParts {
+/** Pass null for incomplete previews so the display helpers skip their default parse. */
+export function parseToolCardArgs(tool: ToolBlockSnapshot): Record<string, unknown> | null {
+  return tool.toolName === "shell" || tool.toolName === "read_file"
+    ? (parseToolArgsExcerpt(tool.argsExcerpt) ?? null)
+    : null;
+}
+
+export function getToolCallSummaryParts(
+  tool: ToolBlockSnapshot,
+  args = parseToolCardArgs(tool),
+): ToolCallSummaryParts {
   if (tool.toolName === "delay") {
     const waiting = Boolean(tool.delay?.taskId ?? delayArguments(tool).task_id);
     const context =
@@ -318,13 +332,13 @@ export function getToolCallSummaryParts(tool: ToolBlockSnapshot): ToolCallSummar
   }
 
   if (tool.toolName === "read_file") {
-    return readFileToolSummaryParts(tool);
+    return readFileToolSummaryParts(tool, args);
   }
 
   if (tool.toolName === "shell") {
-    const command = snapshotDetail || parseShellToolCommand(tool);
+    const command = snapshotDetail || parseShellToolCommand(tool, args);
     return {
-      ...shellToolSummary(tool),
+      ...shellToolSummary(tool, args),
       ...(command ? { detail: command } : {}),
     };
   }
@@ -487,7 +501,10 @@ function providerToolCardHasExpandableContent(tool: ToolBlockSnapshot): boolean 
   );
 }
 
-export function toolHasExpandableContent(tool: ToolBlockSnapshot): boolean {
+export function toolHasExpandableContent(
+  tool: ToolBlockSnapshot,
+  args?: Record<string, unknown> | null,
+): boolean {
   if (tool.toolName === "delay") return false;
   if (tool.suppressExpand) {
     return false;
@@ -508,7 +525,7 @@ export function toolHasExpandableContent(tool: ToolBlockSnapshot): boolean {
   }
 
   if (tool.toolName === "shell") {
-    const command = tool.headlineDetail?.trim() || parseShellToolCommand(tool);
+    const command = tool.headlineDetail?.trim() || parseShellToolCommand(tool, args);
     return shellHasExpandableContent(tool, command);
   }
 

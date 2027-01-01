@@ -1,5 +1,6 @@
 import { isMarkdownPath, looksLikeAbsolutePath } from "@spiritagent/ui/rendering/file-picker-path";
-import { parseReadFilePathFromToolSnapshot } from "@/lib/read-file-skill-display";
+import { readFilePathFromArgs } from "@/lib/read-file-skill-display";
+import { parseToolArgsExcerpt } from "@/lib/tool-args-excerpt";
 import { normalizeWorkspaceEntryRel } from "@/lib/workspace-entry-path-sync";
 import type { EditorFileTarget } from "@/lib/workspace-editor-navigation";
 import type { ToolBlockSnapshot } from "@spiritagent/api/types";
@@ -48,10 +49,7 @@ export function resolveReadFileEditorTarget(
 export function resolveReadFileTargetFromTool(
   tool: Pick<ToolBlockSnapshot, "argsExcerpt" | "headline" | "detailLines">,
   workspaceRoot: string,
+  args = parseToolArgsExcerpt(tool.argsExcerpt) ?? null,
 ): EditorFileTarget | null {
-  const rawPath = parseReadFilePathFromToolSnapshot(tool);
-  if (!rawPath.trim()) {
-    return null;
-  }
-  return resolveReadFileEditorTarget(rawPath, workspaceRoot);
+  return resolveReadFileEditorTarget(readFilePathFromArgs(args), workspaceRoot);
 }

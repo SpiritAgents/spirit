@@ -3,15 +3,9 @@ import {
   readFileToolDisplayBase,
 } from "@spiritagent/instructions/skill-paths";
 
-import type { ToolBlockSnapshot } from "@spiritagent/api/types";
-import { parseToolArgsExcerpt } from "./tool-args-excerpt.js";
-
 export { isSkillMarkdownPath } from "@spiritagent/instructions/skill-paths";
 
-export function parseReadFilePathFromToolSnapshot(
-  tool: Pick<ToolBlockSnapshot, "argsExcerpt" | "headline" | "detailLines">,
-): string {
-  const parsed = parseToolArgsExcerpt(tool.argsExcerpt);
+export function readFilePathFromArgs(parsed: Record<string, unknown> | null): string {
   if (parsed) {
     if (typeof parsed.path === "string") {
       return parsed.path;
@@ -61,12 +55,6 @@ export function lineRangeForReadFile(offset: unknown, limit: unknown): string {
     return ` 1 - ${lim}`;
   }
   return "";
-}
-
-export function parseReadFileRequestRecordFromArgsExcerpt(
-  argsExcerpt: string | undefined,
-): Record<string, unknown> | undefined {
-  return parseToolArgsExcerpt(argsExcerpt);
 }
 
 const STORED_READ_FILE_USE_HEADLINES = new Set([
