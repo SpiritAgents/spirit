@@ -549,6 +549,20 @@ function buildEffectiveProviderModel(params: {
   };
 }
 
+function catalogModelsByName(
+  record: ProviderModelArchiveRecord,
+): ReadonlyMap<string, ModelProfile> {
+  const indexed = ARCHIVE_MODELS_BY_NAME.get(record);
+  // The archive index skips malformed names. Only take the shortcut when every row is present.
+  if (indexed?.size === record.models.length) return indexed;
+
+  const models = new Map<string, ModelProfile>();
+  for (const model of record.models) {
+    if (!models.has(model.name)) models.set(model.name, model);
+  }
+  return models;
+}
+
 /**
  * Single canonical effective model resolver shared by static inspection, runtime execution,
  * model listing, default model resolution, and tool catalog discovery:
@@ -563,38 +577,34 @@ export function resolveEffectiveProviderModels(
   input: ResolveEffectiveModelsInput,
 ): EffectiveProviderModel[] {
   const { entry, archiveRecord, describeModel, supportsCatalog = true } = input;
-  const catalogByName = new Map<string, ModelProfile>();
+  const catalogByName =
+    supportsCatalog && archiveRecord ? catalogModelsByName(archiveRecord) : undefined;
   const manualByName = new Map<string, ProviderManualModelEntry>();
-  const orderedNames: string[] = [];
-
-  if (supportsCatalog && archiveRecord) {
-    for (const model of archiveRecord.models) {
-      if (!catalogByName.has(model.name)) {
-        catalogByName.set(model.name, model);
-        orderedNames.push(model.name);
-      }
-    }
-  }
-
   for (const manual of entry.manualModels ?? []) {
     if (!manualByName.has(manual.name)) {
       manualByName.set(manual.name, manual);
-      if (!catalogByName.has(manual.name)) {
-        orderedNames.push(manual.name);
-      }
     }
   }
 
-  return orderedNames.map((name) =>
+  const models: EffectiveProviderModel[] = [];
+  const resolve = (name: string, catalogProfile?: ModelProfile) =>
     buildEffectiveProviderModel({
       name,
-      catalogProfile: catalogByName.get(name),
+      catalogProfile,
       manualEntry: manualByName.get(name),
       harness: input.harness === true,
       preferences: getProviderModelPreferences(entry, name),
       ...(describeModel !== undefined ? { describeModel } : {}),
-    }),
-  );
+    });
+  if (catalogByName) {
+    for (const [name, profile] of catalogByName) {
+      models.push(resolve(name, profile));
+    }
+  }
+  for (const name of manualByName.keys()) {
+    if (!catalogByName?.has(name)) models.push(resolve(name));
+  }
+  return models;
 }
 
 /** Resolves a single effective model by exact name using the canonical membership rules. */
