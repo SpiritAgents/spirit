@@ -87,7 +87,7 @@ export function deriveWorkspaceDirectoryPathsFromFiles(files: readonly string[])
 interface PreparedReferenceCandidate {
   path: string;
   isDirectory: boolean;
-  isAscii: boolean;
+  asciiLetters: number | undefined;
   pathLower: string;
   basenameLower: string;
   basenameLength: number;
@@ -108,7 +108,7 @@ interface PreparedReferenceQuery {
 
 interface PreparedReferenceNeedle {
   needle: string;
-  isAscii: boolean;
+  asciiLetters: number | undefined;
   needleChars: string[];
   needleCodePoints: number[];
   maxBasenameSubsequenceScore: number;
@@ -121,13 +121,22 @@ interface PreparedReferenceNeedle {
  */
 const preparedReferenceIndexCache = new WeakMap<readonly string[], PreparedReferenceIndex>();
 
-function isAsciiString(value: string): boolean {
+// A missing letter rules out every substring and subsequence match. Count
+// only ASCII letters so spaces between query words never become requirements.
+function asciiLetterMask(value: string): number | undefined {
+  let mask = 0;
   for (let index = 0; index < value.length; index += 1) {
-    if (value.charCodeAt(index) > 0x7f) {
-      return false;
+    const code = value.charCodeAt(index);
+    if (code > 0x7f) {
+      return undefined;
+    }
+    // Fold A-Z into a-z before assigning one bit per letter.
+    const letter = (code | 32) - 97;
+    if (letter >= 0 && letter < 26) {
+      mask |= 1 << letter;
     }
   }
-  return true;
+  return mask;
 }
 
 function codePointLength(value: string): number {
@@ -144,15 +153,15 @@ function prepareReferenceCandidate(path: string): PreparedReferenceCandidate {
   const normalizedPath = normalizeWorkspaceReferenceDirectoryPath(path);
   const isDirectory = isWorkspaceReferenceDirectoryPath(path);
   const lastSlash = normalizedPath.lastIndexOf("/");
-  const isAscii = isAsciiString(normalizedPath);
+  const asciiLetters = asciiLetterMask(normalizedPath);
 
-  if (isAscii) {
+  if (asciiLetters !== undefined) {
     const pathLower = normalizedPath.toLowerCase();
     const basenameLower = lastSlash >= 0 ? pathLower.slice(lastSlash + 1) : pathLower;
     return {
       path,
       isDirectory,
-      isAscii: true,
+      asciiLetters,
       pathLower,
       basenameLower,
       basenameLength: basenameLower.length,
@@ -164,7 +173,7 @@ function prepareReferenceCandidate(path: string): PreparedReferenceCandidate {
   return {
     path,
     isDirectory,
-    isAscii: false,
+    asciiLetters,
     pathLower: normalizedPath.toLowerCase(),
     basenameLower: basename.toLowerCase(),
     basenameLength: codePointLength(basename),
@@ -214,11 +223,11 @@ function prepareReferenceQuery(query: string): PreparedReferenceQuery {
 }
 
 function prepareReferenceNeedle(needle: string): PreparedReferenceNeedle {
-  const isAscii = isAsciiString(needle);
+  const asciiLetters = asciiLetterMask(needle);
   const needleChars: string[] = [];
   const needleCodePoints: number[] = [];
 
-  if (isAscii) {
+  if (asciiLetters !== undefined) {
     for (let index = 0; index < needle.length; index += 1) {
       needleChars.push(needle[index]!);
       needleCodePoints.push(needle.charCodeAt(index));
@@ -236,7 +245,7 @@ function prepareReferenceNeedle(needle: string): PreparedReferenceNeedle {
   const maxSubsequence = 1_000 + Math.max(0, needleCodePoints.length - 1) * 11;
   return {
     needle,
-    isAscii,
+    asciiLetters,
     needleChars,
     needleCodePoints,
     maxBasenameSubsequenceScore: 7_000 + maxSubsequence,
@@ -591,6 +600,12 @@ function scorePreparedReferenceCandidate(
   candidate: PreparedReferenceCandidate,
   minScore = Number.NEGATIVE_INFINITY,
 ): number | undefined {
+  const required = phrase.asciiLetters;
+  const available = candidate.asciiLetters;
+  if (required !== undefined && available !== undefined && (available & required) !== required) {
+    return undefined;
+  }
+
   const phraseScore = scoreReferenceNeedle(phrase, candidate, minScore);
   if (words.length === 0) {
     return phraseScore;
@@ -614,15 +629,15 @@ function scoreReferenceNeedle(
   minScore = Number.NEGATIVE_INFINITY,
 ): number | undefined {
   const { needle } = query;
-  const { isDirectory, isAscii, pathLower, basenameLower, basenameLength, pathLength } = candidate;
+  const { isDirectory, pathLower, basenameLower, basenameLength, pathLength } = candidate;
 
   if (!needle) {
     const score = isDirectory ? 1 : 0;
     return score < minScore ? undefined : score;
   }
 
-  // A non-ASCII needle can never match a purely ASCII path or basename.
-  if (isAscii && !query.isAscii) {
+  // The words may fit an ASCII path even if the phrase contains Unicode whitespace.
+  if (candidate.asciiLetters !== undefined && query.asciiLetters === undefined) {
     return undefined;
   }
 
@@ -664,6 +679,7 @@ function scoreReferenceNeedle(
     return undefined;
   }
 
+  const isAscii = candidate.asciiLetters !== undefined;
   const basenameSubsequenceScore = isAscii
     ? subsequenceScoreAscii(query.needleChars, basenameLower)
     : subsequenceScoreUnicode(query.needleCodePoints, basenameLower);
