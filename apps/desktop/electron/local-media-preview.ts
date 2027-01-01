@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
-import { buffer } from "node:stream/consumers";
 
 import { product } from "@spiritagent/product";
 import { openMediaPreview } from "@spiritagent/workspace/media-preview";
@@ -12,8 +11,12 @@ export async function readLocalImagePreviewDataUrl(filePath: string): Promise<st
   try {
     const image = await openMediaPreview(filePath, "image");
     if (!image?.stream) return null;
-    const bytes = await buffer(image.stream);
-    return `data:${image.headers["Content-Type"]};base64,${bytes.toString("base64")}`;
+    // The preview stream reads from the validated descriptor on demand. Request a
+    // larger first chunk and let Node carry incomplete base64 groups across reads.
+    const stream = image.stream.setEncoding("base64");
+    let encoded: string = stream.read(1024 * 1024) ?? "";
+    for await (const chunk of stream) encoded += chunk;
+    return `data:${image.headers["Content-Type"]};base64,${encoded}`;
   } catch {
     return null;
   }

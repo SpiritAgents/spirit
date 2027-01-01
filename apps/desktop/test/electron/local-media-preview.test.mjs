@@ -36,6 +36,18 @@ test("local image IPC encodes validated bytes and rejects a mismatched signature
   assert.equal(await readLocalImagePreviewDataUrl(file), null);
 });
 
+test("image previews preserve base64 groups and padding across file reads", async () => {
+  const file = path.join(createTempDir(), "large.png");
+  const png = Buffer.alloc(1024 * 1024 + 1, 0xa5);
+  Buffer.from("89504e470d0a1a0a0000000d49484452", "hex").copy(png);
+  png[png.length - 1] = 0xff;
+  await writeFile(file, png);
+  assert.equal(
+    await readLocalImagePreviewDataUrl(file),
+    `data:image/png;base64,${png.toString("base64")}`,
+  );
+});
+
 test("video handles are opaque and scoped to the issuing top-level renderer", async () => {
   const file = await makeVideo();
   const videos = createLocalVideoPreviews();
