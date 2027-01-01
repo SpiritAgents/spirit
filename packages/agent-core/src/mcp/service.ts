@@ -242,8 +242,9 @@ export class McpService {
         digest: string;
       }
     | undefined;
-  private toolIndexStore: McpToolIndexEntry[] = [];
-  private resourceIndexStore: McpResourceIndexEntry[] = [];
+  private indexedTools: McpToolIndexEntry[] = [];
+  private indexedResources: McpResourceIndexEntry[] = [];
+  private readonly pendingExtensionIndexes = new Map<string, ServerTooling>();
   private serverProviderScopeStore = new Map<string, McpProviderScope>();
   private catalogRevisionStore = 0;
   private promptCatalogStore = new Map<string, McpPromptCatalogEntry[]>();
@@ -295,6 +296,40 @@ export class McpService {
       void this.pool.evictServer(server.name, `extensionHost:${server.name}`);
       this.invalidateToolingCacheForServer(server.name);
     }
+  }
+
+  private replaceIndexes(tools: McpToolIndexEntry[], resources: McpResourceIndexEntry[]): void {
+    this.indexedTools = tools;
+    this.indexedResources = resources;
+    this.pendingExtensionIndexes.clear();
+  }
+
+  // Most readers wait for the full discovery result. A reader that arrives earlier
+  // needs all completed extensions, without changing a previous reader's snapshot.
+  private applyPendingExtensionIndexes(): void {
+    const pending = this.pendingExtensionIndexes;
+    if (!pending.size) return;
+    // A caller following each completion only needs a single name comparison.
+    const single = pending.size === 1 ? pending.keys().next().value : undefined;
+    const replaces = (server: string) =>
+      single === undefined ? pending.has(server) : server === single;
+    const tools = this.indexedTools.filter((entry) => !replaces(entry.server));
+    const resources = this.indexedResources.filter((entry) => !replaces(entry.server));
+    for (const result of pending.values()) {
+      for (const tool of result.localTools) tools.push(tool);
+      for (const resource of result.localResources) resources.push(resource);
+    }
+    this.replaceIndexes(tools, resources);
+  }
+
+  private get toolIndexStore(): McpToolIndexEntry[] {
+    this.applyPendingExtensionIndexes();
+    return this.indexedTools;
+  }
+
+  private get resourceIndexStore(): McpResourceIndexEntry[] {
+    this.applyPendingExtensionIndexes();
+    return this.indexedResources;
   }
 
   toolDefinitionsJson(filter?: McpProviderFilter): ToolDefinition[] {
@@ -664,11 +699,9 @@ export class McpService {
       }
       this.statusStore.replaceConfig(raw);
       this.configDigestStore = mcpConfigDigest(raw);
-      this.toolIndexStore = this.toolIndexStore.filter(
-        (entry) => !Object.hasOwn(grant.servers, entry.server),
-      );
-      this.resourceIndexStore = this.resourceIndexStore.filter(
-        (entry) => !Object.hasOwn(grant.servers, entry.server),
+      this.replaceIndexes(
+        this.toolIndexStore.filter((entry) => !Object.hasOwn(grant.servers, entry.server)),
+        this.resourceIndexStore.filter((entry) => !Object.hasOwn(grant.servers, entry.server)),
       );
       this.catalogRevisionStore += 1;
     };
@@ -800,8 +833,7 @@ export class McpService {
       this.toolingCacheInitialized = false;
       this.toolingInvalidationVersion += 1;
       this.initialExtensions.clear();
-      this.toolIndexStore = [];
-      this.resourceIndexStore = [];
+      this.replaceIndexes([], []);
       this.serverProviderScopeStore = new Map();
       this.catalogRevisionStore += 1;
       this.promptCatalogStore = new Map<string, McpPromptCatalogEntry[]>();
@@ -1797,14 +1829,9 @@ export class McpService {
       if (last && this.initialExtensions.get(name) !== pending) return last;
       const result = await this.discoverServerTooling(server);
       if (this.initialExtensions.get(name) !== pending) return result;
-      this.toolIndexStore = [
-        ...this.toolIndexStore.filter((entry) => entry.server !== name),
-        ...result.localTools,
-      ];
-      this.resourceIndexStore = [
-        ...this.resourceIndexStore.filter((entry) => entry.server !== name),
-        ...result.localResources,
-      ];
+      // Replacing a server moves it to the end in completion order.
+      this.pendingExtensionIndexes.delete(name);
+      this.pendingExtensionIndexes.set(name, result);
       this.promptCatalogStore.set(name, result.localPrompts.get(name) ?? []);
       const scope = result.localProviderScopes.get(name);
       if (scope) this.serverProviderScopeStore.set(name, scope);
@@ -1974,8 +2001,7 @@ export class McpService {
       }
     }
 
-    this.toolIndexStore = indexEntries;
-    this.resourceIndexStore = resourceEntries;
+    this.replaceIndexes(indexEntries, resourceEntries);
     this.serverProviderScopeStore = serverProviderScopes;
     this.catalogRevisionStore += 1;
     this.promptCatalogStore = prompts;
