@@ -74,7 +74,7 @@ export class RuntimeSessionStore {
           workspaceRoot: state.workspaceRoot,
         });
       }
-      this.store.updateSession(this.sessionId, {
+      this.store.writeSessionPatch(this.sessionId, {
         kind: state.kind,
         workspaceRoot: state.workspaceRoot,
         modelRef: state.modelRef ?? null,
