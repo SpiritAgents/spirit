@@ -157,6 +157,83 @@ describe("useExplorerTreeState effect regressions", () => {
     });
   });
 
+  test("retains unchanged listings on Git refresh and publishes changes in display order", async () => {
+    const file: WorkspaceExplorerEntry = { kind: "file", name: "a.ts" };
+    const sibling: WorkspaceExplorerEntry = { kind: "file", name: "b.ts" };
+    let entries = [file, sibling];
+    const listExplorerChildren = vi.fn(async () => ({
+      entries: entries.map((entry) => ({ ...entry })),
+    }));
+    const { Harness, latest } = makeHarness();
+    const tree = (revision: number) => (
+      <Harness
+        workspaceRoot="/workspace"
+        listExplorerChildren={listExplorerChildren}
+        selectedEntryKey={null}
+        expandDirectoryPath=""
+        expandDirectoryNonce={0}
+        gitRevision={revision}
+      />
+    );
+    const { rerender } = render(tree(1));
+    await act(async () => {});
+    const initial = latest.current!.cache;
+    expect(initial[""]).toEqual({ status: "ready", entries });
+
+    await act(async () => rerender(tree(2)));
+    expect(listExplorerChildren).toHaveBeenCalledTimes(2);
+    expect(latest.current!.cache).toBe(initial);
+
+    const ignored = { ...file, ignored: true };
+    const renamed = { ...ignored, name: "c.ts" };
+    const directory = { ...renamed, kind: "dir" as const };
+    let revision = 2;
+    for (const updated of [
+      [ignored, sibling],
+      [renamed, sibling],
+      [directory, sibling],
+      [sibling, directory],
+      [sibling],
+    ]) {
+      entries = updated;
+      await act(async () => rerender(tree(++revision)));
+      expect(latest.current!.cache[""]).toEqual({ status: "ready", entries });
+    }
+  });
+
+  test("applies concurrent Git listings without reviving an evicted directory", async () => {
+    const paths = ["src", "docs", "removed"];
+    const initial = (rel: string): WorkspaceExplorerEntry[] =>
+      rel ? [{ kind: "file", name: "item" }] : paths.map((name) => ({ name, kind: "dir" }));
+    const listExplorerChildren = vi.fn(async (rel: string) => ({ entries: initial(rel) }));
+    const { Harness, latest } = makeHarness();
+    const tree = (revision: number) => (
+      <Harness
+        workspaceRoot="/workspace"
+        listExplorerChildren={listExplorerChildren}
+        selectedEntryKey={null}
+        expandDirectoryPath=""
+        expandDirectoryNonce={0}
+        gitRevision={revision}
+      />
+    );
+    const { rerender } = render(tree(1));
+    await act(async () => {
+      await Promise.all(paths.map((path) => latest.current!.loadDir(path)));
+    });
+    const pending = Promise.withResolvers<void>();
+    listExplorerChildren.mockImplementation(async (rel) => {
+      await pending.promise;
+      return { entries: initial(rel).map((entry) => ({ ...entry, ignored: true })) };
+    });
+    rerender(tree(2));
+    act(() => latest.current!.evictExplorerPathPrefix("removed"));
+    await act(async () => pending.resolve());
+    expect(latest.current!.getExplorerDirEntries("src")?.[0]?.ignored).toBe(true);
+    expect(latest.current!.getExplorerDirEntries("docs")?.[0]?.ignored).toBe(true);
+    expect(latest.current!.getExplorerDirEntries("removed")).toBeUndefined();
+  });
+
   test("cancels stale gitRevision refresh across workspace switch and revision updates without StrictMode short-circuit", async () => {
     const wsAGitRefresh = Promise.withResolvers<WorkspaceExplorerListResult>();
     const wsBRoot = Promise.withResolvers<WorkspaceExplorerListResult>();

@@ -37,6 +37,21 @@ function createInitialCache(workspaceRoot: string): Record<string, DirCacheEntry
   return workspaceRoot.trim() ? { "": { status: "loading" } } : {};
 }
 
+function sameDirectoryListing(
+  previous: readonly WorkspaceExplorerEntry[],
+  next: readonly WorkspaceExplorerEntry[],
+): boolean {
+  return (
+    previous.length === next.length &&
+    previous.every((entry, index) => {
+      const other = next[index]!;
+      return (
+        entry.name === other.name && entry.kind === other.kind && entry.ignored === other.ignored
+      );
+    })
+  );
+}
+
 export function useExplorerTreeState({
   workspaceRoot,
   listExplorerChildren,
@@ -335,15 +350,21 @@ export function useExplorerTreeState({
           ) {
             return;
           }
-          if (cacheRef.current[rel]?.status === "ready") {
-            cacheRef.current = { ...cacheRef.current, [rel]: { status: "ready", entries } };
-          }
-          setCache((current) => {
-            if (current[rel]?.status !== "ready") {
+          // Preserve the flattened tree and keyboard navigation when a refresh changes nothing.
+          const refresh = (
+            current: Record<string, DirCacheEntry>,
+          ): Record<string, DirCacheEntry> => {
+            const cached = current[rel];
+            if (cached?.status !== "ready" || sameDirectoryListing(cached.entries, entries)) {
               return current;
             }
             return { ...current, [rel]: { status: "ready", entries } };
-          });
+          };
+          const before = cacheRef.current;
+          const after = refresh(before);
+          cacheRef.current = after;
+          // Another directory may have updated the queued state since the ref was read.
+          setCache((current) => (current === before ? after : refresh(current)));
         }),
       ),
     ).then(() => {
