@@ -164,8 +164,20 @@ export function extensionSettingsItem(
   return { anchor: `extension-setting:${setting.key}`, label: setting.title };
 }
 
+export type SettingsItemSnapshot = Pick<
+  DesktopSnapshot,
+  | "workspaceBinding"
+  | "extensionsList"
+  | "hooksList"
+  | "lsp"
+  | "mcpServers"
+  | "remoteControl"
+  | "rulesList"
+  | "skillsList"
+>;
+
 export type SettingsItemSource = {
-  snapshot: DesktopSnapshot | null;
+  snapshot: SettingsItemSnapshot | null;
   providerInstances: readonly ProviderInspectedInstanceDto[];
   providerCatalog: readonly ProviderContributionSummaryDto[];
 };

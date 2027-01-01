@@ -29,7 +29,7 @@ const EXTENSION = {
   settingsSchema: [{ key: "folder", type: "string", title: "Notes Folder" }],
 };
 
-const source: SettingsItemSource = {
+const source = {
   snapshot: {
     workspaceBinding: "none",
     config: { providers: [] },
@@ -54,7 +54,7 @@ const source: SettingsItemSource = {
     { id: "p1", provider: "demo", label: "Demo Provider", status: "ready", models: [] },
   ] as unknown as ProviderInspectedInstanceDto[],
   providerCatalog: [],
-};
+} satisfies SettingsItemSource;
 
 beforeEach(() => {
   (window as unknown as { spiritDesktop?: object }).spiritDesktop = {
@@ -183,17 +183,64 @@ test("search replaces the menu and opens a result only on Enter", () => {
   expect((screen.getByRole("combobox") as HTMLInputElement).value).toBe("");
 });
 
+test.each([
+  ["review helper", { skillsList: [] }],
+  ["style.md", { rulesList: [] }],
+  ["docs server", { mcpServers: [] }],
+  ["sessionStart", { hooksList: [] }],
+  ["notes folder", { extensionsList: [] }],
+  ["typescript", { lsp: { ...source.snapshot.lsp, providers: [] } }],
+  ["phone", { remoteControl: { ...source.snapshot.remoteControl, devices: [] } }],
+] satisfies [string, Partial<DesktopSnapshot>][])(
+  "an active search for %s updates when its source disappears",
+  (query, change) => {
+    const { rerender } = render(sidebar({}));
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: query } });
+    expect(optionTexts()).toHaveLength(1);
+    const snapshot = { ...source.snapshot, ...change };
+    rerender(sidebar({ settingsItemSource: { ...source, snapshot } }));
+    expect(screen.queryByRole("option")).toBeNull();
+  },
+);
+
+test("workspace binding changes update hook visibility during a search", () => {
+  const { rerender } = render(sidebar({}));
+  fireEvent.change(screen.getByRole("combobox"), { target: { value: "sessionEnd" } });
+  expect(screen.queryByRole("option")).toBeNull();
+  const snapshot = { ...source.snapshot, workspaceBinding: "project" as const };
+  rerender(sidebar({ settingsItemSource: { ...source, snapshot } }));
+  expect(optionTexts()).toHaveLength(1);
+});
+
+test("an active search follows provider labels from both the catalog and instances", () => {
+  const models = { ...source, snapshot: null };
+  const { rerender } = render(sidebar({ settingsItemSource: models }));
+  fireEvent.change(screen.getByRole("combobox"), { target: { value: "provider" } });
+  expect(optionTexts()).toHaveLength(1);
+  const providerInstances = [{ ...source.providerInstances[0]!, label: "" }];
+  rerender(sidebar({ settingsItemSource: { ...models, providerInstances } }));
+  expect(screen.queryByRole("option")).toBeNull();
+  const providerCatalog = [
+    {
+      providerId: "demo",
+      displayName: "Catalog Provider",
+    } as SettingsItemSource["providerCatalog"][number],
+  ];
+  rerender(sidebar({ settingsItemSource: { ...models, providerInstances, providerCatalog } }));
+  expect(optionTexts()[0]).toContain("Catalog Provider");
+});
+
 test("search matches English titles as well as the localized ones it shows", async () => {
+  render(sidebar({}));
+  const input = screen.getByRole("combobox");
+  fireEvent.change(input, { target: { value: "Reduce Motion" } });
   await act(() => changeLanguage("zh-Hans-CN"));
   try {
-    render(sidebar({}));
-    const input = screen.getByRole("combobox");
     const page = i18n.t("settings.appearance");
     const result = [i18n.t("settings.reduceMotion") + page];
-    for (const query of ["Reduce Motion", i18n.t("settings.reduceMotion")]) {
-      fireEvent.change(input, { target: { value: query } });
-      expect(optionTexts()).toEqual(result);
-    }
+    expect(optionTexts()).toEqual(result);
+    fireEvent.change(input, { target: { value: i18n.t("settings.reduceMotion") } });
+    expect(optionTexts()).toEqual(result);
     fireEvent.change(input, { target: { value: "appearance" } });
     expect(optionTexts()).toEqual([page, page + page]);
   } finally {
