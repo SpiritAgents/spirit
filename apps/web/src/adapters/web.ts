@@ -1372,18 +1372,17 @@ async function consumeEventStream(
     } finally {
       connection.end();
     }
+    if (signal.aborted) return;
     const delayMs = retryDelayMs;
     retryDelayMs = Math.min(retryDelayMs * 2, 5_000);
     await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, delayMs);
-      signal.addEventListener(
-        "abort",
-        () => {
-          clearTimeout(timer);
-          resolve();
-        },
-        { once: true },
-      );
+      const settle = () => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", settle);
+        resolve();
+      };
+      const timer = setTimeout(settle, delayMs);
+      signal.addEventListener("abort", settle);
     });
   }
 }
