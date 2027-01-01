@@ -93,6 +93,8 @@ export function useWorkspaceFileDocument({
 
   const selectedEntryKind = selectedEntry?.kind ?? null;
 
+  const finishOpenRef = useRef<((result: WorkspaceReadTextFileResult) => void) | null>(null);
+
   const readSelectedFile = useEffectEvent((kind: "external" | "workspace", filePath: string) =>
     kind === "external" ? readHostTextFile(filePath) : readWorkspaceTextFile(filePath),
   );
@@ -105,38 +107,33 @@ export function useWorkspaceFileDocument({
       selectedEntryKind === "external"
         ? ({ kind: "external", absolutePath: selectedPath } as const)
         : ({ kind: "workspace", relativePath: selectedPath } as const);
-    let cancelled = false;
+    const finishOpen = (result: WorkspaceReadTextFileResult) => {
+      if (finishOpenRef.current !== finishOpen) return;
+      const loaded = buildLoadedDocFromReadResult(targetEntry, selectedPath, workspaceRoot, result);
+      finishOpenRef.current = null;
+      draftSavedRef.current = { draftText: loaded.text, savedText: loaded.text };
+      setDraftText(loaded.text);
+      setSavedText(loaded.text);
+      setDoc(loaded.doc);
+    };
+    finishOpenRef.current = finishOpen;
     void readSelectedFile(selectedEntryKind, selectedPath)
-      .then((result) => {
-        if (cancelled) {
-          return;
-        }
-        const loaded = buildLoadedDocFromReadResult(
-          targetEntry,
-          selectedPath,
-          workspaceRoot,
-          result,
-        );
-        draftSavedRef.current = { draftText: loaded.text, savedText: loaded.text };
-        setDraftText(loaded.text);
-        setSavedText(loaded.text);
-        setDoc(loaded.doc);
-      })
+      .then(finishOpen)
       .catch((error) => {
-        if (!cancelled) {
-          draftSavedRef.current = { draftText: "", savedText: "" };
-          setDraftText("");
-          setSavedText("");
-          setDoc({
-            status: "error",
-            message: describeError(error),
-            title: pathBasename(selectedPath),
-            subtitle: selectedPath,
-          });
-        }
+        if (finishOpenRef.current !== finishOpen) return;
+        finishOpenRef.current = null;
+        draftSavedRef.current = { draftText: "", savedText: "" };
+        setDraftText("");
+        setSavedText("");
+        setDoc({
+          status: "error",
+          message: describeError(error),
+          title: pathBasename(selectedPath),
+          subtitle: selectedPath,
+        });
       });
     return () => {
-      cancelled = true;
+      finishOpenRef.current = null;
     };
   }, [selectedEntryKind, selectedPath, workspaceRoot]);
 
@@ -181,6 +178,12 @@ export function useWorkspaceFileDocument({
         }
         const latestDraftSaved = draftSavedRef.current;
         if (latestDraftSaved.draftText !== latestDraftSaved.savedText) {
+          return;
+        }
+        // A refresh can win the race to open the file. Keep the original read
+        // as a fallback until a newer result actually supplies the document.
+        if (finishOpenRef.current) {
+          finishOpenRef.current(result);
           return;
         }
         const image = result.image;
