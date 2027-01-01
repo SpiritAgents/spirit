@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import type { ModelProfile } from "@spiritagent/provider";
 
@@ -15,6 +15,12 @@ import {
   resolveEffectiveProviderModels,
   resolveModelProfile,
 } from "./profile-archive.js";
+import { deferred } from "./test-helpers.js";
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return { ...actual, readFile: vi.fn(actual.readFile) };
+});
 
 const SAMPLE_CHAT_MODEL: ModelProfile = {
   name: "model-alpha",
@@ -60,9 +66,17 @@ test("ProviderModelArchive persists, validates credential fingerprint, and check
     assert.equal(archive.isFresh(written, 1_059_999), true);
     assert.equal(archive.isFresh(written, 1_060_000), false);
 
-    const match = await archive.read("demo-1", fp1, "cfg-hash-1");
+    const [wrongFingerprint, wrongConfig, match, shared] = await Promise.all([
+      archive.read("demo-1", fp2, "cfg-hash-1"),
+      archive.read("demo-1", fp1, "cfg-hash-2"),
+      archive.read("demo-1", fp1, "cfg-hash-1"),
+      archive.read("demo-1", fp1),
+    ]);
+    assert.equal(wrongFingerprint, undefined);
+    assert.equal(wrongConfig, undefined);
     assert.equal(match?.models.length, 2);
-    assert.deepEqual(await archive.read("demo-1", fp1), match);
+    assert.equal(shared, match);
+    assert.equal(await archive.read("demo-1", fp1), match);
     assert.equal(await archive.read("demo-1", fp2, "cfg-hash-1"), undefined);
     assert.equal(await archive.read("demo-1", fp1, "cfg-hash-2"), undefined);
 
@@ -82,6 +96,48 @@ test("ProviderModelArchive persists, validates credential fingerprint, and check
     await archive.delete("demo-1");
     assert.equal(await archive.read("demo-1"), undefined);
   } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("a read of a replaced archive cannot join an older read or lose its cached snapshot", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "spirit-ph-replace-"));
+  const entered = deferred();
+  const resume = deferred();
+  try {
+    const archive = new ProviderModelArchive(dir);
+    const initial = await archive.write({
+      instanceId: "main",
+      extensionId: "built-in/demo",
+      provider: "demo",
+      fetchedAtUnixMs: 1_000_000,
+      credentialFingerprint: "fixture",
+      ttlMs: 60_000,
+      models: [SAMPLE_CHAT_MODEL],
+    });
+    const earlierModels = [null, SAMPLE_CHAT_MODEL];
+    vi.mocked(readFile).mockImplementationOnce(async () => {
+      entered.resolve();
+      await resume.promise;
+      return JSON.stringify({ ...initial, models: earlierModels });
+    });
+    const earlier = archive.read("main");
+    await entered.promise;
+    await new ProviderModelArchive(dir).write({ ...initial, models: [SAMPLE_BETA_MODEL] });
+    const current = await archive.read("main");
+    assert.deepEqual(current?.models, [SAMPLE_BETA_MODEL]);
+    resume.resolve();
+    const previous = await earlier;
+    assert.ok(previous);
+    assert.deepEqual(previous.models, earlierModels);
+    const resolved = resolveEffectiveProviderModel(
+      { entry: {}, archiveRecord: previous },
+      SAMPLE_CHAT_MODEL.name,
+    );
+    assert.equal(resolved?.profile?.name, SAMPLE_CHAT_MODEL.name);
+    assert.equal(await archive.read("main"), current);
+  } finally {
+    resume.resolve();
     await rm(dir, { recursive: true, force: true });
   }
 });

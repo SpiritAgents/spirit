@@ -199,11 +199,24 @@ function isArchiveRecord(
 
 const MAX_ARCHIVE_CACHE_ENTRIES = 64;
 
-interface CachedArchiveEntry {
+interface ArchiveFileState {
   readonly mtimeNs: bigint;
   readonly ctimeNs: bigint;
   readonly size: bigint;
   readonly ino: bigint;
+}
+
+function sameArchiveFile(a: ArchiveFileState, b: ArchiveFileState): boolean {
+  return a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs && a.size === b.size && a.ino === b.ino;
+}
+
+interface PendingArchiveRead {
+  readonly instanceId: string;
+  readonly fileStat: ArchiveFileState;
+  readonly result: Promise<ProviderModelArchiveRecord | undefined>;
+}
+
+interface CachedArchiveEntry extends ArchiveFileState {
   readonly record: ProviderModelArchiveRecord;
   readonly modelsByName: ReadonlyMap<string, ModelProfile>;
 }
@@ -244,10 +257,31 @@ function buildModelsByNameIndex(models: readonly ModelProfile[]): Map<string, Mo
   return index;
 }
 
+async function readArchiveFile(
+  target: string,
+  instanceId: string,
+): Promise<ProviderModelArchiveRecord | undefined> {
+  let raw: string;
+  try {
+    raw = await readFile(target, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+  return isArchiveRecord(parsed, instanceId) ? deepFreeze(parsed) : undefined;
+}
+
 /** Host-managed disk archive for provider model profiles (never writes back to `config.json`). */
 export class ProviderModelArchive {
   readonly archiveDir: string;
   private readonly cache = new Map<string, CachedArchiveEntry>();
+  private readonly pendingReads = new Map<string, PendingArchiveRead>();
 
   constructor(spiritDataDir: string) {
     this.archiveDir = path.join(spiritDataDir, PROVIDER_MODEL_ARCHIVE_DIR_NAME);
@@ -256,6 +290,11 @@ export class ProviderModelArchive {
   filePath(instanceId: string): string {
     const safeId = assertSafeArchiveInstanceId(instanceId);
     return path.join(this.archiveDir, `${safeId}.json`);
+  }
+
+  private invalidate(safeId: string): void {
+    this.cache.delete(safeId);
+    this.pendingReads.delete(safeId);
   }
 
   private putCache(
@@ -296,52 +335,39 @@ export class ProviderModelArchive {
       fileStat = await stat(target, { bigint: true });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-        this.cache.delete(safeId);
+        this.invalidate(safeId);
         return undefined;
       }
       throw error;
     }
 
     const cached = this.cache.get(safeId);
-    let record: ProviderModelArchiveRecord;
-    if (
-      cached &&
-      cached.mtimeNs === fileStat.mtimeNs &&
-      cached.ctimeNs === fileStat.ctimeNs &&
-      cached.size === fileStat.size &&
-      cached.ino === fileStat.ino
-    ) {
+    let record: ProviderModelArchiveRecord | undefined;
+    if (cached && sameArchiveFile(cached, fileStat)) {
       this.cache.delete(safeId);
       this.cache.set(safeId, cached);
       record = cached.record;
     } else {
-      let raw: string;
-      try {
-        raw = await readFile(target, "utf8");
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-          this.cache.delete(safeId);
-          return undefined;
+      const pending = this.pendingReads.get(safeId);
+      if (pending?.instanceId === instanceId && sameArchiveFile(pending.fileStat, fileStat)) {
+        record = await pending.result;
+      } else {
+        const result = readArchiveFile(target, instanceId);
+        this.pendingReads.set(safeId, { instanceId, fileStat, result });
+        try {
+          record = await result;
+        } finally {
+          // A replacement or deletion can supersede this read before it settles.
+          if (this.pendingReads.get(safeId)?.result === result) {
+            this.pendingReads.delete(safeId);
+            if (record) this.putCache(safeId, fileStat, record);
+            else this.cache.delete(safeId);
+          }
         }
-        throw error;
       }
-
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(raw);
-      } catch {
-        this.cache.delete(safeId);
-        return undefined;
-      }
-      if (!isArchiveRecord(parsed, instanceId)) {
-        this.cache.delete(safeId);
-        return undefined;
-      }
-      record = deepFreeze(parsed);
-      this.putCache(safeId, fileStat, record);
     }
 
-    if (record.instanceId !== instanceId) {
+    if (!record || record.instanceId !== instanceId) {
       return undefined;
     }
     if (expectedFingerprint !== undefined && record.credentialFingerprint !== expectedFingerprint) {
@@ -367,17 +393,17 @@ export class ProviderModelArchive {
       ttlMs: input.ttlMs,
       models: input.models,
     };
-    this.cache.delete(safeId);
+    this.invalidate(safeId);
     await writeJsonAtomic(target, record);
-    this.cache.delete(safeId);
+    this.invalidate(safeId);
     return record;
   }
 
   async delete(instanceId: string): Promise<void> {
     const safeId = assertSafeArchiveInstanceId(instanceId);
-    this.cache.delete(safeId);
+    this.invalidate(safeId);
     await rm(path.join(this.archiveDir, `${safeId}.json`), { force: true });
-    this.cache.delete(safeId);
+    this.invalidate(safeId);
   }
 
   isFresh(record: ProviderModelArchiveRecord, nowMs = Date.now()): boolean {
@@ -608,7 +634,7 @@ export function resolveEffectiveProviderModel(
     const indexed = ARCHIVE_MODELS_BY_NAME.get(archiveRecord);
     catalogProfile = indexed
       ? indexed.get(modelName)
-      : archiveRecord.models.find((candidate) => candidate.name === modelName);
+      : archiveRecord.models.find((candidate) => candidate?.name === modelName);
   }
   const manualEntry = entry.manualModels?.find((candidate) => candidate.name === modelName);
   if (!catalogProfile && !manualEntry) {
