@@ -2,11 +2,88 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import { configFilePath } from "./data-paths.js";
 import { emptyModelRef, SPIRIT_CONFIG_SCHEMA_VERSION, SpiritConfigSchemaError } from "./schema.js";
 import { createConfigStore } from "./store.js";
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return { ...actual, readFile: vi.fn(actual.readFile) };
+});
+
+test("concurrent cold readers share one file read and receive independent sections", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "spirit-config-readers-"));
+  try {
+    const store = createConfigStore({ dataDir });
+    const peer = createConfigStore({ dataDir });
+    const config = { schemaVersion: 1, providers: [], webHost: { devices: ["one"] } };
+    await writeFile(configFilePath(dataDir), JSON.stringify(config));
+    vi.mocked(readFile).mockClear();
+    const [full, section, other] = await Promise.all([
+      store.read(),
+      peer.readSection("webHost", (value) => value as typeof config.webHost),
+      store.readSection("webHost", (value) => value),
+    ]);
+    assert.equal(vi.mocked(readFile).mock.calls.length, 1);
+    section.devices.length = 0;
+    assert.deepEqual(full, config);
+    assert.deepEqual(other, config.webHost);
+    assert.deepEqual(await store.read(), config);
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("failed and missing reads are retried even when the file signature is unchanged", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "spirit-config-retry-"));
+  try {
+    const store = createConfigStore({ dataDir });
+    const config = { schemaVersion: 1, providers: [], uiLocale: "en-US" };
+    await writeFile(configFilePath(dataDir), JSON.stringify(config));
+    vi.mocked(readFile)
+      .mockRejectedValueOnce(Object.assign(new Error("Denied"), { code: "EACCES" }))
+      .mockRejectedValueOnce(Object.assign(new Error("Missing"), { code: "ENOENT" }));
+    await assert.rejects(store.read(), { code: "EACCES" });
+    assert.equal((await store.read()).uiLocale, undefined);
+    assert.deepEqual(await store.read(), config);
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("a delayed read cannot supply a later caller or displace its snapshot", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "spirit-config-replace-"));
+  let started!: () => void;
+  const reading = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  let resume!: () => void;
+  const paused = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  try {
+    const store = createConfigStore({ dataDir });
+    const current = { schemaVersion: 1, providers: [], webHost: { devices: [] } };
+    await writeFile(configFilePath(dataDir), JSON.stringify(current));
+    // Simulate an earlier read returning old bytes under an indistinguishable file signature.
+    vi.mocked(readFile).mockImplementationOnce(async () => {
+      started();
+      await paused;
+      return JSON.stringify({ ...current, webHost: { devices: ["revoked"] } });
+    });
+    const earlier = store.read();
+    await reading;
+    assert.deepEqual(await store.readSection("webHost", (value) => value), current.webHost);
+    resume();
+    assert.deepEqual((await earlier).webHost, { devices: ["revoked"] });
+    assert.deepEqual(await store.read(), current);
+  } finally {
+    resume();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
 
 test("section updates preserve unrelated fields from the latest document", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "spirit-config-store-"));
