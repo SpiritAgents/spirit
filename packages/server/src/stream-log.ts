@@ -11,12 +11,20 @@ const DAY = 86_400_000;
 const RETENTION = 7 * DAY;
 const FILE_LIMIT = 4_000_000;
 const DIRECTORY_LIMIT = 100_000_000;
+// Cover the first minute of five-second samples while bounding how long one handle stays in use.
+const MAX_BATCH_LINES = 32;
 const writers = new Map<string, StreamLog>();
+
+interface LogEntry {
+  line: string;
+  bytes: number;
+}
 
 /** One serialized, bounded write queue per daemon data directory. Never await it on the model path. */
 export class StreamLog {
   private tail = Promise.resolve();
   private queued = 0;
+  private pending: LogEntry[] | undefined;
   private current?: { path: string; size: number; day: number };
 
   constructor(private readonly directory: string) {}
@@ -25,14 +33,27 @@ export class StreamLog {
     const bytes = Buffer.byteLength(line);
     if (bytes > 64_000 || this.queued + bytes > FILE_LIMIT) return;
     this.queued += bytes;
-    this.tail = this.tail.then(async () => {
+    if (this.pending && this.pending.length < MAX_BATCH_LINES) {
+      this.pending.push({ line, bytes });
+      return;
+    }
+    const batch = [{ line, bytes }];
+    this.pending = batch;
+    this.tail = this.tail.then(() => this.writeBatch(batch));
+  }
+
+  private async writeBatch(batch: LogEntry[]) {
+    if (this.pending === batch) this.pending = undefined;
+    let index = 0;
+    while (index < batch.length) {
+      let entry = batch[index++]!;
       try {
         const now = Date.now();
         const day = Math.floor(now / DAY);
         let file = this.current;
-        if (!file || file.day !== day || file.size + bytes > FILE_LIMIT) {
+        if (!file || file.day !== day || file.size + entry.bytes > FILE_LIMIT) {
           file = await this.rotate(now);
-          if (!file) return;
+          if (!file) continue;
           this.current = file;
         }
         const handle = await open(
@@ -40,8 +61,21 @@ export class StreamLog {
           constants.O_WRONLY | constants.O_APPEND | (constants.O_NOFOLLOW ?? 0),
         );
         try {
-          await handle.writeFile(line);
-          file.size += bytes;
+          // Keep separate writes so a failure never discards later samples or retries a partial line.
+          for (;;) {
+            await handle.writeFile(entry.line);
+            file.size += entry.bytes;
+            const next = batch[index];
+            if (
+              !next ||
+              file.size + next.bytes > FILE_LIMIT ||
+              Math.floor(Date.now() / DAY) !== file.day
+            )
+              break;
+            this.queued -= entry.bytes;
+            entry = next;
+            index++;
+          }
         } finally {
           await handle.close();
         }
@@ -49,12 +83,14 @@ export class StreamLog {
         // A partial write invalidates the size estimate. Retire the file on the next append.
         if (this.current) this.current.size = FILE_LIMIT;
       } finally {
-        this.queued -= bytes;
+        this.queued -= entry.bytes;
       }
-    });
+    }
   }
 
   flush() {
+    // Later appends must not extend the work covered by this flush.
+    this.pending = undefined;
     return this.tail;
   }
 
