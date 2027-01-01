@@ -150,32 +150,23 @@ impl CachedInputWrapEntry {
             return (row, col);
         }
 
-        let clamped_cursor = bidi::clamp_char_to_grapheme_boundary(&self.text, cursor_chars);
         let stops = self
             .bidi_stops
             .get_or_insert_with(|| bidi::visual_line_cursor_stops(&self.text, Some(self.width)));
 
-        let mut found_row = stops.len().saturating_sub(1);
-        let mut row_start_char = stops
-            .last()
-            .and_then(|s| s.first().map(|&(c, _)| c))
-            .unwrap_or(0);
-
-        for (row_idx, row_stops) in stops.iter().enumerate() {
-            let first_char = row_stops.first().map(|&(c, _)| c).unwrap_or(0);
-            if row_stops.iter().any(|&(c, _)| c == clamped_cursor) {
-                found_row = row_idx;
-                row_start_char = first_char;
-                break;
-            }
-        }
+        // Stops are in logical order from offset zero, with at least one per row
+        // even on blank lines. The preceding stop also snaps a cursor inside a
+        // cluster or beyond the end to a grapheme boundary.
+        let found_row = stops.partition_point(|row| row[0].0 <= cursor_chars) - 1;
+        let row = &stops[found_row];
+        let stop = row.partition_point(|&(c, _)| c <= cursor_chars) - 1;
+        let local_char = row[stop].0 - row[0].0;
 
         let (line_text, row_dir) = self
             .lines
             .get(found_row)
             .map(|(text, dir)| (text.as_str(), *dir))
             .unwrap_or_else(|| ("", bidi::resolve_paragraph_direction("", self.dir_mode)));
-        let local_char = clamped_cursor.saturating_sub(row_start_char);
         let col = bidi::logical_char_to_visual_col(line_text, local_char, row_dir, self.width);
         (found_row, col)
     }
@@ -532,6 +523,8 @@ mod tests {
             "a中b\u{1f680}\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466}end",
             "e\u{0301}a\u{0308}xy",
             "مرحبا hello עולם\nsecond line",
+            "אב\r\n\r\nمَ\u{200b}中🚀\n",
+            "a\u{0301}ב\u{05b8}👩\u{200d}💻\r",
         ];
         let modes = [
             bidi::ParagraphDirectionMode::Forced(TextDirection::Ltr),
