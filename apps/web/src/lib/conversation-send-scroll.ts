@@ -20,20 +20,18 @@ export function findLastActiveUserMessage(
   messages: readonly ConversationMessageSnapshot[],
   renderItems: readonly ConversationRenderItem[],
 ): ActiveUserMessageMatch | null {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (!message || message.role !== "user" || message.queued === true) {
-      continue;
-    }
-    const renderIndex = renderItems.findIndex(
-      (item) => item.kind === "message" && item.messageIndex === index,
-    );
-    if (renderIndex < 0) {
+  // Render order follows the timeline and already excludes internal deliveries.
+  for (let renderIndex = renderItems.length - 1; renderIndex >= 0; renderIndex -= 1) {
+    const item = renderItems[renderIndex];
+    if (item.kind !== "message") continue;
+    const { messageIndex } = item;
+    const message = messages[messageIndex];
+    if (message?.role !== "user" || message.queued === true) {
       continue;
     }
     return {
-      key: `${message.id}@${index}`,
-      messageIndex: index,
+      key: `${message.id}@${messageIndex}`,
+      messageIndex,
       messageId: message.id,
       renderIndex,
     };

@@ -610,7 +610,7 @@ export function ConversationList({
       }
       const currentMessages = messagesRef.current;
       const currentItems = conversationRenderItemsRef.current;
-      const renderIndex = currentItems.findIndex(
+      const renderIndex = currentItems.findLastIndex(
         (item) => item.kind === "message" && item.messageIndex === anchor.messageIndex,
       );
       if (renderIndex < 0) {
