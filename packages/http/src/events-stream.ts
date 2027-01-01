@@ -254,7 +254,13 @@ export async function handleEventsStreamRequest({
           delta,
           deltaJsonPrefix: delta ? buildDeltaJsonPrefix(delta) : undefined,
         };
-        sharedDeltaCache.set(lastSentSnapshot, shared);
+        // A page loading another view can keep its last snapshot alive. Limit sharing to
+        // this broadcast so that weak key cannot retain every subsequent snapshot via next.
+        const previous = lastSentSnapshot;
+        sharedDeltaCache.set(previous, shared);
+        queueMicrotask(() => {
+          if (sharedDeltaCache.get(previous) === shared) sharedDeltaCache.delete(previous);
+        });
       }
       const { delta, deltaJsonPrefix } = shared;
       lastSentSnapshot = snapshot;
