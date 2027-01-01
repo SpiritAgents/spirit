@@ -55,20 +55,62 @@ export function ripgrepUtf8ByteOffsetToCodeUnitIndex(text: string, byteOffset: n
   return byteOffsetReader(text)(byteOffset);
 }
 
-export function ripgrepSubmatchesToCodeUnitRanges(
+function areOrderedSubmatches(matches: readonly WorkspaceContentSearchSubmatch[]): boolean {
+  let previousEnd = -Infinity;
+  for (const { start, end } of matches) {
+    if (!(previousEnd <= start && start <= end)) return false;
+    previousEnd = end;
+  }
+  return true;
+}
+
+function unorderedSubmatchRanges(
   text: string,
   matches: readonly WorkspaceContentSearchSubmatch[],
 ): CodeUnitRange[] {
   const read = byteOffsetReader(text);
-  // ripgrep emits disjoint matches in order. For other callers, order the endpoints
-  // rather than rescanning prefixes or changing the order of the returned matches.
-  if (matches.every(({ start, end }, i) => start <= end && (!i || matches[i - 1]!.end <= start))) {
-    return matches.map(({ start, end }) => ({ start: read(start), end: read(end) }));
-  }
+  // Order the endpoints so a single pass can preserve the caller's match order.
   const offsets = matches.flatMap(({ start, end }) => [start, end]).sort((a, b) => a - b);
   const indices = new Map<number, number>();
   for (const offset of offsets) indices.set(offset, read(offset));
   return matches.map(({ start, end }) => ({ start: indices.get(start)!, end: indices.get(end)! }));
+}
+
+export function ripgrepSubmatchesToCodeUnitRanges(
+  text: string,
+  matches: readonly WorkspaceContentSearchSubmatch[],
+): CodeUnitRange[] {
+  if (!areOrderedSubmatches(matches)) return unorderedSubmatchRanges(text, matches);
+  const read = byteOffsetReader(text);
+  return matches.map(({ start, end }) => ({ start: read(start), end: read(end) }));
+}
+
+function previewRanges(
+  text: string,
+  matches: readonly WorkspaceContentSearchSubmatch[],
+  maxLength: number,
+): CodeUnitRange[] {
+  if (!areOrderedSubmatches(matches)) {
+    return unorderedSubmatchRanges(text, matches).sort((a, b) => a.start - b.start);
+  }
+
+  // Each UTF-16 unit needs at most three UTF-8 bytes. Allow three more bytes
+  // if the first hit starts inside a code point and the reader rounds it up.
+  const previewBytes = 3 * (Math.max(1, maxLength) + 1);
+  const read = byteOffsetReader(text);
+  const ranges: CodeUnitRange[] = [];
+  let byteLimit = Infinity;
+  for (const match of matches) {
+    if (match.start >= byteLimit) break;
+    if (match.start === match.end) continue;
+    const start = read(match.start);
+    const nextLimit = Math.min(byteLimit, Math.max(0, match.start) + previewBytes);
+    const end = read(Math.min(match.end, nextLimit));
+    if (end <= start) continue;
+    byteLimit = nextLimit;
+    ranges.push({ start, end });
+  }
+  return ranges;
 }
 
 function splitsSurrogatePair(text: string, index: number): boolean {
@@ -80,8 +122,7 @@ export function truncateSearchLinePreview(
   submatches: readonly WorkspaceContentSearchSubmatch[],
   maxLength = 72,
 ): HighlightSegment[] {
-  const ranges = ripgrepSubmatchesToCodeUnitRanges(lineText, submatches);
-  ranges.sort((a, b) => a.start - b.start);
+  const ranges = previewRanges(lineText, submatches, maxLength);
   const first = ranges.find(({ start, end }) => end > start);
   let start = lineText.length > maxLength ? Math.max(0, (first?.start ?? 0) - 20) : 0;
   if (splitsSurrogatePair(lineText, start)) start--;

@@ -63,3 +63,49 @@ test("preview edges do not split surrogate pairs", () => {
   const preview = truncateSearchLinePreview(line, [{ start: 23, end: 26 }]);
   expect(preview.map((s) => s.text).join("")).toBe(line.slice(0, -2) + "…");
 });
+
+test("a zero-width hit does not anchor the preview ahead of the first visible match", () => {
+  const line = " ".repeat(80) + "中".repeat(100);
+  const hits = [
+    { start: 0, end: 0 },
+    { start: 80, end: 380 },
+  ];
+  expect(truncateSearchLinePreview(line, hits)).toEqual([
+    { text: "…" + " ".repeat(20), highlighted: false },
+    { text: "中".repeat(52), highlighted: true },
+    { text: "…", highlighted: false },
+  ]);
+  expect(ripgrepSubmatchesToCodeUnitRanges(line, hits)).toEqual([
+    { start: 0, end: 0 },
+    { start: 80, end: 180 },
+  ]);
+});
+
+test("a late out-of-order hit can move the preview to an earlier part of the line", () => {
+  const line = "first" + " ".repeat(100) + "last";
+  expect(
+    truncateSearchLinePreview(line, [
+      { start: 105, end: 109 },
+      { start: 0, end: 5 },
+    ]),
+  ).toEqual([
+    { text: "first", highlighted: true },
+    { text: " ".repeat(67) + "…", highlighted: false },
+  ]);
+});
+
+test("the last visible match survives a full preview of three-byte characters", () => {
+  const line = "中".repeat(73);
+  expect(
+    truncateSearchLinePreview(line, [
+      { start: 0, end: 3 },
+      { start: 213, end: 216 },
+      { start: 216, end: 219 },
+    ]),
+  ).toEqual([
+    { text: "中", highlighted: true },
+    { text: "中".repeat(70), highlighted: false },
+    { text: "中", highlighted: true },
+    { text: "…", highlighted: false },
+  ]);
+});
