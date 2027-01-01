@@ -3,6 +3,8 @@ import { SPIRIT_CONFIG_SCHEMA_VERSION } from "@spiritagent/config";
 import type { ExtensionSpiritConfigCore } from "@spiritagent/config/provider-config";
 import type { InspectedProviderInstance, ProviderHostRegistry } from "./registry.js";
 import { listModelCatalog, resolveCatalogModel } from "./model-catalog.js";
+import { computeCredentialFingerprint, computeInstanceConfigHash } from "./profile-archive.js";
+import { providerWorkspace, writePreparedProviderExtension } from "./test-helpers.js";
 
 function fixture(state: "unloaded" | "loading") {
   const config: ExtensionSpiritConfigCore = {
@@ -98,3 +100,53 @@ it.each(["unloaded", "loading"] as const)(
     expect(registry.refreshCatalog).toHaveBeenCalledTimes(1);
   },
 );
+
+it("resolves each possible instance prefix against the same effective catalog as discovery", async () => {
+  const { srcDir, manager, createRegistry } = await providerWorkspace();
+  const labels = { displayName: "Fixture", description: "Test provider.", keyword: "provider" };
+  await writePreparedProviderExtension(srcDir, {
+    name: "fixture",
+    messages: { "en-US": { metadata: labels, provider: labels } },
+    providers: [
+      {
+        id: "fixture",
+        capabilities: ["chat", "catalog"],
+        models: { catalog: true, manual: true },
+        credentialSlots: [],
+      },
+    ],
+  });
+  await manager.installPreparedDirectory({ preparedDirectoryPath: srcDir });
+  const registry = createRegistry();
+  const name = "studio::art";
+  const entry = {
+    id: "main",
+    extensionId: "built-in/fixture",
+    provider: "fixture",
+    config: {},
+    manualModels: [{ name, profile: { contextLength: 1024 } }, { name: "manual" }],
+    modelPreferences: { [name]: { profile: { outputLimit: 512 } } },
+  };
+  await registry.archive.write({
+    instanceId: entry.id,
+    extensionId: entry.extensionId,
+    provider: entry.provider,
+    fetchedAtUnixMs: Date.now(),
+    credentialFingerprint: computeCredentialFingerprint({}),
+    configHash: computeInstanceConfigHash(entry),
+    ttlMs: 60_000,
+    models: [{ name, capabilities: ["languageModel", "illustration"], contextLength: 8192 }],
+  });
+  const config: ExtensionSpiritConfigCore = { schemaVersion: 1, providers: [entry] };
+  const id = "main::studio::art";
+  const [listed] = await listModelCatalog(config, registry);
+  const selected = await resolveCatalogModel(config, registry, id);
+  expect(selected).toEqual({ ...listed, modelCapabilities: [] });
+  expect(selected.profile).toMatchObject({
+    capabilities: ["languageModel"],
+    contextLength: 8192,
+    outputLimit: 512,
+  });
+  config.providers.push({ ...entry, id: "main::studio", manualModels: [{ name: "art" }] });
+  await expect(resolveCatalogModel(config, registry, id)).rejects.toThrow(/Ambiguous/);
+});

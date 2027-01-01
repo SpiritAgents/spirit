@@ -122,7 +122,8 @@ export async function resolveCatalogModel(
     (entry) => id.startsWith(`${entry.id}::`) && id.length > entry.id.length + 2,
   );
   const scopedConfig = { ...config, providers };
-  let instances = await registry.inspectInstances(scopedConfig, "en-US");
+  const inspect = () => registry.inspectInstances(scopedConfig, "en-US", { exactModelId: id });
+  let instances = await inspect();
   // An exact ID can come from a previous turn while the provider is still starting.
   // Join only its initial catalog request. Discovery and known manual models stay local.
   const target = providers.length === 1 ? instances[0] : undefined;
@@ -135,7 +136,7 @@ export async function resolveCatalogModel(
   ) {
     await registry.refreshCatalog(scopedConfig, target.id, signal ? { signal } : undefined);
     signal?.throwIfAborted();
-    instances = await registry.inspectInstances(scopedConfig, "en-US");
+    instances = await inspect();
   }
   let result: ResolvedCatalogModel | undefined;
   for (const { entry, modelCapabilities } of catalogEntries(instances, id)) {

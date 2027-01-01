@@ -448,6 +448,7 @@ export class ProviderHostRegistry {
     extFromList: HostInstalledExtension | undefined,
     defaultDisplayNames: ReadonlyMap<string, string>,
     installed: ReadonlyMap<string, HostInstalledExtension>,
+    exactModelId?: string,
   ): Promise<InspectedProviderInstance> {
     const enabled = entry.enabled !== false;
     const resolution = resolveProviderContributionFromExtension(
@@ -524,13 +525,24 @@ export class ProviderHostRegistry {
     const describeModel = cachedInstance?.describeModel?.bind(cachedInstance);
     const supportsCatalog = contribution?.models.catalog === true;
 
-    const models = resolveEffectiveProviderModels({
+    const modelInput = {
       entry,
       ...(archiveRecord !== undefined ? { archiveRecord } : {}),
       ...(describeModel !== undefined ? { describeModel } : {}),
       supportsCatalog,
       harness: contribution?.capabilities.includes("harness") === true,
-    });
+    };
+    let models: EffectiveProviderModel[];
+    if (exactModelId === undefined) {
+      models = resolveEffectiveProviderModels(modelInput);
+    } else {
+      // Each matching instance may have a different prefix when IDs contain "::".
+      const prefix = `${entry.id}::`;
+      const model = exactModelId.startsWith(prefix)
+        ? resolveEffectiveProviderModel(modelInput, exactModelId.slice(prefix.length))
+        : undefined;
+      models = model ? [model] : [];
+    }
 
     const modelCapabilities = contributionSummary?.modelCapabilities;
     const available = new Set(modelCapabilities?.map(({ id }) => id));
@@ -643,10 +655,12 @@ export class ProviderHostRegistry {
   /**
    * Statically inspects every configured instance in `config.providers` with zero extension JS
    * activation. Unavailable extensions/contributions are tolerated and reported with reasons.
+   * An exact model ID narrows each instance's models while preserving its catalog state.
    */
   async inspectInstances(
     config: ExtensionSpiritConfigCore,
     locale?: string,
+    options?: { exactModelId: string },
   ): Promise<InspectedProviderInstance[]> {
     if (config.providers.length === 0) {
       return [];
@@ -679,6 +693,7 @@ export class ProviderHostRegistry {
           installedById.get(entry.extensionId),
           defaultDisplayNames,
           installedById,
+          options?.exactModelId,
         ),
       ),
     );
