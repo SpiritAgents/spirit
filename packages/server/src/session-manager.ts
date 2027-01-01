@@ -2919,9 +2919,7 @@ export class SessionManager {
     const turns = baseline ? undefined : state ? this.store.readTimelineSuffix(sessionId, 0) : [];
     const desktopMessageTimelineRevision =
       state?.revision ?? this.store.readTimelineRevision(sessionId);
-    const rewindableMessageIds = this.store
-      .listRewindCheckpoints(sessionId)
-      .map((entry) => entry.messageId);
+    const rewindableMessageIds = this.store.listRewindableMessageIds(sessionId);
     const history = runtime.history();
     const rebuild =
       presentation.truncated ||

@@ -1611,6 +1611,15 @@ export class SessionStore {
       .map(checkpointFromRow);
   }
 
+  listRewindableMessageIds(sessionId: string): number[] {
+    return this.database
+      .all(
+        "SELECT message_id FROM rewind_checkpoints WHERE session_id = ? ORDER BY sequence",
+        sessionId,
+      )
+      .map((row) => Number(row.message_id));
+  }
+
   private blobPath(sessionId: string, hash: string): string {
     return path.join(sessionBlobsDir(this.spiritDataDir, sessionId), hash);
   }
