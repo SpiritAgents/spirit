@@ -270,19 +270,23 @@ function throwOnRipgrepExitError(
 }
 
 function consumeRipgrepStdoutLines(params: {
-  stdoutBuffer: string;
+  partialLine: string;
+  chunk: string;
   workspaceRoot: string;
   matches: RipgrepMatch[];
   maxMatches: number | undefined;
   isPathExcluded?: (relativePath: string) => boolean;
-}): { stdoutBuffer: string; limitReached: boolean } {
-  const { stdoutBuffer, workspaceRoot, matches, maxMatches, isPathExcluded } = params;
+}): { partialLine: string; limitReached: boolean } {
+  const { chunk, workspaceRoot, matches, maxMatches, isPathExcluded } = params;
+  let { partialLine } = params;
   let limitReached = false;
   let start = 0;
-  let newlineIndex = stdoutBuffer.indexOf("\n", start);
+  let newlineIndex = chunk.indexOf("\n", start);
 
   while (newlineIndex >= 0) {
-    const line = stdoutBuffer.slice(start, newlineIndex);
+    // Only the first complete record can continue a line from earlier chunks.
+    const line = partialLine + chunk.slice(start, newlineIndex);
+    partialLine = "";
     start = newlineIndex + 1;
     const parsed = parseRipgrepJsonMatchLine(line, workspaceRoot);
     if (
@@ -293,11 +297,11 @@ function consumeRipgrepStdoutLines(params: {
       limitReached = true;
       break;
     }
-    newlineIndex = stdoutBuffer.indexOf("\n", start);
+    newlineIndex = chunk.indexOf("\n", start);
   }
 
   return {
-    stdoutBuffer: start === 0 ? stdoutBuffer : stdoutBuffer.slice(start),
+    partialLine: partialLine + chunk.slice(start),
     limitReached,
   };
 }
@@ -320,7 +324,7 @@ export async function runRipgrepSearch(
   const stdoutDecoder = new StringDecoder("utf8");
   const stderrDecoder = new StringDecoder("utf8");
   let stderr = "";
-  let stdoutBuffer = "";
+  let partialLine = "";
   let limitReached = false;
   const maxMatches = options.maxMatches;
 
@@ -328,15 +332,15 @@ export async function runRipgrepSearch(
     if (limitReached) {
       return;
     }
-    stdoutBuffer += typeof chunk === "string" ? chunk : stdoutDecoder.write(chunk);
     const consumed = consumeRipgrepStdoutLines({
-      stdoutBuffer,
+      partialLine,
+      chunk: typeof chunk === "string" ? chunk : stdoutDecoder.write(chunk),
       workspaceRoot: options.workspaceRoot,
       matches,
       maxMatches,
       ...(options.isPathExcluded ? { isPathExcluded: options.isPathExcluded } : {}),
     });
-    stdoutBuffer = consumed.stdoutBuffer;
+    partialLine = consumed.partialLine;
     if (consumed.limitReached) {
       limitReached = true;
       child.kill();
@@ -351,8 +355,8 @@ export async function runRipgrepSearch(
   stderr += stderrDecoder.end();
 
   if (!limitReached) {
-    stdoutBuffer += stdoutDecoder.end();
-    const trailing = parseRipgrepJsonMatchLine(stdoutBuffer, options.workspaceRoot);
+    partialLine += stdoutDecoder.end();
+    const trailing = parseRipgrepJsonMatchLine(partialLine, options.workspaceRoot);
     if (
       trailing &&
       !options.isPathExcluded?.(trailing.relativePath) &&
