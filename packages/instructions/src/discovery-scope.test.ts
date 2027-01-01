@@ -117,3 +117,28 @@ test("concurrent skill discovery preserves 4-root shadowing precedence and previ
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("rule previews count CRLF and astral characters once and mark only truncated lines", async () => {
+  const root = await mkdtemp(join(tmpdir(), "spirit-rule-preview-"));
+  const context = {
+    workspaceRoot: root,
+    spiritDataDir: join(root, "data"),
+    userAgentsDir: join(root, "agents"),
+  };
+  try {
+    const prefix = "a".repeat(1_197);
+    for (const [content, excerpt] of [
+      [`${prefix}\r\n🙂b\r\nmore`, `${prefix}\n🙂b`],
+      [`${prefix}\r\n🙂bmore`, `${prefix}\n🙂b…`],
+      [`${prefix}🙂b\nmore`, `${prefix}🙂b`],
+      [`${prefix}ab🙂\r`, `${prefix}ab🙂`],
+    ] as const) {
+      await writeFile(join(root, "AGENTS.md"), content);
+      const { entries, enabledRules } = await loadRuleDiscoveryResult(context);
+      assert.equal(entries.find((entry) => entry.exists)?.preview?.excerpt, excerpt);
+      assert.equal(enabledRules[0]?.content, content);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
