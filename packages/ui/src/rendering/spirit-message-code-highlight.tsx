@@ -41,18 +41,19 @@ function dropTrailingEmptyTokenLines(tokens: HighlightResult["tokens"]): Highlig
   return end === tokens.length ? tokens : tokens.slice(0, end);
 }
 
+export function plainHighlightLine(content: string): HighlightTokenLine {
+  return [
+    {
+      content,
+      color: "inherit",
+      htmlStyle: EMPTY_HIGHLIGHT_HTML_STYLE as Record<string, string>,
+      offset: 0,
+    },
+  ];
+}
+
 export function plainHighlightResult(code: string): HighlightResult {
-  const normalized = trimTrailingNewlines(code);
-  return {
-    tokens: normalized.split("\n").map((line) => [
-      {
-        content: line,
-        color: "inherit",
-        htmlStyle: EMPTY_HIGHLIGHT_HTML_STYLE as Record<string, string>,
-        offset: 0,
-      },
-    ]),
-  };
+  return { tokens: trimTrailingNewlines(code).split("\n").map(plainHighlightLine) };
 }
 
 /**
@@ -81,25 +82,10 @@ export function mergeStreamingHighlightResult(
   const firstSuffix = suffixLines[0] ?? "";
   if (firstSuffix.length > 0) {
     const lastPrefixLine = merged[merged.length - 1]!;
-    merged[merged.length - 1] = [
-      ...lastPrefixLine,
-      {
-        content: firstSuffix,
-        color: "inherit",
-        htmlStyle: EMPTY_HIGHLIGHT_HTML_STYLE as Record<string, string>,
-        offset: 0,
-      },
-    ];
+    merged[merged.length - 1] = lastPrefixLine.concat(plainHighlightLine(firstSuffix));
   }
   for (let i = 1; i < suffixLines.length; i += 1) {
-    merged.push([
-      {
-        content: suffixLines[i]!,
-        color: "inherit",
-        htmlStyle: EMPTY_HIGHLIGHT_HTML_STYLE as Record<string, string>,
-        offset: 0,
-      },
-    ]);
+    merged.push(plainHighlightLine(suffixLines[i]!));
   }
   return {
     ...previous,

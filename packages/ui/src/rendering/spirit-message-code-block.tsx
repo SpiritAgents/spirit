@@ -10,7 +10,7 @@ import {
 import { ScrollArea } from "../scroll-area.js";
 import {
   mergeStreamingHighlightResult,
-  plainHighlightResult,
+  plainHighlightLine,
   renderHighlightedCodeBody,
   trimTrailingNewlines,
 } from "./spirit-message-code-highlight.js";
@@ -64,6 +64,16 @@ const HighlightedCodeBody = memo(function HighlightedCodeBody({
 }) {
   return renderHighlightedCodeBody(result);
 });
+
+function completedPlainPrefix(code: string): string | null {
+  // Scan forward so a very long final line stays as cheap to search as a plain split.
+  let end = -1;
+  for (let i = code.indexOf("\n"); i >= 0; i = code.indexOf("\n", i + 1)) {
+    end = i;
+  }
+  // A leading newline completes one empty line, distinct from no completed lines.
+  return end < 0 ? null : code.slice(0, end);
+}
 
 export const SpiritMessageCodeBlock = memo(function SpiritMessageCodeBlock({
   code,
@@ -173,7 +183,7 @@ export const SpiritMessageCodeBlock = memo(function SpiritMessageCodeBlock({
     };
   }, [codePlugin, isIncomplete, normalizedCode, resolvedLanguage, themeDark, themeLight, themes]);
 
-  const displayResult = useMemo(() => {
+  const highlighted = useMemo(() => {
     if (
       resolvedLanguage &&
       result &&
@@ -184,13 +194,20 @@ export const SpiritMessageCodeBlock = memo(function SpiritMessageCodeBlock({
       if (result.input === normalizedCode) {
         return result.value;
       }
-      const merged = mergeStreamingHighlightResult(result.value, result.input, normalizedCode);
-      if (merged) {
-        return merged;
-      }
+      return mergeStreamingHighlightResult(result.value, result.input, normalizedCode);
     }
-    return plainHighlightResult(normalizedCode);
+    return null;
   }, [normalizedCode, resolvedLanguage, result, themeDark, themeLight]);
+
+  // Reuse completed lines as a group. Caching each line by value can keep a different
+  // full source string alive behind every substring as the block grows.
+  const prefix = highlighted ? null : completedPlainPrefix(normalizedCode);
+  const prefixTokens = useMemo(() => prefix?.split("\n").map(plainHighlightLine) ?? [], [prefix]);
+  const displayResult = useMemo(() => {
+    if (highlighted) return highlighted;
+    const tail = prefix === null ? normalizedCode : normalizedCode.slice(prefix.length + 1);
+    return { tokens: [...prefixTokens, plainHighlightLine(tail)] };
+  }, [highlighted, normalizedCode, prefix, prefixTokens]);
 
   return (
     <CodeBlockContainer isIncomplete={isIncomplete} language={language}>
