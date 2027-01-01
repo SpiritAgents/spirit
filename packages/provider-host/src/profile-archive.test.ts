@@ -324,6 +324,26 @@ test("ProviderModelArchive caches reads by stat, detects external writes/deletes
     assert.equal(resolved?.inCatalog, true);
     assert.equal(resolved?.profile?.contextLength, 64_000);
 
+    const hybrid = resolveEffectiveProviderModels({
+      archiveRecord: first,
+      entry: {
+        manualModels: [{ name: "manual" }, { name: "model-beta" }, { name: "manual" }],
+        modelPreferences: { "model-beta": { profile: { contextLength: 32_000 } } },
+      },
+    });
+    assert.deepEqual(
+      hybrid.map(({ name, isManual }) => [name, isManual]),
+      [
+        ["model-alpha", false],
+        ["model-beta", true],
+        ["manual", true],
+      ],
+    );
+    assert.equal(hybrid[1]?.profile?.contextLength, 32_000);
+    const catalog = resolveEffectiveProviderModels({ archiveRecord: first, entry: {} });
+    assert.equal(catalog.length, 2);
+    assert.deepEqual(catalog[1], resolved);
+
     // External in-place overwrite on disk invalidates the stat-keyed cache
     const externalRecord = {
       version: 1,
@@ -334,15 +354,21 @@ test("ProviderModelArchive caches reads by stat, detects external writes/deletes
       credentialFingerprint: "fp-1",
       configHash: "cfg-1",
       ttlMs: 60_000,
-      models: [{ ...SAMPLE_CHAT_MODEL, contextLength: 256_000 }],
+      models: [{ ...SAMPLE_CHAT_MODEL, contextLength: 256_000 }, SAMPLE_CHAT_MODEL],
     };
     await writeFile(archive.filePath("cache-1"), JSON.stringify(externalRecord), "utf8");
 
     const afterExternalWrite = await archive.read("cache-1", "fp-1", "cfg-1");
     assert.ok(afterExternalWrite);
     assert.notEqual(afterExternalWrite, first);
-    assert.equal(afterExternalWrite.models.length, 1);
+    assert.equal(afterExternalWrite.models.length, 2);
     assert.equal(afterExternalWrite.models[0]?.contextLength, 256_000);
+    const deduplicated = resolveEffectiveProviderModels({
+      archiveRecord: afterExternalWrite,
+      entry: {},
+    });
+    assert.equal(deduplicated.length, 1);
+    assert.equal(deduplicated[0]?.profile?.contextLength, 256_000);
 
     // archive.write invalidates previous cached record
     await archive.write({
