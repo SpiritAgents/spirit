@@ -141,7 +141,9 @@ export class ExtensionSearchSession {
     const words = searchWords(request.query);
     if (!words.length) return state;
     const list = requestKey({ ...request, query: "" });
-    for (const listed of [this.settled.get(list), this.states.get(list)?.result, cache.get(list)]) {
+    // The last response, current list and shared cache can all point to the same first page.
+    const pages = new Set([this.settled.get(list), this.states.get(list)?.result, cache.get(list)]);
+    for (const listed of pages) {
       const groups = (listed?.groups ?? [])
         .map(({ name, items }) => ({
           name,

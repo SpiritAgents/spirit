@@ -42,35 +42,29 @@ export function usePickerExtensions({
   const inMenu = path.length > 0;
   const query = typed.trim();
 
-  const lists = useMemo(
-    () =>
-      extensions
-        .filter(
-          ({ id, search }) => id === source || (!inMenu && (!source || search.tab === source)),
-        )
-        .map((contributor) => {
-          const { extension, search, authorized } = contributor;
-          const request: ExtensionSearchRequest = {
-            extensionId: extension.id,
-            contributionId: search.id,
-            scope: source ? "tab" : "all",
-            path,
-            query,
-            workspaceRoot,
-            locale: i18n.language,
-          };
-          return {
-            contributor,
-            request,
-            dynamic: authorized && (inMenu || !search.items),
-          };
-        }),
-    [extensions, source, inMenu, path, query, workspaceRoot, i18n.language],
-  );
-  const requests = lists.filter(({ dynamic }) => dynamic).map(({ request }) => request);
+  const { lists, pending } = useMemo(() => {
+    const lists = extensions
+      .filter(({ id, search }) => id === source || (!inMenu && (!source || search.tab === source)))
+      .map((contributor) => {
+        const { extension, search, authorized } = contributor;
+        const request: ExtensionSearchRequest = {
+          extensionId: extension.id,
+          contributionId: search.id,
+          scope: source ? "tab" : "all",
+          path,
+          query,
+          workspaceRoot,
+          locale: i18n.language,
+        };
+        const dynamic = authorized && (inMenu || !search.items);
+        return { contributor, request, state: dynamic ? results.get(request) : undefined };
+      });
+    const requests = lists.filter(({ state }) => state).map(({ request }) => request);
 
-  // Requests are plain data. Comparing them as text keeps a render from restarting the delay.
-  const pending = JSON.stringify({ requests, revision });
+    // Requests are plain data. Comparing them as text keeps a render from restarting the delay.
+    return { lists, pending: JSON.stringify({ requests, revision }) };
+  }, [extensions, source, inMenu, path, query, workspaceRoot, i18n.language, results, revision]);
+
   const delay = query ? QUERY_DELAY_MS : 0;
   useEffect(() => {
     const load = () => {
@@ -84,7 +78,7 @@ export function usePickerExtensions({
 
   const sections = useMemo(
     () =>
-      lists.flatMap(({ contributor, request, dynamic }): PickerSection[] => {
+      lists.flatMap(({ contributor, request, state }): PickerSection[] => {
         const { id, extension, search, authorized } = contributor;
         const owned = id === source;
         if (!authorized) {
@@ -95,8 +89,8 @@ export function usePickerExtensions({
             ? [{ entries: [{ kind: "authorization", value: id, label, contributor }] }]
             : [];
         }
-        const groups: DesktopExtensionSearchGroup[] = dynamic
-          ? (results.get(request).result?.groups ?? [])
+        const groups: DesktopExtensionSearchGroup[] = state
+          ? (state.result?.groups ?? [])
           : [{ items: matchDeclaredItems(search, query, request.scope) }];
         return groups.map(({ name, items }) => ({
           label: name || (owned ? undefined : search.name),
@@ -111,24 +105,20 @@ export function usePickerExtensions({
           })),
         }));
       }),
-    [lists, results, source, query, t],
+    [lists, source, query, t],
   );
 
   // The last list with more pages is the one the user scrolled to the end of. All only shows the
   // first page.
   const next =
-    source &&
-    requests.findLast((request) => {
-      const { status, result } = results.get(request);
-      return status === "ready" && result?.cursor;
-    });
+    source && lists.findLast(({ state }) => state?.status === "ready" && state.result?.cursor);
   return {
     sections,
     /** The extension the source belongs to. */
     owner: lists.find(({ contributor }) => contributor.id === source)?.contributor,
-    loading: requests.some((request) => results.get(request).status === "loading"),
-    failed: requests.some((request) => results.get(request).status === "failed"),
-    loadMore: next ? () => session.loadMore(next) : undefined,
+    loading: lists.some(({ state }) => state?.status === "loading"),
+    failed: lists.some(({ state }) => state?.status === "failed"),
+    loadMore: next ? () => session.loadMore(next.request) : undefined,
     /** Loads what is shown by then, which can be another list than the one of the selection. */
     reload: ({ extension, search }: ExtensionSearchSource) => {
       session.invalidate(extension.id, search.id);
