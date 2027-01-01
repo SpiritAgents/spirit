@@ -217,6 +217,56 @@ describe("useComposerDraftState isolated split pane draft lifecycle", () => {
     expect(readComposerDraft(keyB)?.text).toBe("Existing B");
   });
 
+  test("only the pane displaying an inherited image requests its preview", async () => {
+    const path = "/workspace/shared.png";
+    const preview = "data:image/png;base64,SHARED";
+    writeComposerDraft("session", { segments: emptySegments(), localFilePaths: [path] });
+    const runtime = createMockRuntime([composerAttachmentViewFromPath(path)]);
+    vi.mocked(runtime.readLocalImagePreviewDataUrl).mockResolvedValue(preview);
+    const { result } = renderHook(() => ({
+      shell: useComposerDraftState({
+        runtime,
+        pendingQuestions: null,
+        subscribeComposerDraft: false,
+      }),
+      pane: useComposerDraftState({
+        runtime,
+        pendingQuestions: null,
+        paneSessionId: "session",
+        subscribeComposerDraft: true,
+      }),
+    }));
+    await act(async () => {});
+
+    expect(runtime.readLocalImagePreviewDataUrl).toHaveBeenCalledExactlyOnceWith(path);
+    expect(result.current.pane.composerLocalFileAttachments[0]?.previewDataUrl).toBe(preview);
+    expect(result.current.shell.composerLocalFileAttachments[0]?.path).toBe(path);
+    expect(result.current.shell.composerHasPayload).toBe(true);
+    expect(runtime.setComposerLocalFileAttachments).not.toHaveBeenCalled();
+  });
+
+  test("a shared composer discards a pending preview when it stops displaying the draft", async () => {
+    const path = "/workspace/draft.png";
+    const pending = Promise.withResolvers<string | null>();
+    const runtime = createMockRuntime([composerAttachmentViewFromPath(path)]);
+    vi.mocked(runtime.readLocalImagePreviewDataUrl)
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce("data:image/png;base64,NEW");
+    const { rerender } = renderHook(
+      (visible) =>
+        useComposerDraftState({ runtime, pendingQuestions: null, subscribeComposerDraft: visible }),
+      { initialProps: true },
+    );
+    rerender(false);
+    await act(async () => pending.resolve("data:image/png;base64,OLD"));
+    expect(runtime.setComposerLocalFileAttachments).not.toHaveBeenCalled();
+
+    rerender(true);
+    await act(async () => {});
+    expect(runtime.readLocalImagePreviewDataUrl).toHaveBeenCalledTimes(2);
+    expect(runtime.setComposerLocalFileAttachments).toHaveBeenCalledOnce();
+  });
+
   test("backfilling previewDataUrl without changing attachment paths does not schedule localStorage writes", () => {
     const paneKey = buildPaneComposerDraftKey("session-preview");
     writeComposerDraft(paneKey, {
