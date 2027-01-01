@@ -50,6 +50,39 @@ test("resolveWorkspaceExplorerIgnoreFlags returns all false when git is broken a
   });
 });
 
+test("Explorer normalizes a nested parent while keeping child names and directory markers", async () => {
+  await withTempWorkspace(async (root) => {
+    const gitOptions = { cwd: root, windowsHide: true };
+    await execFileAsync("git", ["init", "-q"], gitOptions);
+    // Only Git consults the user's global ignore file.
+    const excludesFile = join(root, ".git", "empty-excludes");
+    await writeFile(excludesFile, "");
+    await execFileAsync(
+      "git",
+      ["config", "--local", "core.excludesFile", excludesFile],
+      gitOptions,
+    );
+
+    await mkdir(join(root, "src", "nested"), { recursive: true });
+    const entries = [
+      { name: "cache", kind: "dir" },
+      { name: "keep.log", kind: "file" },
+      { name: "debug.log", kind: "file" },
+      { name: "other", kind: "file" },
+    ] as const;
+    const list = (preferInProcess: boolean) =>
+      resolveWorkspaceExplorerIgnoreFlags(root, " src\\nested ", entries, { preferInProcess });
+    assert.deepEqual(await list(true), [false, false, false, false]);
+    await writeFile(
+      join(root, ".gitignore"),
+      "/src/nested/cache/\n/src/nested/debug.log\nother/\n",
+    );
+    const expected = [true, false, true, false];
+    assert.deepEqual(await list(true), expected);
+    assert.deepEqual(await list(false), expected);
+  });
+});
+
 test("in-process Explorer ignore flags reflect rules added, edited, and deleted after listing", async () => {
   await withTempWorkspace(async (root) => {
     const list = () =>
