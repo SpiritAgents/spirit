@@ -1460,28 +1460,31 @@ export class SessionStore {
     const heads = new Map<number, number>();
     const copyHead = (head: number | null): number | null => {
       if (head === null) return null;
-      const missing: SqlRow[] = [];
+      const missing: number[] = [];
       let current: number | null = head;
       while (current !== null && !heads.has(current)) {
         const row: SqlRow | undefined = this.database.get(
-          "SELECT id, parent_id, hash, payload FROM history_entries WHERE session_id = ? AND id = ?",
+          "SELECT parent_id FROM history_entries WHERE session_id = ? AND id = ?",
           sourceId,
           current,
         );
         if (!row) throw new Error("Missing session history for fork.");
-        missing.push(row);
+        missing.push(current);
         current = optionalNumber(row.parent_id) ?? null;
       }
       let parent = current === null ? null : heads.get(current)!;
-      for (const row of missing.reverse()) {
-        parent = this.database.run(
-          "INSERT INTO history_entries (session_id, parent_id, hash, payload) VALUES (?, ?, ?, ?)",
+      for (const id of missing.reverse()) {
+        const copy = this.database.run(
+          `INSERT INTO history_entries (session_id, parent_id, hash, payload)
+           SELECT ?, ?, hash, payload FROM history_entries WHERE session_id = ? AND id = ?`,
           targetId,
           parent,
-          String(row.hash),
-          String(row.payload),
-        ).lastInsertRowid;
-        heads.set(Number(row.id), parent);
+          sourceId,
+          id,
+        );
+        if (copy.changes !== 1) throw new Error("Missing session history for fork.");
+        parent = copy.lastInsertRowid;
+        heads.set(id, parent);
       }
       return parent;
     };
