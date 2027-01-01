@@ -385,6 +385,40 @@ it("updates a running tool in place and ignores duplicate snapshots", () => {
   ]);
 });
 
+it.each(["completed", "failed"] as const)(
+  "preserves the %s diff and rejects pending and late permissions",
+  async (status) => {
+    const { request, events } = setup();
+    const tools = new AcpTools(request, descriptor);
+    const toolCall = { toolCallId: "change", title: "Edit", rawInput: { path: "file" } };
+    const diff = { type: "diff" as const, path: "file", oldText: "before", newText: "after" };
+    const params = {
+      sessionId: "session",
+      toolCall,
+      options: [{ kind: "allow_once" as const, optionId: "yes", name: "Allow" }],
+    };
+    let approvals = 0;
+    request.requestPermission = async () => {
+      approvals++;
+      tools.update({ toolCallId: toolCall.toolCallId, status, content: [diff], rawOutput: {} });
+      return "allow";
+    };
+    expect((await tools.permission(params)).outcome.outcome).toBe("cancelled");
+    expect((await tools.permission(params)).outcome.outcome).toBe("cancelled");
+    expect(approvals).toBe(1);
+    tools.update(toolCall);
+    tools.finish();
+    expect(events).toMatchObject([
+      { phase: "start" },
+      {
+        phase: status === "completed" ? "done" : "error",
+        tool: { input: toolCall.rawInput, operation: { title: "Edit" } },
+        output: [diff],
+      },
+    ]);
+  },
+);
+
 it("keeps intermediate usage on failure without retrying a submitted prompt", async () => {
   const { request, events } = setup();
   await expect(
