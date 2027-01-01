@@ -1,3 +1,5 @@
+import { isBoxedPrimitive, isProxy } from "node:util/types";
+
 import i18n from "@spiritagent/i18n/host";
 import { VALID_LANGUAGES } from "@spiritagent/i18n/ui-locale";
 import type {
@@ -10,6 +12,11 @@ import {
   previewRequestFromStreamingArguments,
 } from "@spiritagent/agent-core";
 
+import {
+  captureIdentitySnapshot,
+  matchesIdentitySnapshot,
+  type IdentitySnapshotNode,
+} from "../identity-snapshot.js";
 import { flattenExecuteCodeLine } from "../lib/background-task-display.js";
 import {
   hasAssistantNonTerminalToolInCurrentTurn,
@@ -810,6 +817,65 @@ export function normalizeToolBlockSnapshot(
 
 const MAX_PERSISTED_MCP_APP_RESULT_BYTES = 2 * 1024 * 1024;
 
+const MIN_CACHED_MCP_RESULT_LENGTH = 16 * 1024;
+const MAX_CACHED_MCP_RESULT_FIELDS = 64;
+// A result can replace a child with an equal copy. Hold the cache weakly so
+// detached children can be collected even when the root stays live.
+let mcpResultChecks: WeakRef<WeakMap<object, IdentitySnapshotNode | null>> | undefined;
+
+// Streaming rebuilds a tool card even after its result has settled. Only reuse the size
+// check for small trees of plain data. In particular, never read a getter a second time.
+function isCacheableMcpResult(value: object, budget: { remaining: number }): boolean {
+  if (isProxy(value) || isBoxedPrimitive(value)) return false;
+  const array = Array.isArray(value);
+  if (Object.getPrototypeOf(value) !== (array ? Array.prototype : Object.prototype)) return false;
+  if ("toJSON" in value || (array && value.length > budget.remaining)) return false;
+  const keys = Object.keys(value);
+  if (keys.length > budget.remaining || (array && keys.length !== value.length)) return false;
+  budget.remaining -= keys.length;
+  for (const [index, key] of keys.entries()) {
+    if (array && key !== String(index)) return false;
+    const field = Object.getOwnPropertyDescriptor(value, key);
+    if (!field || !Object.hasOwn(field, "value")) return false;
+    const child: unknown = field.value;
+    if (typeof child === "function" || typeof child === "bigint") return false;
+    if (child !== null && typeof child === "object" && !isCacheableMcpResult(child, budget))
+      return false;
+  }
+  return true;
+}
+
+function mcpResultFits(value: unknown): boolean {
+  let validatedMcpResults = mcpResultChecks?.deref();
+  if (!validatedMcpResults) {
+    validatedMcpResults = new WeakMap();
+    mcpResultChecks = new WeakRef(validatedMcpResults);
+  }
+  const key = value !== null && typeof value === "object" ? value : undefined;
+  const cached = key ? validatedMcpResults.get(key) : undefined;
+  const cacheable =
+    key &&
+    cached !== null &&
+    isCacheableMcpResult(key, { remaining: MAX_CACHED_MCP_RESULT_FIELDS });
+  if (key && cached) {
+    if (cacheable && matchesIdentitySnapshot(key, cached)) return true;
+    validatedMcpResults.delete(key);
+  }
+
+  const serialized = JSON.stringify(value);
+  if (!serialized || Buffer.byteLength(serialized, "utf8") > MAX_PERSISTED_MCP_APP_RESULT_BYTES)
+    return false;
+  // Small or highly structured results are cheaper to serialize directly on later projections.
+  if (key && cached !== null) {
+    const snapshot =
+      cacheable && serialized.length >= MIN_CACHED_MCP_RESULT_LENGTH
+        ? captureIdentitySnapshot(key, { remaining: MAX_CACHED_MCP_RESULT_FIELDS + 1 })
+        : null;
+    validatedMcpResults.set(key, snapshot);
+  }
+  return true;
+}
+
 function normalizeMcpAppSnapshot(
   value: ToolBlockSnapshot["mcpApp"],
 ): ToolBlockSnapshot["mcpApp"] | undefined {
@@ -846,11 +912,7 @@ function normalizeMcpAppSnapshot(
   let toolResult: NonNullable<ToolBlockSnapshot["mcpApp"]>["toolResult"] = undefined;
   if (value.toolResult !== undefined) {
     try {
-      const serialized = JSON.stringify(value.toolResult);
-      if (
-        serialized &&
-        Buffer.byteLength(serialized, "utf8") <= MAX_PERSISTED_MCP_APP_RESULT_BYTES
-      ) {
+      if (mcpResultFits(value.toolResult)) {
         toolResult = value.toolResult;
       }
     } catch {

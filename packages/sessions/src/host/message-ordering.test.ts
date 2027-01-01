@@ -64,6 +64,46 @@ describe("normalizeToolBlockSnapshot mcpApp handling", () => {
     assert.equal(cleaned?.mcpApp, undefined);
   });
 
+  it("rechecks nested result changes against the exact UTF-8 limit on later snapshots", () => {
+    const part = { type: "text", text: "" };
+    const result = { content: [part] };
+    const tool: ToolBlockSnapshot = {
+      toolCallId: "report",
+      toolName: "tool_call",
+      phase: "succeeded",
+      headline: "Show report",
+      detailLines: [],
+      mcpApp: {
+        server: "reports",
+        displayName: "Reports",
+        toolName: "show",
+        resourceUri: "ui://reports/show",
+        toolResult: result,
+      },
+    };
+    const project = () => normalizeToolBlockSnapshot(tool)?.mcpApp?.toolResult;
+    const available = 2 * 1024 * 1024 - Buffer.byteLength(JSON.stringify(result));
+    const text = "x".repeat(available - 1);
+    part.text = text + "a";
+    assert.equal(project(), result);
+    assert.equal(project(), result);
+    part.text = text + "é";
+    assert.equal(project(), undefined);
+    part.text = text + "a";
+    assert.equal(project(), result);
+
+    let reads = 0;
+    Object.defineProperty(part, "text", {
+      get() {
+        reads += 1;
+        return text + (reads === 1 ? "a" : "é");
+      },
+    });
+    assert.equal(project(), result);
+    assert.equal(project(), undefined);
+    assert.equal(reads, 2);
+  });
+
   it("drops oversized mcpApp.toolResult above 2 MiB while keeping metadata", () => {
     const oversized: ToolBlockSnapshot = {
       toolCallId: "call_big",
