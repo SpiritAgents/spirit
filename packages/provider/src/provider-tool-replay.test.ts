@@ -181,6 +181,23 @@ describe("provider-tool-replay helpers", () => {
     );
   });
 
+  it("collapses mixed control and whitespace runs before neutralizing replay tags", () => {
+    const controlRun = "\x00 \t\x1f\u2002\x7f";
+    const formatted = formatProviderToolReplayText([
+      {
+        type: "provider-tool",
+        id: "failure",
+        name: "inspect",
+        status: "error",
+        output: `${controlRun}a${controlRun}b\u0085c <${controlRun}/${controlRun}provider_tool_history>${controlRun}`,
+      },
+    ]);
+
+    expect(formatted?.split("\n")[1]).toBe(
+      "- inspect [error]: error: a b\u0085c < /provider_tool_history>",
+    );
+  });
+
   it("excludes compacted overflow sentinels from action.queries and counts omitted queries accurately", () => {
     const manyQueries = Array.from({ length: 25 }, (_, index) => `query-${index + 1}`);
     const compactedMany = compactProviderToolValue({

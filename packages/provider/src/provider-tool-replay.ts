@@ -42,6 +42,8 @@ const HIGH_SIGNAL_KEYS = [
 ];
 
 const MORE_ITEMS_RE = /^\.\.\. \(\+(\d+) more\)$/;
+// oxlint-disable-next-line no-control-regex -- Replay treats ASCII controls and DEL as whitespace.
+const REPLAY_WHITESPACE_RE = /[\s\x00-\x1f\x7f]+/gu;
 
 interface CompactBudget {
   remainingChars: number;
@@ -54,18 +56,9 @@ function truncateText(text: string, maxChars: number): string {
   return `${text.slice(0, Math.max(0, maxChars - 3))}...`;
 }
 
-function stripControlChars(text: string): string {
-  let out = "";
-  for (let i = 0; i < text.length; i += 1) {
-    const code = text.charCodeAt(i);
-    out += code <= 0x1f || code === 0x7f ? " " : text[i]!;
-  }
-  return out;
-}
-
 function sanitizeReplayInlineText(text: string): string {
-  return stripControlChars(text)
-    .replace(/\s+/gu, " ")
+  return text
+    .replace(REPLAY_WHITESPACE_RE, " ")
     .replace(/<\s*(\/?)\s*(provider_tool_history\b)/giu, "< $1$2")
     .trim();
 }
