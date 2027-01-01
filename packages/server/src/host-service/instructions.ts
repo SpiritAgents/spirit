@@ -11,6 +11,7 @@ import { buildActiveSkillPayload } from "@spiritagent/sessions/host/skills";
 
 import {
   decodeBooleanRecord,
+  optionalBoolean,
   optionalEnum,
   optionalRecord,
   optionalString,
@@ -84,6 +85,7 @@ export const instructionHandlers: HostRpcHandlerMap = {
   "host.loadCliMetadata": async (params, ctx) => {
     const workspaceRoot = requireWorkspaceRoot(params);
     const workspaceBinding = optionalEnum(params, "workspaceBinding", WORKSPACE_BINDINGS);
+    const skillCatalogOnly = optionalBoolean(params, "skillCatalogOnly");
     const includeWorkspaceScope = workspaceBinding !== "none";
     const context = { workspaceRoot, spiritDataDir: ctx.spiritDataDir, includeWorkspaceScope };
     const [metadata, contributions] = await Promise.all([
@@ -93,24 +95,32 @@ export const instructionHandlers: HostRpcHandlerMap = {
         .manager.list()
         .then((extensions) => collectEnabledExtensionInstructionContributions(extensions)),
     ]);
-    const extensionSkills = filterUnclaimedExtensionSkills(
+    const extensionSkillEntries = filterUnclaimedExtensionSkills(
       metadata.skills.entries,
       contributions.skills,
-    );
+    ).map(({ id, name, description, path, content }) => ({
+      id,
+      name,
+      description,
+      path,
+      ...(skillCatalogOnly ? {} : { content }),
+    }));
+    // Catalog readers still observe the same discovery and validation failures as the CLI.
+    const hooksSummary = validateHooksConfig({
+      spiritDataDir: context.spiritDataDir,
+      workspaceRoot: includeWorkspaceScope ? context.workspaceRoot : undefined,
+    }).summary;
+    if (skillCatalogOnly) {
+      return {
+        skillEntries: metadata.skills.entries.map(({ enabled, source }) => ({ enabled, source })),
+        extensionSkillEntries,
+      };
+    }
     return {
       ruleEntries: [...metadata.rules.entries],
       skillEntries: [...metadata.skills.entries],
-      extensionSkillEntries: extensionSkills.map((skill) => ({
-        id: skill.id,
-        name: skill.name,
-        description: skill.description,
-        path: skill.path,
-        content: skill.content,
-      })),
-      hooksSummary: validateHooksConfig({
-        spiritDataDir: context.spiritDataDir,
-        workspaceRoot: includeWorkspaceScope ? context.workspaceRoot : undefined,
-      }).summary,
+      extensionSkillEntries,
+      hooksSummary,
     };
   },
 
