@@ -71,6 +71,19 @@ it("marks oversized payloads, preserves explicit event types and resumes at the 
   expect(stats.rawReason).toBe("other");
 });
 
+it("applies the byte limit to whole and split lines with a BOM and mixed line endings", async () => {
+  const limit = 64 * 1024;
+  const text =
+    `\uFEFFdata: ${"私".repeat((limit - 1) / 3)}x\r\n\r` +
+    `event: ping\ndata: ${"x".repeat(limit + 1)}\r\r\n` +
+    "data: [DONE]\n\n";
+  for (const size of [text.length * 3, 8192, 257]) {
+    const stats = await observe(text, size);
+    expect(stats.frames).toEqual({ data: 1, truncated: 1, ping: 1, done: 1 });
+    expect(stats.terminal).toBe("done");
+  }
+});
+
 it("forwards cancellation while a partial frame is waiting for more bytes", async () => {
   const cancel = vi.fn();
   const response = new Response(

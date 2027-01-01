@@ -51,11 +51,11 @@ const maxDataBytes = 64 * 1024;
 function frameReader(stats: TransportStats) {
   // Copy only a bounded prefix so a partial line cannot retain a large fetch chunk.
   // Allow a UTF-8 BOM, the field prefix, and one byte to detect overflow.
-  const line = new Uint8Array(3 + "data: ".length + maxDataBytes + 1);
+  const partial = new Uint8Array(3 + "data: ".length + maxDataBytes + 1);
   const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
   let firstLine = true;
-  let length = 0;
-  let cr = false;
+  let pending = 0;
+  let afterCR = false;
   let event = "";
   let data = "";
   let dataBytes = 0;
@@ -103,11 +103,12 @@ function frameReader(stats: TransportStats) {
     )
       stats.terminal = kind;
   };
-  const endLine = () => {
+  const endLine = (line: Uint8Array) => {
+    const length = line.length;
     const start =
       firstLine && length >= 3 && line[0] === 0xef && line[1] === 0xbb && line[2] === 0xbf ? 3 : 0;
     firstLine = false;
-    const value = decoder.decode(line.subarray(start, length));
+    const value = length ? decoder.decode(start ? line.subarray(start) : line) : "";
     if (!value) {
       if (hasData) dispatch();
       event = data = "";
@@ -126,15 +127,29 @@ function frameReader(stats: TransportStats) {
       hasData = true;
     }
   };
+  const append = (bytes: Uint8Array, start: number, end: number) => {
+    const limit = Math.min(end, start + partial.length - pending);
+    partial.set(bytes.subarray(start, limit), pending);
+    pending += limit - start;
+  };
   return (bytes: Uint8Array) => {
-    for (const byte of bytes) {
-      if (byte === 13 || byte === 10) {
-        if (!(cr && byte === 10)) endLine();
-        length = 0;
-      } else if (length < line.length) {
-        line[length++] = byte;
+    let start = 0;
+    for (let end = 0; end < bytes.length; end++) {
+      const byte = bytes[end];
+      if (byte !== 13 && byte !== 10) continue;
+      if (pending) {
+        append(bytes, start, end);
+        endLine(partial.subarray(0, pending));
+        pending = 0;
+      } else if (byte !== 10 || !afterCR || start !== end) {
+        endLine(bytes.subarray(start, Math.min(end, start + partial.length)));
       }
-      cr = byte === 13;
+      afterCR = byte === 13;
+      start = end + 1;
+    }
+    if (start < bytes.length) {
+      append(bytes, start, bytes.length);
+      afterCR = false;
     }
   };
 }
