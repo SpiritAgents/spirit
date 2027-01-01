@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 
 import { useComposerSend } from "@/hooks/composer/use-composer-send";
 import type { HostApi } from "@/host-api";
+import { COMPOSER_DRAFT_STORAGE_KEY, writeComposerDraft } from "@/lib/composer-draft-store";
 import { changeLanguage } from "@/lib/i18n";
 import type { DesktopSnapshot, SessionListItem } from "@spiritagent/api/types";
 
@@ -176,6 +177,21 @@ function sessionItem(sessionId: string): SessionListItem {
     workspaceRoot: "/workspace",
     transcriptPath: `/sessions/${sessionId}/transcript.jsonl`,
   };
+}
+
+function failComposerDraftWrites() {
+  const setItem = Storage.prototype.setItem;
+  const storage = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+    this: Storage,
+    key,
+    value,
+  ) {
+    if (key === COMPOSER_DRAFT_STORAGE_KEY) {
+      throw new DOMException("Quota exceeded", "QuotaExceededError");
+    }
+    setItem.call(this, key, value);
+  });
+  onTestFinished(() => storage.mockRestore());
 }
 
 function mountRuntime() {
@@ -820,6 +836,49 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
     expect(harness.runtime.runtimeError).toBe("Model unavailable");
   });
 
+  test.each(["electron", "web"] as const)(
+    "refreshes the sidebar once per mutation and tracks later list revisions on %s",
+    async (kind) => {
+      const { api, emitDreamSnapshot } = createMockHostApi(kind);
+      mockHostApi = api;
+      mockHostReady = true;
+      const harness = mountRuntime();
+      await flushMicrotasks();
+      api.listSessions.mockClear();
+
+      const renamed = { ...sessionItem("session-2"), displayName: "Renamed" };
+      api.renameSession.mockResolvedValueOnce(
+        makeSnapshot({ revision: 2, sessionListRevision: 2 }),
+      );
+      api.listSessions.mockResolvedValueOnce([renamed]);
+      await act(() => harness.runtime.renameSession("session-2", "Renamed"));
+      expect(api.listSessions).toHaveBeenCalledTimes(1);
+      expect(harness.runtime.sessions).toEqual([renamed]);
+
+      await act(async () => {
+        emitDreamSnapshot(makeSnapshot({ revision: 3, sessionListRevision: 2 }));
+      });
+      expect(api.listSessions).toHaveBeenCalledTimes(1);
+
+      // A command must still refresh the list when its revision is already known.
+      const pinned = { ...renamed, pinnedAtUnixMs: 10 };
+      api.setSessionPinned.mockResolvedValueOnce(
+        makeSnapshot({ revision: 4, sessionListRevision: 2 }),
+      );
+      api.listSessions.mockResolvedValueOnce([pinned]);
+      await act(() => harness.runtime.setSessionPinned("session-2", true));
+      expect(api.listSessions).toHaveBeenCalledTimes(2);
+      expect(harness.runtime.sessions).toEqual([pinned]);
+
+      api.listSessions.mockResolvedValueOnce([renamed]);
+      await act(async () => {
+        emitDreamSnapshot(makeSnapshot({ revision: 5, sessionListRevision: 3 }));
+      });
+      expect(api.listSessions).toHaveBeenCalledTimes(3);
+      expect(harness.runtime.sessions).toEqual([renamed]);
+    },
+  );
+
   test("applies renameSession and setSessionPinned snapshots while busyAction is session-mutation", async () => {
     const { api } = createMockHostApi(
       "electron",
@@ -904,11 +963,13 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
       sendB = harness.runtime.sendMessage({ text: "Second" });
       harness.runtime.setComposerFromPlain("Follow-up");
     });
+    api.listSessions.mockClear();
     await act(async () => {
       first.resolve(makeSnapshot({ sessionId: "session-a", revision: 99 }));
       expect(await sendA).toBe(true);
     });
 
+    expect(api.listSessions).toHaveBeenCalledTimes(1);
     expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("session-b");
     expect(harness.runtime.paneSendBusySessionId).toBe("session-b");
     expect(harness.runtime.composer).toBe("Follow-up");
@@ -921,6 +982,75 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
     expect(harness.runtime.snapshot?.conversation.revision).toBe(2);
   });
 
+  test.each(["send", "rewind"] as const)(
+    "refreshes a changed list when clearing the saved draft after %s fails",
+    async (action) => {
+      writeComposerDraft("session-1", {
+        segments: [{ kind: "text", value: "Inspect changes" }],
+        localFilePaths: [],
+      });
+      const { api } = createMockHostApi("electron");
+      const next = makeSnapshot({ revision: 2, sessionListRevision: 2 });
+      api.submitUserTurn = vi.fn(async () => next);
+      api.rewindAndSubmitMessage.mockResolvedValueOnce(next);
+      mockHostApi = api;
+      mockHostReady = true;
+      const harness = mountRuntime();
+      await flushMicrotasks();
+      const sessions = [sessionItem("session-1")];
+      api.listSessions.mockClear().mockResolvedValue(sessions);
+      failComposerDraftWrites();
+
+      await act(async () => {
+        const ok =
+          action === "send"
+            ? await harness.runtime.sendMessage()
+            : await harness.runtime.rewindAndSubmitMessage({ messageId: 1, text: "Edited" });
+        expect(ok).toBe(false);
+      });
+      expect(harness.runtime.runtimeError).toContain("Quota exceeded");
+      expect(harness.runtime.snapshot?.conversation.revision).toBe(2);
+      expect(api.listSessions).toHaveBeenCalledTimes(1);
+      expect(harness.runtime.sessions).toEqual(sessions);
+    },
+  );
+
+  test.each([
+    { sessionListRevision: 2, quotaExceeded: true, reads: 1 },
+    { sessionListRevision: 1, quotaExceeded: true, reads: 0 },
+    { sessionListRevision: 2, quotaExceeded: false, reads: 1 },
+    { sessionListRevision: 1, quotaExceeded: false, reads: 1 },
+  ])(
+    "refreshes after a seeded reset (list revision $sessionListRevision, quota exceeded $quotaExceeded)",
+    async ({ sessionListRevision, quotaExceeded, reads }) => {
+      const { api } = createMockHostApi("web");
+      const next = makeSnapshot({ sessionId: "session-2", revision: 2, sessionListRevision });
+      api.resetSession = vi.fn(async () => next);
+      mockHostApi = api;
+      mockHostReady = true;
+      const harness = mountRuntime();
+      await flushMicrotasks();
+
+      const sessions = [sessionItem("session-2")];
+      api.listSessions.mockClear().mockResolvedValue(sessions);
+      if (quotaExceeded) failComposerDraftWrites();
+
+      await act(async () => {
+        expect(await harness.runtime.resetSession({ composerSeed: "Inspect changes" })).toBe(
+          !quotaExceeded,
+        );
+      });
+      if (quotaExceeded) {
+        expect(harness.runtime.runtimeError).toContain("Quota exceeded");
+      } else {
+        expect(harness.runtime.runtimeError).toBe("");
+      }
+      expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("session-2");
+      expect(api.listSessions).toHaveBeenCalledTimes(reads);
+      expect(harness.runtime.sessions).toEqual(reads ? sessions : []);
+    },
+  );
+
   test("forkSession and deleteSession show the session the host answers with", async () => {
     const { api } = createMockHostApi("web", makeSnapshot({ sessionId: "session-parent" }));
     mockHostApi = api;
@@ -929,22 +1059,25 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
     const harness = mountRuntime();
     await flushMicrotasks();
     expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("session-parent");
+    api.listSessions.mockClear();
 
     api.forkSession.mockResolvedValueOnce(
-      makeSnapshot({ sessionId: "session-forked", revision: 2 }),
+      makeSnapshot({ sessionId: "session-forked", revision: 2, sessionListRevision: 2 }),
     );
     await act(async () => {
       expect(await harness.runtime.forkSession({ messageId: 1 })).toBe(true);
     });
     expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("session-forked");
+    expect(api.listSessions).toHaveBeenCalledTimes(1);
 
     api.deleteSession.mockResolvedValueOnce(
-      makeSnapshot({ sessionId: "session-fallback", revision: 3 }),
+      makeSnapshot({ sessionId: "session-fallback", revision: 3, sessionListRevision: 3 }),
     );
     await act(async () => {
       await harness.runtime.deleteSession("session-forked");
     });
     expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("session-fallback");
+    expect(api.listSessions).toHaveBeenCalledTimes(2);
   });
 
   test("guards setActiveModel against out-of-order responses and drops stale rewindAndSubmitMessage after navigation", async () => {
@@ -1016,10 +1149,12 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
     });
     expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("session-2");
 
+    api.listSessions.mockClear();
     await act(async () => {
       rewindDeferred.resolve(makeSnapshot({ sessionId: "session-1", revision: 50 }));
       expect(await rewindPromise).toBe(false);
     });
+    expect(api.listSessions).not.toHaveBeenCalled();
     expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("session-2");
   });
 

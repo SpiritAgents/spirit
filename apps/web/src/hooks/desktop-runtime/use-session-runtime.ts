@@ -57,6 +57,7 @@ export function useSessionRuntime({
     advanceSessionNavigationGeneration,
     applySnapshot,
     refreshSessions,
+    refreshSessionsSeqRef,
     acknowledgeSessionAttention,
     stashSessionUi,
     restoreSessionUi,
@@ -71,6 +72,19 @@ export function useSessionRuntime({
   const setLayoutNavigationPending = useCallback((pending: boolean) => {
     setLayoutNavigationPendingState((current) => (current === pending ? current : pending));
   }, []);
+
+  // Applying a new revision starts a list read before draft handling can throw.
+  // Only request a fallback when the synchronous update succeeded without starting a read.
+  const withSessionListRefresh = useCallback(
+    (update: () => void) => {
+      const sequence = refreshSessionsSeqRef.current;
+      update();
+      if (sequence === refreshSessionsSeqRef.current) {
+        void refreshSessions();
+      }
+    },
+    [refreshSessions, refreshSessionsSeqRef],
+  );
 
   const sendMessage = useCallback(
     async (
@@ -125,12 +139,13 @@ export function useSessionRuntime({
           const next = await api.exportSession(
             slashTargetSessionId ? { sessionId: slashTargetSessionId } : undefined,
           );
-          applySnapshot(next);
-          if (!slashTargetSessionId) {
-            resetComposerAfterSend();
-          }
-          setRuntimeError("");
-          void refreshSessions();
+          withSessionListRefresh(() => {
+            applySnapshot(next);
+            if (!slashTargetSessionId) {
+              resetComposerAfterSend();
+            }
+            setRuntimeError("");
+          });
           return true;
         } catch (error) {
           setRuntimeError(describeError(error));
@@ -150,12 +165,13 @@ export function useSessionRuntime({
           const next = await api.compactHistory(
             slashTargetSessionId ? { sessionId: slashTargetSessionId } : undefined,
           );
-          applySnapshot(next);
-          if (!slashTargetSessionId) {
-            resetComposerAfterSend();
-          }
-          setRuntimeError("");
-          void refreshSessions();
+          withSessionListRefresh(() => {
+            applySnapshot(next);
+            if (!slashTargetSessionId) {
+              resetComposerAfterSend();
+            }
+            setRuntimeError("");
+          });
           return true;
         } catch (error) {
           setRuntimeError(describeError(error));
@@ -215,15 +231,16 @@ export function useSessionRuntime({
             : {}),
           ...(targetSessionId ? { sessionId: targetSessionId } : {}),
         });
-        if (navGeneration === sessionNavigationGenerationRef.current) {
-          // A send keeps its session ID even on the first turn. Focus may now be in another pane.
-          applySnapshot(next);
-          if (!targetSessionId) {
-            resetComposerAfterSend();
+        withSessionListRefresh(() => {
+          if (navGeneration === sessionNavigationGenerationRef.current) {
+            // A send keeps its session ID even on the first turn. Focus may now be in another pane.
+            applySnapshot(next);
+            if (!targetSessionId) {
+              resetComposerAfterSend();
+            }
+            setRuntimeError("");
           }
-          setRuntimeError("");
-        }
-        void refreshSessions();
+        });
         return true;
       } catch (error) {
         if (navGeneration === sessionNavigationGenerationRef.current) {
@@ -244,7 +261,6 @@ export function useSessionRuntime({
       composerDraftStore,
       pendingPaneModelSwitchesRef,
       pendingSessionNavigationRef,
-      refreshSessions,
       resetComposerAfterSend,
       sessionNavigationGenerationRef,
       setBusyAction,
@@ -252,6 +268,7 @@ export function useSessionRuntime({
       setRuntimeError,
       snapshot,
       snapshotRef,
+      withSessionListRefresh,
     ],
   );
 
@@ -339,16 +356,17 @@ export function useSessionRuntime({
       }
       try {
         const next = await api.setApprovalLevel(approvalLevel, sessionId);
-        applySnapshot(next);
-        setRuntimeError("");
-        void refreshSessions();
+        withSessionListRefresh(() => {
+          applySnapshot(next);
+          setRuntimeError("");
+        });
         return true;
       } catch (error) {
         setRuntimeError(describeError(error));
         return false;
       }
     },
-    [api, applySnapshot, refreshSessions, setRuntimeError],
+    [api, applySnapshot, setRuntimeError, withSessionListRefresh],
   );
 
   const continueAssistantCompletion = useCallback(
@@ -404,9 +422,10 @@ export function useSessionRuntime({
       setBusyAction("send");
       try {
         const next = await api.sendQueuedUserTurnNow({ queueId });
-        applySnapshot(next);
-        setRuntimeError("");
-        void refreshSessions();
+        withSessionListRefresh(() => {
+          applySnapshot(next);
+          setRuntimeError("");
+        });
         return true;
       } catch (error) {
         setRuntimeError(describeError(error));
@@ -415,7 +434,7 @@ export function useSessionRuntime({
         setBusyAction("");
       }
     },
-    [api, applySnapshot, refreshSessions, setBusyAction, setRuntimeError],
+    [api, applySnapshot, setBusyAction, setRuntimeError, withSessionListRefresh],
   );
 
   const removeQueuedUserTurn = useCallback(
@@ -451,11 +470,12 @@ export function useSessionRuntime({
         if (navGeneration !== sessionNavigationGenerationRef.current) {
           return false;
         }
-        applySnapshot(next, { navGeneration });
-        resetComposerAfterSend();
-        setQuestionError("");
-        setRuntimeError("");
-        void refreshSessions();
+        withSessionListRefresh(() => {
+          applySnapshot(next, { navGeneration });
+          resetComposerAfterSend();
+          setQuestionError("");
+          setRuntimeError("");
+        });
         return true;
       } catch (error) {
         if (navGeneration === sessionNavigationGenerationRef.current) {
@@ -475,12 +495,12 @@ export function useSessionRuntime({
       api,
       applySnapshot,
       pendingSessionNavigationRef,
-      refreshSessions,
       resetComposerAfterSend,
       sessionNavigationGenerationRef,
       setBusyAction,
       setQuestionError,
       setRuntimeError,
+      withSessionListRefresh,
     ],
   );
 
@@ -498,11 +518,12 @@ export function useSessionRuntime({
           if (navGeneration !== sessionNavigationGenerationRef.current) {
             return false;
           }
-          applySnapshot(next, { navGeneration });
-          resetComposerAfterSend();
-          setQuestionError("");
-          setRuntimeError("");
-          void refreshSessions();
+          withSessionListRefresh(() => {
+            applySnapshot(next, { navGeneration });
+            resetComposerAfterSend();
+            setQuestionError("");
+            setRuntimeError("");
+          });
           return true;
         } catch (error) {
           if (navGeneration === sessionNavigationGenerationRef.current) {
@@ -527,7 +548,6 @@ export function useSessionRuntime({
       api,
       applySnapshot,
       pendingSessionNavigationRef,
-      refreshSessions,
       resetComposerAfterSend,
       sessionNavigationGenerationRef,
       setBusyAction,
@@ -535,6 +555,7 @@ export function useSessionRuntime({
       setRuntimeError,
       snapshotRef,
       stashSessionUi,
+      withSessionListRefresh,
     ],
   );
 
@@ -684,10 +705,11 @@ export function useSessionRuntime({
             return false;
           }
           acknowledgeSessionAttention(sessionId);
-          applySnapshot(next, { navGeneration });
-          restoreSessionUi(next);
-          setRuntimeError("");
-          void refreshSessions();
+          withSessionListRefresh(() => {
+            applySnapshot(next, { navGeneration });
+            restoreSessionUi(next);
+            setRuntimeError("");
+          });
           return true;
         } catch (error) {
           setRuntimeError(describeError(error));
@@ -711,13 +733,13 @@ export function useSessionRuntime({
       api,
       applySnapshot,
       pendingSessionNavigationRef,
-      refreshSessions,
       restoreSessionUi,
       sessionNavigationGenerationRef,
       setBusyAction,
       setRuntimeError,
       snapshotRef,
       stashSessionUi,
+      withSessionListRefresh,
     ],
   );
 
@@ -733,14 +755,15 @@ export function useSessionRuntime({
         paneId,
         deferSnapshot: options?.deferSnapshot,
       });
-      if (response.snapshot) {
-        applySnapshot(response.snapshot);
-      }
-      setRuntimeError("");
-      void refreshSessions();
+      withSessionListRefresh(() => {
+        if (response.snapshot) {
+          applySnapshot(response.snapshot);
+        }
+        setRuntimeError("");
+      });
       return response;
     },
-    [api, applySnapshot, refreshSessions, setRuntimeError],
+    [api, applySnapshot, setRuntimeError, withSessionListRefresh],
   );
 
   const setVisiblePaneSessions = useCallback(
@@ -794,11 +817,12 @@ export function useSessionRuntime({
         return;
       }
       const next = await api.closeSplitPaneSession({ sessionId });
-      applySnapshot(next);
-      pruneSessionUiCache();
-      void refreshSessions();
+      withSessionListRefresh(() => {
+        applySnapshot(next);
+        pruneSessionUiCache();
+      });
     },
-    [api, applySnapshot, pruneSessionUiCache, refreshSessions],
+    [api, applySnapshot, pruneSessionUiCache, withSessionListRefresh],
   );
 
   const deleteSession = useCallback(
@@ -818,13 +842,14 @@ export function useSessionRuntime({
           }
           const deletedOpenSession =
             snapshotRef.current?.activeSession?.sessionId === sessionId.trim();
-          applySnapshot(next, { navGeneration });
-          pruneSessionUiCache();
-          if (!isRemoteWebHostClient(api.kind) || deletedOpenSession) {
-            restoreSessionUi(next);
-          }
-          setRuntimeError("");
-          void refreshSessions();
+          withSessionListRefresh(() => {
+            applySnapshot(next, { navGeneration });
+            pruneSessionUiCache();
+            if (!isRemoteWebHostClient(api.kind) || deletedOpenSession) {
+              restoreSessionUi(next);
+            }
+            setRuntimeError("");
+          });
         } catch (error) {
           if (navGeneration === sessionNavigationGenerationRef.current) {
             setRuntimeError(describeError(error));
@@ -857,12 +882,12 @@ export function useSessionRuntime({
       evictSessionUi,
       pendingSessionNavigationRef,
       pruneSessionUiCache,
-      refreshSessions,
       restoreSessionUi,
       sessionNavigationGenerationRef,
       setBusyAction,
       setRuntimeError,
       snapshotRef,
+      withSessionListRefresh,
     ],
   );
 
@@ -878,11 +903,12 @@ export function useSessionRuntime({
       setBusyAction("session-mutation");
       try {
         const next = await api.renameSession(sessionId, displayName);
-        if (navGeneration === sessionNavigationGenerationRef.current) {
-          applySnapshot(next, { navGeneration });
-          setRuntimeError("");
-        }
-        void refreshSessions();
+        withSessionListRefresh(() => {
+          if (navGeneration === sessionNavigationGenerationRef.current) {
+            applySnapshot(next, { navGeneration });
+            setRuntimeError("");
+          }
+        });
       } catch (error) {
         if (navGeneration === sessionNavigationGenerationRef.current) {
           setRuntimeError(describeError(error));
@@ -902,10 +928,10 @@ export function useSessionRuntime({
       applySnapshot,
       busyActionRef,
       pendingSessionNavigationRef,
-      refreshSessions,
       sessionNavigationGenerationRef,
       setBusyAction,
       setRuntimeError,
+      withSessionListRefresh,
     ],
   );
 
@@ -921,11 +947,12 @@ export function useSessionRuntime({
       setBusyAction("session-mutation");
       try {
         const next = await api.setSessionPinned(sessionId, pinned);
-        if (navGeneration === sessionNavigationGenerationRef.current) {
-          applySnapshot(next, { navGeneration });
-          setRuntimeError("");
-        }
-        void refreshSessions();
+        withSessionListRefresh(() => {
+          if (navGeneration === sessionNavigationGenerationRef.current) {
+            applySnapshot(next, { navGeneration });
+            setRuntimeError("");
+          }
+        });
       } catch (error) {
         if (navGeneration === sessionNavigationGenerationRef.current) {
           setRuntimeError(describeError(error));
@@ -945,10 +972,10 @@ export function useSessionRuntime({
       applySnapshot,
       busyActionRef,
       pendingSessionNavigationRef,
-      refreshSessions,
       sessionNavigationGenerationRef,
       setBusyAction,
       setRuntimeError,
+      withSessionListRefresh,
     ],
   );
 
@@ -973,12 +1000,13 @@ export function useSessionRuntime({
               includeWorkspaceVariants: snapshotIncludesWorkspaceDoodleVariants(next),
             });
           }
-          applySnapshot(next, { navGeneration });
-          restoreSessionUi(next);
-          const draftBlocked =
-            options?.composerSeed !== undefined && !applyComposerSeed(options.composerSeed, next);
-          setRuntimeError(draftBlocked ? i18n.t("error.draftAlreadyExists") : "");
-          void refreshSessions();
+          withSessionListRefresh(() => {
+            applySnapshot(next, { navGeneration });
+            restoreSessionUi(next);
+            const draftBlocked =
+              options?.composerSeed !== undefined && !applyComposerSeed(options.composerSeed, next);
+            setRuntimeError(draftBlocked ? i18n.t("error.draftAlreadyExists") : "");
+          });
           return true;
         } catch (error) {
           setRuntimeError(describeError(error));
@@ -1002,13 +1030,13 @@ export function useSessionRuntime({
       applyComposerSeed,
       applySnapshot,
       pendingSessionNavigationRef,
-      refreshSessions,
       restoreSessionUi,
       sessionNavigationGenerationRef,
       setBusyAction,
       setRuntimeError,
       snapshotRef,
       stashSessionUi,
+      withSessionListRefresh,
     ],
   );
 
