@@ -81,6 +81,31 @@ export function formatRemoteObject(object: CdpRemoteObject): string {
   return object.description ?? object.type;
 }
 
+/** Format only the part of a console call that can appear in the log. */
+export function formatConsoleArguments(args: readonly CdpRemoteObject[]): {
+  text: string;
+  truncated: boolean;
+} {
+  const parts: string[] = [];
+  let remaining = MAX_CONSOLE_TEXT_CHARS;
+  for (const arg of args) {
+    if (remaining < 0) {
+      parts.push("");
+      break;
+    }
+    const value = formatRemoteObject(arg);
+    if (value.length > remaining) {
+      // One trailing separator lets clipConsoleText detect overflow. Joining it with
+      // the prefix also avoids retaining the backing string of a single large argument.
+      parts.push(value.slice(0, remaining), "");
+      break;
+    }
+    parts.push(value);
+    remaining -= value.length + 1; // Reserve the separator before the next argument.
+  }
+  return clipConsoleText(parts.join(" "));
+}
+
 export function clipConsoleText(text: string): { text: string; truncated: boolean } {
   return text.length > MAX_CONSOLE_TEXT_CHARS
     ? { text: `${text.slice(0, MAX_CONSOLE_TEXT_CHARS)}…`, truncated: true }

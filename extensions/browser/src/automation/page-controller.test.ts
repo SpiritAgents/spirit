@@ -140,6 +140,46 @@ test("initialize enables Network domain eagerly so prior requests are captured b
   controller.dispose();
 });
 
+test("console events count argument separators when clipping a message", () => {
+  const { host, emit } = createMockPageHost();
+  const controller = new PageController(host);
+  const exact = "x".repeat(10_000);
+  const log = (...values: string[]) =>
+    emit("Runtime.consoleAPICalled", {
+      type: "log",
+      args: values.map((value) => ({ type: "string", value })),
+    });
+  log();
+  log("", "result");
+  log(exact);
+  log(exact, "");
+  log(exact.slice(1), "");
+  log("tag", exact, "tail");
+  emit("Runtime.consoleAPICalled", {
+    type: "log",
+    args: [
+      { type: "number", unserializableValue: "NaN" },
+      { type: "object", description: "Object" },
+    ],
+  });
+  emit("Log.entryAdded", { entry: { level: "info", text: exact + "!" } });
+  const { messages } = controller.consoleMessages({ limit: 10 });
+  assert.deepEqual(
+    messages.map(({ text, textTruncated }) => [text, textTruncated]),
+    [
+      ["", false],
+      [" result", false],
+      [exact, false],
+      [exact + "…", true],
+      [exact.slice(1) + " ", false],
+      ["tag " + exact.slice(4) + "…", true],
+      ["NaN Object", false],
+      [exact + "…", true],
+    ],
+  );
+  controller.dispose();
+});
+
 test("wait for url wakes immediately on CDP navigation events without polling", async () => {
   const { host, state, emit, getStateCalls } = createMockPageHost({
     initialUrl: "http://127.0.0.1:3000/login",
