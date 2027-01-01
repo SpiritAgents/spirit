@@ -55,3 +55,17 @@ test("unchanged snapshots preserve the current list reference", () => {
   const list = [session("session-test", { displayName: "Updated title" })];
   assert.equal(patchActiveSessionSnapshotInList(list, snapshot(false)), null);
 });
+
+test("an idle snapshot removes explicit false flags from every stale entry", () => {
+  const current = session("session-test", { displayName: "Updated title" });
+  const busy = Object.freeze({ ...current, isBusy: false });
+  const blocked = Object.freeze({ ...current, isBlocked: false });
+  const other = session("session-other", { isBusy: true });
+  const list = Object.freeze([current, busy, other, blocked]);
+
+  const next = patchActiveSessionSnapshotInList(list, snapshot(false));
+  assert.deepEqual(next, [current, current, other, current]);
+  assert.equal(next[0], current);
+  assert.equal(next[2], other);
+  assert.equal(patchActiveSessionSnapshotInList(next, snapshot(false)), null);
+});
