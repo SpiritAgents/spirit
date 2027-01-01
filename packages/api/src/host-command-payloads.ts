@@ -176,7 +176,7 @@ export type CommandPayloads = {
   setPanePendingGitBranch: { request: SetPanePendingGitBranchRequest };
   setPaneWorkLocation: { request: SetPaneWorkLocationRequest };
   checkoutPaneGitBranch: { request: CheckoutPaneGitBranchRequest };
-  deleteSession: { sessionId: string };
+  deleteSession: { sessionId: string; omitSnapshot?: true };
   renameSession: { sessionId: string; displayName: string };
   setSessionPinned: { sessionId: string; pinned: boolean };
   listWorkspaceFileReferenceSuggestions: { request: QueryWorkspaceFileReferenceSuggestionsRequest };

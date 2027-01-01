@@ -438,6 +438,7 @@ export interface SpiritDesktopApi extends DesktopShellBridge {
   setPanePendingGitBranch(request: SetPanePendingGitBranchRequest): Promise<DesktopSnapshot>;
   setPaneWorkLocation(request: SetPaneWorkLocationRequest): Promise<DesktopSnapshot>;
   checkoutPaneGitBranch(request: CheckoutPaneGitBranchRequest): Promise<DesktopSnapshot>;
+  deleteSession(sessionId: string, options: { omitSnapshot: true }): Promise<void>;
   deleteSession(sessionId: string): Promise<DesktopSnapshot>;
   renameSession(sessionId: string, displayName: string): Promise<DesktopSnapshot>;
   setSessionPinned(sessionId: string, pinned: boolean): Promise<DesktopSnapshot>;

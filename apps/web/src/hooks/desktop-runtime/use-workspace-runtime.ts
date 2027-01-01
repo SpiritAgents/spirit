@@ -255,7 +255,7 @@ export function useWorkspaceRuntime(core: DesktopRuntimeCore) {
       const run = (async () => {
         try {
           for (const session of workspaceSessions) {
-            await api.deleteSession(session.sessionId);
+            await api.deleteSession(session.sessionId, { omitSnapshot: true });
             acknowledgeSessionAttention(session.sessionId);
             evictSessionUi(session.sessionId);
           }
