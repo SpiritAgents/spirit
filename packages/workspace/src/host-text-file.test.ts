@@ -34,6 +34,28 @@ test("readHostTextFile reads and writes files inside an allowed workspace root",
   }
 });
 
+test("a shared path prefix does not grant access or mask an allowed symlink root", async ({
+  onTestFinished,
+}) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "spirit-host-roots-"));
+  onTestFinished(() => rm(root, { recursive: true, force: true }));
+  const project = path.join(root, "project");
+  const sibling = path.join(root, "project-extra");
+  const alias = path.join(root, "alias");
+  const file = path.join(sibling, "notes.txt");
+  await mkdir(project);
+  await mkdir(sibling);
+  await writeFile(file, "notes");
+  await symlink(sibling, alias, "junction");
+
+  await assert.rejects(
+    readHostTextFile(file, { allowedRoots: [project] }),
+    HostTextFileAccessDeniedError,
+  );
+  const read = await readHostTextFile(file, { allowedRoots: [project, alias] });
+  assert.equal(read.text, "notes");
+});
+
 test("rejects reads, stats, and writes outside allowed roots and via symlink escape", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "spirit-host-confinement-"));
   const workspaceDir = path.join(root, "workspace");
