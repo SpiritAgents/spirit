@@ -388,6 +388,16 @@ describe("NDJSON events stream shared delta serialization and slow-consumer evic
         sharedDeltaCache.get(snap1 as never)?.deltaJsonPrefix?.includes('"conversation-delta"'),
       );
 
+      // The first page misses a broadcast while loading its view. Its cursor still points
+      // to snap2, but the cache must release the transition to snap3 after delivery.
+      const [, second] = listeners;
+      second(makeSnapshot(3, "hello world!"));
+      await Promise.resolve();
+      assert.equal(sharedDeltaCache.has(snap1 as never), false);
+      assert.equal(sharedDeltaCache.has(snap2 as never), false);
+      const snap4 = makeSnapshot(4, "hello world!!");
+      for (const listener of listeners) listener(snap4);
+
       const waitUntil = async (predicate: () => boolean, timeoutMs = 2_000): Promise<void> => {
         const deadline = Date.now() + timeoutMs;
         while (!predicate() && Date.now() < deadline) {
@@ -407,13 +417,13 @@ describe("NDJSON events stream shared delta serialization and slow-consumer evic
           listener({ kind: "pressure", index: i, data: bigChunk });
         }
         if (i % 4 === 3) {
-          const expectedFastLines = 2 + i + 1;
+          const expectedFastLines = 3 + i + 1;
           await waitUntil(() => slowStreamResolved || fastLines.length >= expectedFastLines);
         }
       }
 
       // Wait for close propagation and fast client drain.
-      await waitUntil(() => slowStreamResolved && listeners.size === 1 && fastLines.length >= 2);
+      await waitUntil(() => slowStreamResolved && listeners.size === 1 && fastLines.length >= 3);
 
       assert.equal(listeners.size, 1, "stalled client should have been unsubscribed");
       assert.equal(slowStreamResolved, true, "stalled handler promise should resolve on eviction");
@@ -445,6 +455,14 @@ describe("NDJSON events stream shared delta serialization and slow-consumer evic
         index: 1,
         messageId: "m-2",
         contentDelta: " world",
+      });
+      assert.equal(fastLines[2]?.seq, 3);
+      assert.equal(fastLines[2]?.baseRevision, 2);
+      assert.equal(fastLines[2]?.revision, 4);
+      assert.deepEqual(fastLines[2]?.tailAppend, {
+        index: 1,
+        messageId: "m-2",
+        contentDelta: "!!",
       });
     } finally {
       fastReader.close();
