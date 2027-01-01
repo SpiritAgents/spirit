@@ -40,6 +40,7 @@ export function useWorkspaceFileDocument({
 }: UseWorkspaceFileDocumentOptions) {
   const [doc, setDoc] = useState<LoadedDoc | null>(null);
   const [saveError, setSaveError] = useState("");
+  const editVersionRef = useRef(0);
   const [draftText, setDraftText] = useState("");
   const [savedText, setSavedText] = useState("");
 
@@ -89,6 +90,7 @@ export function useWorkspaceFileDocument({
   const updateDraftText = useCallback((nextText: string) => {
     draftSavedRef.current = { ...draftSavedRef.current, draftText: nextText };
     setDraftText(nextText);
+    editVersionRef.current += 1;
   }, []);
 
   const selectedEntryKind = selectedEntry?.kind ?? null;
@@ -213,11 +215,22 @@ export function useWorkspaceFileDocument({
       });
   }, [workspaceContentInvalidation?.revision]);
 
+  // A refresh can supersede a read, but only leaving the document invalidates its saves.
+  const saveTargetRef = useRef<{ key: string } | null>(null);
+  useLayoutEffect(() => {
+    saveTargetRef.current = { key: documentTargetKey };
+    return () => {
+      saveTargetRef.current = null;
+    };
+  }, [documentTargetKey]);
+
   const onEditorSave = useCallback(
     async (text: string) => {
-      if (!selectedEntry) {
+      const target = saveTargetRef.current;
+      if (!selectedEntry || target?.key !== documentTargetKey) {
         return;
       }
+      const editVersionAtSave = editVersionRef.current;
       setSaveError("");
       try {
         if (selectedEntry.kind === "external") {
@@ -225,16 +238,24 @@ export function useWorkspaceFileDocument({
         } else {
           await writeWorkspaceTextFile({ relativePath: selectedEntry.relativePath, text });
         }
-        draftSavedRef.current = { draftText: text, savedText: text };
+        if (saveTargetRef.current !== target) {
+          return;
+        }
+        // An earlier save can update the draft without a new edit from Monaco.
+        const nextDraft =
+          editVersionRef.current === editVersionAtSave ? text : draftSavedRef.current.draftText;
+        draftSavedRef.current = { draftText: nextDraft, savedText: text };
         setDoc((current) => (current?.status === "ready" ? { ...current, text } : current));
-        setDraftText(text);
+        setDraftText(nextDraft);
         setSavedText(text);
       } catch (error) {
-        setSaveError(describeError(error));
+        if (saveTargetRef.current === target) {
+          setSaveError(describeError(error));
+        }
         throw error;
       }
     },
-    [selectedEntry, writeHostTextFile, writeWorkspaceTextFile],
+    [documentTargetKey, selectedEntry, writeHostTextFile, writeWorkspaceTextFile],
   );
 
   return {

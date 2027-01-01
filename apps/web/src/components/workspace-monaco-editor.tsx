@@ -158,25 +158,41 @@ export function WorkspaceMonacoEditor({
     }
   }, [active, baselineText, effectiveModelKey]);
 
+  // Reopening a file can reuse the same cached model, including its key.
+  const saveModelRef = useRef<{ key: string } | null>(null);
+  useLayoutEffect(() => {
+    saveModelRef.current = { key: effectiveModelKey };
+    return () => {
+      saveModelRef.current = null;
+    };
+  }, [effectiveModelKey]);
+
   const runSave = useCallback(async () => {
     const editor = editorRef.current;
     const entry = getActiveEntry();
-    if (!editor || !entry) {
+    const target = saveModelRef.current;
+    if (!editor || !entry || target?.key !== entry.key) {
       return;
     }
     const savedAltVersion = entry.model.getAlternativeVersionId();
     const value = entry.model.getValue();
     try {
       await onSave(value);
-      if (entry.model.isDisposed()) {
+      if (saveModelRef.current !== target || entry.model.isDisposed()) {
         return;
       }
       entry.baselineText = value;
       entry.baselineVersionId = savedAltVersion;
-      pushPendingEchoText(entry.pendingEchoTexts, value);
+      // Buffers without live text callbacks still receive the saved snapshot from the parent.
+      const dirty = computeModelDirty(entry);
+      if (!onTextChange || !dirty) {
+        pushPendingEchoText(entry.pendingEchoTexts, value);
+      }
       if (activeModelKeyRef.current === entry.key && activeRef.current) {
-        onTextChange?.(value);
-        onDirtyChange?.(computeModelDirty(entry));
+        if (!dirty) {
+          onTextChange?.(value);
+        }
+        onDirtyChange?.(dirty);
       }
     } catch {
       /* Error is surfaced by the upper layer; do not update the baseline */
