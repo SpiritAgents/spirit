@@ -1000,6 +1000,31 @@ it("loads inline, external, duplicated, and absent file contents in listFileChan
   await expect(store.listFileChangesAfter(id, 0)).rejects.toThrow("Missing rewind file content");
 });
 
+it("resolves rewind snapshots only within the requested session and sequence range", async () => {
+  const { dataDir, store } = await fixture();
+  const id = newSession(store);
+  const other = newSession(store);
+  const first = await store.recordFileChange(id, fileChange("file.txt", "old", "shared"));
+  const second = await store.recordFileChange(id, fileChange("file.txt", "shared", ""));
+  const third = await store.recordFileChange(id, fileChange("file.txt", "", "shared"));
+  await store.recordFileChange(other, fileChange("file.txt", "old", "shared"));
+
+  // The other session still owns the missing version of this file.
+  const db = new DatabaseSync(sessionsDatabasePath(dataDir));
+  try {
+    db.prepare(
+      `DELETE FROM file_contents WHERE session_id = ? AND hash = (
+         SELECT before_hash FROM rewind_file_changes WHERE session_id = ? AND sequence = ?
+       )`,
+    ).run(id, id, first.sequence);
+  } finally {
+    db.close();
+  }
+
+  await expect(store.listFileChangesAfter(id, 0)).rejects.toThrow("Missing rewind file content");
+  expect(await store.listFileChangesAfter(id, first.sequence)).toEqual([second, third]);
+});
+
 it("caches >4096-node history entries and timeline turns while detecting deep in-place mutations", async () => {
   const { store } = await fixture();
   const id = newSession(store);
