@@ -32,6 +32,6 @@
 - [チェンジログ](https://github.com/SpiritAgents/spirit/releases)
 - [オープンソースライセンス](/notice.md)
 
-© 2026 Spirit. オープンソース AI エージェント。
+© 2027 Spirit. オープンソース AI エージェント。
 
 [X](https://x.com/spiritdotdev) · [GitHub](https://github.com/SpiritAgents/spirit)

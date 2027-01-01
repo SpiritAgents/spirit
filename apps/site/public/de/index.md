@@ -32,6 +32,6 @@ Verbinde die Dienste, auf die dein Team setzt, per Erweiterung und bringe Kontex
 - [Changelog](https://github.com/SpiritAgents/spirit/releases)
 - [Open-Source-Lizenzen](/notice.md)
 
-© 2026 Spirit. Open-Source-KI-Agent.
+© 2027 Spirit. Open-Source-KI-Agent.
 
 [X](https://x.com/spiritdotdev) · [GitHub](https://github.com/SpiritAgents/spirit)

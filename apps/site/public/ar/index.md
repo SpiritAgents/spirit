@@ -32,6 +32,6 @@
 - [سجل التغييرات](https://github.com/SpiritAgents/spirit/releases)
 - [تراخيص المصدر المفتوح](/notice.md)
 
-© 2026 Spirit. وكيل ذكاء اصطناعي مفتوح المصدر.
+© 2027 Spirit. وكيل ذكاء اصطناعي مفتوح المصدر.
 
 [X](https://x.com/spiritdotdev) · [GitHub](https://github.com/SpiritAgents/spirit)

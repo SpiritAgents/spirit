@@ -32,6 +32,6 @@
 - [История изменений](https://github.com/SpiritAgents/spirit/releases)
 - [Лицензии с открытым исходным кодом](/notice.md)
 
-© 2026 Spirit. ИИ-агент с открытым исходным кодом.
+© 2027 Spirit. ИИ-агент с открытым исходным кодом.
 
 [X](https://x.com/spiritdotdev) · [GitHub](https://github.com/SpiritAgents/spirit)

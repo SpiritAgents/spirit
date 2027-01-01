@@ -32,6 +32,6 @@
 - [변경 로그](https://github.com/SpiritAgents/spirit/releases)
 - [오픈소스 라이선스](/notice.md)
 
-© 2026 Spirit. 오픈소스 AI 에이전트.
+© 2027 Spirit. 오픈소스 AI 에이전트.
 
 [X](https://x.com/spiritdotdev) · [GitHub](https://github.com/SpiritAgents/spirit)
