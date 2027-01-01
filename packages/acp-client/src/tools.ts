@@ -68,14 +68,21 @@ export class AcpTools {
   }
 
   update(update: ToolCallUpdate): void {
+    this.applyUpdate(update);
+  }
+
+  private applyUpdate(update: ToolCallUpdate): ToolCallUpdate {
     const id = update.toolCallId;
     const previous = this.calls.get(id);
-    if (previous?.status === "completed" || previous?.status === "failed") return;
+    if (previous?.status === "completed" || previous?.status === "failed") return previous;
     if (!compatible(previous, update)) this.changed.add(id);
     const current = merge(previous, update);
-    this.calls.set(id, current);
+    const { status } = current;
+    const terminal = status === "completed" || status === "failed";
+    // Late updates and permission requests only need the terminal status. Keep large
+    // diffs and outputs local to this dispatch even on a long-running turn.
+    this.calls.set(id, terminal ? { toolCallId: id, status } : current);
     if (!previous) this.request.emit({ type: "tool", tool: this.tool(current), phase: "start" });
-    const terminal = current.status === "completed" || current.status === "failed";
     if (
       !terminal &&
       ((previous && !isDeepStrictEqual(this.tool(previous), this.tool(current))) ||
@@ -105,6 +112,7 @@ export class AcpTools {
         ...(output !== undefined ? { output } : {}),
       });
     }
+    return current;
   }
 
   async permission({
@@ -129,9 +137,9 @@ export class AcpTools {
       new Set(options.map((o) => o.optionId)).size !== options.length
     )
       return cancelled;
-    this.update(toolCall);
+    const current = this.applyUpdate(toolCall);
     if (this.changed.has(id)) return cancelled;
-    const requested = this.tool(this.calls.get(id)!);
+    const requested = this.tool(current);
     this.pending.add(id);
     try {
       const result = await withSignal(
