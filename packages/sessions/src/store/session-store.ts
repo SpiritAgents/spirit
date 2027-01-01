@@ -753,6 +753,10 @@ export class SessionStore {
       nextChain.push({ id: nextHead, hash });
     }
     if (nextHead !== null) {
+      // On append, keeping every shorter prefix would evict other sessions' active heads.
+      if (head !== null && shared === chain.length) {
+        this.historyChainCache.delete(head);
+      }
       this.cacheHistoryChain(nextHead, nextChain);
     }
     return { head: nextHead, diverged: shared < chain.length };
