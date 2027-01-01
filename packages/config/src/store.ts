@@ -23,10 +23,9 @@ const VALIDATED_CORE_CONFIG_SECTIONS: ReadonlySet<string> = new Set([
   "activeModel",
 ]);
 
-interface CachedConfigEntry {
-  statKey: string;
-  config: SpiritConfigFile;
-}
+type CachedConfigEntry =
+  | { statKey: string; config: SpiritConfigFile }
+  | { statKey: string; pending: Promise<SpiritConfigFile | undefined> };
 
 const configReadCache = new Map<string, CachedConfigEntry>();
 
@@ -34,7 +33,7 @@ function statCacheKey(info: BigIntStats): string {
   return `${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`;
 }
 
-function setCachedConfigEntry(cacheKey: string, statKey: string, config: SpiritConfigFile): void {
+function setCachedConfigEntry(cacheKey: string, entry: CachedConfigEntry): void {
   configReadCache.delete(cacheKey);
   if (configReadCache.size >= MAX_CONFIG_CACHE_ENTRIES) {
     const oldest = configReadCache.keys().next().value;
@@ -42,12 +41,23 @@ function setCachedConfigEntry(cacheKey: string, statKey: string, config: SpiritC
       configReadCache.delete(oldest);
     }
   }
-  configReadCache.set(cacheKey, { statKey, config });
+  configReadCache.set(cacheKey, entry);
 }
 
 function validateConfigInPlace(raw: unknown): SpiritConfigFile {
   assertSpiritConfigSchemaVersion(raw);
   return validateExtensionProviderConfigShell(raw, { cloneProfiles: false });
+}
+
+async function readConfigFile(filePath: string): Promise<SpiritConfigFile | undefined> {
+  let rawText: string;
+  try {
+    rawText = await readFile(filePath, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+  return validateConfigInPlace(JSON.parse(rawText));
 }
 
 export interface ConfigStore {
@@ -69,7 +79,8 @@ export function createConfigStore(options: { dataDir: string }): ConfigStore {
   const filePath = configFilePath(options.dataDir);
   const cacheKey = path.resolve(filePath);
 
-  const readSnapshot = async (): Promise<SpiritConfigFile> => {
+  const readSnapshot = async (mode: "read" | "update"): Promise<SpiritConfigFile> => {
+    const beforeStat = configReadCache.get(cacheKey);
     let info: BigIntStats;
     try {
       info = await stat(filePath, { bigint: true });
@@ -83,28 +94,27 @@ export function createConfigStore(options: { dataDir: string }): ConfigStore {
 
     const statKey = statCacheKey(info);
     const cached = configReadCache.get(cacheKey);
-    if (cached && cached.statKey === statKey) {
-      return cached.config;
-    }
-
-    let rawText: string;
-    try {
-      rawText = await readFile(filePath, "utf8");
-    } catch (error) {
-      configReadCache.delete(cacheKey);
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-        return emptyConfig();
+    if (cached?.statKey === statKey) {
+      if ("config" in cached) return cached.config;
+      // Only share reads started during this reader's stat. Later callers and
+      // locked updates must not join a file read that predates their request.
+      if (mode === "read" && cached !== beforeStat) {
+        return (await cached.pending) ?? emptyConfig();
       }
-      throw error;
     }
 
+    const entry = { statKey, pending: readConfigFile(filePath) };
+    setCachedConfigEntry(cacheKey, entry);
+    let config: SpiritConfigFile | undefined;
     try {
-      const validated = validateConfigInPlace(JSON.parse(rawText));
-      setCachedConfigEntry(cacheKey, statKey, validated);
-      return validated;
-    } catch (error) {
-      configReadCache.delete(cacheKey);
-      throw error;
+      config = await entry.pending;
+      return config ?? emptyConfig();
+    } finally {
+      // A write, deletion or newer read may have invalidated this snapshot.
+      if (configReadCache.get(cacheKey) === entry) {
+        if (config) configReadCache.set(cacheKey, { statKey, config });
+        else configReadCache.delete(cacheKey);
+      }
     }
   };
 
@@ -117,13 +127,14 @@ export function createConfigStore(options: { dataDir: string }): ConfigStore {
     }
   };
 
-  const read = async (): Promise<SpiritConfigFile> => clonePlainJsonValue(await readSnapshot());
+  const read = async (): Promise<SpiritConfigFile> =>
+    clonePlainJsonValue(await readSnapshot("read"));
 
   const update = async (
     mutate: (current: SpiritConfigFile) => SpiritConfigFile,
   ): Promise<SpiritConfigFile> =>
     withSpiritConfigWriteLock(options.dataDir, async () => {
-      const updated = mutate(clonePlainJsonValue(await readSnapshot()));
+      const updated = mutate(clonePlainJsonValue(await readSnapshot("update")));
       const validated = validateConfigInPlace(updated);
       await persistValidated(validated);
       return validated;
@@ -144,7 +155,7 @@ export function createConfigStore(options: { dataDir: string }): ConfigStore {
     }
 
     return withSpiritConfigWriteLock(options.dataDir, async () => {
-      const current = await readSnapshot();
+      const current = await readSnapshot("update");
       const projected = mutate(normalize(clonePlainJsonValue(current[section])));
       const next: SpiritConfigFile = { ...current };
       if (section === "__proto__") {
@@ -175,7 +186,7 @@ export function createConfigStore(options: { dataDir: string }): ConfigStore {
     },
     update,
     async readSection(section, normalize) {
-      const snapshot = await readSnapshot();
+      const snapshot = await readSnapshot("read");
       return normalize(clonePlainJsonValue(snapshot[section]));
     },
     updateSection,
