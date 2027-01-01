@@ -5,6 +5,7 @@ import "../components/setup";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from "react";
 import { expect, test, vi } from "vitest";
+import * as fileReferences from "@spiritagent/api/workspace-file-reference-query";
 
 import { useComposerSuggestions } from "@/hooks/composer/use-composer-suggestions";
 import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
@@ -394,6 +395,68 @@ test("thread navigation steps back before dismissing and commits the chosen sess
   );
   press("Escape");
   expect(result.current.suggestionMenu).toBeUndefined();
+});
+
+test("thread search skips file matching until returning to the edited mention", async () => {
+  const runtime = makeRuntimeStub({
+    getWorkspaceFileReferenceIndex: async () => ({
+      ready: true,
+      files: ["docs/review.md"],
+      truncated: false,
+    }),
+    sessions: [
+      {
+        sessionId: "review",
+        displayName: "Review",
+        transcriptPath: "/threads/review.jsonl",
+        modifiedAtUnixMs: 1000,
+        workspaceRoot: "/workspace",
+      },
+    ],
+  });
+  const snapshot = makeSnapshot({ workspaceRoot: "/workspace-thread-search" });
+  const { ref, handle } = makeRichInputRef();
+  const { result, rerender } = renderHook(
+    (text: string) => {
+      const segments: RichSegment[] = [{ kind: "text", value: text }];
+      return useComposerSuggestions({
+        runtime,
+        snapshot,
+        composerSegments: segments,
+        composerText: text,
+        setComposerSegments: vi.fn(),
+        setComposerText: vi.fn(),
+        getLiveComposerSegments: () => segments,
+        composerRichInputRef: ref,
+        resetComposerAfterSend: vi.fn(),
+        ensureConversationSurface: vi.fn(),
+        handleNewThread: vi.fn(),
+      });
+    },
+    { initialProps: "@" },
+  );
+  await waitFor(() => expect(result.current.workspaceFileIndex.ready).toBe(true));
+  const menu = () => result.current.suggestionMenu!;
+  act(() => menu().onSelect(menu().items.length - 1));
+  const search = vi.spyOn(fileReferences, "computeWorkspaceFileReferenceSuggestions");
+  try {
+    act(() => {
+      rerender("@review");
+      result.current.setComposerCursorCodeUnits(7);
+    });
+    expect(menu().items.map((item) => item.kind)).toEqual(["back", "session"]);
+    expect(search).not.toHaveBeenCalled();
+    act(() => menu().onBack!());
+    expect(menu().items.map((item) => item.kind)).toEqual(["file", "session"]);
+    act(() => menu().onSelect(0));
+    expect(handle.insertWorkspaceFileReference).toHaveBeenCalledWith("docs/review.md", {
+      start: 0,
+      end: 7,
+      raw: "@review",
+    });
+  } finally {
+    search.mockRestore();
+  }
 });
 
 test("multiword menus follow matches at the caret without intercepting prose", async () => {

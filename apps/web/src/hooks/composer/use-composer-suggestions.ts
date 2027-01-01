@@ -41,10 +41,7 @@ import {
 import { sessionCandidatesFromListItems } from "@/lib/composer-session-candidates";
 import { canBeginSideChat, canForkSession } from "@/lib/fork-eligibility";
 import { findLastForkableAssistantMessageId } from "@/lib/fork-session-utils";
-import type {
-  DesktopSnapshot,
-  WorkspaceFileReferenceSuggestionsResponse,
-} from "@spiritagent/api/types";
+import type { DesktopSnapshot } from "@spiritagent/api/types";
 
 const EMPTY_SLASH_SUGGESTIONS: SlashAction[] = [];
 const EMPTY_AT_REFERENCE_MENU_ITEMS: AtReferenceMenuItem[] = [];
@@ -161,23 +158,15 @@ export function useComposerSuggestions({
   const workspaceFileIndexReady = workspaceFileIndex.ready;
   const searchWorkspaceFileIndex = workspaceFileIndex.search;
 
-  const fileReferenceSuggestions = useMemo<WorkspaceFileReferenceSuggestionsResponse>(() => {
-    if (!activeFileReferenceQuery) {
-      return null;
+  const fileQuery = fileReferenceMenuView === "root" ? activeFileReferenceQuery?.raw : undefined;
+  const fileSuggestions = useMemo(() => {
+    if (!fileQuery) {
+      return [];
     }
-    const searchText = normalizeMentionSearchText(activeFileReferenceQuery.raw);
+    const searchText = normalizeMentionSearchText(fileQuery);
     const indexSuggestions = workspaceFileIndexReady ? searchWorkspaceFileIndex(searchText) : [];
-    return {
-      query: activeFileReferenceQuery,
-      suggestions: mergeRecentIntoSuggestions(searchText, indexSuggestions, recentFileDisplayPaths),
-    };
-  }, [
-    activeFileReferenceQuery,
-    recentFileDisplayPaths,
-    searchWorkspaceFileIndex,
-    workspaceFileIndexReady,
-  ]);
-  const fileReferenceSuggestionQuery = fileReferenceSuggestions?.query;
+    return mergeRecentIntoSuggestions(searchText, indexSuggestions, recentFileDisplayPaths);
+  }, [fileQuery, recentFileDisplayPaths, searchWorkspaceFileIndex, workspaceFileIndexReady]);
 
   const isAtMenuOpen = Boolean(activeFileReferenceQuery);
 
@@ -199,16 +188,21 @@ export function useComposerSuggestions({
   );
 
   const atReferenceMenuItems = useMemo((): AtReferenceMenuItem[] => {
-    if (!fileReferenceSuggestions?.query) {
+    if (!activeFileReferenceQuery) {
       return EMPTY_AT_REFERENCE_MENU_ITEMS;
     }
     return buildAtReferenceMenuItems({
       view: fileReferenceMenuView,
-      rawQuery: fileReferenceSuggestions.query.raw,
-      fileSuggestions: fileReferenceSuggestions.suggestions,
+      rawQuery: activeFileReferenceQuery.raw,
+      fileSuggestions,
       sessions: atReferenceSessionCandidates,
     });
-  }, [atReferenceSessionCandidates, fileReferenceMenuView, fileReferenceSuggestions]);
+  }, [
+    activeFileReferenceQuery,
+    atReferenceSessionCandidates,
+    fileReferenceMenuView,
+    fileSuggestions,
+  ]);
 
   const slashSelectedIndex =
     slashSuggestions.length === 0
@@ -489,7 +483,7 @@ export function useComposerSuggestions({
 
   const applyFileReferenceSuggestion = useCallback(
     (path: string) => {
-      const query = fileReferenceSuggestionQuery;
+      const query = activeFileReferenceQuery;
       if (!query) {
         return;
       }
@@ -501,17 +495,12 @@ export function useComposerSuggestions({
       setThreadStart(undefined);
       setDismissedKey(null);
     },
-    [
-      composerRichInputRef,
-      fileReferenceSuggestionQuery,
-      recentFilePool,
-      setFileReferenceSelectedIndex,
-    ],
+    [composerRichInputRef, activeFileReferenceQuery, recentFilePool, setFileReferenceSelectedIndex],
   );
 
   const applySessionReferenceSuggestion = useCallback(
     (session: { path: string; title: string; sessionId?: string }) => {
-      const query = fileReferenceSuggestionQuery;
+      const query = activeFileReferenceQuery;
       if (!query) {
         return;
       }
@@ -521,7 +510,7 @@ export function useComposerSuggestions({
       setThreadStart(undefined);
       setDismissedKey(null);
     },
-    [composerRichInputRef, fileReferenceSuggestionQuery, setFileReferenceSelectedIndex],
+    [composerRichInputRef, activeFileReferenceQuery, setFileReferenceSelectedIndex],
   );
 
   const openAtReferenceSessions = useCallback(() => {
