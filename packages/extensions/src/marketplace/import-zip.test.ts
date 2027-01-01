@@ -102,6 +102,50 @@ test("ZIP import writes the Personal registry, refreshes its index, and installs
   }
 });
 
+test("ZIP staging validates every sibling before replacing the Personal registry content", async () => {
+  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-zip-siblings-"));
+  const manager = createHostExtensionManager({ spiritDataDir });
+  try {
+    const files = {
+      "icon.svg": ICON_SVG,
+      "assets/first.txt": "first",
+      "assets/nested/note.txt": "nested",
+      "assets/second.txt": "second",
+    };
+    const installed = await manager.importArchive({
+      archiveBase64: makeZip(zipDump("1.0.0"), files),
+    });
+    const replace = (name: string) =>
+      manager.importArchive({
+        archiveBase64: makeZip(zipDump("1.0.1"), {
+          ...files,
+          "assets/first.txt": "replacement",
+          [name]: "invalid",
+        }),
+      });
+    await assert.rejects(replace("assets/../escape.txt"), /illegal path segment/);
+    await assert.rejects(replace("assets/first.txt/child.txt"));
+    await assert.rejects(replace("assets"));
+
+    const index = await readPersonalMarketplaceIndex(spiritDataDir);
+    assert.equal(index.extensions[0]?.version, "1.0.0");
+    const registry = path.join(
+      spiritDataDir,
+      "marketplaces",
+      "personal",
+      "extensions",
+      "extension-zipped",
+    );
+    for (const [name, contents] of Object.entries(files)) {
+      assert.equal(await readFile(path.join(installed.directoryPath, name), "utf8"), contents);
+      assert.equal(await readFile(path.join(registry, name), "utf8"), contents);
+    }
+  } finally {
+    await manager.dispose();
+    await rm(spiritDataDir, { recursive: true, force: true });
+  }
+});
+
 test("uninstalling a ZIP-imported extension removes its Personal registry record", async () => {
   const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-zip-personal-remove-"));
   try {
