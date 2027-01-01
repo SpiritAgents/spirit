@@ -48,7 +48,11 @@ function hasReferenceDefinition(block: string): boolean {
 function lexBlocks(content: string): { blocks: string[]; contiguous: boolean } {
   const masked = content.replace(FOOTNOTE_OPENER, FOOTNOTE_OPENER_MASK);
   const maskedBlocks = parseMarkdownIntoBlocks(masked);
-  if (maskedBlocks.join("") !== masked) {
+  const contiguous = maskedBlocks.join("") === masked;
+  if (masked === content) {
+    return { blocks: maskedBlocks, contiguous };
+  }
+  if (!contiguous) {
     return { blocks: parseMarkdownIntoBlocks(content), contiguous: false };
   }
   let offset = 0;

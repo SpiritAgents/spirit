@@ -75,6 +75,15 @@ describe("createStreamBlockParser", () => {
     expect(parser.parseComplete("Stray **marker.\n\nNow **bold").at(-1)).toBe("Now **bold");
   });
 
+  it("keeps block boundaries when the lexer normalizes line endings mid-stream", () => {
+    const parser = createStreamBlockParser();
+    let content = "First.\n\nSecond.\n\nThird.";
+    for (const delta of ["", "\r", "\n\r\nFourth.", "\r\n\r\nFifth.", "\r\n\r\nMatch [^a-z]."]) {
+      content += delta;
+      expect(parser.parseComplete(content)).toEqual(visibleBlocks(content));
+    }
+  });
+
   it("leaves an open code fence verbatim", () => {
     const parser = createStreamBlockParser();
     expect(parser.parseStreaming("```js\nconst a = `x")).toEqual(["```js\nconst a = `x"]);
