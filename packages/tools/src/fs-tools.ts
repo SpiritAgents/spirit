@@ -851,8 +851,13 @@ async function recordWritableFileChange<QuestionSpec>(
 }
 
 function countUnicodeCodePoints(text: string): number {
-  let count = 0;
-  for (let index = 0; index < text.length; index += 1) {
+  // UTF-16 offsets are also code point counts up to the first surrogate pair.
+  const firstPair = text.search(/[\u{10000}-\u{10ffff}]/u);
+  if (firstPair === -1) {
+    return text.length;
+  }
+  let count = firstPair + 1;
+  for (let index = firstPair + 2; index < text.length; index += 1) {
     const code = text.charCodeAt(index);
     if (code >= 0xd800 && code <= 0xdbff && index + 1 < text.length) {
       const next = text.charCodeAt(index + 1);
