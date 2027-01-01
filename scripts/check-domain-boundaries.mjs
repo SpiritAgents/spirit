@@ -34,6 +34,21 @@ const RESOLVABLE_SOURCE_EXTENSIONS = [
   ".mjs",
   ".cjs",
 ];
+const DUPLICATE_CHECK_DIRS = [
+  "packages/api/src",
+  "packages/sessions/src",
+  "packages/workbench/src",
+  "packages/http/src",
+  "packages/server/src",
+  "packages/ui/src",
+  "apps/web/src",
+  "apps/desktop/src",
+  "apps/desktop/electron",
+  "apps/site/src",
+];
+const DUPLICATE_SKIP_DIRS = new Set(["dist", "dist-electron", "node_modules"]);
+const DUPLICATE_MIN_LINES = 30;
+
 const CYCLE_SCAN_SUBDIRS = ["src", "electron", "app"];
 const CYCLE_SKIP_DIRS = new Set(["node_modules", "dist", "dist-electron", ".next", ".source", "target"]);
 
@@ -243,25 +258,55 @@ function findStronglyConnectedComponents(nodes, adjacency) {
   return cycles;
 }
 
-function createSourceAnalysisCache() {
-  const sources = new Map();
+function isNonTestTypeScript(name) {
+  return (
+    /\.tsx?$/u.test(name) &&
+    !/\.d\.ts$/u.test(name) &&
+    !/\.(test|spec)\.tsx?$/u.test(name)
+  );
+}
+
+function duplicateDigest(source) {
+  const normalized = source.includes("\r\n") ? source.replaceAll("\r\n", "\n") : source;
+  if (!hasMoreThanLines(normalized, DUPLICATE_MIN_LINES)) return null;
+  return crypto.createHash("sha256").update(normalized, "utf8").digest("hex");
+}
+
+function createSourceAnalysisCache(duplicateRoots = []) {
   const specifiers = new Map();
+  const digests = new Map();
+  const unparsed = new Map();
+
+  function needsDuplicateDigest(file) {
+    if (!isNonTestTypeScript(file)) return false;
+    const root = duplicateRoots.find((dir) => file.startsWith(dir));
+    if (!root) return false;
+    return !file.slice(root.length).split(path.sep).some((name) => DUPLICATE_SKIP_DIRS.has(name));
+  }
+
   return {
-    readSource(file) {
-      let source = sources.get(file);
-      if (source === undefined) {
-        source = fs.readFileSync(file, "utf8");
-        sources.set(file, source);
-      }
-      return source;
-    },
     getSpecifiers(file) {
       let parsed = specifiers.get(file);
       if (parsed === undefined) {
-        parsed = extractModuleSpecifiers(this.readSource(file));
+        const source = unparsed.get(file) ?? fs.readFileSync(file, "utf8");
+        parsed = extractModuleSpecifiers(source);
         specifiers.set(file, parsed);
+        if (unparsed.has(file)) {
+          unparsed.delete(file);
+        } else if (needsDuplicateDigest(file)) {
+          // Store only the digest (or null for short files) for the later duplicate pass.
+          digests.set(file, duplicateDigest(source));
+        }
       }
       return parsed;
+    },
+    getDuplicateDigest(file) {
+      if (digests.has(file)) return digests.get(file);
+      // Some roots (e.g. apps/site) first appear in the duplicate scan.
+      // Keep their text only until the cycle scan extracts their imports.
+      const source = fs.readFileSync(file, "utf8");
+      unparsed.set(file, source);
+      return duplicateDigest(source);
     },
   };
 }
@@ -333,7 +378,9 @@ export function findIntraPackageCycles(
 
 export function runDomainBoundaryChecks(rootDir = defaultRoot) {
   const root = path.resolve(rootDir);
-  const cache = createSourceAnalysisCache();
+  const cache = createSourceAnalysisCache(
+    DUPLICATE_CHECK_DIRS.map((dir) => path.join(root, dir) + path.sep),
+  );
   const packages = new Map();
   const errors = [];
 
@@ -574,21 +621,6 @@ export function runDomainBoundaryChecks(rootDir = defaultRoot) {
     }
   }
 
-  const DUPLICATE_CHECK_DIRS = [
-    "packages/api/src",
-    "packages/sessions/src",
-    "packages/workbench/src",
-    "packages/http/src",
-    "packages/server/src",
-    "packages/ui/src",
-    "apps/web/src",
-    "apps/desktop/src",
-    "apps/desktop/electron",
-    "apps/site/src",
-  ];
-  const DUPLICATE_SKIP_DIRS = new Set(["dist", "dist-electron", "node_modules"]);
-  const DUPLICATE_MIN_LINES = 30;
-
   function nonTestTypeScriptFiles(directory) {
     if (!fs.existsSync(directory)) return [];
     const files = [];
@@ -599,12 +631,7 @@ export function runDomainBoundaryChecks(rootDir = defaultRoot) {
         files.push(...nonTestTypeScriptFiles(target));
         continue;
       }
-      if (
-        entry.isFile() &&
-        /\.tsx?$/u.test(entry.name) &&
-        !/\.d\.ts$/u.test(entry.name) &&
-        !/\.(test|spec)\.tsx?$/u.test(entry.name)
-      ) {
+      if (entry.isFile() && isNonTestTypeScript(entry.name)) {
         files.push(target);
       }
     }
@@ -614,10 +641,8 @@ export function runDomainBoundaryChecks(rootDir = defaultRoot) {
   const filesBySha256 = new Map();
   for (const relativeDir of DUPLICATE_CHECK_DIRS) {
     for (const file of nonTestTypeScriptFiles(path.join(root, relativeDir))) {
-      const source = cache.readSource(file);
-      const normalized = source.includes("\r\n") ? source.replaceAll("\r\n", "\n") : source;
-      if (!hasMoreThanLines(normalized, DUPLICATE_MIN_LINES)) continue;
-      const digest = crypto.createHash("sha256").update(normalized, "utf8").digest("hex");
+      const digest = cache.getDuplicateDigest(file);
+      if (digest === null) continue;
       const relative = path.relative(root, file).replaceAll(path.sep, "/");
       const group = filesBySha256.get(digest) ?? [];
       group.push(relative);

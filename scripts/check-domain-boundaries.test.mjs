@@ -286,3 +286,28 @@ test("runDomainBoundaryChecks rejects extension runtime deps on extension-toolki
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("reports normalized duplicates across package and site scans before import cycles", () => {
+  const root = mkdtempSync(join(tmpdir(), "spirit-boundaries-duplicates-"));
+  try {
+    writeFixture(root, "packages/api/package.json", JSON.stringify({ name: "@spiritagent/api" }));
+    writeFixture(root, "apps/site/package.json", JSON.stringify({ name: "@spiritagent/site" }));
+    const source = 'import "./other.js";\n' + "// shared\n".repeat(29);
+    writeFixture(root, "packages/api/src/shared.ts", source);
+    writeFixture(root, "apps/site/src/shared.tsx", source.replaceAll("\n", "\r\n"));
+    writeFixture(root, "apps/site/src/other.ts", 'export * from "./shared.js";\n');
+    writeFixture(root, "packages/api/src/other.ts", 'import "node:fs";\n');
+    writeFixture(root, "packages/api/src/ignored.spec.ts", source);
+    writeFixture(root, "packages/api/src/dist/ignored.ts", source);
+    writeFixture(root, "packages/api/src/short.ts", source.trimEnd());
+    writeFixture(root, "apps/site/src/short.ts", source.trimEnd());
+
+    assert.deepEqual(runDomainBoundaryChecks(root).errors, [
+      "packages/api/src/other.ts: runtime-neutral contract must not import node:fs",
+      "byte-identical duplicate files (>30 LOC): apps/site/src/shared.tsx, packages/api/src/shared.ts",
+      "intra-package static import cycle in apps/site: apps/site/src/other.ts <-> apps/site/src/shared.tsx",
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
