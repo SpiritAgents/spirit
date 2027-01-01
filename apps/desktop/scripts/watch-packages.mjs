@@ -6,10 +6,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
+  createWorkspacePackageIndex,
   developmentBuildClosure,
   developmentPackageBuildOrder,
   developmentWatchPackageNames,
-  workspacePackageDir,
 } from "./dev-reload-graph.mjs";
 
 const desktopRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -42,14 +42,16 @@ export function isIgnoredPackageWatchPath(relativeFile) {
  * `@spiritagent/extensions` additionally depends on every extension package whose
  * built `dist/extension` output it assembles.
  */
-export function buildPackageDependencyMap(root, packageNames) {
+export function buildPackageDependencyMap(root, packageNames, packageIndex) {
   const nameSet = new Set(packageNames);
   const extensionsRoot = path.resolve(root, "extensions");
+  if (nameSet.size === 0) return new Map();
+  const index = packageIndex ?? createWorkspacePackageIndex(root);
   const extensionPackages = [];
   const dirByName = new Map();
 
   for (const name of nameSet) {
-    const dir = path.resolve(workspacePackageDir(root, name));
+    const dir = path.resolve(index.directory(name));
     dirByName.set(name, dir);
     const rel = path.relative(extensionsRoot, dir);
     if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
@@ -62,7 +64,7 @@ export function buildPackageDependencyMap(root, packageNames) {
     const deps = new Set();
     const manifestPath = path.join(dirByName.get(name), "package.json");
     if (fs.existsSync(manifestPath)) {
-      const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+      const manifest = index.readManifest(name);
       for (const dep of Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies })) {
         if (dep !== name && dep.startsWith(SPIRIT_SCOPE) && nameSet.has(dep)) {
           deps.add(dep);
@@ -502,9 +504,10 @@ export class WatchedFileTracker {
 }
 
 function main() {
-  const names = developmentWatchPackageNames(repoRoot);
-  const order = developmentPackageBuildOrder(repoRoot);
-  const dependencies = buildPackageDependencyMap(repoRoot, order);
+  const index = createWorkspacePackageIndex(repoRoot);
+  const names = developmentWatchPackageNames(repoRoot, index);
+  const order = developmentPackageBuildOrder(repoRoot, index);
+  const dependencies = buildPackageDependencyMap(repoRoot, order, index);
   const queue = new DevelopmentPackageBuildQueue({
     order,
     dependencies,
@@ -525,7 +528,7 @@ function main() {
   const watchers = [];
 
   for (const name of names) {
-    const packageRoot = workspacePackageDir(repoRoot, name);
+    const packageRoot = index.directory(name);
     tracker.seedDirectory(packageRoot);
     const watcher = fs.watch(packageRoot, { recursive: true }, (_event, file) => {
       if (!file) return;
