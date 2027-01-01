@@ -597,8 +597,42 @@ fn run_cli_headless_authorization(
 
     loop {
         let mut authorization_code = None;
+        let mut confirm_install = None;
         if let Some(current_step) = step.as_ref() {
             match current_step {
+                ProviderAuthorizationStep::InstallRequired {
+                    request_id,
+                    name,
+                    command,
+                    error,
+                } => {
+                    if let Some(reason) = error {
+                        eprintln!("{reason}");
+                    }
+                    let mut answer = String::new();
+                    if io::stdin().is_terminal() {
+                        eprintln!(
+                            "{} [y/N]",
+                            t!(
+                                "form.model.auth.install_prompt",
+                                name = name,
+                                command = command
+                            )
+                        );
+                        if let Err(err) = io::stdin().read_line(&mut answer) {
+                            let _ = runtime.provider_auth_cancel(&session_id);
+                            return Err(err.into());
+                        }
+                    }
+                    if !matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+                        let _ = runtime.provider_auth_cancel(&session_id);
+                        return Err(anyhow!("{}", t!("tui.model_add.auth_cancelled")));
+                    }
+                    confirm_install = Some(request_id.clone());
+                }
+                ProviderAuthorizationStep::Installing { name } => {
+                    println!("{}", t!("form.model.auth.installing", name = name));
+                }
                 ProviderAuthorizationStep::Waiting { message } => {
                     if let Some(msg) = message {
                         println!("{msg}");
@@ -662,9 +696,18 @@ fn run_cli_headless_authorization(
             "failed" => return Err(anyhow!("provider authorization failed")),
             "cancelled" => return Err(anyhow!("provider authorization cancelled")),
             _ => {
-                println!("{}", t!("cli.model.auth.waiting"));
+                if !matches!(
+                    step,
+                    Some(
+                        ProviderAuthorizationStep::Installing { .. }
+                            | ProviderAuthorizationStep::InstallRequired { .. }
+                    )
+                ) {
+                    println!("{}", t!("cli.model.auth.waiting"));
+                }
                 let request = ProviderAuthPollRequest {
                     authorization_code,
+                    confirm_install,
                     session_id: session_id.clone(),
                     advance: Some(true),
                 };

@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import type { AcpCommand } from "@spiritagent/acp-client";
 
-export async function resolveCommand(): Promise<AcpCommand> {
+export async function findCommand(): Promise<AcpCommand | undefined> {
   const home = homedir();
   const search = [
     ...(process.env.PATH ?? "").split(path.delimiter),
@@ -14,14 +14,20 @@ export async function resolveCommand(): Promise<AcpCommand> {
       ? [path.join(process.env.LOCALAPPDATA ?? path.join(home, "AppData", "Local"), "agy", "bin")]
       : ["/opt/homebrew/bin", "/usr/local/bin"]),
   ];
+  let unavailable = false;
   for (const dir of new Set(search)) {
     // Never search relative to an untrusted workspace.
     if (!path.isAbsolute(dir)) continue;
     const executable = path.join(dir, process.platform === "win32" ? "agy.exe" : "agy");
     try {
+      if (!(await stat(executable)).isFile()) {
+        unavailable = true;
+        continue;
+      }
       await access(executable, constants.X_OK);
-      if (!(await stat(executable)).isFile()) continue;
-    } catch {
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT" && code !== "ENOTDIR") unavailable = true;
       continue;
     }
     return {
@@ -30,6 +36,13 @@ export async function resolveCommand(): Promise<AcpCommand> {
       env: { ...process.env, AGY_CLI_DISABLE_AUTO_UPDATE: "true" },
     };
   }
+  if (unavailable) throw new Error("Unable to access the Antigravity CLI executable.");
+  return undefined;
+}
+
+export async function resolveCommand(): Promise<AcpCommand> {
+  const command = await findCommand();
+  if (command) return command;
   throw new Error("Install Antigravity CLI and make agy available on PATH.");
 }
 

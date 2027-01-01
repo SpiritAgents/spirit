@@ -10,7 +10,7 @@ const { signedIn, spawn, authenticate } = vi.hoisted(() => ({
   authenticate: vi.fn(),
 }));
 vi.mock("./cli.js", () => ({
-  resolveCommand: async () => ({ executable: "/fixture/cli" }),
+  findCommand: async () => ({ executable: "/fixture/cli" }),
   signedIn,
 }));
 vi.mock("node:child_process", () => ({ spawn }));

@@ -1,8 +1,14 @@
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { withAcpConnection, withSignal, type AcpCommand } from "@spiritagent/acp-client";
-import type { AuthorizationStep, ProviderAuthorizationContext } from "@spiritagent/provider";
-import { resolveCommand, signedIn } from "./cli.js";
+import type {
+  AuthorizationStep,
+  InstallConfirmation,
+  ProviderAuthorizationContext,
+} from "@spiritagent/provider";
+import { findCommand, signedIn } from "./cli.js";
+import { installCli } from "./install.js";
 
 export function signInLink(text: string): string | undefined {
   for (const [value] of text.replaceAll("\x1b", " ").matchAll(/https:\/\/\S+/g)) {
@@ -78,9 +84,27 @@ async function* loginWithCode(
 
 export async function* authorize(
   ctx: ProviderAuthorizationContext,
-): AsyncGenerator<AuthorizationStep> {
+): AsyncGenerator<AuthorizationStep, void, InstallConfirmation | undefined> {
+  let command = await findCommand();
+  let error: string | undefined;
+  while (!command) {
+    if (!["darwin", "linux", "win32"].includes(process.platform)) {
+      throw new Error("Install Antigravity CLI and make agy available on PATH.");
+    }
+    const requestId = randomUUID();
+    const name = "Antigravity CLI";
+    const reply = yield { type: "install-required", requestId, name, command: "agy", error };
+    ctx.signal.throwIfAborted();
+    if (reply?.confirmInstall !== requestId) throw new Error("Installation was not confirmed.");
+    yield { type: "installing", name };
+    try {
+      command = await installCli(ctx.signal, error !== undefined);
+    } catch (cause) {
+      ctx.signal.throwIfAborted();
+      error = cause instanceof Error ? cause.message : String(cause);
+    }
+  }
   const signal = AbortSignal.any([ctx.signal, AbortSignal.timeout(600_000)]);
-  const command = await resolveCommand();
   if (!(await signedIn(command, signal))) {
     let remote = !ctx.loopbackAvailable;
     if (!remote) {

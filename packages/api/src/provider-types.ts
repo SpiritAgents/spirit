@@ -18,6 +18,7 @@ import type {
   ProviderConnectionResult,
   ProviderCredentialSlotDeclaration,
   ProviderManifestCapability,
+  ProviderInstallStep,
   ResolvedModelProfile,
 } from "@spiritagent/provider";
 
@@ -223,6 +224,7 @@ export interface ProviderModelsDescribeResponse {
 
 /** Sanitized authorization step sent across RPC/HTTP (plaintext credentials are never exposed). */
 export type ProviderAuthorizationStepDto =
+  | ProviderInstallStep
   | { type: "waiting"; message?: string }
   | { type: "authorization-code"; url: string; message?: string }
   | {
@@ -277,6 +279,8 @@ export interface ProviderAuthPollRequest {
   sessionId: string;
   /** One-use reply to the current authorization-code step. Never included in snapshots. */
   authorizationCode?: string;
+  /** The request ID of the install-required prompt explicitly accepted by the user. */
+  confirmInstall?: string;
   /** When false, returns the latest snapshot without advancing the authorization generator. */
   advance?: boolean;
 }

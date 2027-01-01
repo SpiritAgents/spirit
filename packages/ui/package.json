@@ -103,6 +103,10 @@
       "types": "./dist/code-block.d.ts",
       "default": "./dist/code-block.js"
     },
+    "./indeterminate-progress": {
+      "types": "./dist/indeterminate-progress.d.ts",
+      "default": "./dist/indeterminate-progress.js"
+    },
     "./input": {
       "types": "./dist/input.d.ts",
       "default": "./dist/input.js"

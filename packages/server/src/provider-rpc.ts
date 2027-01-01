@@ -306,13 +306,28 @@ export async function handleProviderRpc(
       if (authorizationCode !== undefined && (!advance || typeof authorizationCode !== "string")) {
         throw new Error("Authorization code requires an advancing poll and a string value.");
       }
+      const confirmInstall = params["confirmInstall"];
+      if (
+        confirmInstall !== undefined &&
+        (!advance || typeof confirmInstall !== "string" || authorizationCode !== undefined)
+      ) {
+        throw new Error(
+          "Installation confirmation requires an advancing poll with only a request ID.",
+        );
+      }
+      const reply =
+        confirmInstall !== undefined
+          ? { confirmInstall }
+          : authorizationCode !== undefined
+            ? { authorizationCode }
+            : undefined;
       const existing = auth.poll(sessionId);
       if (!existing) {
         throw new Error(`Unknown provider authorization session: ${sessionId}`);
       }
       let step: AuthorizationStep | undefined = existing.lastStep;
-      if (advance && (existing.status === "running" || authorizationCode !== undefined)) {
-        step = await auth.nextStep(sessionId, authorizationCode);
+      if (advance && (existing.status === "running" || reply !== undefined)) {
+        step = await auth.nextStep(sessionId, reply);
       }
       const updated = auth.poll(sessionId) ?? existing;
       if (updated.status === "completed" && existing.status !== "completed") {

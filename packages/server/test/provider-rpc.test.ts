@@ -182,6 +182,15 @@ export function activate() {
     providers: {
       studio: {
         async *authorize(ctx) {
+          if (ctx.config?.flow === "install") {
+            for (const requestId of ["first", "second"]) {
+              const reply = yield { type: "install-required", requestId, name: "Model CLI", command: "model" };
+              if (reply?.confirmInstall !== requestId) throw new Error("Missing confirmation.");
+              yield { type: "installing", name: "Model CLI" };
+            }
+            yield { type: "completed", credentials: {} };
+            return;
+          }
           if (ctx.config?.flow === "code") {
             yield { type: "waiting" };
             yield { type: "authorization-code", url: "https://studio.invalid/connect" };
@@ -654,6 +663,33 @@ describe("daemon provider.* RPC suite", () => {
 
     // Release the reserved ID before connecting with it.
     await client.call(PROVIDER_AUTH_CANCEL, { sessionId: authBegin.sessionId });
+
+    const install = await client.call<{ sessionId: string }>(PROVIDER_AUTH_BEGIN, {
+      extensionId: "built-in/studio-provider",
+      providerId: "studio",
+      loopbackAvailable: false,
+      config: { flow: "install" },
+    });
+    const installPoll = (params: Record<string, unknown> = {}) =>
+      client.call<{ step: { type: string; requestId?: string } }>(PROVIDER_AUTH_POLL, {
+        sessionId: install.sessionId,
+        ...params,
+      });
+    assert.equal((await installPoll()).step.requestId, "first");
+    await assert.rejects(installPoll({ authorizationCode: "first" }), /not waiting/);
+    await assert.rejects(installPoll({ confirmInstall: "first", advance: false }), /advancing/);
+    await assert.rejects(
+      installPoll({ confirmInstall: "first", authorizationCode: "code" }),
+      /advancing/,
+    );
+    assert.equal((await installPoll({ confirmInstall: "first" })).step.type, "installing");
+    await assert.rejects(installPoll({ confirmInstall: "first" }), /not waiting/);
+    assert.equal((await installPoll()).step.requestId, "second");
+    await assert.rejects(installPoll({ confirmInstall: "first" }), /not waiting/);
+    assert.equal((await installPoll()).step.requestId, "second");
+    assert.equal((await installPoll({ confirmInstall: "second" })).step.type, "installing");
+    assert.equal((await installPoll()).step.type, "completed");
+    await client.call(PROVIDER_AUTH_CANCEL, { sessionId: install.sessionId });
 
     const codeAuth = await client.call<{ sessionId: string; step: { type: string } }>(
       PROVIDER_AUTH_BEGIN,

@@ -216,6 +216,85 @@ test("submits the visible form fields for the selected auth mode", async () => {
   expect(screen.queryByText("Model Alpha")).toBeNull();
 });
 
+test("requires a fresh install action after failure and resumes authorization on success", async () => {
+  const session = { sessionId: "install", instanceId: "test-provider", status: "running" };
+  const request = {
+    type: "install-required",
+    name: "Model CLI",
+    command: "model",
+    requestId: "first",
+  };
+  const installing = { ...session, step: { type: "installing", name: request.name } };
+  const poll = vi
+    .fn()
+    .mockResolvedValueOnce(installing)
+    .mockResolvedValueOnce({
+      ...session,
+      step: { ...request, error: "Download failed", requestId: "second" },
+    })
+    .mockResolvedValueOnce(installing)
+    .mockResolvedValueOnce({
+      ...session,
+      status: "completed",
+      step: { type: "completed", credentialSlots: [] },
+    });
+  const props = renderDialog(
+    makeContribution({ connectForm: { fields: [] }, authorization: "oauth" }),
+    {
+      onProviderAuthBegin: vi.fn().mockResolvedValue({ ...session, step: request }),
+      onProviderAuthPoll: poll,
+    },
+  );
+  const install = await screen.findByRole("button", { name: "Install" });
+  expect(poll).not.toHaveBeenCalled();
+  fireEvent.click(install);
+  expect((await screen.findByRole("alert")).textContent).toBe("Download failed");
+  expect(poll).toHaveBeenCalledTimes(2);
+  expect(props.onProviderConnect).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Reinstall" }));
+  await waitFor(() => expect(props.onProviderConnect).toHaveBeenCalledTimes(1));
+  const advance = { sessionId: session.sessionId, advance: true };
+  expect(poll.mock.calls).toEqual([
+    [{ ...advance, confirmInstall: "first" }],
+    [advance],
+    [{ ...advance, confirmInstall: "second" }],
+    [advance],
+  ]);
+});
+
+test.each([false, true])(
+  "cancels installation before or during progress (started=%s)",
+  async (started) => {
+    const sessionId = "install-session";
+    const props = renderDialog(
+      makeContribution({ connectForm: { fields: [] }, authorization: "oauth" }),
+      {
+        onProviderAuthBegin: vi.fn().mockResolvedValue({
+          sessionId,
+          status: "running",
+          step: {
+            type: "install-required",
+            name: "Model CLI",
+            command: "model",
+            requestId: "only",
+          },
+        }),
+        onProviderAuthPoll: vi.fn().mockReturnValue(new Promise(() => {})),
+      },
+    );
+    const button = await screen.findByRole("button", { name: "Install" });
+    if (started) {
+      fireEvent.click(button);
+      const progress = await screen.findByRole("progressbar", { name: /Model CLI/ });
+      expect(progress.hasAttribute("aria-valuenow")).toBe(false);
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(props.onProviderAuthCancel).toHaveBeenCalledExactlyOnceWith({ sessionId });
+    expect(props.onProviderAuthPoll).toHaveBeenCalledTimes(started ? 1 : 0);
+    expect(props.onProviderConnect).not.toHaveBeenCalled();
+  },
+);
+
 test("waits for a masked single-use code without forwarding it to provider configuration", async () => {
   const session = { sessionId: "auth-code", instanceId: "test-provider", status: "running" };
   const onProviderAuthBegin = vi.fn().mockResolvedValue({ ...session, step: { type: "waiting" } });

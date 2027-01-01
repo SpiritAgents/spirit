@@ -1,6 +1,10 @@
 import type { ProviderModelSuggestion } from "./model-listing.js";
 import type { LocalizedToolCardHeadlines } from "./tool-card.js";
-import type { AuthorizationStep, ProviderConfigSchema } from "./connect-form.js";
+import type {
+  AuthorizationStep,
+  InstallConfirmation,
+  ProviderConfigSchema,
+} from "./connect-form.js";
 import type { EffectiveModelKnobs, ModelProfile, ResolvedModelProfile } from "./profile.js";
 import type {
   JsonObject,
@@ -219,5 +223,7 @@ export interface ProviderInstance {
 export interface ProviderImplementation {
   createInstance(ctx: ProviderInstanceContext): ProviderInstance | Promise<ProviderInstance>;
   /** Optional headless provider-instance authorization step generator. */
-  authorize?(ctx: ProviderAuthorizationContext): AsyncIterable<AuthorizationStep>;
+  authorize?(
+    ctx: ProviderAuthorizationContext,
+  ): AsyncIterable<AuthorizationStep, void, InstallConfirmation | undefined>;
 }

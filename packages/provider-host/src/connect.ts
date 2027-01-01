@@ -37,6 +37,7 @@ import {
   validateProviderConfigAgainstSchema,
   validateRequiredProviderConfigField,
   type AuthorizationStep,
+  type InstallConfirmation,
   type JsonObject,
   type ProviderAuthorizationContext,
   type ProviderConnectionResult,
@@ -1364,12 +1365,12 @@ interface ActiveAuthorizationSession {
   writtenSlots: WrittenCredentialSlot[];
   activeStepPromise?: Promise<AuthorizationStep | undefined>;
   codeInput: { value?: string };
-  codeTimeout?: NodeJS.Timeout;
+  inputTimeout?: NodeJS.Timeout;
   loopbackAvailable: boolean;
   contribution: HostExtensionProviderContribution;
   controller: AbortController;
   unlinkCallerSignal?: () => void;
-  iterator: AsyncIterator<AuthorizationStep>;
+  iterator: AsyncIterator<AuthorizationStep, void, InstallConfirmation | undefined>;
   status: AuthorizationSessionStatus;
   lastStep?: AuthorizationStep;
   configPatch?: JsonObject;
@@ -1384,7 +1385,7 @@ class AuthorizationSessionCancelledError extends Error {
 }
 
 const DEFAULT_TERMINAL_AUTH_SESSION_TTL_MS = 60_000;
-const AUTHORIZATION_CODE_TIMEOUT_MS = 10 * 60_000;
+const AUTHORIZATION_INPUT_TIMEOUT_MS = 10 * 60_000;
 
 /** Strips plaintext secret values from a completed step while preserving written slot names. */
 function redactAuthorizationStep(step: AuthorizationStep): AuthorizationStep {
@@ -1539,36 +1540,49 @@ export class ProviderAuthorizationOrchestrator {
     }
   }
 
-  /** Advances the authorization generator by one step, enforcing loopback rules and saving secrets on completion. */
+  /** Polls cannot advance a prompt that needs an explicit reply, even if advance is true. */
   async nextStep(
     sessionId: string,
-    authorizationCode?: string,
+    reply?: { authorizationCode: string } | InstallConfirmation,
   ): Promise<AuthorizationStep | undefined> {
     this.evictExpiredSessions();
     const session = this.sessions.get(sessionId);
     if (!session) {
       throw new Error(`Unknown provider authorization session: ${sessionId}`);
     }
-    if (authorizationCode !== undefined) {
-      if (
-        session.status !== "running" ||
-        session.activeStepPromise ||
-        session.lastStep?.type !== "authorization-code"
-      ) {
-        throw new Error("This session is not waiting for an authorization code.");
+    const step = session.lastStep;
+    if (reply) {
+      if (session.status !== "running" || session.activeStepPromise) {
+        throw new Error("This session is not waiting for input.");
       }
-      if (!authorizationCode.trim() || /[\r\n\0]/.test(authorizationCode)) {
-        throw new Error("Expected a single-line authorization code.");
+      if ("confirmInstall" in reply) {
+        if (
+          step?.type !== "install-required" ||
+          !reply.confirmInstall ||
+          reply.confirmInstall !== step.requestId
+        ) {
+          throw new Error("This session is not waiting for that installation confirmation.");
+        }
+      } else {
+        if (step?.type !== "authorization-code") {
+          throw new Error("This session is not waiting for an authorization code.");
+        }
+        if (!reply.authorizationCode.trim() || /[\r\n\0]/.test(reply.authorizationCode)) {
+          throw new Error("Expected a single-line authorization code.");
+        }
+        session.codeInput.value = reply.authorizationCode.trim();
       }
-      clearTimeout(session.codeTimeout);
-      delete session.codeTimeout;
-      session.codeInput.value = authorizationCode.trim();
     } else {
       if (session.status !== "running") return undefined;
       if (session.activeStepPromise) return session.activeStepPromise;
-      if (session.lastStep?.type === "authorization-code") return session.lastStep;
+      if (step?.type === "authorization-code" || step?.type === "install-required") return step;
     }
-    const stepPromise = this.advanceSessionStep(session);
+    clearTimeout(session.inputTimeout);
+    delete session.inputTimeout;
+    const stepPromise = this.advanceSessionStep(
+      session,
+      reply && "confirmInstall" in reply ? reply : undefined,
+    );
     session.activeStepPromise = stepPromise;
     try {
       return await stepPromise;
@@ -1582,10 +1596,11 @@ export class ProviderAuthorizationOrchestrator {
 
   private async advanceSessionStep(
     session: ActiveAuthorizationSession,
+    confirmation?: InstallConfirmation,
   ): Promise<AuthorizationStep | undefined> {
-    let iteration: IteratorResult<AuthorizationStep>;
+    let iteration: IteratorResult<AuthorizationStep, void>;
     try {
-      iteration = await session.iterator.next();
+      iteration = await session.iterator.next(confirmation);
     } catch (error) {
       if (session.status !== "running") {
         return undefined;
@@ -1745,13 +1760,18 @@ export class ProviderAuthorizationOrchestrator {
     session.lastStep = step;
 
     // The generator is suspended at yield, so its own abort signal cannot release the reservation.
-    if (step.type === "waiting" || step.type === "authorization-code") {
-      session.codeTimeout = setTimeout(() => {
+    if (
+      step.type === "waiting" ||
+      step.type === "authorization-code" ||
+      step.type === "install-required" ||
+      step.type === "installing"
+    ) {
+      session.inputTimeout = setTimeout(() => {
         void this.cancel(session.sessionId).catch(() => {
           this.registry.log.warn("Failed to cancel an expired authorization session.");
         });
-      }, AUTHORIZATION_CODE_TIMEOUT_MS);
-      session.codeTimeout.unref();
+      }, AUTHORIZATION_INPUT_TIMEOUT_MS);
+      session.inputTimeout.unref();
     }
 
     if (step.type === "failed") {
@@ -1876,8 +1896,8 @@ export class ProviderAuthorizationOrchestrator {
   }
 
   private async cleanupSession(session: ActiveAuthorizationSession): Promise<void> {
-    clearTimeout(session.codeTimeout);
-    delete session.codeTimeout;
+    clearTimeout(session.inputTimeout);
+    delete session.inputTimeout;
     session.unlinkCallerSignal?.();
     if (!session.controller.signal.aborted) {
       session.controller.abort();

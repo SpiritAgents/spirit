@@ -207,11 +207,18 @@ export const providerRoutes: readonly StaticApiRoute[] = [
       const sessionId = requireString(obj, "sessionId", { nonEmpty: true });
       const advance = optionalBoolean(obj, "advance");
       const authorizationCode = optionalString(obj, "authorizationCode");
+      const confirmInstall = optionalString(obj, "confirmInstall", { nonEmpty: true });
+      if (confirmInstall !== undefined && (authorizationCode !== undefined || advance === false)) {
+        throw new BadRequestError(
+          "Expected only an installation confirmation on an advancing poll.",
+        );
+      }
       return runHostCommand("providerAuthPoll", {
         request: {
           sessionId,
           ...(advance !== undefined ? { advance } : {}),
           ...(authorizationCode !== undefined ? { authorizationCode } : {}),
+          ...(confirmInstall !== undefined ? { confirmInstall } : {}),
         },
       });
     },

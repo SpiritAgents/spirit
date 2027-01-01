@@ -571,6 +571,17 @@ pub struct ProviderModelsUpdatePreferencesResponse {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum ProviderAuthorizationStep {
+    #[serde(rename_all = "camelCase")]
+    InstallRequired {
+        request_id: String,
+        name: String,
+        command: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+    Installing {
+        name: String,
+    },
     Waiting {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         message: Option<String>,
@@ -644,6 +655,8 @@ pub struct ProviderAuthBeginResponse {
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderAuthPollRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirm_install: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub authorization_code: Option<String>,
     pub session_id: String,

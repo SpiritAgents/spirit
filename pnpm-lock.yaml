@@ -1422,6 +1422,9 @@ importers:
       '@spiritagent/acp-client':
         specifier: workspace:*
         version: link:../../../packages/acp-client
+      '@spiritagent/process':
+        specifier: workspace:*
+        version: link:../../../packages/process
       '@spiritagent/provider':
         specifier: workspace:*
         version: link:../../../packages/provider

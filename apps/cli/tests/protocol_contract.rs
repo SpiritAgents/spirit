@@ -556,7 +556,13 @@ fn provider_catalog_instances_models_and_auth_contract() {
 
     let steps: Vec<ProviderAuthorizationStep> =
         parse_section(&root, "provider", "authorizationSteps");
-    assert_eq!(steps.len(), 6);
+    assert_eq!(steps.len(), 8);
+    assert!(
+        matches!(&steps[6], ProviderAuthorizationStep::InstallRequired { request_id, .. } if request_id == "request-1")
+    );
+    assert!(
+        matches!(&steps[7], ProviderAuthorizationStep::Installing { name } if name == "Model CLI")
+    );
     assert!(matches!(
         steps[4],
         ProviderAuthorizationStep::Waiting { .. }

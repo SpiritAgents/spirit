@@ -241,7 +241,7 @@ export function ProviderConnectDialog({
     [buildPayloadFromForm],
   );
 
-  const { authStep, authRunning, startHeadlessAuth, submitAuthorizationCode, cancelRunningAuth } =
+  const { authStep, authRunning, startHeadlessAuth, submitAuthReply, cancelRunningAuth } =
     useProviderHeadlessAuth({
       extensionId: contribution.extensionId,
       providerId: contribution.providerId,
@@ -371,7 +371,8 @@ export function ProviderConnectDialog({
               onOpenChange(false);
             }}
             onRetry={handleRetryAuth}
-            onSubmitCode={submitAuthorizationCode}
+            onSubmitCode={(authorizationCode) => submitAuthReply({ authorizationCode })}
+            onInstall={(confirmInstall) => submitAuthReply({ confirmInstall })}
           />
         ) : null}
 

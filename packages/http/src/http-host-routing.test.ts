@@ -143,6 +143,16 @@ describe("HTTP route dispatch and payload validation", () => {
     ]);
   });
 
+  it("forwards explicit installation consent and rejects ambiguous poll input", async () => {
+    const request = { sessionId: "session", advance: true, confirmInstall: "prompt" };
+    const poll = "providers/auth/poll";
+    expect((await post(poll, { ...request, confirmInstall: true })).status).toBe(400);
+    expect((await post(poll, { ...request, authorizationCode: "code" })).status).toBe(400);
+    expect((await post(poll, { ...request, advance: false })).status).toBe(400);
+    expect((await post(poll, request)).status).toBe(200);
+    expect(dispatched).toEqual([{ command: "providerAuthPoll", payload: { request } }]);
+  });
+
   it("prevents forwarded requests from claiming loopback OAuth support", async () => {
     const provider = { extensionId: "built-in/demo", providerId: "demo" };
     expect((await post("providers/auth/begin", provider)).status).toBe(200);

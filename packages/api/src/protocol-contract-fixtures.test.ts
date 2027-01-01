@@ -910,6 +910,8 @@ const canonicalFixtures = {
       },
       { type: "waiting" },
       { type: "authorization-code", url: "https://auth.example.invalid/code" },
+      { type: "install-required", requestId: "request-1", name: "Model CLI", command: "model" },
+      { type: "installing", name: "Model CLI" },
     ] satisfies ProviderAuthorizationStepDto[],
   },
   interaction: {

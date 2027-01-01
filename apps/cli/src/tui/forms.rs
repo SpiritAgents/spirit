@@ -73,11 +73,13 @@ fn workspace_hooks_scope_available(
         || workspace_root.join(".git").exists()
 }
 
+type ProviderAuthReceiver =
+    mpsc::Receiver<Result<crate::host_protocol::ProviderAuthPollResponse, String>>;
+
 pub(crate) struct PendingProviderAuthState {
     pub(crate) session_id: String,
     pub(crate) parsed: bottom_form::ParsedModelAddForm,
-    pub(crate) rx:
-        Option<mpsc::Receiver<Result<crate::host_protocol::ProviderAuthPollResponse, String>>>,
+    pub(crate) rx: Option<ProviderAuthReceiver>,
 }
 
 #[derive(Default)]
@@ -463,7 +465,7 @@ impl TuiShell {
                     self.save_bottom_form();
                 }
             }
-            BottomFormKind::ProviderAuth { .. } => self.submit_provider_code(),
+            BottomFormKind::ProviderAuth { .. } => self.submit_provider_auth_reply(),
             BottomFormKind::HookAdd => {
                 let should_toggle = self
                     .forms
@@ -814,7 +816,7 @@ impl TuiShell {
         }
     }
 
-    fn submit_provider_code(&mut self) {
+    fn submit_provider_auth_reply(&mut self) {
         let (Some(pending), Some(form)) = (
             self.forms.pending_provider_auth.as_mut(),
             self.forms.active.as_mut(),
@@ -824,26 +826,39 @@ impl TuiShell {
         if pending.rx.is_some() {
             return;
         }
-        let Some(crate::view::BottomFormFieldEditorView::Text { value, .. }) =
-            form.fields.last().map(|field| &field.editor)
+        let BottomFormKind::ProviderAuth {
+            install_request, ..
+        } = &mut form.kind
         else {
             return;
         };
-        let code = value.trim();
-        if code.is_empty() {
-            form.error_message = Some(
-                t!(
-                    "form.model.validation.field_required",
-                    label = t!("form.model.auth.code")
-                )
-                .into_owned(),
-            );
-            return;
-        }
+        let confirm_install = install_request.take();
+        let authorization_code = if confirm_install.is_some() {
+            None
+        } else {
+            let Some(crate::view::BottomFormFieldEditorView::Text { value, .. }) =
+                form.fields.last().map(|field| &field.editor)
+            else {
+                return;
+            };
+            let code = value.trim();
+            if code.is_empty() {
+                form.error_message = Some(
+                    t!(
+                        "form.model.validation.field_required",
+                        label = t!("form.model.auth.code")
+                    )
+                    .into_owned(),
+                );
+                return;
+            }
+            Some(code.to_owned())
+        };
         pending.rx = Some(Self::spawn_provider_auth_poll(
             self.app_paths.workspace_root(),
             pending.session_id.clone(),
-            Some(code.to_owned()),
+            authorization_code,
+            confirm_install,
         ));
         bottom_form::provider_auth_form_apply_step(
             form,
@@ -851,11 +866,34 @@ impl TuiShell {
         );
     }
 
+    fn auto_poll_provider_auth(
+        &self,
+        session_id: &str,
+        step: Option<&ProviderAuthorizationStep>,
+    ) -> Option<ProviderAuthReceiver> {
+        if matches!(
+            step,
+            Some(
+                ProviderAuthorizationStep::AuthorizationCode { .. }
+                    | ProviderAuthorizationStep::InstallRequired { .. }
+            )
+        ) {
+            return None;
+        }
+        Some(Self::spawn_provider_auth_poll(
+            self.app_paths.workspace_root(),
+            session_id.to_owned(),
+            None,
+            None,
+        ))
+    }
+
     fn spawn_provider_auth_poll(
         workspace_root: std::path::PathBuf,
         session_id: String,
         authorization_code: Option<String>,
-    ) -> mpsc::Receiver<Result<crate::host_protocol::ProviderAuthPollResponse, String>> {
+        confirm_install: Option<String>,
+    ) -> ProviderAuthReceiver {
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let result = crate::daemon::config::call_config_rpc(
@@ -864,7 +902,8 @@ impl TuiShell {
                 serde_json::json!(crate::host_protocol::ProviderAuthPollRequest {
                     session_id,
                     advance: Some(true),
-                    authorization_code
+                    authorization_code,
+                    confirm_install
                 }),
             )
             .and_then(|value| Ok(serde_json::from_value(value)?))
@@ -922,17 +961,7 @@ impl TuiShell {
                     parsed.display_name.clone(),
                     begun.step.as_ref(),
                 ));
-                let rx = (!matches!(
-                    begun.step,
-                    Some(ProviderAuthorizationStep::AuthorizationCode { .. })
-                ))
-                .then(|| {
-                    Self::spawn_provider_auth_poll(
-                        self.app_paths.workspace_root(),
-                        begun.session_id.clone(),
-                        None,
-                    )
-                });
+                let rx = self.auto_poll_provider_auth(&begun.session_id, begun.step.as_ref());
                 self.forms.pending_provider_auth = Some(PendingProviderAuthState {
                     session_id: begun.session_id,
                     parsed,
@@ -1004,17 +1033,8 @@ impl TuiShell {
                         {
                             bottom_form::provider_auth_form_apply_step(form, step);
                         }
-                        pending.rx = (!matches!(
-                            polled.step,
-                            Some(ProviderAuthorizationStep::AuthorizationCode { .. })
-                        ))
-                        .then(|| {
-                            Self::spawn_provider_auth_poll(
-                                self.app_paths.workspace_root(),
-                                pending.session_id.clone(),
-                                None,
-                            )
-                        });
+                        pending.rx =
+                            self.auto_poll_provider_auth(&pending.session_id, polled.step.as_ref());
                         self.forms.pending_provider_auth = Some(pending);
                     }
                 }

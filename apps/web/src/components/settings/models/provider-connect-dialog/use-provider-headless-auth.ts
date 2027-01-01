@@ -55,11 +55,13 @@ function toFailedAuthStep(
   return { type: "failed", messageKey: "settings.providerAuthFailed" };
 }
 
+type AuthReply = { authorizationCode: string } | { confirmInstall: string };
+
 export type UseProviderHeadlessAuthResult = {
   authStep: ConnectAuthStepState | null;
   authRunning: boolean;
   startHeadlessAuth: (baseConfig: Record<string, unknown>) => Promise<void>;
-  submitAuthorizationCode: (code: string) => void;
+  submitAuthReply: (reply: AuthReply) => void;
   cancelRunningAuth: () => void;
 };
 
@@ -92,18 +94,17 @@ export function useProviderHeadlessAuth({
   const authAttemptRef = useRef(0);
   const openedAuthUrlsRef = useRef(new Set<string>());
 
-  const codeReply = useRef<((code?: string) => void) | null>(null);
-  const submitAuthorizationCode = useCallback((code: string) => {
-    if (!code.trim() || !codeReply.current) return;
-    const reply = codeReply.current;
-    codeReply.current = null;
-    setAuthStep({ type: "waiting" });
-    reply(code.trim());
+  const pendingReply = useRef<((reply?: AuthReply) => void) | null>(null);
+  const submitAuthReply = useCallback((reply: AuthReply) => {
+    if (!pendingReply.current) return;
+    const resolve = pendingReply.current;
+    pendingReply.current = null;
+    resolve(reply);
   }, []);
 
   const abortAuthAttempt = useCallback(() => {
-    codeReply.current?.();
-    codeReply.current = null;
+    pendingReply.current?.();
+    pendingReply.current = null;
     authAttemptRef.current += 1;
     onInvalidateDialogRun();
     const sessionId = authSessionIdRef.current;
@@ -211,17 +212,23 @@ export function useProviderHeadlessAuth({
             return;
           }
 
-          let authorizationCode: string | undefined;
-          if (current.step?.type === "authorization-code") {
-            authorizationCode = await new Promise<string | undefined>((resolve) => {
-              codeReply.current = resolve;
+          let reply: AuthReply | undefined;
+          const step = current.step;
+          if (step?.type === "authorization-code" || step?.type === "install-required") {
+            reply = await new Promise<AuthReply | undefined>((resolve) => {
+              pendingReply.current = resolve;
             });
-            if (!authorizationCode || authAttemptRef.current !== attempt) return;
+            if (!reply || authAttemptRef.current !== attempt) return;
+            setAuthStep(
+              step.type === "install-required"
+                ? { type: "installing", name: step.name }
+                : { type: "waiting" },
+            );
           }
           current = await onProviderAuthPoll({
             sessionId: current.sessionId,
             advance: true,
-            ...(authorizationCode !== undefined ? { authorizationCode } : {}),
+            ...reply,
           });
           if (current.configPatch) {
             mergedConfig = { ...mergedConfig, ...current.configPatch };
@@ -317,7 +324,7 @@ export function useProviderHeadlessAuth({
     authStep,
     authRunning,
     startHeadlessAuth,
-    submitAuthorizationCode,
+    submitAuthReply,
     cancelRunningAuth,
   };
 }

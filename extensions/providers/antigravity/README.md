@@ -1,8 +1,8 @@
 # Antigravity
 
-Use Gemini and other models with Google AI plans. Install [Antigravity CLI](https://antigravity.google/docs/cli/) on the machine running Spirit. Spirit checks PATH and the standard user installation directories. Spirit disables telemetry for ACP sessions and leaves terminal sandboxing to the CLI.
+Use Gemini and other models with Google AI plans. If [Antigravity CLI](https://antigravity.google/docs/cli/) is missing on macOS, Linux, or Windows, choose Install during connection to run Google's installer for the current user on the machine running Spirit. The installer may update your shell configuration. You can also install the CLI yourself. Spirit checks PATH and the standard user installation directories. Spirit disables telemetry for ACP sessions and leaves terminal sandboxing to the CLI.
 
-Connect Antigravity in Settings. Spirit reuses the CLI's current sign-in. On an unsigned-in machine the CLI handles Google sign-in, with a code entry flow for remote clients. Disconnecting the provider leaves your CLI sign-in intact.
+Connect Antigravity in Settings. Spirit reuses the CLI's current sign-in. On an unsigned-in machine the CLI handles Google sign-in, with a code entry flow for remote clients. Disconnecting the provider leaves the CLI and your sign-in intact.
 
 Choose a model and reasoning effort in the model picker. Use Spirit’s approval control to review operations. Spirit opens CLI sessions in the default mode and applies its rules to requests from the CLI and to tools served by Spirit. Operations already allowed by the CLI can run without sending a request.
 

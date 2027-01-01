@@ -120,6 +120,7 @@ pub enum BottomFormKind {
     },
     ProviderAuth {
         session_id: String,
+        install_request: Option<String>,
         url: Option<String>,
     },
     AskQuestions {

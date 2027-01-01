@@ -76,6 +76,7 @@ fn interrupted_browser_poll_allows_cancellation_before_the_poll_returns() {
     let request = crate::host_protocol::ProviderAuthPollRequest {
         session_id: "auth-1".into(),
         authorization_code: None,
+        confirm_install: None,
         advance: Some(true),
     };
     assert!(runtime.provider_auth_poll(&request, &interrupted).is_err());

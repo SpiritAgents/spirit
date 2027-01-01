@@ -781,6 +781,7 @@ pub(crate) fn new_provider_auth_form(
     let mut form = BottomFormView {
         kind: BottomFormKind::ProviderAuth {
             session_id,
+            install_request: None,
             url: None,
         },
         title: format!(
@@ -810,9 +811,15 @@ pub(crate) fn provider_auth_form_apply_step(
     form: &mut BottomFormView,
     step: &ProviderAuthorizationStep,
 ) {
-    let BottomFormKind::ProviderAuth { url, .. } = &mut form.kind else {
+    let BottomFormKind::ProviderAuth {
+        url,
+        install_request,
+        ..
+    } = &mut form.kind
+    else {
         return;
     };
+    *install_request = None;
     *url = match step {
         ProviderAuthorizationStep::AuthorizationCode { url, .. }
         | ProviderAuthorizationStep::OpenUrl { url, .. } => Some(url.clone()),
@@ -839,6 +846,33 @@ pub(crate) fn provider_auth_form_apply_step(
     form.error_message = None;
     let mut sections = Vec::new();
     match step {
+        ProviderAuthorizationStep::InstallRequired {
+            request_id,
+            name,
+            command,
+            error,
+        } => {
+            *install_request = Some(request_id.clone());
+            if let Some(reason) = error {
+                sections.push(reason.clone());
+            }
+            sections.push(
+                t!(
+                    "form.model.auth.install_prompt",
+                    name = name,
+                    command = command
+                )
+                .into_owned(),
+            );
+            form.footer_hint = format!(
+                "Enter {}  {}",
+                t!("form.model.auth.install"),
+                form.footer_hint
+            );
+        }
+        ProviderAuthorizationStep::Installing { name } => {
+            sections.push(t!("form.model.auth.installing", name = name).into_owned());
+        }
         ProviderAuthorizationStep::Waiting { message } => {
             sections.push(
                 message
@@ -910,6 +944,36 @@ mod tests {
     };
     use crate::shell::bottom_form::{activate, insert_text, move_right};
     use serde_json::json;
+
+    #[test]
+    fn install_confirmation_belongs_to_the_current_prompt_only() {
+        let mut form = new_provider_auth_form(
+            "session".into(),
+            "Studio".into(),
+            Some(&ProviderAuthorizationStep::InstallRequired {
+                request_id: "one".into(),
+                name: "Model CLI".into(),
+                command: "model".into(),
+                error: None,
+            }),
+        );
+        assert!(
+            matches!(&form.kind, BottomFormKind::ProviderAuth { install_request: Some(id), .. } if id == "one")
+        );
+        provider_auth_form_apply_step(
+            &mut form,
+            &ProviderAuthorizationStep::Installing {
+                name: "Model CLI".into(),
+            },
+        );
+        assert!(matches!(
+            &form.kind,
+            BottomFormKind::ProviderAuth {
+                install_request: None,
+                ..
+            }
+        ));
+    }
 
     #[test]
     fn code_challenge_selects_a_masked_field_and_drops_it_while_waiting() {

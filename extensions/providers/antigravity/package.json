@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@spiritagent/acp-client": "workspace:*",
+    "@spiritagent/process": "workspace:*",
     "@spiritagent/provider": "workspace:*"
   },
   "devDependencies": {

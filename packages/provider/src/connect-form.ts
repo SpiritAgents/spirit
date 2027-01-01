@@ -94,7 +94,20 @@ export interface ProviderConfigSchema {
   additionalProperties?: boolean;
 }
 
+/** The host resumes an install request only with its matching, single-use confirmation. */
+export type InstallConfirmation = { confirmInstall: string };
+
+/**
+ * Request a user-level CLI install on the daemon machine. Use a fresh requestId for
+ * every attempt, including retries. The command is a display name, never shell input.
+ * Check the yielded reply before installing and emit installing before starting work.
+ */
+export type ProviderInstallStep =
+  | { type: "install-required"; requestId: string; name: string; command: string; error?: string }
+  | { type: "installing"; name: string };
+
 export type AuthorizationStep =
+  | ProviderInstallStep
   | { type: "waiting"; message?: string }
   | { type: "authorization-code"; url: string; message?: string }
   | {

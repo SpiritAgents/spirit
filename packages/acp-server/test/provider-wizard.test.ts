@@ -256,6 +256,50 @@ function catalogInspectedModel(
 }
 
 describe("ACP runInteractiveProviderSetup over Daemon RPC", () => {
+  it.each([true, false])("requires an explicit installation decision (%s)", async (answer) => {
+    const { prompts, assertExhausted } = createScriptedPrompts([{ kind: "confirm", answer }]);
+    const identity = { extensionId: "built-in/studio", providerId: "studio" };
+    const session = { ...identity, sessionId: "install", instanceId: "studio" };
+    const methods: string[] = [];
+    const result = runTerminalAuthorizationFlow({
+      ...identity,
+      config: {},
+      prompts,
+      writeLine: () => {},
+      openBrowser: () => false,
+      rpc: {
+        async call<Result>(method: string, params?: unknown): Promise<Result> {
+          methods.push(method);
+          if (method === PROVIDER_AUTH_BEGIN)
+            return {
+              ...session,
+              status: "running",
+              step: {
+                type: "install-required",
+                requestId: "one",
+                name: "Model CLI",
+                command: "model",
+              },
+            } as Result;
+          if (method === PROVIDER_AUTH_CANCEL) return { ok: true } as Result;
+          assert.deepEqual(params, { sessionId: "install", advance: true, confirmInstall: "one" });
+          return {
+            ...session,
+            status: "completed",
+            step: { type: "completed", credentialSlots: [] },
+          } as Result;
+        },
+      },
+    });
+    if (answer) await result;
+    else await assert.rejects(result, /cancelled/);
+    assert.deepEqual(methods, [
+      PROVIDER_AUTH_BEGIN,
+      answer ? PROVIDER_AUTH_POLL : PROVIDER_AUTH_CANCEL,
+    ]);
+    assertExhausted();
+  });
+
   it("prompts for a masked code only when requested and keeps it out of terminal output", async () => {
     const { prompts, assertExhausted } = createScriptedPrompts([
       { kind: "password", answer: "masked-code" },

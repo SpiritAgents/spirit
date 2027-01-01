@@ -100,7 +100,7 @@ export interface SetupPromptAdapter {
     choices: ReadonlyArray<SetupCheckboxChoice<T>>;
     validate?: (choices: ReadonlyArray<{ value: T }>) => boolean | string;
   }): Promise<T[]>;
-  confirm(options: { message: string; default?: boolean }): Promise<boolean>;
+  confirm(options: { message: string; default?: boolean; signal?: AbortSignal }): Promise<boolean>;
 }
 
 export function createInquirerPromptAdapter(): SetupPromptAdapter {
@@ -150,10 +150,13 @@ export function createInquirerPromptAdapter(): SetupPromptAdapter {
         ...(options.validate !== undefined ? { validate: options.validate } : {}),
       }),
     confirm: (options) =>
-      confirm({
-        message: options.message,
-        ...(options.default !== undefined ? { default: options.default } : {}),
-      }),
+      confirm(
+        {
+          message: options.message,
+          ...(options.default !== undefined ? { default: options.default } : {}),
+        },
+        options.signal ? { signal: options.signal } : undefined,
+      ),
   };
 }
 
@@ -431,7 +434,7 @@ export interface TerminalAuthorizationResult {
 }
 
 export interface RunTerminalAuthorizationOptions {
-  prompts?: Pick<SetupPromptAdapter, "password">;
+  prompts?: Pick<SetupPromptAdapter, "password" | "confirm">;
   rpc: ProviderSetupRpcCaller;
   extensionId: string;
   providerId: string;
@@ -473,7 +476,20 @@ export async function runTerminalAuthorizationFlow(
 
     while (step !== undefined) {
       let authorizationCode: string | undefined;
-      if (step.type === "open-url" || step.type === "authorization-code") {
+      let confirmInstall: string | undefined;
+      if (step.type === "install-required") {
+        if (step.error) options.writeLine(step.error);
+        const prompts = options.prompts ?? createInquirerPromptAdapter();
+        const accepted = await prompts.confirm({
+          message: `Install ${step.name} (${step.command}) for your user account to continue?`,
+          default: false,
+          ...(options.signal ? { signal: options.signal } : {}),
+        });
+        if (!accepted) throw new Error("Setup cancelled.");
+        confirmInstall = step.requestId;
+      } else if (step.type === "installing") {
+        options.writeLine(`Installing ${step.name}…`);
+      } else if (step.type === "open-url" || step.type === "authorization-code") {
         if (step.message) options.writeLine(step.message);
         options.writeLine(`Open this URL in your browser to authorize:\n  ${step.url}`);
         try {
@@ -520,11 +536,13 @@ export async function runTerminalAuthorizationFlow(
         throw new Error(step.message || "Provider authorization failed.");
       }
       options.signal?.throwIfAborted();
-      options.writeLine("Waiting for authorization to complete…");
+      if (step.type !== "installing" && !confirmInstall)
+        options.writeLine("Waiting for authorization to complete…");
       const next = await options.rpc.call<ProviderAuthPollResponse>(PROVIDER_AUTH_POLL, {
         sessionId,
         advance: true,
         ...(authorizationCode !== undefined ? { authorizationCode } : {}),
+        ...(confirmInstall !== undefined ? { confirmInstall } : {}),
       } satisfies ProviderAuthPollRequest);
       step = next.step;
       status = next.status;

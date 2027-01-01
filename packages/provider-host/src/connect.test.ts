@@ -746,7 +746,7 @@ test("abandoned code and waiting steps each expire and release their instance ID
     assert.equal(orchestrator.poll(pending.sessionId), undefined);
     const retry = await orchestrator.begin(request);
     assert.equal(retry.instanceId, pending.instanceId);
-    await orchestrator.nextStep(retry.sessionId, "answer");
+    await orchestrator.nextStep(retry.sessionId, { authorizationCode: "answer" });
     await vi.advanceTimersByTimeAsync(9 * 60_000);
     assert.equal(orchestrator.poll(retry.sessionId)?.lastStep?.type, "waiting");
     await vi.advanceTimersByTimeAsync(60_000);
