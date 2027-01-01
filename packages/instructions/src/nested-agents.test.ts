@@ -204,6 +204,42 @@ test("file operations, diagnostics and attachments resolve rules from the affect
   });
 });
 
+test("multi-file discovery keeps sibling order and marks only directly attached rules as seen", async () => {
+  await withTempFixture(async (_root, workspaceRoot, createTracker) => {
+    const rule = (dir: string) => path.join(workspaceRoot, dir, "AGENTS.md");
+    for (const dir of ["first", "second", "direct", "last"]) {
+      await mkdir(path.join(workspaceRoot, dir));
+      await writeFile(rule(dir), "# Rules\n");
+      await writeFile(path.join(workspaceRoot, dir, "index.ts"), "");
+    }
+    await writeFile(rule("."), "# Root\n");
+
+    // A missing descendant needs extra probes to find its nearest existing directory.
+    const paths = [
+      "first/missing/deeper/file.ts",
+      "second/index.ts",
+      "first/index.ts",
+      "direct/AGENTS.md",
+      "last/index.ts",
+      "direct/index.ts",
+    ];
+    const expected = (...dirs: string[]) => dirs.map((dir) => ({ path: rule(dir), reason: "new" }));
+    const attachments = createTracker();
+    assert.deepEqual(
+      await attachments.discoverForWorkspaceFiles(paths),
+      expected("first", "second", "last", "."),
+    );
+    assert.deepEqual(await attachments.discoverForWorkspaceFiles(["direct/index.ts"]), []);
+    assert.deepEqual(
+      await discover(createTracker(), {
+        name: "get_diagnostics",
+        paths: [null, ...paths, "", 7],
+      }),
+      expected("first", "second", "direct", "last", "."),
+    );
+  });
+});
+
 test("shell command extractor tracks cd, flags, external paths, and avoids false positives", async () => {
   await withTempFixture(async (root, workspaceRoot, createTracker) => {
     const externalDir = path.join(root, "external");
