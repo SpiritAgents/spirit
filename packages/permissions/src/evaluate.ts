@@ -80,12 +80,11 @@ function mostSpecific(
   return winner;
 }
 
-function collectStageMatches(
-  stage: CanonicalStage,
-  rules: PermissionDomainRules,
-): PermissionMatch[] {
+type ShellRuleEntries = readonly [string, PermissionRuleAction][];
+
+function collectStageMatches(stage: CanonicalStage, rules: ShellRuleEntries): PermissionMatch[] {
   const matches: PermissionMatch[] = [];
-  for (const [pattern, action] of Object.entries(rules)) {
+  for (const [pattern, action] of rules) {
     if (matchPermissionPattern(pattern, stage.raw)) {
       matches.push({ pattern, action });
       continue;
@@ -146,7 +145,7 @@ function combineSubResults(
 
 function evaluateSegment(
   segment: string,
-  rules: PermissionDomainRules,
+  getRules: () => ShellRuleEntries,
   depth: number,
   posixSubshell: boolean,
 ): SegmentResult {
@@ -161,7 +160,7 @@ function evaluateSegment(
   const subResults: PermissionEvalResult[] = [];
 
   for (const stage of analysis.stages) {
-    subResults.push(pickVerdict(collectStageMatches(stage, rules)));
+    subResults.push(pickVerdict(collectStageMatches(stage, getRules())));
   }
 
   for (const nested of analysis.nestedTargets) {
@@ -172,7 +171,7 @@ function evaluateSegment(
     subResults.push(
       evaluateShellPermissionDepth(
         nested.script,
-        rules,
+        getRules,
         depth + 1,
         nested.posixSubshell ?? posixSubshell,
       ),
@@ -201,12 +200,15 @@ export function evaluateShellPermission(
   command: string,
   rules: PermissionDomainRules,
 ): PermissionEvalResult {
-  return evaluateShellPermissionDepth(command, rules, 0, false);
+  // Share the ordered entries across stages, leaving empty or unparseable commands cheap.
+  let entries: ShellRuleEntries | undefined;
+  const getRules = () => (entries ??= Object.entries(rules));
+  return evaluateShellPermissionDepth(command, getRules, 0, false);
 }
 
 function evaluateShellPermissionDepth(
   command: string,
-  rules: PermissionDomainRules,
+  getRules: () => ShellRuleEntries,
   depth: number,
   posixSubshell: boolean,
 ): PermissionEvalResult {
@@ -221,7 +223,7 @@ function evaluateShellPermissionDepth(
   }
 
   const segments: SegmentResult[] = split.segments.map((segment) =>
-    evaluateSegment(segment, rules, depth, posixSubshell),
+    evaluateSegment(segment, getRules, depth, posixSubshell),
   );
 
   const denySegment = segments.find((s) => s.verdict === "deny");
