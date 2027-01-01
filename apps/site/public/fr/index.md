@@ -32,6 +32,6 @@ Connectez les services qu’utilise votre équipe via des extensions pour réuni
 - [Journal des modifications](https://github.com/SpiritAgents/spirit/releases)
 - [Licences open source](/notice.md)
 
-© 2026 Spirit. Agent IA open source.
+© 2027 Spirit. Agent IA open source.
 
 [X](https://x.com/spiritdotdev) · [GitHub](https://github.com/SpiritAgents/spirit)

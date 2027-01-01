@@ -32,6 +32,6 @@ Connect the services your team relies on through extensions, bringing context an
 - [Changelog](https://github.com/SpiritAgents/spirit/releases)
 - [Open Source Licenses](/notice.md)
 
-© 2026 Spirit. Open source AI agent.
+© 2027 Spirit. Open source AI agent.
 
 [X](https://x.com/spiritdotdev) · [GitHub](https://github.com/SpiritAgents/spirit)

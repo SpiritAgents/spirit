@@ -32,6 +32,6 @@
 - [變更日誌](https://github.com/SpiritAgents/spirit/releases)
 - [開放原始碼授權](/notice.md)
 
-© 2026 Spirit。開放原始碼 AI 智慧體。
+© 2027 Spirit。開放原始碼 AI 智慧體。
 
 [X](https://x.com/spiritdotdev) · [GitHub](https://github.com/SpiritAgents/spirit)

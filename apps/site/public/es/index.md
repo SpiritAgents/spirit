@@ -32,6 +32,6 @@ Conecta mediante extensiones los servicios que usa tu equipo y trae su contexto 
 - [Registro de cambios](https://github.com/SpiritAgents/spirit/releases)
 - [Licencias de código abierto](/notice.md)
 
-© 2026 Spirit. Agente de IA de código abierto.
+© 2027 Spirit. Agente de IA de código abierto.
 
 [X](https://x.com/spiritdotdev) · [GitHub](https://github.com/SpiritAgents/spirit)

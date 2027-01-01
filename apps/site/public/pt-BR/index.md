@@ -32,6 +32,6 @@ Conecte por extensões os serviços que sua equipe usa, trazendo contexto e aç�
 - [Changelog](https://github.com/SpiritAgents/spirit/releases)
 - [Licenças de código aberto](/notice.md)
 
-© 2026 Spirit. Agente de IA de código aberto.
+© 2027 Spirit. Agente de IA de código aberto.
 
 [X](https://x.com/spiritdotdev) · [GitHub](https://github.com/SpiritAgents/spirit)
