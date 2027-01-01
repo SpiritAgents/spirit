@@ -73,7 +73,7 @@ function loadDocument(
   const header = {
     ...listItem(spiritDataDir, session),
     ...(session.titleSource ? { sessionTitleSource: session.titleSource } : {}),
-    rewindableMessageIds: store.listRewindCheckpoints(sessionId).map((entry) => entry.messageId),
+    rewindableMessageIds: store.listRewindableMessageIds(sessionId),
   };
   if (options?.view === "header") {
     const { sessionTitleSource, rewindableMessageIds, ...session } = header;

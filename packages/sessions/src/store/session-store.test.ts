@@ -74,6 +74,27 @@ function fileChange(filePath: string, before: string, after: string): HostRecord
   };
 }
 
+it("lists rewindable messages by the latest checkpoint sequence in each session", async () => {
+  const { store } = await fixture();
+  const id = newSession(store);
+  const other = newSession(store);
+  const save = (sessionId: string, messageId: number, messageIndex: number) =>
+    store.saveRewindCheckpoint(sessionId, {
+      point: store.captureRewindPoint(sessionId),
+      messageId,
+      messageIndex,
+      timelineTurns: messageIndex,
+    });
+
+  expect(store.listRewindableMessageIds(id)).toEqual([]);
+  save(id, 8, 0);
+  save(other, 5, 0);
+  save(id, 2, 1);
+  expect(store.listRewindableMessageIds(id)).toEqual([8, 2]);
+  save(id, 8, 0);
+  expect(store.listRewindableMessageIds(id)).toEqual([2, 8]);
+});
+
 it("lists initialized user-facing sessions by recent activity without drafts or helper sessions", async () => {
   const { store } = await fixture();
   const older = newSession(store, { title: "Older", updatedAtUnixMs: 10 });
