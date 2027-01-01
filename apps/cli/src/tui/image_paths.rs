@@ -57,23 +57,23 @@ pub(super) fn is_supported_image_path(path: &str) -> bool {
 
 pub(super) fn list_local_image_files() -> Result<Vec<String>> {
     let cwd = env::current_dir().context(t!("tui.image.read_cwd_failed").into_owned())?;
+    list_image_files_in(&cwd)
+}
+
+fn list_image_files_in(cwd: &Path) -> Result<Vec<String>> {
     let mut files = Vec::new();
 
-    for entry in fs::read_dir(&cwd).context(t!("tui.image.read_dir_failed").into_owned())? {
+    for entry in fs::read_dir(cwd).context(t!("tui.image.read_dir_failed").into_owned())? {
         let entry = entry.context(t!("tui.image.read_dir_entry_failed").into_owned())?;
         let path = entry.path();
-        if !path.is_file() {
-            continue;
-        }
-
         let Some(path_str) = path.to_str() else {
             continue;
         };
-        if !is_supported_image_path(path_str) {
+        if !is_supported_image_path(path_str) || !path.is_file() {
             continue;
         }
         let display = path
-            .strip_prefix(&cwd)
+            .strip_prefix(cwd)
             .ok()
             .and_then(|p| p.to_str())
             .unwrap_or(path_str)
@@ -83,4 +83,27 @@ pub(super) fn list_local_image_files() -> Result<Vec<String>> {
 
     files.sort_by_key(|s| s.to_ascii_lowercase());
     Ok(files)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn image_picker_follows_file_links_and_skips_directories_and_broken_links() -> Result<()> {
+        let dir = env::temp_dir().join(format!("spirit-image-picker-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&dir)?;
+        fs::write(dir.join("source"), [])?;
+        fs::write(dir.join("Z.JPG"), [])?;
+        fs::create_dir(dir.join("folder.png"))?;
+        symlink("source", dir.join("alias.WebP"))?;
+        symlink("folder.png", dir.join("nested.gif"))?;
+        symlink("missing", dir.join("missing.bmp"))?;
+
+        let files = list_image_files_in(&dir);
+        fs::remove_dir_all(dir)?;
+        assert_eq!(files?, ["alias.WebP", "Z.JPG"]);
+        Ok(())
+    }
 }
