@@ -34,6 +34,44 @@ afterEach(() => {
 });
 
 describe("useWorkspaceFileDocument effect regressions", () => {
+  test.each([
+    { reason: "agent-file-change" as const, paths: ["a.ts"] },
+    { reason: "git-working-tree" as const, paths: [] },
+  ])("opening a file covers the current $reason revision but not later updates", async (change) => {
+    const previous = Promise.withResolvers<WorkspaceReadTextFileResult>();
+    const readWorkspaceTextFile = vi
+      .fn<UseWorkspaceFileDocumentOptions["readWorkspaceTextFile"]>()
+      .mockReturnValueOnce(previous.promise)
+      .mockResolvedValueOnce({ text: "current" })
+      .mockResolvedValueOnce({ text: "edited" });
+    const { Harness, latest } = makeDocHarness();
+    const view = (root: string, revision: number) => (
+      <Harness
+        workspaceRoot={root}
+        selectedEntry={{ kind: "workspace", relativePath: "a.ts" }}
+        selectedPath="a.ts"
+        readWorkspaceTextFile={readWorkspaceTextFile}
+        writeWorkspaceTextFile={vi.fn()}
+        readHostTextFile={vi.fn()}
+        writeHostTextFile={vi.fn()}
+        onClearEditorRevealLocation={vi.fn()}
+        workspaceContentInvalidation={{ ...change, revision }}
+      />
+    );
+    const { rerender } = render(view("/first", 1));
+    expect(readWorkspaceTextFile).toHaveBeenCalledExactlyOnceWith("a.ts");
+
+    rerender(view("/next", 2));
+    await act(async () => previous.resolve({ text: "previous" }));
+    expect(readWorkspaceTextFile).toHaveBeenCalledTimes(2);
+    expect(latest.current!.draftText).toBe("current");
+
+    rerender(view("/next", 3));
+    await act(async () => Promise.resolve());
+    expect(readWorkspaceTextFile).toHaveBeenCalledTimes(3);
+    expect(latest.current!.draftText).toBe("edited");
+  });
+
   test("does not re-read disk or overwrite unsaved draft when selectedEntry is recreated with the same path", async () => {
     const readWorkspaceTextFile = vi.fn(async (): Promise<WorkspaceReadTextFileResult> => ({
       text: "disk-v1",
