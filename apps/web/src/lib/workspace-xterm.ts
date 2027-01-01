@@ -194,6 +194,66 @@ export type WorkspaceTerminalPtyBridge = Pick<
   "ptyCreate" | "ptyWrite" | "ptyResize" | "ptyKill" | "ptySubscribe"
 >;
 
+type PtyEvent =
+  | { kind: "data"; data: string }
+  | { kind: "title"; title: string }
+  | { kind: "exit"; exitCode: number };
+
+type PtyListener = (event: PtyEvent) => void;
+const ptyRouters = new WeakMap<WorkspaceTerminalPtyBridge, ReturnType<typeof createPtyRouter>>();
+
+// Background tabs stay mounted. Cross the preload bridge once per frame and deliver it
+// to its owner here, even while other terminals are waiting for their creation replies.
+function createPtyRouter(bridge: WorkspaceTerminalPtyBridge) {
+  const active = new Map<string, PtyListener>();
+  const pending = new Set<Map<string, PtyEvent[]>>();
+  const deliver = (id: string, event: PtyEvent) => {
+    const listener = active.get(id);
+    if (listener) {
+      listener(event);
+      return;
+    }
+    // A short-lived shell can send output and exit before ptyCreate resolves.
+    for (const early of pending) {
+      const queue = early.get(id);
+      if (queue) queue.push(event);
+      else early.set(id, [event]);
+    }
+  };
+  const unsubscribe = bridge.ptySubscribe({
+    onData: ({ id, data }) => deliver(id, { kind: "data", data }),
+    onProcessTitle: ({ id, title }) => deliver(id, { kind: "title", title }),
+    onExit: ({ id, exitCode }) => deliver(id, { kind: "exit", exitCode }),
+  });
+  return { active, pending, unsubscribe };
+}
+
+function subscribeToPty(bridge: WorkspaceTerminalPtyBridge, listener: PtyListener) {
+  const router = ptyRouters.get(bridge) ?? createPtyRouter(bridge);
+  ptyRouters.set(bridge, router);
+  const early = new Map<string, PtyEvent[]>();
+  router.pending.add(early);
+  let id: string | undefined;
+  return {
+    bind(ptyId: string) {
+      id = ptyId;
+      router.pending.delete(early);
+      router.active.set(id, listener);
+      const events = early.get(id) ?? [];
+      early.clear();
+      return events;
+    },
+    dispose() {
+      early.clear();
+      const removed = id === undefined ? router.pending.delete(early) : router.active.delete(id);
+      if (removed && router.active.size === 0 && router.pending.size === 0) {
+        ptyRouters.delete(bridge);
+        router.unsubscribe();
+      }
+    },
+  };
+}
+
 export type CreateWorkspaceTerminalOptions = {
   container: HTMLElement;
   cwd: string;
@@ -231,25 +291,9 @@ export function createWorkspaceTerminalSession(
   let resizeController: ReturnType<typeof attachWorkspaceTerminalResizeObserver> | undefined;
   let disposeCursorBlink: (() => void) | undefined;
   let resizePtyDisposable: { dispose(): void } | undefined;
-  let unsubPty: (() => void) | undefined;
   let sessionAlive = true;
-  let creating = true;
   let activePtyId: string | null = null;
   let untrackTheme: (() => void) | undefined;
-  type EarlyInteractivePtyEvent =
-    | { kind: "data"; data: string }
-    | { kind: "title"; title: string }
-    | { kind: "exit"; exitCode: number };
-  const pendingEventsById = new Map<string, EarlyInteractivePtyEvent[]>();
-
-  const recordEarlyEvent = (id: string, event: EarlyInteractivePtyEvent): void => {
-    const queue = pendingEventsById.get(id);
-    if (queue) {
-      queue.push(event);
-    } else {
-      pendingEventsById.set(id, [event]);
-    }
-  };
 
   const term = new Terminal({
     cursorBlink: false,
@@ -312,36 +356,21 @@ export function createWorkspaceTerminalSession(
     isSuspended: isResizeSuspended,
   });
 
-  const handleExit = (exitCode: number): void => {
-    writer.flush();
-    term.write(`\r\n\x1b[90m[${shellExitedMessage(exitCode)}]\x1b[0m\r\n`);
-    activePtyId = null;
-    notifyEditCommandTargetsChanged();
+  const onPtyEvent = (event: PtyEvent): void => {
+    if (activePtyId === null) return;
+    if (event.kind === "data") {
+      writer.write(event.data);
+    } else if (event.kind === "title") {
+      onTitleChange?.(event.title);
+    } else {
+      writer.flush();
+      term.write(`\r\n\x1b[90m[${shellExitedMessage(event.exitCode)}]\x1b[0m\r\n`);
+      activePtyId = null;
+      subscription.dispose();
+      notifyEditCommandTargetsChanged();
+    }
   };
-
-  unsubPty = bridge.ptySubscribe({
-    onData: (payload) => {
-      if (payload.id === activePtyId) {
-        writer.write(payload.data);
-      } else if (creating) {
-        recordEarlyEvent(payload.id, { kind: "data", data: payload.data });
-      }
-    },
-    onProcessTitle: (payload) => {
-      if (payload.id === activePtyId) {
-        onTitleChange?.(payload.title);
-      } else if (creating) {
-        recordEarlyEvent(payload.id, { kind: "title", title: payload.title });
-      }
-    },
-    onExit: (payload) => {
-      if (payload.id === activePtyId) {
-        handleExit(payload.exitCode);
-      } else if (creating) {
-        recordEarlyEvent(payload.id, { kind: "exit", exitCode: payload.exitCode });
-      }
-    },
-  });
+  const subscription = subscribeToPty(bridge, onPtyEvent);
 
   const disposeTerminal = (): void => {
     if (termDisposed) {
@@ -358,15 +387,12 @@ export function createWorkspaceTerminalSession(
       return;
     }
     sessionAlive = false;
-    creating = false;
-    pendingEventsById.clear();
     writer.dispose();
     disposeCursorBlink?.();
     disposeCursorBlink = undefined;
     selectionDisposable.dispose();
     unregisterEditCommand();
-    unsubPty?.();
-    unsubPty = undefined;
+    subscription.dispose();
     resizeController?.dispose();
     resizeController = undefined;
     resizePtyDisposable?.dispose();
@@ -388,8 +414,6 @@ export function createWorkspaceTerminalSession(
         rows: term.rows,
       });
     } catch (err) {
-      creating = false;
-      pendingEventsById.clear();
       if (!sessionAlive) {
         return;
       }
@@ -398,9 +422,7 @@ export function createWorkspaceTerminalSession(
       return;
     }
 
-    creating = false;
     if (!sessionAlive) {
-      pendingEventsById.clear();
       if (created.ok) {
         void bridge.ptyKill(created.id);
       }
@@ -408,14 +430,12 @@ export function createWorkspaceTerminalSession(
     }
 
     if (!created.ok) {
-      pendingEventsById.clear();
       onEmbedError(created.error);
       teardown();
       return;
     }
 
-    const earlyEvents = pendingEventsById.get(created.id) ?? [];
-    pendingEventsById.clear();
+    const earlyEvents = subscription.bind(created.id);
     ptyId = created.id;
     activePtyId = created.id;
     notifyEditCommandTargetsChanged();
@@ -430,14 +450,7 @@ export function createWorkspaceTerminalSession(
     resizeController?.scheduleFit();
 
     for (const event of earlyEvents) {
-      if (event.kind === "data") {
-        writer.write(event.data);
-      } else if (event.kind === "title") {
-        onTitleChange?.(event.title);
-      } else {
-        handleExit(event.exitCode);
-        break;
-      }
+      onPtyEvent(event);
     }
     writer.flush();
 
