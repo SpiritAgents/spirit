@@ -508,20 +508,21 @@ impl InlineScrollback {
     fn plan(
         &self,
         message_count: usize,
-        has_trailing_standalone_aux: bool,
         busy: bool,
+        has_trailing_standalone_aux: impl FnOnce() -> bool,
     ) -> InlineScrollbackPlan {
         if message_count < self.committed_messages {
             // The main-screen scrollback cannot retract already-inserted messages; after a shrink
             // (e.g. /rewind or /compact) clamp the boundary without re-inserting from 0.
             return InlineScrollbackPlan::Clamp {
                 messages: message_count,
-                trailing_standalone_aux: has_trailing_standalone_aux,
+                trailing_standalone_aux: has_trailing_standalone_aux(),
             };
         }
         if busy {
             return InlineScrollbackPlan::NoOp;
         }
+        let has_trailing_standalone_aux = has_trailing_standalone_aux();
         if message_count > self.committed_messages {
             return InlineScrollbackPlan::Commit {
                 messages: message_count,
@@ -602,20 +603,16 @@ impl TuiShell {
             .max(1);
         let mut ui_state =
             std::mem::replace(&mut self.ui_runtime_state, UiRuntimeState::placeholder());
-        let (message_count, has_trailing_standalone, busy) = {
-            let app = self.view_model();
-            let message_count = app
-                .history_truncated_before
-                .saturating_add(app.messages.len());
-            let busy = app.pending_response_active;
-            let (has_trailing_standalone, _) =
-                crate::ui::inline_history_uncommitted_lines(&app, width, &mut ui_state, false);
-            (message_count, has_trailing_standalone, busy)
-        };
-        match self
-            .inline_scrollback
-            .plan(message_count, has_trailing_standalone, busy)
-        {
+        // The committed boundary counts all messages, including the hidden history prefix.
+        let plan = self.inline_scrollback.plan(
+            self.messages.len(),
+            self.is_pending_response_active(),
+            || {
+                let app = self.view_model();
+                crate::ui::inline_history_uncommitted_lines(&app, width, &mut ui_state, false).0
+            },
+        );
+        match plan {
             InlineScrollbackPlan::NoOp => {
                 self.ui_runtime_state = ui_state;
                 Ok(false)
@@ -714,7 +711,7 @@ mod tests {
     fn idle_commits_only_new_messages() {
         let mut scrollback = InlineScrollback::new();
         assert_eq!(
-            scrollback.plan(2, false, false),
+            scrollback.plan(2, false, || false),
             InlineScrollbackPlan::Commit {
                 messages: 2,
                 trailing_standalone_aux: false
@@ -722,17 +719,45 @@ mod tests {
         );
         scrollback.mark_committed(2, false);
         assert_eq!(scrollback.committed_messages(), 2);
-        assert_eq!(scrollback.plan(2, false, false), InlineScrollbackPlan::NoOp);
-        assert_eq!(scrollback.plan(4, false, true), InlineScrollbackPlan::NoOp);
         assert_eq!(
-            scrollback.plan(4, false, false),
+            scrollback.plan(2, false, || false),
+            InlineScrollbackPlan::NoOp
+        );
+        assert_eq!(
+            scrollback.plan(4, true, || false),
+            InlineScrollbackPlan::NoOp
+        );
+        assert_eq!(
+            scrollback.plan(4, false, || false),
             InlineScrollbackPlan::Commit {
                 messages: 4,
                 trailing_standalone_aux: false
             }
         );
         scrollback.mark_committed(4, false);
-        assert_eq!(scrollback.plan(4, false, false), InlineScrollbackPlan::NoOp);
+        assert_eq!(
+            scrollback.plan(4, false, || false),
+            InlineScrollbackPlan::NoOp
+        );
+    }
+
+    #[test]
+    fn busy_scrollback_only_needs_trailing_state_after_a_shrink() {
+        let mut scrollback = InlineScrollback::new();
+        scrollback.mark_committed(3, false);
+        for count in [3, 4] {
+            assert_eq!(
+                scrollback.plan(count, true, || panic!("busy scrollback cannot commit")),
+                InlineScrollbackPlan::NoOp
+            );
+        }
+        assert_eq!(
+            scrollback.plan(2, true, || true),
+            InlineScrollbackPlan::Clamp {
+                messages: 2,
+                trailing_standalone_aux: true
+            }
+        );
     }
 
     #[test]
@@ -740,7 +765,7 @@ mod tests {
         let mut scrollback = InlineScrollback::new();
         scrollback.mark_committed(5, false);
         assert_eq!(
-            scrollback.plan(2, false, false),
+            scrollback.plan(2, false, || false),
             InlineScrollbackPlan::Clamp {
                 messages: 2,
                 trailing_standalone_aux: false
@@ -748,9 +773,12 @@ mod tests {
         );
         scrollback.mark_committed(2, false);
         assert_eq!(scrollback.committed_messages(), 2);
-        assert_eq!(scrollback.plan(2, false, false), InlineScrollbackPlan::NoOp);
         assert_eq!(
-            scrollback.plan(3, false, false),
+            scrollback.plan(2, false, || false),
+            InlineScrollbackPlan::NoOp
+        );
+        assert_eq!(
+            scrollback.plan(3, false, || false),
             InlineScrollbackPlan::Commit {
                 messages: 3,
                 trailing_standalone_aux: false
@@ -759,7 +787,7 @@ mod tests {
         scrollback.reset();
         assert_eq!(scrollback.committed_messages(), 0);
         assert_eq!(
-            scrollback.plan(2, false, false),
+            scrollback.plan(2, false, || false),
             InlineScrollbackPlan::Commit {
                 messages: 2,
                 trailing_standalone_aux: false
@@ -866,7 +894,7 @@ mod tests {
             inline_history_uncommitted_lines(&app, 80, &mut runtime, true);
         assert!(!initial_lines.is_empty());
         assert_eq!(
-            scrollback.plan(messages.len(), trailing, false),
+            scrollback.plan(messages.len(), false, || trailing),
             InlineScrollbackPlan::Commit {
                 messages: 2,
                 trailing_standalone_aux: false
@@ -878,7 +906,7 @@ mod tests {
         let (trailing_exp, expanded_uncommitted) =
             inline_history_uncommitted_lines(&app_expanded, 80, &mut runtime, true);
         assert_eq!(
-            scrollback.plan(messages.len(), trailing_exp, false),
+            scrollback.plan(messages.len(), false, || trailing_exp),
             InlineScrollbackPlan::NoOp
         );
         assert!(
@@ -889,7 +917,7 @@ mod tests {
         let (trailing_narrow, narrow_uncommitted) =
             inline_history_uncommitted_lines(&app_expanded, 28, &mut runtime, true);
         assert_eq!(
-            scrollback.plan(messages.len(), trailing_narrow, false),
+            scrollback.plan(messages.len(), false, || trailing_narrow),
             InlineScrollbackPlan::NoOp
         );
         assert!(
@@ -903,7 +931,7 @@ mod tests {
         let (trailing_ext, next_lines) =
             inline_history_uncommitted_lines(&app_extended, 28, &mut runtime, true);
         assert_eq!(
-            scrollback.plan(extended.len(), trailing_ext, false),
+            scrollback.plan(extended.len(), false, || trailing_ext),
             InlineScrollbackPlan::Commit {
                 messages: 3,
                 trailing_standalone_aux: false
@@ -1023,7 +1051,7 @@ mod tests {
         let (trailing1, lines1) = inline_history_uncommitted_lines(&app1, 60, &mut runtime, true);
         assert!(!lines1.is_empty());
         assert_eq!(
-            scrollback.plan(total1, trailing1, false),
+            scrollback.plan(total1, false, || trailing1),
             InlineScrollbackPlan::Commit {
                 messages: 12,
                 trailing_standalone_aux: false
@@ -1035,7 +1063,7 @@ mod tests {
         let (trailing1_n, lines1_n) =
             inline_history_uncommitted_lines(&app1_narrow, 24, &mut runtime, true);
         assert_eq!(
-            scrollback.plan(total1, trailing1_n, false),
+            scrollback.plan(total1, false, || trailing1_n),
             InlineScrollbackPlan::NoOp
         );
         assert!(lines1_n.is_empty());
@@ -1052,7 +1080,7 @@ mod tests {
         assert_eq!(total2, 13);
         let (trailing2, lines2) = inline_history_uncommitted_lines(&app2, 24, &mut runtime, true);
         assert_eq!(
-            scrollback.plan(total2, trailing2, false),
+            scrollback.plan(total2, false, || trailing2),
             InlineScrollbackPlan::Commit {
                 messages: 13,
                 trailing_standalone_aux: false
