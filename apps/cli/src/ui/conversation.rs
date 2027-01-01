@@ -638,8 +638,40 @@ fn compute_frame_env_hash(
     h.finish()
 }
 
+// History pickers expose the entire conversation. Index the targets once per frame
+// so planning and rendering each row need no further scans of the target list.
+fn picker_deemphasis(app: &TuiViewModel<'_>, start_index: usize, len: usize) -> Vec<bool> {
+    let (selected, targets) = if let Some(picker) = &app.rewind_picker {
+        (
+            picker.selected_message_id,
+            picker.selectable_message_ids.as_ref(),
+        )
+    } else if let Some(picker) = &app.fork_picker {
+        (
+            picker.selected_message_id,
+            picker.selectable_message_ids.as_ref(),
+        )
+    } else {
+        return Vec::new();
+    };
+    let mut dimmed = vec![true; len];
+    for &id in targets.iter().chain(std::iter::once(&selected)) {
+        if let Some(offset) = id.checked_sub(start_index + 1)
+            && let Some(dim) = dimmed.get_mut(offset)
+        {
+            *dim = false;
+        }
+    }
+    dimmed
+}
+
 #[inline]
-fn compute_picker_flags(app: &TuiViewModel<'_>, msg: &ThreadMessage, global_idx: usize) -> u8 {
+fn compute_picker_flags(
+    app: &TuiViewModel<'_>,
+    msg: &ThreadMessage,
+    global_idx: usize,
+    deemphasized: bool,
+) -> u8 {
     if app.rewind_picker.is_none() && app.fork_picker.is_none() {
         return 0;
     }
@@ -647,7 +679,6 @@ fn compute_picker_flags(app: &TuiViewModel<'_>, msg: &ThreadMessage, global_idx:
     let selected_rewind =
         msg.role == MessageRole::User && app.is_rewind_selected_message(message_id);
     let selected_fork = msg.role == MessageRole::Agent && app.is_fork_selected_message(message_id);
-    let deemphasized = should_picker_deemphasize_message(app, message_id);
     u8::from(selected_rewind) | (u8::from(selected_fork) << 1) | (u8::from(deemphasized) << 2)
 }
 
@@ -723,6 +754,7 @@ struct PlannedEntry {
     base_key: u64,
     key: u64,
     is_pending_assistant: bool,
+    dimmed: bool,
 }
 
 pub(in crate::ui) fn build_wrapped_history_cached(
@@ -790,6 +822,7 @@ pub(in crate::ui) fn build_wrapped_history_cached(
     };
 
     let mut planned: Vec<PlannedEntry> = Vec::with_capacity(visible_messages.len());
+    let picker_dims = picker_deemphasis(app, start_index, visible_messages.len());
 
     for (idx, msg) in visible_messages.iter().enumerate() {
         let global_idx = start_index + idx;
@@ -800,7 +833,8 @@ pub(in crate::ui) fn build_wrapped_history_cached(
         }
         let is_pending_assistant =
             msg.role == MessageRole::Agent && app.is_pending_assistant_message(global_idx);
-        let picker_flags = compute_picker_flags(app, msg, global_idx);
+        let dimmed = picker_dims.get(idx).copied().unwrap_or(false);
+        let picker_flags = compute_picker_flags(app, msg, global_idx, dimmed);
         let aux = if msg.role == MessageRole::Agent && app.show_aux_details {
             app.assistant_aux_for_message(global_idx)
         } else {
@@ -817,6 +851,7 @@ pub(in crate::ui) fn build_wrapped_history_cached(
                 base_key: key,
                 key,
                 is_pending_assistant: false,
+                dimmed,
             });
         } else {
             let pending_aux = app.pending_aux_state();
@@ -835,6 +870,7 @@ pub(in crate::ui) fn build_wrapped_history_cached(
                 base_key,
                 key,
                 is_pending_assistant: true,
+                dimmed,
             });
         }
     }
@@ -897,15 +933,7 @@ pub(in crate::ui) fn build_wrapped_history_cached(
         }
 
         let block = if entry.is_pending_assistant {
-            build_or_reuse_pending_block(
-                app,
-                msg,
-                entry.global_idx,
-                entry.base_key,
-                wrap_width,
-                max_width,
-                cache,
-            )
+            build_or_reuse_pending_block(app, msg, &entry, wrap_width, max_width, cache)
         } else if let Some(hit) = cache.get_settled(entry.key) {
             hit
         } else {
@@ -914,7 +942,7 @@ pub(in crate::ui) fn build_wrapped_history_cached(
                 msg,
                 entry.global_idx,
                 Some(wrap_width as usize),
-                false,
+                entry.dimmed,
             );
             let pending_image_blocks =
                 append_tool_image_placeholders(app, msg, max_width, &mut rendered);
@@ -1503,17 +1531,21 @@ pub(in crate::ui) fn render_message_history_lines_with_width(
     message_index: usize,
     wrap_width: Option<usize>,
 ) -> Vec<LogicalHistoryLine> {
-    render_message_history_lines_with_width_inner(app, msg, message_index, wrap_width, false)
+    let dimmed = picker_deemphasis(app, message_index, 1)
+        .first()
+        .copied()
+        .unwrap_or(false);
+    render_message_history_lines_with_width_inner(app, msg, message_index, wrap_width, dimmed)
 }
 
 fn render_pending_assistant_spinner_line(
     app: &TuiViewModel<'_>,
     message_index: usize,
     pending_aux: &PendingAssistantAux,
+    picker_deemphasized_message: bool,
 ) -> LogicalHistoryLine {
     let message_id = message_index + 1;
     let selected_fork_assistant_message = app.is_fork_selected_message(message_id);
-    let picker_deemphasized_message = should_picker_deemphasize_message(app, message_id);
     let prefix_style = if selected_fork_assistant_message {
         primary_text_style().add_modifier(Modifier::BOLD)
     } else {
@@ -1565,12 +1597,13 @@ fn render_pending_assistant_spinner_line(
 fn build_or_reuse_pending_block(
     app: &TuiViewModel<'_>,
     msg: &ThreadMessage,
-    global_idx: usize,
-    base_key: u64,
+    entry: &PlannedEntry,
     wrap_width: u16,
     max_width: usize,
     cache: &mut ConversationRenderCache,
 ) -> Arc<CachedWrappedBlock> {
+    let global_idx = entry.global_idx;
+    let base_key = entry.base_key;
     if let Some(pending) = cache.active_pending.as_mut()
         && pending.base_key == base_key
     {
@@ -1583,7 +1616,8 @@ fn build_or_reuse_pending_block(
         if pending.has_animated_spinner
             && let Some(pending_aux) = app.pending_aux_state()
         {
-            let spinner_line = render_pending_assistant_spinner_line(app, global_idx, pending_aux);
+            let spinner_line =
+                render_pending_assistant_spinner_line(app, global_idx, pending_aux, entry.dimmed);
             let spinner_part = WrappedBlockPart::from_logical(&[spinner_line], wrap_width);
             let built = Arc::new(combine_pending_block_parts(
                 &pending.before_spinner,
@@ -1607,6 +1641,7 @@ fn build_or_reuse_pending_block(
         global_idx,
         Some(wrap_width as usize),
         true,
+        entry.dimmed,
     );
 
     if let Some(spinner_idx) = spinner_logical_idx {
@@ -1662,14 +1697,15 @@ fn render_message_history_lines_with_width_inner(
     msg: &ThreadMessage,
     message_index: usize,
     wrap_width: Option<usize>,
-    bypass_markdown_tail_cache: bool,
+    picker_deemphasized_message: bool,
 ) -> Vec<LogicalHistoryLine> {
     render_message_history_lines_split_spinner(
         app,
         msg,
         message_index,
         wrap_width,
-        bypass_markdown_tail_cache,
+        false,
+        picker_deemphasized_message,
     )
     .0
 }
@@ -1680,13 +1716,13 @@ fn render_message_history_lines_split_spinner(
     message_index: usize,
     wrap_width: Option<usize>,
     bypass_markdown_tail_cache: bool,
+    picker_deemphasized_message: bool,
 ) -> (Vec<LogicalHistoryLine>, Option<usize>) {
     let message_id = message_index + 1;
     let selected_rewind_user_message =
         msg.role == MessageRole::User && app.is_rewind_selected_message(message_id);
     let selected_fork_assistant_message =
         msg.role == MessageRole::Agent && app.is_fork_selected_message(message_id);
-    let picker_deemphasized_message = should_picker_deemphasize_message(app, message_id);
     let message_slot = match msg.role {
         MessageRole::User => CliUiHookSlot::MessageUser,
         MessageRole::Agent => CliUiHookSlot::MessageAssistant,
@@ -2005,21 +2041,6 @@ fn render_message_history_lines_split_spinner(
         maybe_picker_deemphasize_history_lines(out, picker_deemphasized_message),
         spinner_logical_idx,
     )
-}
-
-pub(in crate::ui) fn should_picker_deemphasize_message(
-    app: &TuiViewModel<'_>,
-    message_id: usize,
-) -> bool {
-    if app.rewind_picker.is_some() {
-        return !app.is_rewind_selected_message(message_id)
-            && !app.is_rewind_selectable_message(message_id);
-    }
-    if app.fork_picker.is_some() {
-        return !app.is_fork_selected_message(message_id)
-            && !app.is_fork_selectable_message(message_id);
-    }
-    false
 }
 
 fn maybe_picker_deemphasize_history_lines(
@@ -2654,6 +2675,58 @@ mod conversation_perf_tests {
             .map(|b| b.message_id)
             .collect();
         assert_eq!(fast_ids, naive_ids);
+    }
+
+    #[test]
+    fn history_picker_updates_dimmed_rows_across_view_offsets_and_target_changes() {
+        let mut app = test_view_model(
+            (3..=8)
+                .map(|id| {
+                    ThreadMessage::new(
+                        if id % 2 == 1 {
+                            MessageRole::User
+                        } else {
+                            MessageRole::Agent
+                        },
+                        "Same text",
+                    )
+                })
+                .collect(),
+        );
+        app.history_truncated_before = 2;
+        let mut cache = ConversationRenderCache::default();
+        let mut check = |app: &TuiViewModel<'_>| {
+            let history = build_wrapped_history_cached(app, 60, &mut cache);
+            assert_eq!(history.message_ranges.len(), 6);
+            for segment in history.segments.iter() {
+                let WrappedSegmentOrigin::Message(id) = segment.origin else {
+                    continue;
+                };
+                let highlighted = app.is_fork_selected_message(id)
+                    || app.is_fork_selectable_message(id)
+                    || app.is_rewind_selected_message(id)
+                    || app.is_rewind_selectable_message(id);
+                let style = segment.block.wrapped_lines[0].spans[0].style;
+                assert_eq!(
+                    style.add_modifier.contains(Modifier::DIM),
+                    !highlighted,
+                    "message {id}"
+                );
+            }
+        };
+        app.fork_picker = Some(crate::view::ForkPickerView {
+            selected_message_id: 6,
+            selectable_message_ids: Cow::Borrowed(&[8, 4, 4, 2, 10]),
+        });
+        check(&app);
+        app.fork_picker.as_mut().unwrap().selectable_message_ids = Cow::Borrowed(&[4]);
+        check(&app);
+        app.fork_picker = None;
+        app.rewind_picker = Some(crate::view::RewindPickerView {
+            selected_message_id: 3,
+            selectable_message_ids: Cow::Borrowed(&[7, 3]),
+        });
+        check(&app);
     }
 
     #[test]
