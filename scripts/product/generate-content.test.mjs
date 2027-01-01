@@ -47,6 +47,28 @@ test("invalid template fields, filters, and scopes fail explicitly", async () =>
   );
 });
 
+test("reports the first stale page and stops writing at the first invalid template", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "product-content-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const docs = path.join(root, "apps/site/content/docs");
+  const output = path.join(root, "apps/site/.generated/product/docs");
+  await mkdir(docs, { recursive: true });
+  await writeFile(path.join(root, "product.json"), JSON.stringify(fixture));
+  await writeFile(path.join(docs, "a.md"), "first");
+  await writeFile(path.join(docs, "b.md"), "{{product.missing}}");
+  await writeFile(path.join(docs, "c.md"), "last");
+
+  const options = { root, scope: "site" };
+  await assert.rejects(
+    generateProductContent({ ...options, check: true }),
+    /Stale product content: .*a\.md/,
+  );
+  await assert.rejects(readFile(path.join(output, "a.md")), { code: "ENOENT" });
+  await assert.rejects(generateProductContent(options), /Unknown product template field/);
+  assert.equal(await readFile(path.join(output, "a.md"), "utf8"), "first");
+  await assert.rejects(readFile(path.join(output, "c.md")), { code: "ENOENT" });
+});
+
 test("renders templates into separate output trees and removes obsolete pages", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "product-content-"));
   const document = '---\ntitle: "{{product.name}} guide"\n---\n# {{product.name|mdx}}\n\n```text\n{{product.downloadOrigin}}\n```\n';

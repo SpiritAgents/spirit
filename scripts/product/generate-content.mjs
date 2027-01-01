@@ -5,6 +5,7 @@ import { parseDocument, visit } from "yaml";
 import { resolveProduct } from "../../packages/product/schema.ts";
 
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
+const CONTENT_READ_BATCH_SIZE = 8;
 
 export function renderProductText(source, products) {
   return source.replace(
@@ -126,8 +127,7 @@ export async function generateProductContent({
     });
     generatedRoots.push(outputRoot);
   }
-  const outputs = [];
-  for (const { source, output } of entries) {
+  async function readChange({ source, output }) {
     const content = await readFile(source);
     let rendered = content;
     if (/\.(mdx?|json)$/.test(source)) {
@@ -143,14 +143,27 @@ export async function generateProductContent({
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
     }
-    if (!previous?.equals(rendered)) {
-      if (check) throw new Error(`Stale product content: ${path.relative(root, output)}`);
-      await mkdir(path.dirname(output), { recursive: true });
-      const temporary = `${output}.${process.pid}.tmp`;
-      await writeFile(temporary, rendered);
-      await rename(temporary, output);
+    return previous?.equals(rendered) ? null : rendered;
+  }
+
+  // Bound open files and buffered content. Commit changes and surface errors in
+  // source order so an invalid template never lets later outputs get written.
+  const outputs = [];
+  for (let i = 0; i < entries.length; i += CONTENT_READ_BATCH_SIZE) {
+    const batch = entries.slice(i, i + CONTENT_READ_BATCH_SIZE);
+    const changes = await Promise.allSettled(batch.map(readChange));
+    for (const [index, change] of changes.entries()) {
+      if (change.status === "rejected") throw change.reason;
+      const { output } = batch[index];
+      if (change.value !== null) {
+        if (check) throw new Error(`Stale product content: ${path.relative(root, output)}`);
+        await mkdir(path.dirname(output), { recursive: true });
+        const temporary = `${output}.${process.pid}.tmp`;
+        await writeFile(temporary, change.value);
+        await rename(temporary, output);
+      }
+      outputs.push(path.relative(root, output));
     }
-    outputs.push(path.relative(root, output));
   }
   const expected = new Set(entries.map(({ output }) => output));
   for (const outputRoot of generatedRoots) {
