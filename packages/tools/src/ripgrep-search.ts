@@ -194,7 +194,14 @@ function mapRipgrepRegexError(stderr: string): Error {
   return new Error(`Invalid regex: ${message}`);
 }
 
-function parseRipgrepJsonMatchLine(line: string, workspaceRoot: string): RipgrepMatch | null {
+type RipgrepRecord = {
+  relativePath: string;
+  text: string;
+  data: RipgrepMatchLine;
+  type: "match" | "context";
+};
+
+function parseRipgrepJsonMatchLine(line: string, workspaceRoot: string): RipgrepRecord | null {
   if (!line.trim()) {
     return null;
   }
@@ -218,23 +225,37 @@ function parseRipgrepJsonMatchLine(line: string, workspaceRoot: string): Ripgrep
 
   return {
     relativePath: toRelativePath(workspaceRoot, matchData.path.text),
-    lineNumber: matchData.line_number,
-    lineText: normalizeSearchLine(rawLineText),
-    submatches: (matchData.submatches ?? []).map((item) => ({
-      start: item.start,
-      end: item.end,
-    })),
-    ...(parsed.type === "context" ? { kind: "context" as const } : {}),
+    text: rawLineText,
+    data: matchData,
+    type: parsed.type,
   };
 }
 
+function toRipgrepMatch(record: RipgrepRecord, includeSubmatches: boolean): RipgrepMatch {
+  return {
+    relativePath: record.relativePath,
+    lineNumber: record.data.line_number,
+    lineText: normalizeSearchLine(record.text),
+    submatches: includeSubmatches
+      ? (record.data.submatches ?? []).map(({ start, end }) => ({ start, end }))
+      : [],
+    ...(record.type === "context" ? { kind: "context" as const } : {}),
+  };
+}
+
+type RipgrepCollector = {
+  count: number;
+  append: (record: RipgrepRecord) => void;
+};
+
 function appendMatchWithinLimit(
-  matches: RipgrepMatch[],
-  match: RipgrepMatch,
+  matches: RipgrepCollector,
+  record: RipgrepRecord,
   maxMatches: number | undefined,
 ): boolean {
-  matches.push(match);
-  return maxMatches !== undefined && matches.length >= maxMatches;
+  matches.append(record);
+  matches.count += 1;
+  return maxMatches !== undefined && matches.count >= maxMatches;
 }
 
 function waitForChildClose(child: ReturnType<typeof spawn>): Promise<number | null> {
@@ -272,7 +293,7 @@ function throwOnRipgrepExitError(
 function consumeRipgrepStdoutLines(params: {
   stdoutBuffer: string;
   workspaceRoot: string;
-  matches: RipgrepMatch[];
+  matches: RipgrepCollector;
   maxMatches: number | undefined;
   isPathExcluded?: (relativePath: string) => boolean;
 }): { stdoutBuffer: string; limitReached: boolean } {
@@ -305,6 +326,17 @@ function consumeRipgrepStdoutLines(params: {
 export async function runRipgrepSearch(
   options: RipgrepSearchOptions,
 ): Promise<RipgrepSearchResult> {
+  const matches: RipgrepMatch[] = [];
+  const truncated = await streamRipgrepSearch(options, (record) => {
+    matches.push(toRipgrepMatch(record, true));
+  });
+  return { matches, truncated };
+}
+
+async function streamRipgrepSearch(
+  options: RipgrepSearchOptions,
+  append: RipgrepCollector["append"],
+): Promise<boolean> {
   const rgExecutable = resolveBundledRipgrepPath();
   if (!rgExecutable) {
     throw new Error("Could not resolve bundled ripgrep executable");
@@ -316,7 +348,7 @@ export async function runRipgrepSearch(
     windowsHide: true,
   });
 
-  const matches: RipgrepMatch[] = [];
+  const matches: RipgrepCollector = { count: 0, append };
   const stdoutDecoder = new StringDecoder("utf8");
   const stderrDecoder = new StringDecoder("utf8");
   let stderr = "";
@@ -363,11 +395,11 @@ export async function runRipgrepSearch(
   }
 
   if (limitReached) {
-    return { matches, truncated: true };
+    return true;
   }
 
   throwOnRipgrepExitError(exitCode, stderr, options.isRegexp);
-  return { matches, truncated: false };
+  return false;
 }
 
 export type RipgrepFilesWithMatchesResult = {
@@ -664,9 +696,56 @@ export function formatGrepCountMatchesOutput(
   return JSON.stringify(payload);
 }
 
+export async function runGrepContentSearch(
+  search: RipgrepSearchOptions,
+  options: Pick<FormatGrepToolOutputOptions, "mode" | "offset" | "headLimit" | "lineNumbers">,
+): Promise<string> {
+  const output = {
+    mode: options.mode ?? "content",
+    offset: options.offset ?? 0,
+    headLimit: options.headLimit ?? GREP_TOOL_DEFAULT_HEAD_LIMIT,
+    lineNumbers: options.lineNumbers ?? true,
+  };
+  const { offset, headLimit } = output;
+  // Direct callers may request file grouping or bypass pagination validation.
+  // Only valid content pages can discard rows before formatting.
+  if (
+    output.mode !== "content" ||
+    !Number.isInteger(offset) ||
+    offset < 0 ||
+    !Number.isInteger(headLimit) ||
+    headLimit < 1
+  ) {
+    const { matches, truncated } = await runRipgrepSearch(search);
+    return formatGrepToolOutput(matches, { ...output, truncated });
+  }
+
+  const end = offset + headLimit;
+  const page: RipgrepMatch[] = [];
+  let totalMatches = 0;
+  const truncated = await streamRipgrepSearch(search, (record) => {
+    // Keep context between the preceding and following matches. The formatter trims
+    // disconnected lines at both edges after permission filtering.
+    const context = record.type === "context";
+    if (totalMatches >= offset && (context ? totalMatches <= end : totalMatches < end)) {
+      page.push(toRipgrepMatch(record, false));
+    }
+    if (!context) totalMatches += 1;
+  });
+  return formatGrepResult(page, { ...output, truncated }, totalMatches);
+}
+
 export function formatGrepToolOutput(
   matches: readonly RipgrepMatch[],
   options: FormatGrepToolOutputOptions = {},
+): string {
+  return formatGrepResult(matches, options);
+}
+
+function formatGrepResult(
+  matches: readonly RipgrepMatch[],
+  options: FormatGrepToolOutputOptions,
+  pagedTotal?: number,
 ): string {
   const realMatches = matches.filter((entry) => entry.kind !== "context");
   const mode = options.mode ?? "content";
@@ -676,7 +755,9 @@ export function formatGrepToolOutput(
 
   if (mode === "content") {
     const lineNumbers = options.lineNumbers !== false;
-    const pageMatches = realMatches.slice(offset, offset + headLimit);
+    const totalMatches = pagedTotal ?? realMatches.length;
+    const pageMatches =
+      pagedTotal === undefined ? realMatches.slice(offset, offset + headLimit) : realMatches;
     const entries: GrepToolContentMatchEntry[] = [];
     if (pageMatches.length > 0) {
       let startIndex = matches.indexOf(pageMatches[0]!);
@@ -711,11 +792,11 @@ export function formatGrepToolOutput(
         });
       }
     }
-    const hasMore = offset + pageMatches.length < realMatches.length;
+    const hasMore = offset + pageMatches.length < totalMatches;
     const payload: GrepToolJsonOutput = {
       mode: "content",
       matches: entries,
-      totalMatches: realMatches.length,
+      totalMatches,
       offset,
       truncated: hasMore || internalLimitHit,
       ...(hasMore ? { nextOffset: offset + pageMatches.length } : {}),
