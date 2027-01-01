@@ -428,6 +428,36 @@ describe("event-driven wait loops and cached contexts (CORE-06)", () => {
 });
 
 describe("O(M + T) history tool-call scanning and repair (CORE-10)", () => {
+  it.each(["replace", "restore"])("isolates nested data while repairing history on %s", (mode) => {
+    const runtime = new AgentRuntime(createScriptedRuntimeOptions({}));
+    const call = { id: "missing", name: "read_file", argumentsJson: "{}" };
+    const state = { items: ["saved"] };
+    const output = { paths: ["example.txt"] };
+    const history: LlmMessage[] = [
+      {
+        role: "assistant",
+        content: [{ type: "provider-tool", id: "p", name: "inspect", status: "done", output }],
+        providerState: { local: state },
+        toolCalls: [call],
+      },
+    ];
+    const expected = structuredClone(history[0]);
+    if (mode === "replace") runtime.replaceHistory(history);
+    else runtime.replaceFromArchive({ messages: [], assistantAux: [], llmHistory: history });
+
+    call.id = "changed";
+    state.items.push("changed");
+    output.paths.length = 0;
+    assert.deepEqual(runtime.history(), [
+      expected,
+      {
+        role: "tool",
+        toolCallId: "missing",
+        content: createLlmMessageContentFromText(MISSING_TOOL_RESULT_PLACEHOLDER),
+      },
+    ]);
+  });
+
   it("detects unanswered calls when results precede calls or repeat IDs", () => {
     const toolBeforeAssistant: LlmMessage[] = [
       { role: "tool", toolCallId: "c1", content: createLlmMessageContentFromText("early") },

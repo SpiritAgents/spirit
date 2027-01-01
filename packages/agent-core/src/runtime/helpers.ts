@@ -4,12 +4,12 @@ import { isAbsolute, relative, resolve } from "node:path";
 import { describeError } from "../errors.js";
 import { isJsonObject } from "../json-guards.js";
 import {
-  cloneLlmProviderState,
   cloneLlmMessageContent,
   createLlmMessageContentFromText,
   createLlmMessageContentFromTextAndImages,
   llmMessageImagePaths,
   llmMessageVideoPaths,
+  normalizeStoredLlmMessage,
   type JsonValue,
   type LlmMessage,
   type ToolExecutionOutput,
@@ -186,23 +186,7 @@ export function repairMissingToolResultsInHistory(history: readonly LlmMessage[]
 
   for (let index = 0; index < history.length; index += 1) {
     const message = history[index]!;
-    repaired.push({
-      role: message.role,
-      content: cloneLlmMessageContent(message.content),
-      ...(message.toolCallId !== undefined ? { toolCallId: message.toolCallId } : {}),
-      ...(message.toolCalls !== undefined
-        ? {
-            toolCalls: message.toolCalls.map((toolCall) => ({
-              id: toolCall.id,
-              name: toolCall.name,
-              argumentsJson: toolCall.argumentsJson,
-            })),
-          }
-        : {}),
-      ...(message.providerState !== undefined
-        ? { providerState: cloneLlmProviderState(message.providerState) }
-        : {}),
-    });
+    repaired.push(normalizeStoredLlmMessage(message));
 
     if (message.role !== "assistant" || !message.toolCalls?.length) {
       continue;
@@ -330,23 +314,7 @@ export function applyDeferredUserGuidance<State, ToolRequest>(
 }
 
 export function cloneHistory(history: LlmMessage[]): LlmMessage[] {
-  return history.map((message) => ({
-    role: message.role,
-    content: cloneLlmMessageContent(message.content),
-    ...(message.toolCallId !== undefined ? { toolCallId: message.toolCallId } : {}),
-    ...(message.toolCalls !== undefined
-      ? {
-          toolCalls: message.toolCalls.map((toolCall) => ({
-            id: toolCall.id,
-            name: toolCall.name,
-            argumentsJson: toolCall.argumentsJson,
-          })),
-        }
-      : {}),
-    ...(message.providerState !== undefined
-      ? { providerState: cloneLlmProviderState(message.providerState) }
-      : {}),
-  }));
+  return history.map(normalizeStoredLlmMessage);
 }
 
 export { describeError as renderError };

@@ -943,7 +943,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
     this.backgroundCompaction.cancel();
     this.foregroundInputTokens = undefined;
     if (options.retainBackgroundHistory === false) this.taskNotificationsStore = [];
-    const repaired = repairMissingToolResultsInHistory(cloneHistory(history));
+    const repaired = repairMissingToolResultsInHistory(history);
     this.historyStore =
       options.retainBackgroundHistory === false
         ? repaired
@@ -982,9 +982,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
     this.backgroundCompaction.cancel();
     this.foregroundInputTokens = undefined;
     this.historyStore = this.mergeRetainedTaskMessages(
-      repairMissingToolResultsInHistory(
-        archive.llmHistory.map((message) => normalizeStoredLlmMessage(message)),
-      ),
+      repairMissingToolResultsInHistory(archive.llmHistory),
     );
     this.requestTraceStore = [];
     this.approvals.clearEarlyWaiters();

@@ -96,7 +96,7 @@ export async function prepareHistoryForCompaction<Config, State, ToolRequest>(
     archiveSourceHistory,
     prepareOptions,
   );
-  return cloneHistory(prepared.history);
+  return prepared.history;
 }
 
 export function rebuildAfterCompaction<C, S, T>(
