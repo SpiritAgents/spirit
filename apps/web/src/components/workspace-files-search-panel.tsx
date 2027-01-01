@@ -26,11 +26,11 @@ import {
 import { scrollAreaViewport } from "@/lib/scroll-area-viewport";
 import { WorkspaceFileIcon } from "@spiritagent/ui/rendering/workspace-file-icon";
 import { resolveWorkspaceFilesTabIcon } from "@spiritagent/ui/rendering/workspace-explorer-icon";
-import { normalizeWorkspaceEntryRel } from "@/lib/workspace-entry-path-sync";
 import {
   groupWorkspaceSearchMatches,
   ripgrepUtf8ByteOffsetToCodeUnitIndex,
   truncateSearchLinePreview,
+  type WorkspaceFileSearchGroup,
 } from "@/lib/workspace-files-search";
 import type { EditorFileRevealLocation } from "@/lib/workspace-editor-navigation";
 import { cn } from "@spiritagent/ui/cn";
@@ -74,42 +74,44 @@ export type WorkspaceFilesSearchPanelProps = {
 const SEARCH_DEBOUNCE_MS = 300;
 const SEARCH_VIRTUAL_ROW_ESTIMATE_PX = 26;
 
+type CompletedSearch = {
+  query: string;
+  groups: WorkspaceFileSearchGroup[];
+  matchCount: number;
+  truncated: boolean;
+};
+
 type WorkspaceSearchVirtualRow =
   | {
       kind: "header";
-      normalizedPath: string;
       relativePath: string;
       matchCount: number;
     }
   | {
       kind: "match";
-      normalizedPath: string;
       match: WorkspaceContentSearchMatch;
       matchKey: string;
     };
 
 function buildWorkspaceSearchVirtualRows(
-  groups: ReturnType<typeof groupWorkspaceSearchMatches>,
+  groups: WorkspaceFileSearchGroup[],
   expandedPaths: ReadonlySet<string>,
 ): WorkspaceSearchVirtualRow[] {
   const rows: WorkspaceSearchVirtualRow[] = [];
-  for (const group of groups) {
-    const normalizedPath = normalizeWorkspaceEntryRel(group.relativePath);
+  for (const { relativePath, matches } of groups) {
     rows.push({
       kind: "header",
-      normalizedPath,
-      relativePath: group.relativePath,
-      matchCount: group.matches.length,
+      relativePath,
+      matchCount: matches.length,
     });
-    if (!expandedPaths.has(normalizedPath)) {
+    if (!expandedPaths.has(relativePath)) {
       continue;
     }
-    for (const match of group.matches) {
+    for (const match of matches) {
       rows.push({
         kind: "match",
-        normalizedPath,
         match,
-        matchKey: `${normalizedPath}:${match.lineNumber}:${match.submatches[0]?.start ?? 0}`,
+        matchKey: `${relativePath}:${match.lineNumber}:${match.submatches[0]?.start ?? 0}`,
       });
     }
   }
@@ -123,12 +125,10 @@ export function WorkspaceFilesSearchPanel({
 }: WorkspaceFilesSearchPanelProps) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
-  const [completedQuery, setCompletedQuery] = useState("");
+  const [completed, setCompleted] = useState<CompletedSearch | null>(null);
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [wholeWord, setWholeWord] = useState(false);
   const [isRegexp, setIsRegexp] = useState(false);
-  const [matches, setMatches] = useState<WorkspaceContentSearchMatch[]>([]);
-  const [resultsTruncated, setResultsTruncated] = useState(false);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState("");
   const [expandedPaths, setExpandedPaths] = useState<ReadonlySet<string>>(() => new Set());
@@ -151,11 +151,9 @@ export function WorkspaceFilesSearchPanel({
     (nextQuery: string) => {
       setQuery(nextQuery);
       if (!nextQuery.trim()) {
-        setMatches([]);
-        setResultsTruncated(false);
+        setCompleted(null);
         setSearchError("");
         setSearching(false);
-        setCompletedQuery("");
         setExpandedPaths(new Set());
         onSearchSessionChange?.(null);
       }
@@ -183,15 +181,19 @@ export function WorkspaceFilesSearchPanel({
           if (cancelled) {
             return;
           }
-          setMatches(result.matches);
-          setResultsTruncated(result.truncated === true);
-          setCompletedQuery(trimmedQuery);
+          const groups = groupWorkspaceSearchMatches(result.matches);
+          setCompleted({
+            query: trimmedQuery,
+            groups,
+            matchCount: result.matches.length,
+            truncated: result.truncated === true,
+          });
           const matchesByPath = new Map<string, WorkspaceContentSearchMatch[]>();
           const nextExpanded = new Set<string>();
-          for (const group of groupWorkspaceSearchMatches(result.matches)) {
-            const normalizedPath = normalizeWorkspaceEntryRel(group.relativePath);
-            matchesByPath.set(normalizedPath, group.matches);
-            nextExpanded.add(normalizedPath);
+          for (const { relativePath, matches } of groups) {
+            // Keep the editor callback's mutable arrays separate from the panel state.
+            matchesByPath.set(relativePath, matches.slice());
+            nextExpanded.add(relativePath);
           }
           notifySearchSessionChange({ query: trimmedQuery, matchesByPath });
           setExpandedPaths(nextExpanded);
@@ -200,9 +202,7 @@ export function WorkspaceFilesSearchPanel({
           if (cancelled) {
             return;
           }
-          setMatches([]);
-          setResultsTruncated(false);
-          setCompletedQuery("");
+          setCompleted(null);
           notifySearchSessionChange(null);
           setSearchError(error instanceof Error ? error.message : String(error));
         })
@@ -219,11 +219,9 @@ export function WorkspaceFilesSearchPanel({
     };
   }, [caseSensitive, isRegexp, searchWorkspaceContent, trimmedQuery, wholeWord]);
 
-  const groups = useMemo(() => groupWorkspaceSearchMatches(matches), [matches]);
-
   const virtualRows = useMemo(
-    () => buildWorkspaceSearchVirtualRows(groups, expandedPaths),
-    [groups, expandedPaths],
+    () => (completed ? buildWorkspaceSearchVirtualRows(completed.groups, expandedPaths) : []),
+    [completed, expandedPaths],
   );
 
   // oxlint-disable-next-line react/incompatible-library -- TanStack Virtual returns functions that React Compiler cannot safely memoize.
@@ -237,7 +235,7 @@ export function WorkspaceFilesSearchPanel({
   const rovingItemIds = useMemo(
     () =>
       virtualRows.map((row) =>
-        row.kind === "header" ? `header:${row.normalizedPath}` : `match:${row.matchKey}`,
+        row.kind === "header" ? `header:${row.relativePath}` : `match:${row.matchKey}`,
       ),
     [virtualRows],
   );
@@ -255,8 +253,7 @@ export function WorkspaceFilesSearchPanel({
     scrollToIndex: scrollToRovingIndex,
   });
 
-  const toggleExpanded = useCallback((relativePath: string) => {
-    const normalizedPath = normalizeWorkspaceEntryRel(relativePath);
+  const toggleExpanded = useCallback((normalizedPath: string) => {
     setExpandedPaths((prev) => {
       const next = new Set(prev);
       if (next.has(normalizedPath)) {
@@ -363,18 +360,18 @@ export function WorkspaceFilesSearchPanel({
             {searchError}
           </p>
         ) : null}
-        {!searching && !searchError && resultsTruncated ? (
+        {!searching && !searchError && completed?.truncated ? (
           <p role="status" className="shrink-0 px-3 py-1.5 text-xs text-muted-foreground">
             {t("workspace.fileSearchResultsTruncated", {
-              shown: matches.length,
+              shown: completed.matchCount,
             })}
           </p>
         ) : null}
         {!searching &&
         !searchError &&
         trimmedQuery &&
-        completedQuery === trimmedQuery &&
-        groups.length === 0 ? (
+        completed?.query === trimmedQuery &&
+        completed.groups.length === 0 ? (
           <p role="status" className="shrink-0 px-3 py-2 text-xs text-muted-foreground">
             {t("workspace.fileSearchNoResults")}
           </p>
@@ -402,22 +399,22 @@ export function WorkspaceFilesSearchPanel({
                 if (row.kind === "header") {
                   const headerName = pathBasename(row.relativePath);
                   const FileTabIcon = resolveWorkspaceFilesTabIcon(headerName);
-                  const isExpanded = expandedPaths.has(row.normalizedPath);
+                  const isExpanded = expandedPaths.has(row.relativePath);
                   return (
                     <div
-                      key={`header:${row.normalizedPath}`}
+                      key={`header:${row.relativePath}`}
                       ref={virtualizer.measureElement}
                       data-index={virtualItem.index}
                       className="absolute left-0 top-0 w-full px-1"
                       style={{ transform: `translateY(${virtualItem.start}px)` }}
                     >
-                      <RovingFocusItem asChild tabStopId={`header:${row.normalizedPath}`}>
+                      <RovingFocusItem asChild tabStopId={`header:${row.relativePath}`}>
                         <button
                           type="button"
                           aria-expanded={isExpanded}
                           title={row.relativePath}
                           className="flex w-full min-w-0 items-center gap-1 rounded-md px-2 py-1 text-start text-xs outline-none hover:bg-canvas-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50"
-                          onClick={() => toggleExpanded(row.normalizedPath)}
+                          onClick={() => toggleExpanded(row.relativePath)}
                         >
                           {isExpanded ? (
                             <ChevronDown
