@@ -498,6 +498,8 @@ function projectFromLlmHistory(
   resolveSender: ProjectSessionConversationInput["resolveSender"],
 ): ConversationMessageSnapshot[] {
   const messages: ConversationMessageSnapshot[] = [];
+  // The daemon may read ownership from SQLite. It is stable within this projection.
+  const senders = new Map<string, MessageSender>();
   const firstPrompt = llmHistory.find((entry) => entry?.role === "user");
   let nextId = 1;
   let index = 0;
@@ -530,7 +532,14 @@ function projectFromLlmHistory(
       }
       const content = bodyAfterUserMessageMeta(text) ?? text;
       const senderThreadId = senderThreadIdOfUserMessage(text);
-      const sender = senderThreadId ? resolveSender?.(senderThreadId) : undefined;
+      let sender: MessageSender | undefined;
+      if (senderThreadId && resolveSender) {
+        sender = senders.get(senderThreadId);
+        if (!sender) {
+          sender = resolveSender(senderThreadId);
+          senders.set(senderThreadId, sender);
+        }
+      }
       // The task a subagent starts with is not an internal message.
       const isTask = entry === firstPrompt && sender?.kind === "internal";
       if (content.trim().length > 0) {
@@ -538,7 +547,7 @@ function projectFromLlmHistory(
           id: nextId++,
           role: "user",
           content,
-          ...(sender && !isTask ? { sender } : {}),
+          ...(sender && !isTask ? { sender: { ...sender } } : {}),
           pending: false,
         });
       }
@@ -978,9 +987,14 @@ export function projectSessionConversation(input: ProjectSessionConversationInpu
   storedMessageCount: number;
 } {
   const projection = projectWithStoredTitles(input);
+  if (!input.threadTitle) return projection;
+  const titles = new Map<string, string | undefined>();
   for (const { sender } of projection.projectedMessages) {
     if (sender?.kind !== "thread") continue;
-    const title = input.threadTitle?.(sender.threadId);
+    if (!titles.has(sender.threadId)) {
+      titles.set(sender.threadId, input.threadTitle(sender.threadId));
+    }
+    const title = titles.get(sender.threadId);
     if (title) sender.title = title;
   }
   return projection;

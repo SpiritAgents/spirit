@@ -23,6 +23,65 @@ function persistedTimelineTurns(messages: ConversationMessageSnapshot[]) {
 }
 
 describe("timeline-projection", () => {
+  it("resolves senders and current titles once per projection while keeping messages independent", () => {
+    const llmHistory = ["local", "child", "other", "child", "local"].map((id) => ({
+      role: "user" as const,
+      content: createLlmMessageContentFromText(
+        `<dispatched_from_thread_id>${id}</dispatched_from_thread_id>\n` +
+          "<user_message_at>2026-01-01T00:00:00Z</user_message_at>\nUpdate",
+      ),
+    }));
+    const senders: string[] = [];
+    const titles: string[] = [];
+    let title = "First";
+    const project = () =>
+      projectConversationMessagesFromSession({
+        llmHistory,
+        resolveSender(id) {
+          senders.push(id);
+          return id === "local" ? { kind: "internal" } : { kind: "thread", threadId: "owner" };
+        },
+        threadTitle(id) {
+          titles.push(id);
+          return title;
+        },
+      });
+
+    const messages = project();
+    const owner = { kind: "thread", threadId: "owner", title };
+    expect(messages.map((message) => message.sender)).toEqual([
+      undefined,
+      owner,
+      owner,
+      owner,
+      { kind: "internal" },
+    ]);
+    expect(messages[1]?.sender).not.toBe(messages[3]?.sender);
+    expect(senders).toEqual(["local", "child", "other"]);
+    expect(titles).toEqual(["owner"]);
+
+    title = "Renamed";
+    expect(project()[1]?.sender).toEqual({ ...owner, title });
+    expect(messages[1]?.sender).toEqual(owner);
+  });
+
+  it("keeps individual stored and journal titles when the sending thread is gone", () => {
+    const sender = { kind: "thread" as const, threadId: "gone", title: "Earlier" };
+    const timeline = persistedTimelineTurns([
+      { id: 1, role: "user", content: "First", pending: false, sender },
+    ]);
+    const { projectedMessages, storedMessageCount } = projectSessionConversation({
+      timeline,
+      presentationEntries: [{ kind: "user", text: "Next", sender: { ...sender, title: "Later" } }],
+      threadTitle: () => undefined,
+    });
+    expect(storedMessageCount).toBe(1);
+    expect(projectedMessages.map((message) => message.sender)).toEqual([
+      sender,
+      { ...sender, title: "Later" },
+    ]);
+  });
+
   it("replays only uncommitted text when native calls overlap on a resumed thread", () => {
     const calls = ["a", "b"].map((toolCallId) => ({
       toolCallId,
