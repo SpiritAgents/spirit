@@ -14,10 +14,9 @@ import {
   GREP_TOOL_MAX_MATCHES,
   formatGrepCountMatchesOutput,
   formatGrepFilesWithMatchesOutput,
-  formatGrepToolOutput,
+  runGrepContentSearch,
   runRipgrepCountMatches,
   runRipgrepFilesWithMatches,
-  runRipgrepSearch,
 } from "./ripgrep-search.js";
 import type { ToolServiceContext } from "./tool-service-context.js";
 
@@ -364,26 +363,20 @@ export async function executeSearchFiles(
     });
   }
 
-  const { matches, truncated } = await runRipgrepSearch({
-    ...commonSearchOptions,
-    ...(options.contextLines !== undefined ? { context: options.contextLines } : {}),
-    ...(options.beforeContext !== undefined ? { beforeContext: options.beforeContext } : {}),
-    ...(options.afterContext !== undefined ? { afterContext: options.afterContext } : {}),
-  });
-
-  const hasContext =
-    (options.contextLines ?? 0) > 0 ||
-    (options.beforeContext ?? 0) > 0 ||
-    (options.afterContext ?? 0) > 0;
-
-  return formatGrepToolOutput(matches, {
-    ...(options.outputMode !== undefined ? { mode: options.outputMode } : {}),
-    ...(options.lineNumbers !== undefined ? { lineNumbers: options.lineNumbers } : {}),
-    ...(options.offset !== undefined ? { offset: options.offset } : {}),
-    ...(options.headLimit !== undefined ? { headLimit: options.headLimit } : {}),
-    blockSeparators: hasContext,
-    truncated,
-  });
+  return runGrepContentSearch(
+    {
+      ...commonSearchOptions,
+      ...(options.contextLines !== undefined ? { context: options.contextLines } : {}),
+      ...(options.beforeContext !== undefined ? { beforeContext: options.beforeContext } : {}),
+      ...(options.afterContext !== undefined ? { afterContext: options.afterContext } : {}),
+    },
+    {
+      ...(options.outputMode !== undefined ? { mode: options.outputMode } : {}),
+      ...(options.lineNumbers !== undefined ? { lineNumbers: options.lineNumbers } : {}),
+      ...(options.offset !== undefined ? { offset: options.offset } : {}),
+      ...(options.headLimit !== undefined ? { headLimit: options.headLimit } : {}),
+    },
+  );
 }
 
 export function normalizeWorkspaceGlobPattern(input: string): string {
