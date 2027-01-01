@@ -61,6 +61,25 @@ test("composite commands report each segment and take the strongest verdict", ()
   assert.deepEqual(allAllow.matched, { pattern: "echo *", action: "allow" });
 });
 
+test("nested shell stages respect rule order and see edits on the next evaluation", () => {
+  const command = "echo ok && sh -c 'cat file'";
+  const rules: PermissionDomainRules = {
+    "*": "allow",
+    "cat f*": "ask",
+    "cat *e": "ask",
+  };
+  const first = evaluateShellPermission(command, rules);
+  assert.equal(first.verdict, "ask");
+  assert.deepEqual(first.matched, { pattern: "cat f*", action: "ask" });
+
+  rules["cat *e"] = "deny";
+  const second = evaluateShellPermission(command, rules);
+  assert.equal(second.verdict, "deny");
+  assert.deepEqual(second.matched, { pattern: "cat *e", action: "deny" });
+  assert.equal(second.segments?.[0]?.verdict, "allow");
+  assert.equal(second.segments?.[1]?.verdict, "deny");
+});
+
 test("command substitution content is evaluated (echo $(rm -rf /) is denied)", () => {
   const rules: PermissionDomainRules = { "echo *": "allow", "rm -rf *": "deny" };
   const result = evaluateShellPermission("echo $(rm -rf /)", rules);
