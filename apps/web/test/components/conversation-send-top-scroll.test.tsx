@@ -318,6 +318,26 @@ test("findLastActiveUserMessage disambiguates duplicate messageId shared with as
   });
 });
 
+test("send-top anchors the last rendered prompt across grouped work, internal updates and queued prompts", () => {
+  const messages = [
+    makeMessage(1, "user", "First"),
+    makeMessage(2, "assistant", "", { aux: { thinking: "Working" } }),
+    makeMessage(3, "assistant", "", { aux: { thinking: "Checking" } }),
+    makeMessage(4, "user", "Second"),
+    makeMessage(5, "user", "Update", { sender: { kind: "internal" } }),
+    makeMessage(6, "assistant", "Answer"),
+    makeMessage(7, "user", "Next", { queued: true }),
+  ];
+  expect(
+    findLastActiveUserMessage(messages, buildConversationRenderItems(messages, "main")),
+  ).toEqual({
+    key: "4@3",
+    messageIndex: 3,
+    messageId: 4,
+    renderIndex: 2,
+  });
+});
+
 test("pure send-top geometry helpers compute exact target scrollTop and compensation", () => {
   expect(
     computeSendTopTargetScrollTop({
