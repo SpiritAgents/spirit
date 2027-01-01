@@ -712,17 +712,12 @@ export class SessionStore {
     entries: readonly HistoryEntry[],
   ): { head: number | null; diverged: boolean } {
     const chain = this.historyChain(head);
-    const computedPayloads = new Map<number, string>();
-    const hashes = new Map<number, string>();
-
+    let firstChange: ReturnType<typeof resolveCachedJsonHash> | undefined;
     let shared = 0;
     while (shared < chain.length && shared < entries.length) {
       const resolved = resolveCachedJsonHash(entries[shared]!, historyEntryHashCache);
-      hashes.set(shared, resolved.hash);
-      if (resolved.payload !== undefined) {
-        computedPayloads.set(shared, resolved.payload);
-      }
       if (chain[shared]!.hash !== resolved.hash) {
+        firstChange = resolved;
         break;
       }
       shared += 1;
@@ -735,20 +730,16 @@ export class SessionStore {
     const nextChain = shared > 0 ? chain.slice(0, shared) : [];
     for (let index = shared; index < entries.length; index += 1) {
       const entry = entries[index]!;
-      let hash = hashes.get(index);
-      let payload = computedPayloads.get(index);
-      if (hash === undefined) {
-        const resolved = resolveCachedJsonHash(entry, historyEntryHashCache);
-        hash = resolved.hash;
-        payload = resolved.payload;
-      }
-      payload ??= JSON.stringify(entry);
+      const { hash, payload } =
+        index === shared && firstChange
+          ? firstChange
+          : resolveCachedJsonHash(entry, historyEntryHashCache);
       nextHead = this.database.run(
         "INSERT INTO history_entries (session_id, parent_id, hash, payload) VALUES (?, ?, ?, ?)",
         sessionId,
         nextHead,
         hash,
-        payload,
+        payload ?? JSON.stringify(entry),
       ).lastInsertRowid;
       nextChain.push({ id: nextHead, hash });
     }
