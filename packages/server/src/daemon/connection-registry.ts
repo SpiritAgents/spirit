@@ -109,6 +109,10 @@ export class DaemonConnectionRegistry {
     }
   }
 
+  hasSessionSubscribers(sessionId: string): boolean {
+    return this.sessionSubscribers.has(sessionId);
+  }
+
   broadcastToSession(sessionId: string, method: string, params: unknown): number {
     const subscribers = this.sessionSubscribers.get(sessionId);
     if (!subscribers || subscribers.size === 0) {

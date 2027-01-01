@@ -300,6 +300,8 @@ export interface SessionManagerCallbacks {
     clientTurnId?: string,
     options?: { queued?: boolean },
   ) => void;
+  /** A transport can decline snapshot projection when it has no recipients for this session. */
+  hasSnapshotSubscribers?: (sessionId: string) => boolean;
   /** Broadcast a fresh session projection (throttled by the caller). */
   broadcastSnapshot: (sessionId: string, snapshot: BridgeRuntimeSnapshot) => void;
   /**
@@ -1060,7 +1062,7 @@ export class SessionManager {
         publish: (entry) => {
           if (session.closing || this.sessions.get(sessionId) !== session) return;
           this.store.saveProcessGroupTitle(sessionId, entry);
-          this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
+          this.broadcastSnapshot(session);
         },
       });
     }
@@ -1120,7 +1122,7 @@ export class SessionManager {
         session.info.model = model.name;
         session.info.providerId = model.providerId;
         await fresh.persist();
-        this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
+        this.broadcastSnapshot(session);
       },
       onTurnStarting: (turn) => {
         const session = getSession();
@@ -1225,7 +1227,7 @@ export class SessionManager {
           this.syncStoredSubagentFromStore(sessionId);
         }
         this.callbacks.broadcastTurnFinished(sessionId, stopReason, result, clientTurnId);
-        this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
+        this.broadcastSnapshot(session);
         this.emitSessionLifecycle(sessionId, {
           kind: "turn-finished",
           stopReason,
@@ -1263,11 +1265,11 @@ export class SessionManager {
       onQueuedTurnFinished: (stopReason, result, clientTurnId, options) => {
         const session = getSession();
         this.callbacks.broadcastTurnFinished(sessionId, stopReason, result, clientTurnId, options);
-        this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
+        this.broadcastSnapshot(session);
         this.syncPump(session);
       },
       onSnapshotChanged: () => {
-        this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(getSession()));
+        this.broadcastSnapshot(getSession());
       },
       onBusyChanged: (isBusy) => {
         const session = getSession();
@@ -1710,7 +1712,7 @@ export class SessionManager {
       if (failures.length) throw new AggregateError([error, ...failures]);
       throw error;
     }
-    this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
+    this.broadcastSnapshot(session);
     return session.info;
   }
 
@@ -1932,7 +1934,7 @@ export class SessionManager {
       this.syncStoredSubagentFromStore(sessionId);
     }
 
-    this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
+    this.broadcastSnapshot(session);
     if (session.info.sessionKind !== "subagent") {
       this.callbacks.broadcastSessionWorkspaceChanged?.({
         sessionId,
@@ -2221,6 +2223,16 @@ export class SessionManager {
     return this.snapshotForSession(session);
   }
 
+  private broadcastSnapshot(session: ServerSession): void {
+    const { sessionId } = session.info;
+    if (this.callbacks.hasSnapshotSubscribers?.(sessionId) === false) {
+      // Keep the initial topology read and its storage errors independent of client presence.
+      this.ensureStoredSubagentIndex();
+      return;
+    }
+    this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
+  }
+
   private snapshotForSession(session: ServerSession): BridgeRuntimeSnapshot {
     let snapshot = buildServerSnapshot(
       session.runtimeResult,
@@ -2326,7 +2338,7 @@ export class SessionManager {
 
   private notifyAncestors(session: ServerSession): void {
     for (const parent of this.ancestors(session)) {
-      this.callbacks.broadcastSnapshot(parent.info.sessionId, this.snapshotForSession(parent));
+      this.broadcastSnapshot(parent);
     }
   }
 
@@ -2397,7 +2409,7 @@ export class SessionManager {
     ) {
       const session = this.sessions.get(sessionId);
       if (session) {
-        this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
+        this.broadcastSnapshot(session);
       }
     }
     if (event.kind === "approval-requested" || event.kind === "questions-requested") {
@@ -2664,7 +2676,7 @@ export class SessionManager {
       this.syncPump(session);
       delete session.timelineChange;
       this.callbacks.broadcastDesktopTimelineUpdated?.(sessionId, restored.timeline.revision, true);
-      this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
+      this.broadcastSnapshot(session);
       const common = {
         desktopMessageTimelineRevision: restored.timeline.revision,
         presentationSequence: session.runtimeResult.presentation.sequence,
@@ -2789,7 +2801,7 @@ export class SessionManager {
       await session.turns.startForegroundAction(() =>
         session.runtimeResult.runtime.startManualForegroundCompaction(),
       );
-      this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
+      this.broadcastSnapshot(session);
     });
     this.syncPump(session);
   }
@@ -2883,7 +2895,7 @@ export class SessionManager {
         this.store.readTimelineRevision(sessionId),
         true,
       );
-      this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
+      this.broadcastSnapshot(session);
       this.syncPump(session);
     });
   }
@@ -3900,7 +3912,7 @@ export class SessionManager {
       await fresh.persist();
       await session.turns.resetAfterReconfigure();
       this.syncPump(session);
-      if (selection) this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
+      if (selection) this.broadcastSnapshot(session);
     });
   }
 
@@ -3952,7 +3964,7 @@ export class SessionManager {
         await target.runtimeResult.runtime.continuePendingApproval(decision, requestId);
         this.ensurePump(target, { immediate: true });
         this.syncDelegatedInputState(target);
-        this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
+        this.broadcastSnapshot(session);
         return;
       }
     }
@@ -3962,7 +3974,7 @@ export class SessionManager {
     // approval-resolved mid-broadcast often sees isBusy=false (pending cleared, tool not
     // inFlight yet). Push again after continue so clients see the resumed busy edge —
     // same pattern as replyPendingQuestions.
-    this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
+    this.broadcastSnapshot(session);
   }
 
   resolveExtensionUi(sessionId: string, requestId: string, result: unknown): void {
@@ -4051,13 +4063,13 @@ export class SessionManager {
         await target.runtimeResult.runtime.continuePendingQuestions(result, requestId);
         this.ensurePump(target, { immediate: true });
         this.syncDelegatedInputState(target);
-        this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
+        this.broadcastSnapshot(session);
         return;
       }
     }
     await session.runtimeResult.runtime.continuePendingQuestions(result, requestId);
     this.ensurePump(session, { immediate: true });
-    this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
+    this.broadcastSnapshot(session);
   }
 
   /**
