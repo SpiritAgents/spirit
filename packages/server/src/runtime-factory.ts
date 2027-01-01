@@ -561,7 +561,8 @@ export async function createServerRuntime(
       await persist();
       openSessionStore(options.spiritDataDir).initializeTimeline(sessionId);
     }
-    await tasks.restore();
+    // A fresh runtime has no live task messages to merge. Load tasks once during
+    // notification recovery, after the archive and its delivery markers are in place.
     if (saved) runtime.replaceFromArchive(saved.archive);
     await runtime.restoreBackgroundTaskNotifications();
     return result!;

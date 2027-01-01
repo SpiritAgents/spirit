@@ -6,8 +6,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, vi } from "vitest";
 
-import { McpService, SPIRIT_PROVIDER_KEY } from "@spiritagent/agent-core";
+import {
+  createLlmMessageContentFromText,
+  McpService,
+  SPIRIT_PROVIDER_KEY,
+} from "@spiritagent/agent-core";
 import { setKeyringStoreForTests } from "@spiritagent/config/credentials";
+import { SessionBackgroundTaskStore } from "@spiritagent/sessions/store/background-task-store";
 import { openSessionStore } from "@spiritagent/sessions/store/session-store";
 
 import { ExtensionMcpHub } from "../src/extension-mcp-hub.js";
@@ -16,6 +21,58 @@ import { createExtensionMcpExtraConfigs } from "../src/mcp-registry.js";
 import { DaemonProviderRuntime } from "../src/provider-runtime.js";
 import { createServerRuntime } from "../src/runtime-factory.js";
 import { SessionManager } from "../src/session-manager.js";
+import { sessionFixture } from "./session-fixture.js";
+
+test("recovers a pending delivery after its task message was already saved in history", async () => {
+  const { dataDir, workspaceRoot } = await sessionFixture(null);
+  const sessionId = randomUUID();
+  const store = openSessionStore(dataDir);
+  store.createSession({ id: sessionId, workspaceRoot });
+  store.updateSession(sessionId, { initialized: true });
+  const tasks = new SessionBackgroundTaskStore({
+    spiritDataDir: dataDir,
+    ownerSessionId: sessionId,
+    owner: { id: "0000000000000000", pid: process.pid },
+  });
+  const task = await tasks.create({
+    ownerSessionId: sessionId,
+    runtimeId: "main",
+    toolCallId: "check",
+    kind: "execute",
+    input: "check",
+    argumentsJson: "{}",
+  });
+  const terminalEventId = task.id + ":completed";
+  await tasks.save({ ...task, background: true, status: "completed", terminalEventId });
+  await tasks.close();
+  const saved = `Completed\ntask_event_id: ${terminalEventId}\n`;
+  store.saveArchive(sessionId, {
+    messages: [],
+    assistantAux: [],
+    llmHistory: [{ role: "user", content: createLlmMessageContentFromText(saved) }],
+  });
+
+  const notifications: string[] = [];
+  const result = await createServerRuntime({
+    spiritDataDir: dataDir,
+    workspaceRoot,
+    sessionId,
+    hostKind: "desktop",
+    approvalLevel: "default",
+    onEvent: (event) => {
+      if (event.kind === "background-task-notification") notifications.push(event.content);
+    },
+  });
+  try {
+    assert.deepEqual(notifications, [saved]);
+    assert.equal(result.runtime.history().length, 1);
+    assert.equal(store.getBackgroundTask(sessionId, task.id)?.notificationDelivered, true);
+    await result.restoreTaskNotifications();
+    assert.deepEqual(notifications, [saved]);
+  } finally {
+    await result.dispose();
+  }
+});
 
 function installFakeProviderExtension(root: string): {
   emptyBuiltInRoot: string;
