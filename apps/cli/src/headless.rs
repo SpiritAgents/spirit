@@ -2,7 +2,6 @@ use anyhow::{Result, anyhow};
 use rust_i18n::t;
 use std::{
     sync::atomic::{AtomicBool, Ordering},
-    thread,
     time::{Duration, Instant},
 };
 
@@ -15,7 +14,7 @@ use crate::{
     view::MessageRole,
 };
 
-const POLL_INTERVAL: Duration = Duration::from_millis(50);
+const INTERRUPT_CHECK_INTERVAL: Duration = Duration::from_millis(50);
 const DEFAULT_TURN_TIMEOUT: Duration = Duration::from_secs(60 * 30);
 
 #[cfg(unix)]
@@ -287,7 +286,9 @@ fn run_daemon_headless_turn(
             return Err(anyhow!("{}", t!("cli.headless.blocked_approval")));
         }
 
-        thread::sleep(POLL_INTERVAL);
+        // Signals set a flag without waking the daemon reader.
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        runtime.wait_for_notification(remaining.min(INTERRUPT_CHECK_INTERVAL));
     };
 
     match finished.stop_reason {
@@ -416,6 +417,66 @@ mod tests {
 
     #[test]
     fn interrupt_flag_aborts_busy_turn_and_returns_error() {
+        assert_busy_turn_aborts(true, Duration::from_secs(5), "interrupted");
+    }
+
+    #[test]
+    fn idle_turn_aborts_at_the_deadline_without_a_daemon_notification() {
+        assert_busy_turn_aborts(false, Duration::from_millis(10), "timed out");
+    }
+
+    #[test]
+    fn interrupt_and_timeout_send_abort_before_consuming_a_malformed_frame() {
+        rust_i18n::set_locale("en-US");
+        for (interrupt, expected) in [(true, "interrupted"), (false, "timed out")] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let server = thread::spawn(move || {
+                let (mut socket, _) = listener.accept().unwrap();
+                socket
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                accept_ws_handshake(&mut socket).unwrap();
+                write_server_frame(&mut socket, SERVER_OPCODE_TEXT, b"{", true).unwrap();
+                let frame = read_client_frame(&mut socket).unwrap();
+                assert_eq!(frame.opcode, SERVER_OPCODE_TEXT);
+                let request: Value = serde_json::from_slice(&frame.payload).unwrap();
+                assert_eq!(request["method"], "session.abort");
+                assert_eq!(request["params"]["sessionId"], "sess-1");
+            });
+
+            let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+            let mut runtime = DaemonRuntime::test_over_client(client, "sess-1");
+            runtime.sync.is_busy_cache = true;
+            // Resume at the loop's cancellation check without racing a signal against a timer.
+            runtime.wait_for_notification(Duration::from_secs(2));
+            assert!(runtime.has_pending_activity());
+            let deadline = if interrupt {
+                Instant::now() + Duration::from_secs(5)
+            } else {
+                Instant::now() - Duration::from_millis(1)
+            };
+            let err = run_daemon_headless_turn(
+                &mut runtime,
+                "turn-1",
+                deadline,
+                &AtomicBool::new(interrupt),
+            )
+            .unwrap_err();
+            assert!(err.to_string().contains(expected), "{err}");
+            assert!(runtime.is_daemon_failed());
+            assert!(
+                runtime
+                    .take_daemon_error()
+                    .unwrap()
+                    .contains("parse daemon JSON-RPC frame")
+            );
+            drop(runtime);
+            server.join().unwrap();
+        }
+    }
+
+    fn assert_busy_turn_aborts(interrupt: bool, timeout: Duration, expected: &str) {
         rust_i18n::set_locale("en-US");
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -451,22 +512,22 @@ mod tests {
         let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
         let mut runtime = DaemonRuntime::test_over_client(client, "sess-1");
         runtime.sync.is_busy_cache = true;
-        let interrupted = AtomicBool::new(true);
+        let interrupted = AtomicBool::new(interrupt);
 
         let err = run_daemon_headless_turn(
             &mut runtime,
             "turn-1",
-            Instant::now() + Duration::from_secs(5),
+            Instant::now() + timeout,
             &interrupted,
         )
-        .expect_err("interrupted turn must fail");
+        .expect_err("aborted turn must fail");
         assert!(
-            err.to_string().contains("interrupted"),
-            "expected interrupted message, got: {err}"
+            err.to_string().contains(expected),
+            "expected {expected} message, got: {err}"
         );
         assert!(
             saw_abort.load(Ordering::SeqCst),
-            "expected session.abort RPC on interrupt"
+            "expected session.abort RPC"
         );
         drop(runtime);
         server.join().unwrap();
