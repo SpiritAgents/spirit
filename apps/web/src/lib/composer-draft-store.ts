@@ -124,13 +124,21 @@ export function resolvePaneComposerDraft(
   sessionId: string,
   storage: ComposerDraftStorage | undefined = defaultStorage(),
 ): (ComposerDraftEntry & { fromShared?: true }) | undefined {
-  const paneDraft = paneComposerDraftKey.trim()
-    ? readComposerDraft(paneComposerDraftKey, storage)
-    : undefined;
+  const paneKey = normalizeComposerDraftKey(paneComposerDraftKey);
+  const sessionKey = normalizeComposerDraftKey(sessionId);
+  if (!storage || (!paneKey && !sessionKey)) {
+    return undefined;
+  }
+  // Resolve both keys against the same document. A failed pane read still
+  // allows the session lookup to retry storage independently.
+  const file = paneKey ? tryReadStoreFile(storage) : undefined;
+  const paneDraft = normalizeDraftEntry(file?.drafts[paneKey]);
   if (!isComposerDraftEntryEmpty(paneDraft)) {
     return paneDraft;
   }
-  const sessionDraft = sessionId.trim() ? readComposerDraft(sessionId, storage) : undefined;
+  const sessionDraft = sessionKey
+    ? normalizeDraftEntry((file ?? readStoreFile(storage)).drafts[sessionKey])
+    : undefined;
   if (sessionDraft && !isComposerDraftEmpty(sessionDraft)) {
     return { ...sessionDraft, fromShared: true };
   }
@@ -155,6 +163,10 @@ export function buildPaneComposerDraftKey(sessionId: string): string {
 }
 
 function readStoreFile(storage: ComposerDraftStorage): ComposerDraftStoreFile {
+  return tryReadStoreFile(storage) ?? { version: STORE_VERSION, drafts: {} };
+}
+
+function tryReadStoreFile(storage: ComposerDraftStorage): ComposerDraftStoreFile | undefined {
   try {
     const raw = storage.getItem(COMPOSER_DRAFT_STORAGE_KEY);
     if (!raw) {
@@ -166,7 +178,7 @@ function readStoreFile(storage: ComposerDraftStorage): ComposerDraftStoreFile {
     }
     return { version: STORE_VERSION, drafts: parsed.drafts };
   } catch {
-    return { version: STORE_VERSION, drafts: {} };
+    return undefined;
   }
 }
 
@@ -200,7 +212,12 @@ export function readComposerDraft(
   if (!normalizedKey || !storage) {
     return undefined;
   }
-  const entry = readStoreFile(storage).drafts[normalizedKey];
+  return normalizeDraftEntry(readStoreFile(storage).drafts[normalizedKey]);
+}
+
+function normalizeDraftEntry(
+  entry: ComposerDraftEntry | undefined,
+): ComposerDraftEntry | undefined {
   if (!entry || typeof entry.text !== "string" || !Array.isArray(entry.localFilePaths)) {
     return undefined;
   }
