@@ -7,6 +7,10 @@ import { describe, expect, it, vi } from "vitest";
 
 import { render } from "../test/render.js";
 import { SpiritMessageCodeBlock } from "./spirit-message-code-block.js";
+import {
+  plainHighlightResult,
+  renderHighlightedCodeLines,
+} from "./spirit-message-code-highlight.js";
 
 function createControlledAsyncCodePlugin() {
   const pending: Array<{ code: string; resolve: () => void }> = [];
@@ -45,6 +49,31 @@ function createControlledAsyncCodePlugin() {
 }
 
 describe("SpiritMessageCodeBlock streaming throttle", () => {
+  it("preserves blank lines and updates rewrites while a plain fence grows", () => {
+    const { plugin } = createControlledAsyncCodePlugin();
+    const show = (code: string, isIncomplete = true) =>
+      render(
+        <SpiritMessageCodeBlock
+          code={code}
+          language="text"
+          isIncomplete={isIncomplete}
+          codePlugin={plugin}
+        />,
+      ).querySelector("code")!;
+
+    const first = show("\nalpha\r\n\n\npart").firstElementChild;
+    expect(show("\nalpha\r\n\n\npartial\n").textContent).toBe("\nalpha\r\n\n\npartial");
+    const appended = show("\nalpha\r\n\n\npartial\nnext");
+    expect(appended.firstElementChild).toBe(first);
+    expect(appended.textContent).toBe("\nalpha\r\n\n\npartial\nnext");
+
+    const rewritten = "\nbravo\r\n\n\npartial\nnext";
+    expect(show(rewritten).textContent).toBe(rewritten);
+    expect(show(rewritten + "!", false).textContent).toBe(rewritten + "!");
+    expect(show("\n\nnew").textContent).toBe("\n\nnew");
+    expect(show("\n\n").textContent).toBe("");
+  });
+
   it("throttles rapid streaming deltas even while the initial async highlight is still pending", () => {
     vi.useFakeTimers();
     const { plugin, pending } = createControlledAsyncCodePlugin();
@@ -100,4 +129,23 @@ describe("SpiritMessageCodeBlock streaming throttle", () => {
     expect(highlight).toHaveBeenCalledTimes(3);
     expect(pending[2]!.code).toBe(finalCode);
   });
+});
+
+it("updates the same plain code line when highlighting supplies attributes or color", () => {
+  const show = (result: TokensResult) => render(<code>{renderHighlightedCodeLines(result)}</code>);
+  const host = show(plainHighlightResult("stable\n\nfirst"));
+  show(plainHighlightResult("stable\n\nsecond"));
+  expect(host.textContent).toBe("stable\n\nsecond");
+  const attributed = plainHighlightResult("stable\n\nsecond");
+  attributed.tokens[0]![0]!.htmlAttrs = { title: "Definition" };
+  show(attributed);
+  expect(host.querySelector("[title]")?.textContent).toBe("stable");
+  show(plainHighlightResult("stable\n\nsecond"));
+  expect(host.querySelector("[title]")).toBeNull();
+  const highlighted = plainHighlightResult("stable\n\nsecond");
+  highlighted.tokens[0]![0]!.color = "#001122";
+  show(highlighted);
+  expect(host.querySelector<HTMLElement>("code span span")?.style.getPropertyValue("--sdm-c")).toBe(
+    "#001122",
+  );
 });
