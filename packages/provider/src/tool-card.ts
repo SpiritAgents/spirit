@@ -46,17 +46,17 @@ function readTrimmedString(value: unknown): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-function clipText(value: string, limit: number): string {
-  const normalized = NEEDS_WHITESPACE_NORMALIZE_RE.test(value)
+function normalizeDetailWhitespace(value: string): string {
+  return NEEDS_WHITESPACE_NORMALIZE_RE.test(value)
     ? value.replace(WHITESPACE_RUN_RE, " ").trim()
     : value;
-  if (!normalized) {
-    return "";
-  }
+}
+
+function detailClipIndex(normalized: string, limit: number): number {
   // Every Unicode code point uses 1 or 2 UTF-16 code units, so `length <= limit` guarantees
   // the code-point count is also `<= limit` without allocating an `Array.from` copy.
   if (normalized.length <= limit) {
-    return normalized;
+    return normalized.length;
   }
   let codePoints = 0;
   let index = 0;
@@ -65,7 +65,23 @@ function clipText(value: string, limit: number): string {
     index += cp > 0xffff ? 2 : 1;
     codePoints += 1;
   }
-  return index >= normalized.length ? normalized : `${normalized.slice(0, index)}…`;
+  return index;
+}
+
+function clipText(value: string, limit: number): string {
+  // Sample twice the maximum UTF-16 length of the visible text to allow for whitespace.
+  const sampleSize = limit * 4;
+  const text = value.length > sampleSize ? value.trimStart() : value;
+  const prefix = text.slice(0, sampleSize);
+  let normalized = normalizeDetailWhitespace(prefix);
+  let end = detailClipIndex(normalized, limit);
+  // An extra code point proves the visible text is complete even if the sample splits a
+  // surrogate pair. Otherwise, whitespace may have hidden the rest of the visible text.
+  if (prefix.length < text.length && end === normalized.length) {
+    normalized = normalizeDetailWhitespace(text);
+    end = detailClipIndex(normalized, limit);
+  }
+  return end === normalized.length ? normalized : `${normalized.slice(0, end)}…`;
 }
 
 export function normalizeToolCardHeadlineCopy(value: unknown): ToolCardHeadlineCopy | undefined {
