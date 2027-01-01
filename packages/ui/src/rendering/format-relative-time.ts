@@ -8,19 +8,28 @@ const TIME_UNITS: ReadonlyArray<{ unit: Intl.RelativeTimeFormatUnit; seconds: nu
   { unit: "second", seconds: 1 },
 ];
 
-function createRelativeTimeFormatter(
-  locale: string,
-  style: Intl.RelativeTimeFormatStyle = "long",
-): {
+type RelativeTimeFormatter = {
   formatter: Intl.RelativeTimeFormat;
   locale: string;
-} {
+};
+
+// Rows in a list share a locale. Keep only the latest locale for each of the three styles.
+const formatters = new Map<Intl.RelativeTimeFormatStyle, RelativeTimeFormatter>();
+
+function getRelativeTimeFormatter(
+  locale: string,
+  style: Intl.RelativeTimeFormatStyle = "long",
+): RelativeTimeFormatter {
   const trimmed = locale.trim() || "en-US";
+  const cached = formatters.get(style);
+  if (cached?.locale === trimmed) return cached;
   try {
-    return {
+    const entry = {
       formatter: new Intl.RelativeTimeFormat(trimmed, { numeric: "auto", style }),
       locale: trimmed,
     };
+    formatters.set(style, entry);
+    return entry;
   } catch {
     return {
       formatter: new Intl.RelativeTimeFormat("en-US", { numeric: "auto", style }),
@@ -59,7 +68,7 @@ export function formatRelativeTime(
     return options.justNowLabel;
   }
 
-  const { formatter, locale: resolvedLocale } = createRelativeTimeFormatter(locale, options?.style);
+  const { formatter, locale: resolvedLocale } = getRelativeTimeFormatter(locale, options?.style);
   const deltaSeconds = Math.round(deltaMs / 1000);
 
   for (const { unit, seconds } of TIME_UNITS) {
