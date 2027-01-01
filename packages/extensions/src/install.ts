@@ -627,6 +627,7 @@ export async function importExtensionArchive(
 
   try {
     await mkdir(stagingDirectory, { recursive: true });
+    const stagedDirectories = new Set([stagingDirectory]);
 
     for (const [entryName, content] of normalizedExtracted) {
       const relativePath = resolveArchiveRelativePath(entryName, contentRoot);
@@ -635,7 +636,11 @@ export async function importExtensionArchive(
       }
 
       const targetFilePath = path.join(stagingDirectory, ...relativePath.split("/"));
-      await mkdir(path.dirname(targetFilePath), { recursive: true });
+      const parent = path.dirname(targetFilePath);
+      if (!stagedDirectories.has(parent)) {
+        await mkdir(parent, { recursive: true });
+        stagedDirectories.add(parent);
+      }
       await writeFile(targetFilePath, Buffer.from(content));
     }
 
