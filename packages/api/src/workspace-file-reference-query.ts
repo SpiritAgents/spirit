@@ -89,7 +89,7 @@ interface PreparedReferenceCandidate {
   isDirectory: boolean;
   isAscii: boolean;
   pathLower: string;
-  basenameLower: string;
+  basenameStart: number;
   basenameLength: number;
   pathLength: number;
 }
@@ -122,17 +122,12 @@ interface PreparedReferenceNeedle {
 const preparedReferenceIndexCache = new WeakMap<readonly string[], PreparedReferenceIndex>();
 
 function isAsciiString(value: string): boolean {
-  for (let index = 0; index < value.length; index += 1) {
-    if (value.charCodeAt(index) > 0x7f) {
-      return false;
-    }
-  }
-  return true;
+  return !/\P{ASCII}/u.test(value);
 }
 
-function codePointLength(value: string): number {
+function codePointLength(value: string, start: number, end: number): number {
   let count = 0;
-  for (let index = 0; index < value.length;) {
+  for (let index = start; index < end;) {
     const codePoint = value.codePointAt(index)!;
     index += codePoint > 0xffff ? 2 : 1;
     count += 1;
@@ -143,33 +138,21 @@ function codePointLength(value: string): number {
 function prepareReferenceCandidate(path: string): PreparedReferenceCandidate {
   const normalizedPath = normalizeWorkspaceReferenceDirectoryPath(path);
   const isDirectory = isWorkspaceReferenceDirectoryPath(path);
-  const lastSlash = normalizedPath.lastIndexOf("/");
   const isAscii = isAsciiString(normalizedPath);
+  const pathLower = normalizedPath.toLowerCase();
+  const basenameStart = pathLower.lastIndexOf("/") + 1;
 
-  if (isAscii) {
-    const pathLower = normalizedPath.toLowerCase();
-    const basenameLower = lastSlash >= 0 ? pathLower.slice(lastSlash + 1) : pathLower;
-    return {
-      path,
-      isDirectory,
-      isAscii: true,
-      pathLower,
-      basenameLower,
-      basenameLength: basenameLower.length,
-      pathLength: pathLower.length,
-    };
+  // Matching uses UTF-16 offsets in the folded path. Ranking uses code-point
+  // lengths in the original path, since lowercasing can expand characters.
+  let pathLength = normalizedPath.length;
+  let basenameLength = pathLength - basenameStart;
+  if (!isAscii) {
+    const originalStart = normalizedPath.lastIndexOf("/") + 1;
+    basenameLength = codePointLength(normalizedPath, originalStart, normalizedPath.length);
+    pathLength = codePointLength(normalizedPath, 0, originalStart) + basenameLength;
   }
 
-  const basename = lastSlash >= 0 ? normalizedPath.slice(lastSlash + 1) : normalizedPath;
-  return {
-    path,
-    isDirectory,
-    isAscii: false,
-    pathLower: normalizedPath.toLowerCase(),
-    basenameLower: basename.toLowerCase(),
-    basenameLength: codePointLength(basename),
-    pathLength: codePointLength(normalizedPath),
-  };
+  return { path, isDirectory, isAscii, pathLower, basenameStart, basenameLength, pathLength };
 }
 
 function preparedReferenceIndexForFiles(files: readonly string[]): PreparedReferenceIndex {
@@ -614,7 +597,7 @@ function scoreReferenceNeedle(
   minScore = Number.NEGATIVE_INFINITY,
 ): number | undefined {
   const { needle } = query;
-  const { isDirectory, isAscii, pathLower, basenameLower, basenameLength, pathLength } = candidate;
+  const { isDirectory, isAscii, pathLower, basenameStart, basenameLength, pathLength } = candidate;
 
   if (!needle) {
     const score = isDirectory ? 1 : 0;
@@ -626,29 +609,34 @@ function scoreReferenceNeedle(
     return undefined;
   }
 
-  if (basenameLower === needle) {
+  if (basenameStart + needle.length === pathLower.length && pathLower.endsWith(needle)) {
     return isDirectory ? 10_100 : 10_000;
   }
   if (pathLower === needle) {
     return 9_700;
   }
-  if (basenameLower.startsWith(needle)) {
-    return 9_400 - basenameLength;
+
+  // Only skip tiers whose upper bounds all fall below the heap threshold.
+  // A tie may still win on path length or input order.
+  const maxSubseqTail = query.maxBasenameSubsequenceScore;
+  const prefixScore = 9_400 - basenameLength;
+  if (minScore > 9_100 && minScore > maxSubseqTail && minScore > prefixScore) {
+    return undefined;
+  }
+  if (pathLower.startsWith(needle, basenameStart)) {
+    return prefixScore;
   }
   if (pathLower.endsWith(needle)) {
     return 9_100 - pathLength;
   }
 
-  // Tail score-band pruning: only skip remaining lower-priority tiers when the current top-K
-  // threshold strictly exceeds every remaining tier's mathematical upper bound.
-  const maxSubseqTail = query.maxBasenameSubsequenceScore;
   if (minScore > 8_600 && minScore > maxSubseqTail) {
     return undefined;
   }
 
-  const basenamePosition = basenameLower.indexOf(needle);
+  const basenamePosition = pathLower.indexOf(needle, basenameStart);
   if (basenamePosition >= 0) {
-    return 8_600 - basenamePosition * 10;
+    return 8_600 - (basenamePosition - basenameStart) * 10;
   }
 
   if (minScore > 8_100 && minScore > maxSubseqTail) {
@@ -665,13 +653,18 @@ function scoreReferenceNeedle(
   }
 
   const basenameSubsequenceScore = isAscii
-    ? subsequenceScoreAscii(query.needleChars, basenameLower)
-    : subsequenceScoreUnicode(query.needleCodePoints, basenameLower);
+    ? subsequenceScoreAscii(query.needleChars, pathLower, basenameStart)
+    : subsequenceScoreUnicode(query.needleCodePoints, pathLower, basenameStart);
   if (basenameSubsequenceScore !== undefined) {
     return 7_000 + basenameSubsequenceScore;
   }
 
-  if (minScore > query.maxPathSubsequenceScore) {
+  if (minScore > query.maxPathSubsequenceScore || basenameStart === 0) {
+    return undefined;
+  }
+  // After the basename fails, a full-path subsequence must start before it.
+  // Rule out a second code-point scan if even the first code unit is absent.
+  if (!isAscii && pathLower.lastIndexOf(needle[0]!, basenameStart - 1) < 0) {
     return undefined;
   }
 
@@ -689,13 +682,14 @@ function scoreReferenceNeedle(
 function subsequenceScoreAscii(
   needleChars: readonly string[],
   haystack: string,
+  start = 0,
 ): number | undefined {
   const needleLength = needleChars.length;
-  if (needleLength === 0 || needleLength > haystack.length) {
+  if (needleLength === 0 || needleLength > haystack.length - start) {
     return undefined;
   }
 
-  const firstMatch = haystack.indexOf(needleChars[0]!);
+  const firstMatch = haystack.indexOf(needleChars[0]!, start);
   if (firstMatch < 0) {
     return undefined;
   }
@@ -713,17 +707,17 @@ function subsequenceScoreAscii(
     previousMatch = nextPos;
   }
 
-  const span = previousMatch - firstMatch;
-  return 1_000 - span - firstMatch + consecutiveBonus;
+  return 1_000 - (previousMatch - start) + consecutiveBonus;
 }
 
 /** Unicode code-point scan without StringIterator or per-character string allocations. */
 function subsequenceScoreUnicode(
   needleCodePoints: readonly number[],
   haystack: string,
+  start = 0,
 ): number | undefined {
   const needleLength = needleCodePoints.length;
-  if (needleLength === 0 || needleLength > haystack.length) {
+  if (needleLength === 0 || needleLength > haystack.length - start) {
     return undefined;
   }
 
@@ -735,7 +729,7 @@ function subsequenceScoreUnicode(
   let consecutiveBonus = 0;
   let previousMatch = -2;
 
-  for (let codeUnitIndex = 0; codeUnitIndex < haystack.length;) {
+  for (let codeUnitIndex = start; codeUnitIndex < haystack.length;) {
     const codePoint = haystack.codePointAt(codeUnitIndex)!;
     if (codePoint === targetCodePoint) {
       if (firstMatch < 0) {

@@ -253,6 +253,40 @@ test("computeWorkspaceFileReferenceSuggestions preserves exact Unicode, astral e
   }
 });
 
+test("basename matches use folded offsets and original character lengths for ranking", () => {
+  const files = [
+    "İ/part.ts",
+    "a/Part.ts",
+    "İ/İtem.ts",
+    "i/Item.ts",
+    "İ/🚀/p-a-r-t.ts",
+    "İ/🚀/pa-rt.ts",
+    "🚀/part.ts",
+    "🚀/📁/part.ts",
+    "🚀/part/",
+    "α/Σ.ts",
+    "part.ts",
+  ];
+  for (const query of ["@", "@part", "@part.ts", "@rt", "@prt", "@i", "@İ", "@🚀rt", "@σ"]) {
+    assert.deepEqual(
+      computeWorkspaceFileReferenceSuggestions(query, files),
+      referenceComputeSuggestions(query, files),
+    );
+  }
+});
+
+test("long subsequences can outrank a full heap of prefix matches", () => {
+  const half = "a".repeat(75);
+  const needle = half + half;
+  const files = Array.from({ length: 128 }, (_, i) => `${i}/${needle}.ts`);
+  files.push(`later/${half}-${half}.ts`);
+  const options = { includeDirectories: false };
+  assert.deepEqual(
+    computeWorkspaceFileReferenceSuggestions(needle, files, options),
+    referenceComputeSuggestions(needle, files, options),
+  );
+});
+
 test("queries with several words match them in any order and rank whole phrases first", () => {
   const files = [
     "src/dialog/quick-picker.ts",
