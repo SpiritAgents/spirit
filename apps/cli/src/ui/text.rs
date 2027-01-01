@@ -1,22 +1,11 @@
 use ratatui::{layout::Rect, style::Style, text::Span};
-use std::{
-    collections::hash_map::DefaultHasher,
-    hash::{Hash, Hasher},
-    sync::Arc,
-};
+use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use crate::{bidi, locale::TextDirection};
 
-fn hash_text(text: &str) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    text.hash(&mut hasher);
-    hasher.finish()
-}
-
 struct CachedInputWrapEntry {
-    text_hash: u64,
     text: String,
     width: usize,
     dir_mode: bidi::ParagraphDirectionMode,
@@ -31,7 +20,6 @@ struct CachedInputWrapEntry {
 impl CachedInputWrapEntry {
     fn compute(text: &str, max_width: usize, dir_mode: bidi::ParagraphDirectionMode) -> Self {
         let width = max_width.max(1);
-        let text_hash = hash_text(text);
         let is_pure_ltr = matches!(
             dir_mode,
             bidi::ParagraphDirectionMode::Forced(TextDirection::Ltr)
@@ -129,7 +117,6 @@ impl CachedInputWrapEntry {
         }
 
         Self {
-            text_hash,
             text: text.to_string(),
             width,
             dir_mode,
@@ -198,13 +185,8 @@ impl InputWrapCache {
         dir_mode: bidi::ParagraphDirectionMode,
     ) -> &mut CachedInputWrapEntry {
         let width = max_width.max(1);
-        let text_hash = hash_text(text);
         let hit = self.entry.as_ref().is_some_and(|cached| {
-            cached.width == width
-                && cached.dir_mode == dir_mode
-                && cached.text_hash == text_hash
-                && cached.text.len() == text.len()
-                && cached.text == text
+            cached.width == width && cached.dir_mode == dir_mode && cached.text == text
         });
         if !hit {
             #[cfg(test)]
@@ -593,12 +575,13 @@ mod tests {
         assert_eq!(cache.visual_line_count("abcdef", 3, ltr), 3);
         assert_eq!(cache.rebuilds, 2);
 
-        // Text / IME composition edit invalidates.
-        assert_eq!(cache.visual_line_count("abcde中", 3, ltr), 3);
+        // A same-byte-length IME edit changes both the rows and cursor stops.
+        assert_eq!(cache.visual_line_count("abc中", 3, ltr), 2);
+        assert_eq!(cache.cursor_position("abc中", 4, 3, ltr), (1, 2));
         assert_eq!(cache.rebuilds, 3);
 
         // Direction mode change invalidates.
-        assert_eq!(cache.visual_line_count("abcde中", 3, rtl), 3);
+        assert_eq!(cache.visual_line_count("abc中", 3, rtl), 2);
         assert_eq!(cache.rebuilds, 4);
     }
 }
