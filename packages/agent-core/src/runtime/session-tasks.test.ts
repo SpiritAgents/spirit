@@ -44,6 +44,7 @@ vi.mock("@spiritagent/code-mode", async (importOriginal) => {
   };
 });
 import {
+  createTextLlmMessage,
   createToolExecutionTextOutput,
   llmMessageTextContent,
   type ToolAgentRoundCompletion,
@@ -844,6 +845,34 @@ describe("managed tasks in AgentRuntime", () => {
     } finally {
       await runtime.shutdown();
     }
+  });
+
+  it("retains complete task markers in order and deduplicates by user text on rewind", async () => {
+    const { runtime, manager, store, input, scope, done } = runtimeFixture((state) =>
+      finalResponse(state, "unexpected"),
+    );
+    const id = await manager.launch(input, async () => done);
+    await manager.initialResult(id, scope, { type: false });
+    const event = manager.record(id, scope).terminalEventId!;
+    const other = await store.create({ ...input, ownerSessionId: "test" });
+    await store.save({ ...other, status: "completed", terminalEventId: "other\ncompleted" });
+    await manager.restore();
+    const first = createTextLlmMessage("user", `first\ntask_event_id: ${event}\n`);
+    const second = `second\ntask_event_id: unknown\ntask_event_id: ${event}\n`;
+    const third = createTextLlmMessage("user", "third\ntask_event_id: other\ncompleted\n");
+    runtime.replaceHistory([
+      createTextLlmMessage("user", `partial\ntask_event_id: ${event}-extra\n`),
+      createTextLlmMessage("user", "partial\ntask_event_id: other\n"),
+      first,
+      createTextLlmMessage("assistant", `reply\ntask_event_id: ${event}\n`),
+      createTextLlmMessage("user", second),
+      third,
+      createTextLlmMessage("user", second),
+    ]);
+    const reply = createTextLlmMessage("assistant", second);
+    runtime.replaceFromArchive({ messages: [], assistantAux: [], llmHistory: [first, reply] });
+    expect(runtime.history()).toEqual([first, reply, createTextLlmMessage("user", second), third]);
+    await runtime.shutdown();
   });
 
   it("restores a terminal notice idempotently without starting the model", async () => {

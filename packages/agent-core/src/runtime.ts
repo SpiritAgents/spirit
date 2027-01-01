@@ -1015,19 +1015,40 @@ export class AgentRuntime<Config, State, ToolRequest> {
   }
 
   private mergeRetainedTaskMessages(history: LlmMessage[]): LlmMessage[] {
-    const markers = this.backgroundTaskRecords()
-      .filter((record) => record.terminalEventId)
-      .map((record) => `\ntask_event_id: ${record.terminalEventId}\n`);
-    for (const message of this.historyStore) {
-      const content = llmMessageTextContent(message.content);
-      if (message.role !== "user" || !markers.some((marker) => content.includes(marker))) continue;
-      if (
-        !history.some(
-          (entry) => entry.role === "user" && llmMessageTextContent(entry.content) === content,
-        )
-      ) {
-        history.push({ role: "user", content: cloneLlmMessageContent(message.content) });
+    if (this.historyStore.length === 0) return history;
+    const markers = new Set<string>();
+    const multiline: string[] = [];
+    for (const { terminalEventId } of this.backgroundTaskRecords()) {
+      if (!terminalEventId) continue;
+      // A custom store can supply an event ID that spans more than one line.
+      if (terminalEventId.includes("\n")) multiline.push(`\ntask_event_id: ${terminalEventId}\n`);
+      else markers.add(`\ntask_event_id: ${terminalEventId}`);
+    }
+    if (markers.size === 0 && multiline.length === 0) return history;
+
+    const matches = (text: string): boolean => {
+      if (!text.includes("\ntask_event_id: ")) return false;
+      // Adjacent markers can share a newline. Keep the delimiter for the next match.
+      for (const match of text.matchAll(/\ntask_event_id: [^\n]+(?=\n)/gu)) {
+        if (markers.has(match[0])) return true;
       }
+      return multiline.some((marker) => text.includes(marker));
+    };
+
+    let retained: Set<string> | undefined;
+    for (const message of this.historyStore) {
+      if (message.role !== "user") continue;
+      const content = llmMessageTextContent(message.content);
+      if (!matches(content)) continue;
+      if (!retained) {
+        retained = new Set();
+        for (const entry of history) {
+          if (entry.role === "user") retained.add(llmMessageTextContent(entry.content));
+        }
+      }
+      if (retained.has(content)) continue;
+      retained.add(content);
+      history.push({ role: "user", content: cloneLlmMessageContent(message.content) });
     }
     return history;
   }
