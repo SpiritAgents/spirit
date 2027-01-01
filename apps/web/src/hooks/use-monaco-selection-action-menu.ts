@@ -58,6 +58,8 @@ export function useMonacoSelectionActionMenu({
   const [anchor, setAnchor] = useState<SelectionAnchorRect | null>(null);
   const [selectionText, setSelectionText] = useState("");
   const [lineRange, setLineRange] = useState<{ lineStart: number; lineEnd: number } | null>(null);
+  // Monaco can collapse the range after a frame sync but before React commits the menu.
+  const hasMenuSelectionRef = useRef(false);
   const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
   const [previousEnabled, setPreviousEnabled] = useState(enabled);
   if (previousEnabled !== enabled) {
@@ -71,6 +73,7 @@ export function useMonacoSelectionActionMenu({
   }
 
   const dismiss = useCallback(() => {
+    hasMenuSelectionRef.current = false;
     setOpen(false);
     setAnchor(null);
     setSelectionText("");
@@ -95,6 +98,7 @@ export function useMonacoSelectionActionMenu({
     const pointer = lastPointerRef.current;
     const nextAnchor = pointer ? pointAnchor(pointer.x, pointer.y) : containerAnchor(container);
 
+    hasMenuSelectionRef.current = true;
     setSelectionText(text);
     setLineRange(range);
     setAnchor(nextAnchor);
@@ -103,6 +107,7 @@ export function useMonacoSelectionActionMenu({
 
   useEffect(() => {
     if (!enabled) {
+      hasMenuSelectionRef.current = false;
       return;
     }
 
@@ -124,12 +129,10 @@ export function useMonacoSelectionActionMenu({
     };
 
     const onSelectionChange = () => {
-      const text = readMonacoSelectionText(activeEditor).trim();
-      if (!text) {
+      // During a drag, only read the range if there is a menu selection to dismiss.
+      if (hasMenuSelectionRef.current && !readMonacoSelectionText(activeEditor).trim()) {
         dismiss();
-        return;
       }
-      // Selection updated while dragging — wait for pointer up before opening.
     };
 
     const onTouchEnd = (event: TouchEvent) => {
