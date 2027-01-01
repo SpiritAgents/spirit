@@ -349,6 +349,29 @@ test("runRipgrepFilesWithMatches and runRipgrepCountMatches support exclusions, 
   });
 });
 
+test("runRipgrepSearch keeps a long UTF-8 record intact between neighboring matches", async () => {
+  await withTempWorkspace(async (root) => {
+    const prefix = "界🚀".repeat(64 * 1024);
+    const longLine = `${prefix}needle`;
+    await writeFile(join(root, "wide.txt"), `needle one\n${longLine}\r\nneedle three\n`);
+
+    const { matches, truncated } = await runRipgrepSearch({
+      workspaceRoot: root,
+      query: "needle",
+    });
+
+    assert.equal(truncated, false);
+    assert.deepEqual(
+      matches.map((entry) => entry.lineNumber),
+      [1, 2, 3],
+    );
+    assert.equal(matches[1]?.lineText, longLine);
+    const start = Buffer.byteLength(prefix);
+    assert.deepEqual(matches[1]?.submatches, [{ start, end: start + 6 }]);
+    assert.equal(matches[2]?.lineText, "needle three");
+  });
+});
+
 test("runRipgrepSearch decodes multi-byte UTF-8 lines across large multi-chunk stdout streams", async () => {
   await withTempWorkspace(async (root) => {
     // Emit > 128 KiB of CJK match lines so stdout splits across multiple 64 KiB chunks.
