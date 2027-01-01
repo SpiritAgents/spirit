@@ -8,10 +8,16 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { describe, test, vi } from "vitest";
+import { afterEach, describe, test, vi } from "vitest";
 
 import { createTempDir } from "./fixtures/temp-dir.mjs";
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const fs = await importOriginal();
+  return { ...fs, readFile: vi.fn(fs.readFile), stat: vi.fn(fs.stat) };
+});
 
 vi.mock("electron", () => ({
   protocol: {
@@ -111,6 +117,70 @@ describe("extension-ui protocol caching and path-escape security", () => {
     const afterTtl = await handler.handle(urls[2]);
     assert.equal(afterTtl.status, 200);
     assert.equal(resolveExtensionUiAsset.mock.calls.length, 3);
+  });
+
+  describe("overlapping tab asset reads", () => {
+    afterEach(() => {
+      readFile.mockReset();
+      stat.mockReset();
+    });
+
+    async function holdFirstRead() {
+      const extensionRoot = createTempDir("spirit-proto-overlap-");
+      const filePath = path.join(extensionRoot, "app.js");
+      writeFileSync(filePath, "export const value = 1;");
+      const handler = createExtensionUiRequestHandler({
+        resolveExtensionPageRuntimePath: () => "",
+        resolveExtensionUiAsset: async () => ({
+          extensionRoot,
+          filePath: path.join(extensionRoot, "index.html"),
+        }),
+      });
+      const request = (id) =>
+        handler.handle(new URL(`spirit://extension-ui/tab/personal%2Fdemo/tool/${id}/app.js`));
+      const started = Promise.withResolvers();
+      const pending = Promise.withResolvers();
+      readFile.mockClear().mockImplementationOnce(() => {
+        started.resolve();
+        return pending.promise;
+      });
+      stat.mockClear();
+      const first = request("first");
+      await started.promise;
+      return { handler, request, filePath, pending, first };
+    }
+
+    test("validates each request, shares a cold read and retries after failure", async () => {
+      const { request, first, pending } = await holdFirstRead();
+      const second = request("second");
+      await vi.waitFor(() => {
+        assert.equal(stat.mock.settledResults.filter((r) => r.type === "fulfilled").length, 2);
+      });
+      pending.reject(new Error("read failed"));
+      assert.equal((await first).status, 404);
+      assert.equal((await second).status, 404);
+      assert.equal(readFile.mock.calls.length, 1);
+      assert.equal(await (await request("retry")).text(), "export const value = 1;");
+    });
+
+    for (const change of ["invalidation", "file replacement"]) {
+      test(`isolates newer responses after ${change} while a read is pending`, async () => {
+        const { handler, request, filePath, first, pending } = await holdFirstRead();
+        if (change === "invalidation") {
+          handler.invalidate("personal/demo");
+        } else {
+          renameSync(filePath, filePath + ".old");
+          writeFileSync(filePath, "export const value = 2;");
+        }
+        const expected =
+          change === "invalidation" ? "export const value = 1;" : "export const value = 2;";
+        assert.equal(await (await request("new")).text(), expected);
+        pending.resolve(Buffer.from("old content"));
+        assert.equal(await (await first).text(), "old content");
+        assert.equal(await (await request("again")).text(), expected);
+        assert.equal(readFile.mock.calls.length, 2);
+      });
+    }
   });
 
   test("rejects symlink path escapes even after an asset path was previously cached", async () => {

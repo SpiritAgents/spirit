@@ -157,13 +157,27 @@ type CachedResolutionEntry = {
   cachedAt: number;
 };
 
-type CachedAssetFileEntry = {
-  extensionId: string;
-  realFilePath: string;
+type AssetFileStamp = {
   dev: number;
   ino: number;
   mtimeMs: number;
+  ctimeMs: number;
   size: number;
+};
+
+function sameAssetFile(a: AssetFileStamp, b: AssetFileStamp): boolean {
+  return (
+    a.dev === b.dev &&
+    a.ino === b.ino &&
+    a.mtimeMs === b.mtimeMs &&
+    a.ctimeMs === b.ctimeMs &&
+    a.size === b.size
+  );
+}
+
+type CachedAssetFileEntry = AssetFileStamp & {
+  extensionId: string;
+  realFilePath: string;
   etag: string;
   byteLength: number;
   body: Buffer | string;
@@ -212,6 +226,10 @@ export function createExtensionUiRequestHandler(
   const inFlightResolutions = new Map<
     string,
     { extensionId: string; promise: Promise<ResolvedExtensionUiAsset | null> }
+  >();
+  const inFlightFiles = new Map<
+    string,
+    { stamp: AssetFileStamp; promise: Promise<Buffer | string> }
   >();
   const fileCache = new Map<string, CachedAssetFileEntry>();
   let totalFileCacheBytes = 0;
@@ -295,6 +313,7 @@ export function createExtensionUiRequestHandler(
   };
 
   const readValidatedAsset = async (params: {
+    epoch: number;
     extensionId: string;
     candidate: string;
     extensionRoot: string;
@@ -304,59 +323,60 @@ export function createExtensionUiRequestHandler(
     etag: string;
     body: Buffer | string;
   }> => {
-    const { extensionId, candidate, extensionRoot, isEntryHtml } = params;
-    const epoch = cacheEpoch;
+    const { epoch, extensionId, candidate, extensionRoot, isEntryHtml } = params;
     // Always run full realpath confinement on every access so parent-directory moves/symlinks
     // cannot bypass extensionRoot confinement even for previously cached assets.
     const realFilePath = await assertResolvedViewFilePathReal(candidate, extensionRoot);
     const realStat = await stat(realFilePath);
-    const cacheKey = `${extensionRoot}\0${realFilePath}\0${isEntryHtml ? "html" : "raw"}`;
-
-    const cached = fileCache.get(cacheKey);
-    if (
-      cached &&
-      realStat.isFile() &&
-      realStat.ino !== 0 &&
-      realFilePath === cached.realFilePath &&
-      realStat.dev === cached.dev &&
-      realStat.ino === cached.ino &&
-      realStat.mtimeMs === cached.mtimeMs &&
-      realStat.size === cached.size
-    ) {
+    const cacheKey = `${extensionId}\0${extensionRoot}\0${realFilePath}\0${isEntryHtml ? "html" : "raw"}`;
+    const reusable = epoch === cacheEpoch && realStat.isFile() && realStat.ino !== 0;
+    const cached = reusable && fileCache.get(cacheKey);
+    if (cached && sameAssetFile(realStat, cached)) {
       fileCache.delete(cacheKey);
       fileCache.set(cacheKey, cached);
-      return {
-        realFilePath: cached.realFilePath,
-        etag: cached.etag,
-        body: cached.body,
-      };
+      return cached;
     }
     if (cached) {
       deleteFileCacheEntry(cacheKey);
     }
 
     const etag = buildWeakEtag(realStat.size, realStat.mtimeMs);
-    const body = isEntryHtml
-      ? injectExtensionPageRuntime(await readFile(realFilePath, "utf8"))
-      : await readFile(realFilePath);
-
-    if (epoch === cacheEpoch && realStat.isFile() && realStat.ino !== 0) {
-      const byteLength =
-        typeof body === "string" ? Buffer.byteLength(body, "utf8") : body.byteLength;
-      setFileCacheEntry(cacheKey, {
-        extensionId,
-        realFilePath,
-        dev: realStat.dev,
-        ino: realStat.ino,
-        mtimeMs: realStat.mtimeMs,
-        size: realStat.size,
-        etag,
-        byteLength,
-        body,
-      });
+    const pending = reusable && inFlightFiles.get(cacheKey);
+    if (pending && sameAssetFile(realStat, pending.stamp)) {
+      return { realFilePath, etag, body: await pending.promise };
     }
 
-    return { realFilePath, etag, body };
+    const promise = isEntryHtml
+      ? readFile(realFilePath, "utf8").then((html) => injectExtensionPageRuntime(html))
+      : readFile(realFilePath);
+    if (!reusable) {
+      return { realFilePath, etag, body: await promise };
+    }
+
+    inFlightFiles.set(cacheKey, { stamp: realStat, promise });
+    try {
+      const body = await promise;
+      // A newer file at the same path or invalidation can supersede this read.
+      if (inFlightFiles.get(cacheKey)?.promise === promise) {
+        setFileCacheEntry(cacheKey, {
+          extensionId,
+          realFilePath,
+          dev: realStat.dev,
+          ino: realStat.ino,
+          mtimeMs: realStat.mtimeMs,
+          ctimeMs: realStat.ctimeMs,
+          size: realStat.size,
+          etag,
+          byteLength: typeof body === "string" ? Buffer.byteLength(body, "utf8") : body.byteLength,
+          body,
+        });
+      }
+      return { realFilePath, etag, body };
+    } finally {
+      if (inFlightFiles.get(cacheKey)?.promise === promise) {
+        inFlightFiles.delete(cacheKey);
+      }
+    }
   };
 
   const readPageRuntime = async (): Promise<{ body: Buffer; etag: string }> => {
@@ -392,6 +412,7 @@ export function createExtensionUiRequestHandler(
 
   const invalidate = (extensionId?: string): void => {
     cacheEpoch += 1;
+    inFlightFiles.clear();
     if (!extensionId) {
       runtimeCache = undefined;
       resolutionCache.clear();
@@ -437,6 +458,7 @@ export function createExtensionUiRequestHandler(
       "X-Content-Type-Options": "nosniff",
     };
     const ifNoneMatch = getIfNoneMatch(request);
+    const epoch = cacheEpoch;
 
     try {
       if (parsed.kind === "page-runtime") {
@@ -467,6 +489,7 @@ export function createExtensionUiRequestHandler(
           ? resolved.filePath
           : path.join(path.dirname(resolved.filePath), ...parsed.assetPath.split("/"));
         const { realFilePath, etag, body } = await readValidatedAsset({
+          epoch,
           extensionId: parsed.extensionId,
           candidate,
           extensionRoot: resolved.extensionRoot,
@@ -497,6 +520,7 @@ export function createExtensionUiRequestHandler(
           return new Response("Not Found", { status: 404, headers: errorHeaders });
         }
         const { realFilePath, etag, body } = await readValidatedAsset({
+          epoch,
           extensionId: parsed.extensionId,
           candidate: resolved.filePath,
           extensionRoot: resolved.extensionRoot,
