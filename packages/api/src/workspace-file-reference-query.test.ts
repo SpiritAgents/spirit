@@ -273,6 +273,19 @@ test("queries with several words match them in any order and rank whole phrases 
   ]);
 });
 
+test("file searches preserve Unicode case folding and whitespace between ASCII words", () => {
+  const files = ["desktop/Quick-Picker.ts", "tools/Kernel.ts", "docs/quick.md", "src/组件.ts"];
+  const search = (query: string) =>
+    computeWorkspaceFileReferenceSuggestions(query, files, { includeDirectories: false });
+
+  assert.deepEqual(search("@picker\u3000QUICK"), ["desktop/Quick-Picker.ts"]);
+  assert.deepEqual(search("@kRn"), ["tools/Kernel.ts"]);
+  assert.deepEqual(search("@src 组件"), ["src/组件.ts"]);
+  assert.deepEqual(mergeRecentIntoSuggestions("@quick\u00a0picker", [], files), [
+    "desktop/Quick-Picker.ts",
+  ]);
+});
+
 test("computeWorkspaceFileReferenceSuggestions reuses WeakMap prepared index on identical array references", () => {
   const backingFiles = ["src/a.ts", "src/b.ts", "packages/api/index.ts"];
   let elementReads = 0;
