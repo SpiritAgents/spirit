@@ -198,13 +198,12 @@ export function buildDescribePayload(
   const seenCanonical = new Set<string>();
   const missing: string[] = [];
 
-  for (const target of normalizedTargets) {
-    const exact = findMatchingTools(tools, target);
-    if (exact.length === 0) {
+  for (const { target, matches } of findMatchingTools(tools, normalizedTargets)) {
+    if (matches.length === 0) {
       missing.push(target);
       continue;
     }
-    for (const tool of exact) {
+    for (const tool of matches) {
       if (!seenCanonical.has(tool.canonicalName)) {
         seenCanonical.add(tool.canonicalName);
         matchedTools.push(tool);
@@ -286,30 +285,47 @@ export function buildExecuteToolDescription(
 
 function findMatchingTools(
   tools: readonly CodeModeToolDescriptor[],
-  target: string,
-): CodeModeToolDescriptor[] {
-  const lowerTarget = target.toLowerCase();
-  const exact = tools.filter(
-    (tool) =>
-      tool.jsPath === target ||
-      tool.canonicalName === target ||
-      tool.toolName === target ||
-      tool.rawAlias === target ||
-      (tool.namespace && `${tool.namespace}.${tool.toolName}` === target) ||
-      (tool.namespace && `${tool.namespace}/${tool.toolName}` === target) ||
-      tool.jsPath.toLowerCase() === lowerTarget,
-  );
-  if (exact.length > 0) {
-    return exact;
+  targets: readonly string[],
+): { target: string; matches: CodeModeToolDescriptor[] }[] {
+  const queries = targets.map((target) => {
+    const lower = target.toLowerCase();
+    return { target, lower, prefix: `${lower}.`, matches: [] as CodeModeToolDescriptor[] };
+  });
+
+  // Build each spelling once per tool, keeping catalog order within every target.
+  for (const tool of tools) {
+    const path = tool.jsPath.toLowerCase();
+    const dotted = tool.namespace && `${tool.namespace}.${tool.toolName}`;
+    const slashed = tool.namespace && `${tool.namespace}/${tool.toolName}`;
+    for (const query of queries) {
+      const { target } = query;
+      if (
+        path === query.lower ||
+        tool.canonicalName === target ||
+        tool.toolName === target ||
+        tool.rawAlias === target ||
+        dotted === target ||
+        slashed === target
+      ) {
+        query.matches.push(tool);
+      }
+    }
   }
 
-  // Match by namespace prefix (e.g. "github" or "desktop")
-  const byNamespace = tools.filter(
-    (tool) =>
-      tool.namespace?.toLowerCase() === lowerTarget ||
-      tool.jsPath.toLowerCase().startsWith(`${lowerTarget}.`),
-  );
-  return byNamespace;
+  // An exact match anywhere in the catalog takes priority over an entire namespace.
+  const unmatched = queries.filter((query) => query.matches.length === 0);
+  if (unmatched.length > 0) {
+    for (const tool of tools) {
+      const namespace = tool.namespace?.toLowerCase();
+      const path = tool.jsPath.toLowerCase();
+      for (const query of unmatched) {
+        if (namespace === query.lower || path.startsWith(query.prefix)) {
+          query.matches.push(tool);
+        }
+      }
+    }
+  }
+  return queries;
 }
 
 function findClosestMatches(query: string, candidates: readonly string[], limit: number): string[] {
