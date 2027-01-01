@@ -352,6 +352,41 @@ test("session forks keep complete provider history, approval level and cache lin
   }
 });
 
+test("a side chat keeps the stored snapshot when its source continues", async () => {
+  const { call, dataDir, workspaceRoot } = await fixture();
+  const store = openSessionStore(dataDir);
+  const sessionId = randomUUID();
+  const target = randomUUID();
+  store.createSession({ id: sessionId, workspaceRoot, clientState: { paneId: "source" } });
+  const state = { responseId: "first" };
+  const archive: ChatArchive = {
+    messages: [],
+    assistantAux: [],
+    llmHistory: [
+      { role: "user", content: createLlmMessageContentFromText("Inspect") },
+      {
+        role: "assistant",
+        content: createLlmMessageContentFromText("Ready"),
+        providerState: { producer: { instanceId: "fixture", model: "local" }, data: state },
+      },
+    ],
+  };
+  store.saveArchive(sessionId, archive);
+  await assert.rejects(
+    call("session.fork", { sessionId, sideChat: { sessionId, paneId: "side" } }),
+    /invalid fork target/i,
+  );
+  await call("session.fork", { sessionId, sideChat: { sessionId: target, paneId: "side" } });
+
+  state.responseId = "second";
+  store.saveArchive(sessionId, archive);
+  assert.deepEqual(store.readArchive(sessionId).llmHistory[1]?.providerState?.data, state);
+  assert.deepEqual(store.readArchive(target).llmHistory[1]?.providerState?.data, {
+    responseId: "first",
+  });
+  assert.deepEqual(store.requireSession(target).clientState, { paneId: "side" });
+});
+
 test("forking a manual summary restores its own compacted history and side state", async () => {
   const { call, dataDir, workspaceRoot, manager, turn } = await fixture();
   const { sessionId } = await manager.createSession({ workspaceRoot, hostKind: "cli" });
