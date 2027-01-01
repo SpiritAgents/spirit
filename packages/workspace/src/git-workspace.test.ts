@@ -12,6 +12,7 @@ import {
   createWorkspaceGitWorktree,
   mergeWorktreeBranchToMain,
   pushWorkspaceGitBranch,
+  readWorkspaceGitSnapshot,
 } from "./git.js";
 import { GitCommandError, runGit as runGitRunner } from "./git-runner.js";
 import * as gitRunner from "./git-runner.js";
@@ -433,7 +434,9 @@ test("Git paths preserve Unicode and spaces while line counts exclude staged and
     const rename = changes.find((change) => change.code === "R");
     assert.equal(rename?.path, "renamed file.txt");
     assert.equal(rename?.previousPath, "old name.txt");
-    const untracked = await readGitWorkspaceSnapshot(repoRoot);
+    const onWorkingTree = vi.fn();
+    const untracked = await readWorkspaceGitSnapshot(repoRoot, { onWorkingTree });
+    assert.deepEqual(onWorkingTree.mock.calls, [[{ isRepository: true, changes }]]);
     await runGit(repoRoot, ["add", "binary.dat"]);
     const staged = await readGitWorkspaceSnapshot(repoRoot);
     assert.deepEqual(staged.workingTreeLineDelta, { added: 2, removed: 0 });

@@ -5,7 +5,10 @@ import type { SessionBundle } from "@spiritagent/sessions/host/session-bundle";
 import type { WorkspaceGitSnapshotRead } from "@spiritagent/workspace/git";
 
 const gitMocks = vi.hoisted(() => ({
-  readWorkspaceGitSnapshot: vi.fn<(workspaceRoot: string) => Promise<WorkspaceGitSnapshotRead>>(),
+  readWorkspaceGitSnapshot:
+    vi.fn<typeof import("@spiritagent/workspace/git").readWorkspaceGitSnapshot>(),
+  readWorkspaceGitWorkingTree:
+    vi.fn<typeof import("@spiritagent/workspace/git").readWorkspaceGitWorkingTree>(),
   readPrimaryRepoRoot: vi.fn<(workspaceRoot: string) => Promise<string>>(),
   createWorkspaceGitWorktree: vi.fn(),
 }));
@@ -15,6 +18,7 @@ vi.mock("@spiritagent/workspace/git", async (importOriginal) => {
   return {
     ...actual,
     readWorkspaceGitSnapshot: gitMocks.readWorkspaceGitSnapshot,
+    readWorkspaceGitWorkingTree: gitMocks.readWorkspaceGitWorkingTree,
     readPrimaryRepoRoot: gitMocks.readPrimaryRepoRoot,
     createWorkspaceGitWorktree: gitMocks.createWorkspaceGitWorktree,
   };
@@ -58,6 +62,7 @@ function createController(workspaceRoot = "/ws/project") {
   const ctx = {
     state: () => state,
     requireState: () => state,
+    ensureInitialized: async () => {},
     activeBundle: () => bundle,
     sessionRegistry: {
       activeSessionId: () => bundle.id,
@@ -152,6 +157,68 @@ it("releases a failed checkout without masking the Git error if the daemon disco
 });
 
 describe("GitWorkspaceController git snapshot coalescing", () => {
+  it("returns paths from the requested status even when the Git revision is unchanged", async () => {
+    const { controller, state } = createController();
+    gitMocks.readWorkspaceGitSnapshot.mockImplementationOnce(async (_root, options) => {
+      options?.onWorkingTree?.({ isRepository: true, changes: [] });
+      return makeSnapshot("main");
+    });
+    try {
+      assert.deepEqual(await controller.readGitWorkingTree(), { isRepository: true, changes: [] });
+      assert.equal(gitMocks.readWorkspaceGitWorkingTree.mock.calls.length, 0);
+      assert.equal(state.git.revision, 1);
+    } finally {
+      controller.shutdown();
+    }
+  });
+
+  it("reads the new workspace if the active root changes during the refresh", async () => {
+    const { controller, state } = createController();
+    gitMocks.readWorkspaceGitSnapshot.mockImplementationOnce(async (_root, options) => {
+      options?.onWorkingTree?.({ isRepository: true, changes: [] });
+      state.workspaceRoot = "/ws/other";
+      return makeSnapshot("main");
+    });
+    gitMocks.readWorkspaceGitWorkingTree.mockResolvedValueOnce({
+      isRepository: false,
+      changes: [],
+    });
+    try {
+      const view = await controller.readGitWorkingTree();
+      assert.equal(view.isRepository, false);
+      assert.deepEqual(gitMocks.readWorkspaceGitWorkingTree.mock.calls, [["/ws/other"]]);
+    } finally {
+      controller.shutdown();
+    }
+  });
+
+  it("rereads the working tree when a newer refresh overtakes the requested status", async () => {
+    const { controller } = createController();
+    const started = deferred<void>();
+    const stale = deferred<WorkspaceGitSnapshotRead>();
+    gitMocks.readWorkspaceGitSnapshot
+      .mockImplementationOnce((_root, options) => {
+        options?.onWorkingTree?.({ isRepository: true, changes: [] });
+        started.resolve();
+        return stale.promise;
+      })
+      .mockResolvedValueOnce(makeSnapshot("main", true));
+    const updated = {
+      isRepository: true,
+      changes: [{ path: "new.txt", code: "??", indexStatus: "?", worktreeStatus: "?" }],
+    };
+    gitMocks.readWorkspaceGitWorkingTree.mockResolvedValueOnce(updated);
+    try {
+      const view = controller.readGitWorkingTree();
+      await started.promise;
+      await controller.refreshGitState({ forceFresh: true });
+      stale.resolve(makeSnapshot("main"));
+      assert.deepEqual(await view, updated);
+    } finally {
+      controller.shutdown();
+    }
+  });
+
   it("coalesces concurrent in-flight readWorkspaceGitSnapshot calls for the same workspace", async () => {
     const first = deferred<WorkspaceGitSnapshotRead>();
     gitMocks.readWorkspaceGitSnapshot.mockImplementationOnce(() => first.promise);

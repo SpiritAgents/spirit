@@ -93,7 +93,9 @@ export interface HostWorkspaceGitCommandContext {
   activeSessionId(): string | undefined;
   bundleRuntimeIsBusy(sessionId: string): boolean;
   bundleForSessionId(sessionId: string): SessionBundle | undefined;
-  refreshGitState(): Promise<void>;
+  refreshGitState(options?: {
+    onWorkingTree: (tree: GitWorkingTreeSnapshot) => void;
+  }): Promise<void>;
   refreshRuntimeForActiveBundle(): Promise<void>;
   syncActiveRuntimePointer(): void;
   startDreamCollectorIfNeeded(): void;
@@ -320,10 +322,17 @@ export async function readGitWorkingTreeCommand(
 ): Promise<GitWorkingTreeSnapshot> {
   return ctx.runSerialized(async () => {
     await ctx.ensureInitialized(undefined, { fastPath: true });
-    // A folder can become a repository without a file change that the host records.
-    await ctx.refreshGitState();
-    const state = ctx.requireState();
-    return readWorkspaceGitWorkingTree(state.workspaceRoot);
+    // Refresh even for a previously untracked folder. A repository can appear outside the host.
+    const { workspaceRoot } = ctx.requireState();
+    let workingTree: GitWorkingTreeSnapshot | undefined;
+    await ctx.refreshGitState({
+      onWorkingTree: (tree) => {
+        workingTree = tree;
+      },
+    });
+    const currentRoot = ctx.requireState().workspaceRoot;
+    if (workingTree && currentRoot === workspaceRoot) return workingTree;
+    return readWorkspaceGitWorkingTree(currentRoot);
   });
 }
 

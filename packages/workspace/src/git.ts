@@ -108,6 +108,7 @@ export function applyGitRevision(
 
 export async function readWorkspaceGitSnapshot(
   workspaceRoot: string,
+  options?: { onWorkingTree?: (tree: GitWorkingTreeSnapshot) => void },
 ): Promise<WorkspaceGitSnapshotRead> {
   const emptyResult: WorkspaceGitSnapshotRead = {
     isRepository: false,
@@ -134,6 +135,7 @@ export async function readWorkspaceGitSnapshot(
   const snapshotPromise = readGitWorkspaceSnapshot(workspaceRoot, {
     ...(gitDirInfo ? { gitDirInfo } : {}),
     ...(commonBranchesFpPromise ? { commonBranchesFpPromise } : {}),
+    ...(options?.onWorkingTree ? { onWorkingTree: options.onWorkingTree } : {}),
   });
 
   // When `.git` was already resolved, overlap worktree context and default-branch resolution with

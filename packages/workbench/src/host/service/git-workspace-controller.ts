@@ -183,6 +183,11 @@ function parseWorkspaceListPayload(payload: unknown): DesktopWorkspaceListItem[]
   return items;
 }
 
+interface GitSnapshotReadOptions {
+  forceFresh?: boolean;
+  onWorkingTree?: (tree: GitWorkingTreeSnapshot) => void;
+}
+
 /** Work and results by workspace, shared by the controllers of every session. */
 class WorkspaceGitCaches {
   readonly snapshotReads = new Map<string, Promise<WorkspaceGitSnapshotRead>>();
@@ -490,7 +495,7 @@ export class GitWorkspaceController {
       bundleRuntimeIsBusy: (sessionId) =>
         isSessionBundleBusy(this.ctx.sessionRegistry.get(sessionId)),
       bundleForSessionId: (sessionId) => this.ctx.sessionRegistry.get(sessionId),
-      refreshGitState: () => this.refreshGitState({ forceFresh: true }),
+      refreshGitState: (options) => this.refreshGitState({ ...options, forceFresh: true }),
       refreshRuntimeForActiveBundle: () =>
         this.ctx.runtime.refreshRuntimeForBundle(this.ctx.activeBundle()),
       syncActiveRuntimePointer: () => {},
@@ -800,7 +805,7 @@ export class GitWorkspaceController {
 
   private readWorkspaceGitSnapshotCoalesced(
     workspaceRoot: string,
-    options?: { forceFresh?: boolean },
+    options?: GitSnapshotReadOptions,
   ): Promise<WorkspaceGitSnapshotRead> {
     const resolved = path.resolve(workspaceRoot);
     const key = normalizeWorkspaceRootKey(resolved);
@@ -812,9 +817,21 @@ export class GitWorkspaceController {
         return existing;
       }
     }
-    const inFlight = readWorkspaceGitSnapshot(resolved).finally(() => {
+    let workingTree: GitWorkingTreeSnapshot | undefined;
+    const inFlight = readWorkspaceGitSnapshot(
+      resolved,
+      options?.onWorkingTree
+        ? {
+            onWorkingTree: (tree) => {
+              workingTree = tree;
+            },
+          }
+        : undefined,
+    ).finally(() => {
       if (this.caches.snapshotReads.get(key) === inFlight) {
         this.caches.snapshotReads.delete(key);
+        // A write or a newer refresh invalidates the paths along with the in-flight read.
+        if (workingTree) options?.onWorkingTree?.(workingTree);
       }
     });
     this.caches.snapshotReads.set(key, inFlight);
@@ -822,7 +839,7 @@ export class GitWorkspaceController {
   }
 
   async refreshGitState(
-    options: { resetRevision?: boolean; forceFresh?: boolean } = {},
+    options: GitSnapshotReadOptions & { resetRevision?: boolean } = {},
     scope: WorkbenchServiceContext = this.ctx,
   ): Promise<void> {
     const state = scope.state();
@@ -831,10 +848,7 @@ export class GitWorkspaceController {
     }
     const { workspaceRoot } = state;
     const previousFingerprint = gitWorkingTreeFingerprint(state.git);
-    const snapshot = await this.readWorkspaceGitSnapshotCoalesced(
-      workspaceRoot,
-      options.forceFresh ? { forceFresh: true } : undefined,
-    );
+    const snapshot = await this.readWorkspaceGitSnapshotCoalesced(workspaceRoot, options);
     if (!options.resetRevision && workspaceGitSnapshotsEqual(state.git, snapshot)) {
       return;
     }
