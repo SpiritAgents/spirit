@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { c as createTar } from "tar";
@@ -152,6 +152,93 @@ test("local source install copies content, dumps identity + declaration + source
   } finally {
     await rm(spiritDataDir, { recursive: true, force: true });
     await rm(registryRoot, { recursive: true, force: true });
+  }
+});
+
+test("marketplace staging rejects unsafe source ids before writing into the data directory", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "spirit-install-source-"));
+  try {
+    const registryRoot = path.join(root, "registry");
+    await writeLocalRegistry(registryRoot);
+    for (const id of ["../other", "..\\other", "nested/source", "."]) {
+      await assert.rejects(
+        installMarketplaceExtensionEntry(
+          { spiritDataDir: path.join(root, "data") },
+          {
+            source: { ...localSource(registryRoot), id },
+            registryRoot: { kind: "path", path: registryRoot },
+            entry: demoEntry(),
+          },
+        ),
+        /source id/u,
+      );
+    }
+    assert.deepEqual(await readdir(root), ["registry"]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("marketplace replacement restores the old package on cleanup failure and preserves the source", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "spirit-install-replacement-"));
+  try {
+    const spiritDataDir = path.join(root, "data");
+    const registryRoot = path.join(root, "registry");
+    await writeLocalRegistry(registryRoot);
+    const request = {
+      source: localSource(registryRoot),
+      registryRoot: { kind: "path" as const, path: registryRoot },
+      entry: demoEntry(),
+    };
+    const previous = await installMarketplaceExtensionEntry(
+      { spiritDataDir },
+      {
+        ...request,
+        entry: demoEntry({
+          manifest: {
+            supportedHosts: ["desktop"],
+            requestedCapabilities: ["secret-storage"],
+            secretSlots: ["retired"],
+          },
+        }),
+      },
+    );
+    const sourcePath = path.join(registryRoot, "extensions", request.entry.name, "index.js");
+    const originalCode = await readFile(sourcePath, "utf8");
+    const updatedCode = "export function activate() { return {}; }\n";
+    await writeFile(sourcePath, updatedCode);
+    const replacement = {
+      ...request,
+      replaceExisting: true,
+      entry: demoEntry({ version: "1.1.0" }),
+    };
+    const stateStore = {
+      loadSettings: async () => ({}),
+      saveSettings: async () => {},
+      deleteSecret: async () => {
+        throw new Error("Cleanup failed");
+      },
+    };
+    await assert.rejects(
+      installMarketplaceExtensionEntry({ spiritDataDir, stateStore }, replacement),
+      /Cleanup failed/u,
+    );
+    assert.equal(
+      await readFile(path.join(previous.directoryPath, "index.js"), "utf8"),
+      originalCode,
+    );
+    assert.deepEqual(await readdir(path.dirname(previous.directoryPath)), [request.entry.name]);
+    const installed = await installMarketplaceExtensionEntry({ spiritDataDir }, replacement);
+    assert.equal(installed.directoryPath, previous.directoryPath);
+    assert.equal(await readFile(sourcePath, "utf8"), updatedCode);
+    assert.equal(
+      await readFile(path.join(installed.directoryPath, "index.js"), "utf8"),
+      updatedCode,
+    );
+    const [current] = await listInstalledExtensions({ spiritDataDir });
+    assert.equal(current?.manifest.version, "1.1.0");
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });
 
