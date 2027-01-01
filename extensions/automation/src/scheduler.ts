@@ -26,6 +26,11 @@ import type { TriggerRegistry } from "./triggers/index.js";
 
 type EventDefinition = AutomationDefinition & { trigger: AutomationExtensionTrigger };
 
+interface RunningAutomation {
+  controller: AbortController;
+  finishing?: Promise<AutomationRun>;
+}
+
 interface SchedulerOptions {
   store: HostAutomationStore;
   background: SpiritHostBackground;
@@ -109,7 +114,7 @@ export class AutomationScheduler {
   private pendingTick?: Promise<void>;
   private providersChanged = false;
   private readonly work = new Set<Promise<unknown>>();
-  private readonly running = new Map<string, AbortController>();
+  private readonly running = new Map<string, RunningAutomation>();
   private readonly deferredRunningIds = new Set<string>();
   private readonly notifiedErrors = new Map<string, { error: string }>();
   private revision = 0;
@@ -267,14 +272,14 @@ export class AutomationScheduler {
   }
 
   cancel(id: string): void {
-    this.running.get(id)?.abort();
+    this.running.get(id)?.controller.abort();
   }
 
   async dispose(): Promise<void> {
     this.disposed = true;
     this.clearTimer();
     this.release?.();
-    for (const controller of this.running.values()) controller.abort();
+    for (const { controller } of this.running.values()) controller.abort();
     await this.pendingTick;
     while (this.work.size) await Promise.allSettled(this.work);
     await this.relinquishSchedule();
@@ -571,10 +576,19 @@ export class AutomationScheduler {
   ) {
     const { context, store, background, changed } = this.options;
     context.signal.throwIfAborted();
-    if (this.running.has(expected.id)) return undefined;
-    const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, context.signal]);
-    this.running.set(expected.id, controller);
+    // History can expose the terminal status before the lease is released. Only a
+    // manual retry may wait for that cleanup. A live turn still rejects overlaps.
+    const prior = this.running.get(expected.id);
+    if (prior) {
+      if (source.kind !== "manual" || !prior.finishing) return undefined;
+      await prior.finishing;
+      context.signal.throwIfAborted();
+      if (this.running.has(expected.id)) return undefined;
+    }
+    if (this.disposed) return undefined;
+    const active: RunningAutomation = { controller: new AbortController() };
+    const signal = AbortSignal.any([active.controller.signal, context.signal]);
+    this.running.set(expected.id, active);
     let completion: Promise<AutomationRun | undefined> | undefined;
     let releaseRun: (() => Promise<void>) | undefined;
     const release = async () => {
@@ -596,6 +610,10 @@ export class AutomationScheduler {
       if (!reservation) return undefined;
       releaseRun = reservation.release;
       const { definition, run } = reservation;
+      const finish = (outcome: SpiritBackgroundSessionResult) => {
+        active.finishing = this.finish(definition, run, outcome).finally(release);
+        return active.finishing;
+      };
       if (source.kind === "event") this.notifiedErrors.delete(expected.id);
       changed();
       let result: Promise<SpiritBackgroundSessionResult>;
@@ -620,17 +638,20 @@ export class AutomationScheduler {
           signal,
         }));
       } catch (error) {
-        await this.finish(definition, run, { status: "failed", error: message(error) });
+        completion = finish({ status: "failed", error: message(error) });
+        await completion;
         throw error;
       }
       completion = this.track(
         result
-          .then((outcome) => this.finish(definition, run, outcome))
+          .then(finish, async (error: unknown) => {
+            await release();
+            throw error;
+          })
           .catch((error: unknown) => {
             this.report(error);
             return undefined;
-          })
-          .finally(release),
+          }),
       );
       return { run, completion };
     } finally {
