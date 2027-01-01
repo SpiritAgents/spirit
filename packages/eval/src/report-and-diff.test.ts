@@ -255,6 +255,39 @@ describe("report and before/after diff", () => {
     expect(diff.overall.delta?.totalCostUsdDelta).toBe(0);
   });
 
+  it("keeps sparse cells in report order and isolates aligned scores within each cell", () => {
+    function trial(modelId: string, scenarioId: string, score: number, runIndex = 1) {
+      return makeArtifact({
+        cellId: `${modelId}::${scenarioId}#${runIndex}`,
+        modelId,
+        scenarioId,
+        runIndex,
+        score,
+      });
+    }
+    const diff = buildEvalDiffSummary({
+      baselineDir: "before",
+      candidateDir: "after",
+      baselineRecords: [
+        trial("b", "two", 80),
+        trial("a", "one", 90),
+        trial("a", "two", 60),
+        trial("b", "two", 0, 2),
+      ],
+      candidateRecords: [trial("a", "two", 85), trial("a", "three", 95), trial("b", "two", 75)],
+    });
+
+    expect(diff.cells.map((cell) => [cell.key, cell.classification, cell.scoreDelta])).toEqual([
+      ["b::two", "regressed", -5],
+      ["a::two", "improved", 25],
+      ["a::one", "baseline-only", null],
+      ["a::three", "candidate-only", null],
+    ]);
+    expect(diff.byScenario.two?.baseline?.avgScore).toBe(70);
+    expect(diff.byModel.a?.candidate?.avgScore).toBe(85);
+    expect(diff.byModel.b?.baseline?.count).toBe(1);
+  });
+
   it("deduplicates duplicate trial #1 records and classifies disjoint runIndex pairs as unaligned", () => {
     const legacyTrial1 = makeArtifact({
       cellId: "provider/model-a::scenario-1",
