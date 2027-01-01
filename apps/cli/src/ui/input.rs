@@ -450,15 +450,86 @@ pub(in crate::ui) fn build_input_lines(
     bottom_form_open: bool,
 ) -> Vec<Line<'static>> {
     let mut wrap_cache = InputWrapCache::default();
-    build_input_lines_cached(app, max_width, bottom_form_open, &mut wrap_cache)
+    input_presentation(app, max_width, bottom_form_open, &mut wrap_cache).to_lines()
 }
 
-pub(in crate::ui) fn build_input_lines_cached(
+struct InputPresentation {
+    headers: Vec<Line<'static>>,
+    wrapped_lines: Arc<Vec<(String, TextDirection)>>,
+    editor_style: Style,
+    display_mode: bidi::BidiDisplayMode,
+}
+
+impl InputPresentation {
+    fn matches(&self, other: &Self) -> bool {
+        // InputWrapCache replaces the immutable rows on text, width or direction changes.
+        Arc::ptr_eq(&self.wrapped_lines, &other.wrapped_lines)
+            && self.editor_style == other.editor_style
+            && self.display_mode == other.display_mode
+            && self.headers == other.headers
+    }
+
+    fn to_lines(&self) -> Vec<Line<'static>> {
+        let mut lines = Vec::with_capacity(self.headers.len() + self.wrapped_lines.len());
+        lines.extend_from_slice(&self.headers);
+        for (line, dir) in self.wrapped_lines.iter() {
+            lines.push(bidi::format_line_for_direction(
+                Line::from(Span::styled(line.clone(), self.editor_style)),
+                *dir,
+            ));
+        }
+        lines
+    }
+}
+
+pub(in crate::ui) struct CachedInputParagraph {
+    presentation: InputPresentation,
+    widget: Paragraph<'static>,
+}
+
+impl UiRuntimeState {
+    pub(in crate::ui) fn input_paragraph(
+        &mut self,
+        app: &TuiViewModel<'_>,
+        width: usize,
+        bottom_form_open: bool,
+        scroll_y: u16,
+    ) -> &Paragraph<'static> {
+        let presentation =
+            input_presentation(app, width, bottom_form_open, &mut self.input_wrap_cache);
+        if self
+            .input_paragraph
+            .as_ref()
+            .is_some_and(|cached| !cached.presentation.matches(&presentation))
+        {
+            // Release the previous draft before styling its replacement.
+            self.input_paragraph = None;
+        }
+        let input = self.input_paragraph.get_or_insert_with(|| {
+            Box::new(CachedInputParagraph {
+                widget: Paragraph::new(presentation.to_lines()),
+                presentation,
+            })
+        });
+        let border_style = input_block_border_style(app.shell_mode_active, bottom_form_open);
+        input.widget = std::mem::take(&mut input.widget)
+            .scroll((scroll_y, 0))
+            .block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .border_type(BorderType::Rounded)
+                    .border_style(border_style),
+            );
+        &input.widget
+    }
+}
+
+fn input_presentation(
     app: &TuiViewModel<'_>,
     max_width: usize,
     bottom_form_open: bool,
     wrap_cache: &mut InputWrapCache,
-) -> Vec<Line<'static>> {
+) -> InputPresentation {
     let is_rtl = app.direction.is_rtl();
     let align_chrome = |line: Line<'static>| -> Line<'static> {
         if is_rtl {
@@ -605,15 +676,12 @@ pub(in crate::ui) fn build_input_lines_cached(
     } else {
         input_text_style(app.shell_mode_active, bottom_form_open)
     };
-    let wrapped_lines = wrap_cache.wrapped_lines(displayed_input(app), max_width, dir_mode);
-    for (line, line_dir) in wrapped_lines.iter() {
-        lines.push(bidi::format_line_for_direction(
-            Line::from(Span::styled(line.clone(), editor_style)),
-            *line_dir,
-        ));
+    InputPresentation {
+        headers: lines,
+        wrapped_lines: wrap_cache.wrapped_lines(displayed_input(app), max_width, dir_mode),
+        editor_style,
+        display_mode: bidi::bidi_display_mode(),
     }
-
-    lines
 }
 
 pub(in crate::ui) fn pending_input_header_line_count(app: &TuiViewModel<'_>) -> usize {
