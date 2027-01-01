@@ -19,14 +19,15 @@ const COMMAND_LINE_PREFIX = i18n.t("tool.commandPrefix");
 /** The expanded area prefers the full command (argsExcerpt / detailLines); the summary headlineDetail is only a fallback. */
 export function resolveShellToolExpandedCommand(
   tool: Pick<ToolBlockSnapshot, "argsExcerpt" | "detailLines" | "headlineDetail">,
+  args = parseToolArgsExcerpt(tool.argsExcerpt) ?? null,
 ): string | undefined {
-  return parseShellToolCommand(tool) || tool.headlineDetail?.trim() || undefined;
+  return parseShellToolCommand(tool, args) || tool.headlineDetail?.trim() || undefined;
 }
 
 export function parseShellToolCommand(
   tool: Pick<ToolBlockSnapshot, "argsExcerpt" | "detailLines">,
+  parsed = parseToolArgsExcerpt(tool.argsExcerpt) ?? null,
 ): string | undefined {
-  const parsed = parseToolArgsExcerpt(tool.argsExcerpt);
   if (typeof parsed?.command === "string") {
     const trimmed = parsed.command.trim();
     if (trimmed) {

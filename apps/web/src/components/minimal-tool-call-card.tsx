@@ -51,6 +51,7 @@ import {
 import {
   genericExpandableDetailLines,
   getToolCallSummaryParts,
+  parseToolCardArgs,
   shellToolExpandableDetailLines,
   toolCallPhaseShowsShimmer,
   toolCallShowsFailureSuffix,
@@ -762,11 +763,22 @@ export const MinimalToolCallCard = memo(function MinimalToolCallCard({
   onAbortShell?: (toolCallId: string) => void;
 }) {
   const { t, i18n } = useTranslation();
-  const summary = useMemo(
-    () => getToolCallSummaryParts(tool),
-    // getToolCallSummaryParts reads global i18n state; re-run on language switches.
+  const { summary, readFileTarget, shellCommand, expandable } = useMemo(
+    () => {
+      const args = parseToolCardArgs(tool);
+      return {
+        summary: getToolCallSummaryParts(tool, args),
+        readFileTarget:
+          tool.toolName === "read_file"
+            ? resolveReadFileTargetFromTool(tool, workspaceRoot, args)
+            : null,
+        shellCommand:
+          tool.toolName === "shell" ? resolveShellToolExpandedCommand(tool, args) : undefined,
+        expandable: toolHasExpandableContent(tool, args),
+      };
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- explicit language invalidation for global i18n helper
-    [i18n.language, i18n.resolvedLanguage, tool],
+    [i18n.language, i18n.resolvedLanguage, tool, workspaceRoot],
   );
   const isShell = tool.toolName === "shell";
   const isExecute = tool.toolName === EXECUTE_TOOL_NAME;
@@ -776,11 +788,6 @@ export const MinimalToolCallCard = memo(function MinimalToolCallCard({
   const isSubagent = tool.toolName === "subagent";
   const subagentToolCallId = tool.toolCallId?.trim() ?? "";
   const canOpenSubagentViewer = Boolean(isSubagent && onOpenSubagentViewer && subagentToolCallId);
-  const readFileTarget = useMemo(
-    () =>
-      tool.toolName === "read_file" ? resolveReadFileTargetFromTool(tool, workspaceRoot) : null,
-    [tool, workspaceRoot],
-  );
   const canOpenReadFile = Boolean(readFileTarget && onOpenReadFile);
   const fileDiffEditorTarget = useMemo(
     () =>
@@ -795,11 +802,6 @@ export const MinimalToolCallCard = memo(function MinimalToolCallCard({
   const isProviderToolCard =
     tool.toolName === "external" ||
     (Boolean(tool.toolCardHeadlines) && tool.toolName !== "tool_call");
-  const shellCommand = useMemo(
-    () => (isShell ? resolveShellToolExpandedCommand(tool) : undefined),
-    [isShell, tool],
-  );
-  const expandable = useMemo(() => toolHasExpandableContent(tool), [tool]);
   const [open, setOpen] = useState(false);
   const showLspHover = shouldShowLspDiagnosticsOnToolCard(tool);
   const lspHoverItemId = tool.toolCallId ?? tool.toolName;

@@ -3,7 +3,7 @@
 import "./setup";
 
 import { Profiler } from "react";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { ExecuteToolExpandedBody, MinimalToolCallCard } from "@/components/minimal-tool-call-card";
@@ -93,6 +93,47 @@ test("MinimalToolCallCard re-translates memoized summary when UI language change
       await i18n.changeLanguage("en-US");
     });
   }
+});
+
+test("read previews enable navigation and show the range once the request is complete", () => {
+  const onOpenReadFile = vi.fn();
+  const tool: ToolBlockSnapshot = {
+    toolName: "read_file",
+    phase: "preview",
+    headline: "Read",
+    detailLines: [],
+    argsExcerpt: '{"path":"/repo/src/index.ts"',
+  };
+  const view = (snapshot: ToolBlockSnapshot, workspaceRoot: string) => (
+    <TooltipProvider>
+      <MinimalToolCallCard
+        tool={snapshot}
+        workspaceRoot={workspaceRoot}
+        onOpenReadFile={onOpenReadFile}
+      />
+    </TooltipProvider>
+  );
+  const { rerender } = render(view(tool, "/repo"));
+  expect(screen.queryByRole("button")).toBeNull();
+
+  const complete = {
+    ...tool,
+    argsExcerpt: JSON.stringify({ path: "/repo/src/index.ts", offset: 3, limit: 4 }),
+  };
+  rerender(view(complete, "/repo"));
+  fireEvent.click(screen.getByRole("button", { name: /index\.ts 3 - 6/ }));
+  expect(onOpenReadFile).toHaveBeenLastCalledWith({
+    scope: "workspace",
+    relativePath: "src/index.ts",
+    viewMode: "edit",
+  });
+  rerender(view(complete, "/other"));
+  fireEvent.click(screen.getByRole("button"));
+  expect(onOpenReadFile).toHaveBeenLastCalledWith({
+    scope: "external",
+    absolutePath: "/repo/src/index.ts",
+    viewMode: "edit",
+  });
 });
 
 test("ExecuteToolExpandedBody avoids re-rendering when polled log text is unchanged", async () => {
