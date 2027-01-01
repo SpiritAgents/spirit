@@ -301,9 +301,15 @@ it("keeps subagent timelines apart from the session timeline", async () => {
     turns: [{ position: 0, turn: { turnId: "other" } }],
   });
 
-  expect(store.readTimeline(id)).toMatchObject({ revision: 1, turns: [{ turnId: 1 }] });
+  store.replaceTimeline(id, [{ turnId: 2 }, { turnId: 3 }], { scope: "!child" });
+  expect(store.readSubagentTimelines(id)).toEqual({
+    "!child": [{ turnId: 2 }, { turnId: 3 }],
+    "subagent-1": [{ turnId: "child" }],
+    "subagent-2": [{ turnId: "other" }],
+  });
   store.retainSubagentTimelines(id, ["subagent-1"]);
   expect(store.readSubagentTimelines(id)).toEqual({ "subagent-1": [{ turnId: "child" }] });
+  expect(store.readTimeline(id)).toMatchObject({ revision: 1, turns: [{ turnId: 1 }] });
 });
 
 it("rewinds history, timeline, todos, and files and discards later fork and prediction sources", async () => {

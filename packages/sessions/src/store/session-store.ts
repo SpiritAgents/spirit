@@ -229,6 +229,7 @@ type HistoryEntry = ChatArchive["llmHistory"][number];
 
 /** Contents larger than this live in a blob file instead of a database row. */
 const INLINE_FILE_CONTENT_MAX_BYTES = 256 * 1024;
+// The empty string sorts before every subagent scope, so both child queries can seek past it.
 const MAIN_TIMELINE_SCOPE = "";
 /**
  * High enough to cache large structured tool outputs (>4096 nodes) while still
@@ -1011,8 +1012,9 @@ export class SessionStore {
   readSubagentTimelines(sessionId: string): Record<string, unknown[]> {
     const timelines: Record<string, unknown[]> = {};
     for (const turn of this.database.all(
-      "SELECT scope, payload FROM timeline_turns WHERE session_id = ? AND scope <> '' ORDER BY scope, position",
+      "SELECT scope, payload FROM timeline_turns WHERE session_id = ? AND scope > ? ORDER BY scope, position",
       sessionId,
+      MAIN_TIMELINE_SCOPE,
     )) {
       (timelines[String(turn.scope)] ??= []).push(JSON.parse(String(turn.payload)) as unknown);
     }
@@ -1156,8 +1158,9 @@ export class SessionStore {
     const keep = new Set(scopes);
     this.database.transaction(() => {
       for (const row of this.database.all(
-        "SELECT DISTINCT scope FROM timeline_turns WHERE session_id = ? AND scope <> ''",
+        "SELECT DISTINCT scope FROM timeline_turns WHERE session_id = ? AND scope > ?",
         sessionId,
+        MAIN_TIMELINE_SCOPE,
       )) {
         if (!keep.has(String(row.scope))) {
           this.database.run(
