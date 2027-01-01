@@ -522,6 +522,12 @@ export class SessionStore {
   }
 
   updateSession(sessionId: string, patch: StoredSessionPatch): StoredSession {
+    this.writeSessionPatch(sessionId, patch);
+    return this.requireSession(sessionId);
+  }
+
+  /** Apply the supplied fields without loading the full session after the write. */
+  writeSessionPatch(sessionId: string, patch: StoredSessionPatch): void {
     const assignments: string[] = [];
     const params: SqlValue[] = [];
     const set = (column: string, value: SqlValue | undefined): void => {
@@ -557,7 +563,6 @@ export class SessionStore {
         throw new Error(`Unknown session: ${sessionId}`);
       }
     }
-    return this.requireSession(sessionId);
   }
 
   /**
