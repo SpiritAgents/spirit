@@ -2,6 +2,7 @@ import { Readability } from "@mozilla/readability";
 import { parseHTML } from "linkedom";
 import TurndownService from "turndown";
 import { gfm } from "turndown-plugin-gfm";
+import { WEB_FETCH_MAX_LINKS } from "./constants.js";
 import { looksLikeHtml, normalizeMimeType, resolveAbsoluteUrl } from "./resolve-url.js";
 
 const EMPTY_HTML_SKELETON = "<!DOCTYPE html><html><head></head><body></body></html>";
@@ -189,6 +190,7 @@ export interface ExtractedWebContentWithLinks {
 function collectLinksFromDocument(
   document: Document,
   fallbackBaseUrl: string,
+  maxLinks: number,
 ): Array<{ text: string; url: string }> {
   const effectiveBaseUrl = document.baseURI || fallbackBaseUrl;
   const links: Array<{ text: string; url: string }> = [];
@@ -203,6 +205,7 @@ function collectLinksFromDocument(
     seen.add(absolute);
     const text = anchor.textContent?.replace(/\s+/gu, " ").trim() || absolute;
     links.push({ text, url: absolute });
+    if (links.length >= maxLinks) break;
   }
 
   return links;
@@ -212,7 +215,7 @@ function extractWebContentCore(
   raw: string,
   contentType: string,
   finalUrl: string,
-  includeHtmlLinks: boolean,
+  htmlLinkLimit: number,
 ): ExtractedWebContentWithLinks {
   const mime = normalizeMimeType(contentType);
 
@@ -263,9 +266,10 @@ function extractWebContentCore(
     const document = parseHtmlDocument(raw, finalUrl);
     const effectiveBaseUrl = document.baseURI || finalUrl;
     // Collect links before Readability.parse() strips navigation/footer nodes in place.
-    const htmlLinks = includeHtmlLinks
-      ? collectLinksFromDocument(document, effectiveBaseUrl)
-      : undefined;
+    const htmlLinks =
+      htmlLinkLimit > 0
+        ? collectLinksFromDocument(document, effectiveBaseUrl, htmlLinkLimit)
+        : undefined;
     return {
       extracted: extractFromHtmlDocument(document, effectiveBaseUrl),
       ...(htmlLinks !== undefined ? { htmlLinks } : {}),
@@ -285,7 +289,7 @@ export function extractWebContentWithHtmlLinks(
   contentType: string,
   finalUrl: string,
 ): ExtractedWebContentWithLinks {
-  return extractWebContentCore(raw, contentType, finalUrl, true);
+  return extractWebContentCore(raw, contentType, finalUrl, Infinity);
 }
 
 export function extractWebContent(
@@ -293,7 +297,7 @@ export function extractWebContent(
   contentType: string,
   finalUrl: string,
 ): ExtractedWebContent {
-  return extractWebContentCore(raw, contentType, finalUrl, false).extracted;
+  return extractWebContentCore(raw, contentType, finalUrl, 0).extracted;
 }
 
 export function collectLinksFromHtml(
@@ -301,12 +305,13 @@ export function collectLinksFromHtml(
   baseUrl: string,
 ): Array<{ text: string; url: string }> {
   const document = parseHtmlDocument(html, baseUrl);
-  return collectLinksFromDocument(document, baseUrl);
+  return collectLinksFromDocument(document, baseUrl, Infinity);
 }
 
-export function collectLinksFromMarkdown(
+function collectMarkdownLinks(
   markdown: string,
   baseUrl: string,
+  maxLinks: number,
 ): Array<{ text: string; url: string }> {
   const links: Array<{ text: string; url: string }> = [];
   const seen = new Set<string>();
@@ -321,7 +326,42 @@ export function collectLinksFromMarkdown(
     }
     seen.add(absolute);
     links.push({ text: text || absolute, url: absolute });
+    if (links.length >= maxLinks) break;
   }
 
   return links;
+}
+
+export function collectLinksFromMarkdown(
+  markdown: string,
+  baseUrl: string,
+): Array<{ text: string; url: string }> {
+  return collectMarkdownLinks(markdown, baseUrl, Infinity);
+}
+
+export function extractWebContentForTool(
+  raw: string,
+  contentType: string,
+  finalUrl: string,
+): { extracted: ExtractedWebContent; links: Array<{ text: string; url: string }> } {
+  // One extra distinct URL distinguishes a full link index from a truncated one.
+  const limit = WEB_FETCH_MAX_LINKS + 1;
+  const { extracted, htmlLinks } = extractWebContentCore(raw, contentType, finalUrl, limit);
+  let links = htmlLinks;
+  if (!links && (normalizeMimeType(contentType).includes("html") || looksLikeHtml(raw))) {
+    links = collectLinksFromDocument(parseHtmlDocument(raw, finalUrl), finalUrl, limit);
+  }
+
+  if (!links?.length) {
+    links = collectMarkdownLinks(extracted.markdown, finalUrl, limit);
+  } else if (links.length < limit) {
+    // Each source is already unique. HTML labels win when both sources include a URL.
+    const seen = new Set(links.map((link) => link.url));
+    for (const link of collectMarkdownLinks(extracted.markdown, finalUrl, limit)) {
+      if (seen.has(link.url)) continue;
+      links.push(link);
+      if (links.length >= limit) break;
+    }
+  }
+  return { extracted, links };
 }
