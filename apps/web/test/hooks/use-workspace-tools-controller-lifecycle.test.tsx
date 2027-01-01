@@ -49,6 +49,95 @@ function makeSnapshot(options: { sessionId: string | null }): DesktopSnapshot {
 }
 
 describe("useWorkspaceToolsController lifecycle", () => {
+  test.each(["push", "conflict reply"] as const)(
+    "a host close delivered by %s invalidates queued writes before React commits",
+    async (delivery) => {
+      const files = { kind: "built-in", builtInKind: "files", id: "files" } as const;
+      const initial: DesktopWorkspaceToolsSnapshot = {
+        windowId: "main",
+        restoreReady: true,
+        revision: 1,
+        tabs: [
+          files,
+          {
+            kind: "extension",
+            id: "page",
+            instanceId: "page",
+            channelId: "channel",
+            extensionId: "personal/demo",
+            contributionId: "notes",
+            scope: { kind: "window-shared" },
+          },
+        ],
+        activeTabId: "page",
+      };
+      const first = Promise.withResolvers<DesktopWorkspaceToolsSnapshot>();
+      const sync = vi
+        .fn<DesktopRuntime["syncWorkspaceToolTabs"]>()
+        .mockReturnValueOnce(first.promise)
+        .mockImplementation(async ({ tabs, activeTabId, expectedRevision }) => ({
+          ...initial,
+          tabs,
+          activeTabId,
+          revision: expectedRevision + 1,
+        }));
+      let push!: (value: DesktopWorkspaceToolsSnapshot) => void;
+      const runtime = {
+        apiReady: true,
+        hostKind: "electron",
+        getWorkspaceToolTabs: async () => initial,
+        subscribeWorkspaceToolTabsUpdates: (listener: typeof push) => {
+          push = listener;
+          return () => {};
+        },
+        syncWorkspaceToolTabs: sync,
+      } as unknown as DesktopRuntime;
+      let latest!: ProbeResult;
+      const view = (sessionId: string) => (
+        <WorkspaceToolsChromeProvider>
+          <ControllerProbe
+            runtime={runtime}
+            snapshot={makeSnapshot({ sessionId })}
+            onCapture={(value) => {
+              latest = value;
+            }}
+          />
+        </WorkspaceToolsChromeProvider>
+      );
+      const { rerender } = render(view("session-1"));
+      await waitFor(() => expect(latest.controller.activeWorkspaceToolTabId).toBe("page"));
+      rerender(view("session-2"));
+      rerender(view("session-1"));
+      expect(sync).not.toHaveBeenCalled();
+      const beforeClose = latest.controller;
+      act(() => latest.controller.setActiveWorkspaceToolTabId(files.id));
+      act(() => latest.controller.openGitTab());
+      expect(sync).toHaveBeenCalledTimes(1);
+      const accepted = { ...initial, revision: 2, activeTabId: files.id };
+      const closed = { ...accepted, revision: delivery === "push" ? 3 : 2, tabs: [files] };
+      await act(async () => {
+        if (delivery === "push") push(closed);
+        first.resolve(delivery === "push" ? accepted : closed);
+        // Drain the write queue while React still holds the previous render.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(latest.controller.workspaceToolTabs).toEqual([files]);
+      expect(sync).toHaveBeenCalledTimes(1);
+      // An event handler from the previous render can still hold the old array.
+      act(() => beforeClose.setWorkspaceToolTabs(initial.tabs));
+      rerender(view("session-2"));
+      rerender(view("session-1"));
+      expect(latest.controller.workspaceToolTabs).toEqual([files]);
+      expect(sync).toHaveBeenCalledTimes(1);
+      act(() => latest.controller.openGitTab());
+      expect(sync).toHaveBeenLastCalledWith({
+        expectedRevision: closed.revision,
+        tabs: [files, expect.objectContaining({ builtInKind: "git" })],
+        activeTabId: latest.controller.activeWorkspaceToolTabId,
+      });
+    },
+  );
+
   test("gates tab persistence on runtimeApiReady and prevents a stale failed persist from clearing a newer signature", async () => {
     const initialTabs: DesktopWorkspaceToolTab[] = [
       { id: "files-1", kind: "built-in", builtInKind: "files" },
@@ -160,6 +249,7 @@ describe("useWorkspaceToolsController lifecycle", () => {
 
     const firstPersist = Promise.withResolvers<DesktopWorkspaceToolsSnapshot>();
     const secondPersist = Promise.withResolvers<DesktopWorkspaceToolsSnapshot>();
+    let push!: (value: DesktopWorkspaceToolsSnapshot) => void;
     const syncWorkspaceToolTabs = vi
       .fn<DesktopRuntime["syncWorkspaceToolTabs"]>()
       .mockReturnValueOnce(firstPersist.promise)
@@ -174,7 +264,10 @@ describe("useWorkspaceToolsController lifecycle", () => {
         tabs: initialTabs,
         activeTabId: "files-1",
       })),
-      subscribeWorkspaceToolTabsUpdates: vi.fn(() => () => {}),
+      subscribeWorkspaceToolTabsUpdates: (listener: typeof push) => {
+        push = listener;
+        return () => {};
+      },
       syncWorkspaceToolTabs,
       openExternalUrl: vi.fn(async () => {}),
       statHostTextFile: vi.fn(async () => ({ exists: false, isDirectory: false })),
@@ -219,14 +312,22 @@ describe("useWorkspaceToolsController lifecycle", () => {
       });
     });
 
+    const accepted = {
+      windowId: "window-1",
+      restoreReady: true,
+      revision: 2,
+      tabs: tabsWithGit,
+      activeTabId: "files-1",
+    };
+    // A host echo can precede the reply and reconstruct fields in a different order.
+    act(() =>
+      push({
+        ...accepted,
+        tabs: [...initialTabs, { kind: "built-in", id: "git-1", builtInKind: "git" }],
+      }),
+    );
     await act(async () => {
-      firstPersist.resolve({
-        windowId: "window-1",
-        restoreReady: true,
-        revision: 2,
-        tabs: tabsWithGit,
-        activeTabId: "files-1",
-      });
+      firstPersist.resolve(accepted);
       await firstPersist.promise;
     });
 
