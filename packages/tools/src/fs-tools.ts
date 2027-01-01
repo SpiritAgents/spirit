@@ -379,8 +379,8 @@ export async function executeReadFile(
   let fh: FileHandle | undefined;
   let sniff: Buffer;
   let sniffReachedEof: boolean;
+  let size: number;
   try {
-    let size: number;
     if (target.generated) {
       // Never fall back to a normal read if the exempt file changed after authorization.
       const directory = path.dirname(canonical);
@@ -462,6 +462,19 @@ export async function executeReadFile(
 
     let sliced;
     try {
+      if (!sniffReachedEof && sniff.length === size) {
+        // Probe before allocating the stream buffer. Keep any byte we read because
+        // a writer can truncate the file again before the next read.
+        const probe = Buffer.allocUnsafe(1);
+        const { bytesRead } = await fh.read(probe, 0, 1, sniff.length);
+        sniffReachedEof = bytesRead === 0;
+        if (!sniffReachedEof) {
+          if (probe[0] === 0) {
+            throw new Error(`Reading binary files as text is not supported: ${canonical}`);
+          }
+          sniff = Buffer.concat([sniff, probe]);
+        }
+      }
       sliced = await readTextFileSlice(fh, sniff, sniffReachedEof, start, limit, canonical);
     } catch (error) {
       if (error instanceof Error && error.message.includes(canonical)) {
