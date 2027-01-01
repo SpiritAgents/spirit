@@ -1,22 +1,12 @@
 import { spawn } from "node:child_process";
-import { readFile, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import ignore, { type Ignore } from "ignore";
-
-// `ignore` exports a CommonJS factory function whose type declaration collides with ESM default import typing under NodeNext.
-const createIgnore = ignore as unknown as (options?: { allowRelativePaths?: boolean }) => Ignore;
-
-const IGNORE_FILE_NAMES = [".gitignore", ".ignore"] as const;
+import { createIgnoreMatcherBatch, type IgnoreMatcherEntry } from "./workspace-ignore-cache.js";
 
 export interface WorkspaceExplorerIgnoreEntry {
   name: string;
   kind: "file" | "dir";
-}
-
-interface IgnoreMatcherEntry {
-  baseRelPath: string;
-  matcher: Ignore;
 }
 
 function joinWorkspaceRelativePath(parentRelPath: string, name: string): string {
@@ -172,107 +162,10 @@ export async function cachedIgnoreMatchersForRelativeDir(
   dirRelPath: string,
   cache?: Map<string, IgnoreMatcherEntry[]>,
 ): Promise<IgnoreMatcherEntry[]> {
-  const normalizedRaw = dirRelPath.replace(/\\/gu, "/").trim();
-  const segments = normalizedRaw
-    ? normalizedRaw.split("/").filter((segment) => segment.length > 0)
-    : [];
-  const normalizedDirRelPath = segments.join("/");
-  const cached = cache?.get(normalizedDirRelPath);
-  if (cached) {
-    return cached;
-  }
-
-  // Build ancestor chain from root ("") down to normalizedDirRelPath and reuse the deepest
-  // cached ancestor instead of re-reading and recompiling root + parent ignore files O(D) times.
-  const prefixes: string[] = [""];
-  let current = "";
-  for (const segment of segments) {
-    current = current ? `${current}/${segment}` : segment;
-    prefixes.push(current);
-  }
-
-  let inheritedIndex = prefixes.length - 1;
-  let matchers: IgnoreMatcherEntry[] = [];
-  while (inheritedIndex >= 0) {
-    const existing = cache?.get(prefixes[inheritedIndex]!);
-    if (existing !== undefined) {
-      matchers = existing;
-      break;
-    }
-    inheritedIndex -= 1;
-  }
-
-  const missingPrefixes = prefixes.slice(inheritedIndex + 1);
-  if (missingPrefixes.length > 0) {
-    const loaded = await Promise.all(
-      missingPrefixes.map((prefix) => readIgnoreMatchers(workspaceRoot, prefix)),
-    );
-    for (let index = 0; index < missingPrefixes.length; index += 1) {
-      const own = loaded[index]!;
-      if (own.length > 0) {
-        matchers = matchers.length > 0 ? [...matchers, ...own] : own;
-      }
-      cache?.set(missingPrefixes[index]!, matchers);
-    }
-  }
-
-  return matchers;
-}
-
-async function readIgnoreMatchers(
-  workspaceRoot: string,
-  currentDirRelPath: string,
-): Promise<IgnoreMatcherEntry[]> {
-  const reads: Array<Promise<IgnoreMatcherEntry | undefined>> = [];
-
-  if (!currentDirRelPath) {
-    // Repository-local excludes have lower precedence than .gitignore rules.
-    reads.push(readIgnoreMatcher(resolve(workspaceRoot, ".git", "info", "exclude"), ""));
-  }
-
-  const dirSegments = currentDirRelPath ? currentDirRelPath.split("/") : [];
-  for (const ignoreFileName of IGNORE_FILE_NAMES) {
-    const ignoreFileAbsolutePath =
-      dirSegments.length > 0
-        ? resolve(workspaceRoot, ...dirSegments, ignoreFileName)
-        : resolve(workspaceRoot, ignoreFileName);
-    reads.push(readIgnoreMatcher(ignoreFileAbsolutePath, currentDirRelPath));
-  }
-
-  const loaded = await Promise.all(reads);
-  const matchers: IgnoreMatcherEntry[] = [];
-  for (const matcher of loaded) {
-    if (matcher) {
-      matchers.push(matcher);
-    }
-  }
-
-  return matchers;
-}
-
-async function readIgnoreMatcher(
-  absolutePath: string,
-  baseRelPath: string,
-): Promise<IgnoreMatcherEntry | undefined> {
-  let content: string;
-  try {
-    content = await readFile(absolutePath, "utf8");
-  } catch {
-    return undefined;
-  }
-
-  const patterns = content
-    .split(/\r?\n/u)
-    .map((line) => line.trimEnd())
-    .filter((line) => line.length > 0 && !line.startsWith("#"));
-  if (patterns.length === 0) {
-    return undefined;
-  }
-
-  return {
-    baseRelPath,
-    matcher: createIgnore({ allowRelativePaths: true }).add(patterns),
-  };
+  const batch = createIgnoreMatcherBatch(workspaceRoot, cache);
+  const directory = batch.add(dirRelPath);
+  const matchers = await batch.load();
+  return matchers.get(directory)!;
 }
 
 export function shouldIgnoreWorkspacePath(
@@ -308,22 +201,21 @@ export async function filterWorkspaceFilePathsByIgnore(
   workspaceRoot: string,
   relativePaths: readonly string[],
 ): Promise<string[]> {
-  const matcherCache = new Map<string, IgnoreMatcherEntry[]>();
-  const kept: string[] = [];
-
-  for (const relativePath of relativePaths) {
-    const normalized = relativePath.replace(/\\/gu, "/");
+  const batch = createIgnoreMatcherBatch(workspaceRoot);
+  const parents: string[] = [];
+  const paths = relativePaths.map((path) => {
+    const normalized = path.replace(/\\/gu, "/");
     const slashIndex = normalized.lastIndexOf("/");
-    const parentDirRelPath = slashIndex >= 0 ? normalized.slice(0, slashIndex) : "";
-    const matchers =
-      matcherCache.get(parentDirRelPath) ??
-      (await cachedIgnoreMatchersForRelativeDir(workspaceRoot, parentDirRelPath, matcherCache));
-    if (!shouldIgnoreWorkspacePath(normalized, false, matchers)) {
-      kept.push(normalized);
-    }
-  }
-
-  return kept;
+    const parent = slashIndex >= 0 ? normalized.slice(0, slashIndex) : "";
+    // Resolve the key in input order. A later nested path can introduce a
+    // verbatim ancestor whose name ends in whitespace.
+    parents.push(batch.has(parent) ? parent : batch.add(parent));
+    return normalized;
+  });
+  const cache = await batch.load();
+  return paths.filter(
+    (path, index) => !shouldIgnoreWorkspacePath(path, false, cache.get(parents[index]!)!),
+  );
 }
 
 function relativePathFromMatcherBase(

@@ -1,16 +1,21 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import {
   cachedIgnoreMatchersForRelativeDir,
   filterWorkspaceFilePathsByIgnore,
   resolveWorkspaceExplorerIgnoreFlags,
 } from "./workspace-ignore.js";
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return { ...actual, readFile: vi.fn(actual.readFile) };
+});
 
 const execFileAsync = promisify(execFile);
 
@@ -171,3 +176,92 @@ test("filterWorkspaceFilePathsByIgnore applies nested .gitignore negation and .i
     ]);
   });
 });
+
+test.each(["EMFILE", "ENFILE"])(
+  "ignore filtering preserves inherited and leaf rules with one descriptor available (%s)",
+  async (code) => {
+    await withTempWorkspace(async (root) => {
+      await mkdir(join(root, ".git", "info"), { recursive: true });
+      await writeFile(join(root, ".git", "info", "exclude"), "*.tmp\n");
+      await writeFile(join(root, ".gitignore"), "*.log\n!keep.tmp\n");
+      await mkdir(join(root, "src"));
+      await writeFile(join(root, "src", ".gitignore"), "main.test.ts\nkeep.log\n");
+      await writeFile(join(root, "src", ".ignore"), "!keep.log\n");
+
+      const read = vi.mocked(readFile);
+      const original = read.getMockImplementation()!;
+      let busy = false;
+      read.mockImplementation(async (...args) => {
+        if (busy) {
+          throw Object.assign(new Error("Too many open files"), { code });
+        }
+        busy = true;
+        try {
+          return await original(...args);
+        } finally {
+          busy = false;
+        }
+      });
+      try {
+        const paths = [
+          "src/main.test.ts",
+          "src/debug.log",
+          "src/keep.log",
+          "src/debug.tmp",
+          "src/keep.tmp",
+          "src/main.ts",
+        ];
+        assert.deepEqual(await filterWorkspaceFilePathsByIgnore(root, paths), [
+          "src/keep.log",
+          "src/keep.tmp",
+          "src/main.ts",
+        ]);
+      } finally {
+        read.mockReset();
+      }
+    });
+  },
+);
+
+test("ignore filtering preserves interleaved input and inherited rules across many siblings", async () => {
+  await withTempWorkspace(async (root) => {
+    const groups = Array.from({ length: 37 }, (_, index) => `group-${index}`);
+    await writeFile(join(root, ".gitignore"), "*.log\n");
+    await mkdir(join(root, "src"));
+    await writeFile(join(root, "src", ".gitignore"), "!keep.log\n");
+    for (const group of groups) {
+      await mkdir(join(root, "src", group, "deep"), { recursive: true });
+    }
+    await writeFile(join(root, "src", "group-13", ".gitignore"), "keep.log\n");
+    await writeFile(join(root, "src", "group-24", ".ignore"), "!debug.log\n");
+
+    const paths = [
+      ...groups.map((group) => `src/${group}/deep/keep.log`),
+      ...groups
+        .slice()
+        .reverse()
+        .map((group) => `src/${group}/debug.log`),
+      "src\\group-1\\deep\\keep.log",
+      "debug.log",
+    ];
+    assert.deepEqual(await filterWorkspaceFilePathsByIgnore(root, paths), [
+      ...groups
+        .filter((group) => group !== "group-13")
+        .map((group) => `src/${group}/deep/keep.log`),
+      "src/group-24/debug.log",
+      "src/group-1/deep/keep.log",
+    ]);
+  });
+});
+
+test.skipIf(process.platform === "win32")(
+  "a later ancestor lookup preserves the ignore scope of earlier paths with trailing spaces",
+  async () => {
+    await withTempWorkspace(async (root) => {
+      await mkdir(join(root, "group ", "nested"), { recursive: true });
+      await writeFile(join(root, "group ", ".ignore"), "local.ts\n");
+      const paths = ["group /local.ts", "group /nested/file.ts"];
+      assert.deepEqual(await filterWorkspaceFilePathsByIgnore(root, paths), paths);
+    });
+  },
+);
