@@ -1,7 +1,11 @@
 import type { JsonValue, ProcessGroupTitleInput, RuntimeEvent } from "@spiritagent/agent-core";
 import type { ConversationMessageSnapshot, ToolBlockSnapshot } from "@spiritagent/api/types";
 import { toolCallSummaryForPhase } from "@spiritagent/sessions/host/message-ordering";
-import { buildProcessItems, processGroupCalls } from "@spiritagent/sessions/lib/process-groups";
+import {
+  buildProcessItems,
+  isProcessEligibleMetaMessage,
+  processGroupCalls,
+} from "@spiritagent/sessions/lib/process-groups";
 import type { ProcessGroupTitle } from "@spiritagent/sessions/store/session-store";
 
 type Sample = (
@@ -66,6 +70,7 @@ export class ProcessGroupTitleService {
   private confirmedChildren = new Set<string>();
   private turnSequence: number | undefined;
   private groups = new Map<string, Group>();
+  private tailAnchor: string | undefined;
   private jobs = new Set<Group>();
   private labels = new Map<string, ProcessGroupTitle>();
   titles: ProcessGroupTitle[] = [];
@@ -104,6 +109,7 @@ export class ProcessGroupTitleService {
     this.confirmedChildren.clear();
     this.turnSequence = undefined;
     this.groups.clear();
+    this.tailAnchor = undefined;
   }
 
   finish() {
@@ -179,12 +185,31 @@ export class ProcessGroupTitleService {
         content: "",
         tool,
       });
+      this.update(false, index);
+      return;
     } else return;
     this.update(false);
   }
 
-  private update(ended: boolean) {
+  private update(ended: boolean, insertedAt?: number) {
     try {
+      // An eligible append can only extend the open group. Late insertions and
+      // boundary changes still need the same full grouping as the renderer.
+      if (
+        this.tailAnchor &&
+        insertedAt === this.rows.length - 1 &&
+        isProcessEligibleMetaMessage(this.rows[insertedAt])
+      ) {
+        const [tool] = processGroupCalls(this.rows, [insertedAt]);
+        if (!tool) return;
+        const group = this.groups.get(this.tailAnchor)!;
+        const { calls, actions } = group.latest;
+        calls.push(tool.toolCallId!);
+        actions.push(tool.headline);
+        group.latest = { calls, actions, final: false };
+        this.schedule(group);
+        return;
+      }
       this.sync(ended);
     } catch {
       // Losing the session or a database read must never interrupt a foreground tool.
@@ -194,6 +219,7 @@ export class ProcessGroupTitleService {
 
   private sync(ended: boolean) {
     const items = buildProcessItems(this.rows, "live");
+    this.tailAnchor = undefined;
     const seen = new Set<string>();
     for (const [index, item] of items.entries()) {
       if (item.kind !== "process-group") continue;
@@ -203,6 +229,7 @@ export class ProcessGroupTitleService {
       if (!anchor) continue;
       seen.add(anchor);
       const final = ended || index < items.length - 1;
+      if (!final) this.tailAnchor = anchor;
       const existing = this.groups.get(anchor);
       const prev = existing?.latest;
       const extendsPrevious = prev && retainsCallsInOrder(prev.calls, calls);
@@ -217,26 +244,7 @@ export class ProcessGroupTitleService {
           : { latest, sequence: this.turnSequence, ready: false };
       group.latest = latest;
       this.groups.set(anchor, group);
-      this.jobs.add(group);
-      clearTimeout(group.timer);
-      if (final) {
-        // Pin this group's prefix before a new user turn can replace it.
-        group.sample = this.host.capture();
-        group.ready = true;
-        void this.run(group);
-      } else {
-        delete group.sample;
-        group.ready = false;
-        const since = (group.dirtySince ??= Date.now());
-        group.timer = setTimeout(
-          () => {
-            group.ready = true;
-            void this.run(group);
-          },
-          Math.min(debounceMs, Math.max(0, since + maxWaitMs - Date.now())),
-        );
-        group.timer.unref();
-      }
+      this.schedule(group);
     }
     for (const [id, group] of this.groups) {
       if (!seen.has(id)) {
@@ -246,12 +254,40 @@ export class ProcessGroupTitleService {
     }
   }
 
+  private schedule(group: Group) {
+    this.jobs.add(group);
+    clearTimeout(group.timer);
+    if (group.latest.final) {
+      // Pin this group's prefix before a new user turn can replace it.
+      group.sample = this.host.capture();
+      group.ready = true;
+      void this.run(group);
+    } else {
+      delete group.sample;
+      group.ready = false;
+      const since = (group.dirtySince ??= Date.now());
+      group.timer = setTimeout(
+        () => {
+          group.ready = true;
+          void this.run(group);
+        },
+        Math.min(debounceMs, Math.max(0, since + maxWaitMs - Date.now())),
+      );
+      group.timer.unref();
+    }
+  }
+
   private async run(group: Group) {
     if (group.pending || !group.ready || !this.jobs.has(group)) return;
     group.ready = false;
     delete group.dirtySince;
     const revision = group.latest;
+    // Appends grow the live arrays in place. Keep this sample's prefix stable.
     const firstCallId = revision.calls[0]!;
+    const throughCallId = revision.calls.at(-1)!;
+    const hints = revision.actions;
+    const actions =
+      hints.length <= 48 ? hints.slice() : [...hints.slice(0, 16), "...", ...hints.slice(-32)];
     const task = new AbortController();
     group.pending = task;
     const timeout = setTimeout(() => task.abort(), 30000);
@@ -266,9 +302,6 @@ export class ProcessGroupTitleService {
       if (!sample) return;
       const key = titleKey(group.sequence, firstCallId);
       const previous = this.labels.get(key)?.title;
-      const hints = revision.actions;
-      const actions =
-        hints.length <= 48 ? hints : [...hints.slice(0, 16), "...", ...hints.slice(-32)];
       // Some provider iterators do not observe cancellation while waiting for their next event.
       const title = await Promise.race([
         interrupted,
@@ -278,7 +311,7 @@ export class ProcessGroupTitleService {
       const entry = {
         sequence: group.sequence,
         firstCallId,
-        throughCallId: revision.calls.at(-1)!,
+        throughCallId,
         title,
       };
       this.labels.set(key, entry);

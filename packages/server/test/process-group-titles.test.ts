@@ -58,6 +58,7 @@ test("coalesces changes behind a single flight then seals against the whole grou
   });
   add("c");
   add("c");
+  expect(sample.mock.calls[0]?.[0].actions).toEqual(["read_file a", "read_file b"]);
   await vi.advanceTimersByTimeAsync(2000);
   service.observe({ kind: "assistant-chunk", text: "Summary" });
   service.finish();
@@ -71,6 +72,7 @@ test("coalesces changes behind a single flight then seals against the whole grou
     final: true,
   });
   expect(publish).toHaveBeenCalledTimes(2);
+  expect(publish.mock.calls[0]?.[0]).toMatchObject({ firstCallId: "a", throughCallId: "b" });
   expect(service.titles).toEqual([
     { sequence: 1, firstCallId: "a", throughCallId: "c", title: "Inspect the changes" },
   ]);
