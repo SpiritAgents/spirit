@@ -12,6 +12,7 @@ vi.mock("@/hooks/useAppearance", () => ({
 
 import type { SettingsRevealRequest } from "@/components/settings/settings-anchor";
 import { listSettingsItems, type SettingsItemSource } from "@/components/settings/settings-items";
+import { listSettingsSearchResults } from "@/components/settings/settings-search";
 import { SettingsView } from "@/components/settings/settings-view";
 import type { SettingsViewProps } from "@/components/settings/types";
 import { ThreadSidebar } from "@/components/thread-sidebar";
@@ -65,6 +66,22 @@ beforeEach(() => {
 
 afterEach(() => {
   delete (window as unknown as { spiritDesktop?: object }).spiritDesktop;
+});
+
+test("a settings preview follows the visible page order and keeps bilingual matches", async () => {
+  await act(() => changeLanguage("zh-Hans-CN"));
+  try {
+    const list = (limit?: number) =>
+      listSettingsSearchResults(source, i18n.t, i18n.language, limit);
+    const all = list();
+    const nextPage = all.findIndex(({ page }) => page.id === "appearance");
+    expect(nextPage).toBeGreaterThan(3);
+    for (const limit of [0, 1, 3, nextPage, nextPage + 1, all.length - 1, all.length + 1]) {
+      expect(list(limit)).toEqual(all.slice(0, limit));
+    }
+  } finally {
+    await act(() => changeLanguage("en-US"));
+  }
 });
 
 function view(props: Partial<SettingsViewProps>) {

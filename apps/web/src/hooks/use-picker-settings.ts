@@ -14,17 +14,17 @@ export function usePickerSettings(source: SettingsItemSource, mode: PickerMode, 
   const { t, i18n } = useTranslation();
   const settings = useMemo(() => {
     if (mode === "off") return [];
-    const results = listSettingsSearchResults(
+    return listSettingsSearchResults(
       { snapshot, providerInstances, providerCatalog },
       t,
       i18n.language,
+      mode === "preview" ? PICKER_PREVIEW_LIMIT : undefined,
     ).map((result) => ({
       ...result,
       kind: "setting" as const,
       value: `setting:${result.id}`,
       label: result.title,
     }));
-    return mode === "preview" ? results.slice(0, PICKER_PREVIEW_LIMIT) : results;
   }, [mode, snapshot, providerInstances, providerCatalog, t, i18n.language]);
 
   return useMemo(() => filterSettingsSearchResults(settings, query), [settings, query]);
