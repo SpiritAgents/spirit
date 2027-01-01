@@ -137,6 +137,31 @@ test("cachedIgnoreMatchersForRelativeDir populates and reuses ancestor entries i
   });
 });
 
+test("Explorer flags use the highest-priority matching rule for each file or directory", async () => {
+  await withTempWorkspace(async (root) => {
+    await mkdir(join(root, "src"));
+    await writeFile(join(root, ".gitignore"), "*.map\n*.log\ncache/\n");
+    await writeFile(join(root, "src", ".gitignore"), "!*.map\n!cache/\n");
+    await writeFile(join(root, "src", ".ignore"), "debug.map\n!keep.log\noutput/\n");
+
+    const flags = await resolveWorkspaceExplorerIgnoreFlags(
+      root,
+      "src",
+      [
+        { name: "debug.map", kind: "file" },
+        { name: "main.map", kind: "file" },
+        { name: "keep.log", kind: "file" },
+        { name: "debug.log", kind: "file" },
+        { name: "cache", kind: "dir" },
+        { name: "output", kind: "dir" },
+        { name: "output", kind: "file" },
+      ],
+      { preferInProcess: true },
+    );
+    assert.deepEqual(flags, [true, false, false, true, false, true, false]);
+  });
+});
+
 test("filterWorkspaceFilePathsByIgnore applies nested .gitignore negation and .ignore precedence", async () => {
   await withTempWorkspace(async (root) => {
     await mkdir(join(root, "packages", "app", "sub"), { recursive: true });
