@@ -114,7 +114,7 @@ export function createHostExtensionContributionPointStore(
       extensionId: string;
       directoryPath: string;
       installedAtUnixMs: number;
-      icon: ResolvedImageIcon;
+      icon: ResolvedImageIcon | ReturnType<typeof inlineContributionIcon>;
     }
   >();
 
@@ -312,28 +312,25 @@ export function createHostExtensionContributionPointStore(
         const icon = (entry.value as { icon?: HostExtensionDesktopTabIcon }).icon;
         if (icon?.type !== "file" || icon.path !== iconPath) continue;
         const cacheKey = `${extensionId}\0${root.directoryPath}\0${icon.path}\0${root.installedAtUnixMs}\0${icon.monochrome === true ? "1" : "0"}`;
-        const cached = iconCache.get(cacheKey);
-        if (cached) {
-          return { ...cached.icon };
+        let cached = iconCache.get(cacheKey);
+        if (!cached) {
+          cached = { extensionId, ...root, icon: inlineContributionIcon(icon, root.directoryPath) };
+          iconCache.set(cacheKey, cached);
         }
-        const resolved = await inlineContributionIcon(icon, root.directoryPath);
-        if (resolved?.type !== "image") {
-          return undefined;
+        const pending = cached.icon;
+        if ("type" in pending) return { ...pending };
+        // A sync can evict a pending read. Update only its own entry so a
+        // late result cannot replace a newer installation or undo a disable.
+        try {
+          const resolved = await pending;
+          if (resolved?.type !== "image") return undefined;
+          cached.icon = resolved;
+          return { ...resolved };
+        } finally {
+          if (cached.icon === pending && iconCache.get(cacheKey) === cached) {
+            iconCache.delete(cacheKey);
+          }
         }
-        const currentRoot = extensionIconRoots.get(extensionId);
-        if (
-          currentRoot &&
-          currentRoot.directoryPath === root.directoryPath &&
-          currentRoot.installedAtUnixMs === root.installedAtUnixMs
-        ) {
-          iconCache.set(cacheKey, {
-            extensionId,
-            directoryPath: root.directoryPath,
-            installedAtUnixMs: root.installedAtUnixMs,
-            icon: resolved,
-          });
-        }
-        return { ...resolved };
       }
       return undefined;
     },
