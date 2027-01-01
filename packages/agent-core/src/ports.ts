@@ -1,4 +1,5 @@
 import type { AskQuestionsRequest } from "@spiritagent/provider";
+import { cloneJsonObject } from "./json-clone.js";
 import type { ToolDefinition } from "./tool-definition.js";
 
 export type { ToolDefinition } from "./tool-definition.js";
@@ -107,9 +108,7 @@ function cloneLlmToolCalls(toolCalls: readonly LlmToolCall[]): LlmToolCall[] {
 }
 
 export function cloneLlmProviderState(providerState: JsonObject): JsonObject {
-  return Object.fromEntries(
-    Object.entries(providerState).map(([key, value]) => [key, cloneJsonValue(value)]),
-  );
+  return cloneJsonObject(providerState, cloneJsonValue);
 }
 
 function cloneJsonValue(value: JsonValue): JsonValue {

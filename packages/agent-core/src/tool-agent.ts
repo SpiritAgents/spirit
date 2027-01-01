@@ -1,6 +1,7 @@
 import { ToolJsPathAllocator } from "@spiritagent/code-mode";
 
 import { DEFAULT_CODE_MODE_RESERVED_ROOT_KEYS } from "./code-mode.js";
+import { cloneJsonObject } from "./json-clone.js";
 import { isJsonObject } from "./json-guards.js";
 import { product } from "@spiritagent/product";
 import {
@@ -1120,21 +1121,7 @@ export function cloneJsonValue(value: JsonValue): JsonValue {
     return value;
   }
 
-  const copy: JsonObject = {};
-  for (const key of Object.keys(value)) {
-    const cloned = cloneJsonValue(value[key]!);
-    if (key === "__proto__") {
-      Object.defineProperty(copy, key, {
-        value: cloned,
-        enumerable: true,
-        writable: true,
-        configurable: true,
-      });
-    } else {
-      copy[key] = cloned;
-    }
-  }
-  return copy;
+  return cloneJsonObject(value, cloneJsonValue);
 }
 
 export function findLastMatchingIndex<T>(items: T[], predicate: (item: T) => boolean): number {
