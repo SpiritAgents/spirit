@@ -927,10 +927,16 @@ export class SessionStore {
       if (first === undefined || last === undefined) {
         this.database.run("DELETE FROM presentation_events WHERE session_id = ?", sessionId);
       } else {
+        // Separate ranges let SQLite seek both ends of (session_id, sequence)
+        // without scanning the unacknowledged entries between them.
         this.database.run(
-          "DELETE FROM presentation_events WHERE session_id = ? AND (sequence < ? OR sequence > ?)",
+          "DELETE FROM presentation_events WHERE session_id = ? AND sequence < ?",
           sessionId,
           first,
+        );
+        this.database.run(
+          "DELETE FROM presentation_events WHERE session_id = ? AND sequence > ?",
+          sessionId,
           last,
         );
         const stored = this.database.get(

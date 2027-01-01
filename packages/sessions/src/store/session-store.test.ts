@@ -194,6 +194,25 @@ it("keeps the presentation journal as an acknowledged, append-only window", asyn
   expect(store.readPresentation(id)).toEqual({ sequence: 5, entries: [] });
 });
 
+it("trims both ends of a sparse presentation journal independently of the cursor", async () => {
+  const { store } = await fixture();
+  const id = newSession(store);
+  const other = newSession(store);
+  const entries = [1, 3, 6, 8].map((sequence) => ({
+    kind: "user" as const,
+    text: `turn ${sequence}`,
+    sequence,
+  }));
+  const initial = { sequence: 9, entries };
+  store.savePresentation(id, initial);
+  store.savePresentation(other, initial);
+
+  const retained = { sequence: 9, entries: entries.slice(1, 3) };
+  store.savePresentation(id, retained);
+  expect(store.readPresentation(id)).toEqual(retained);
+  expect(store.readPresentation(other)).toEqual(initial);
+});
+
 it.each([
   { sequence: -1, entries: [] },
   { sequence: 0.5, entries: [] },
