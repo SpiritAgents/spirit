@@ -222,6 +222,33 @@ describe("daemon extracted helpers", () => {
     assert.deepEqual(first.closedWith, { code: 1001, reason: "shutting down" });
   });
 
+  it("revokes every attachment to a closed session while keeping other subscriptions", () => {
+    const registry = new DaemonConnectionRegistry();
+    const clients = [createFakeConnection(), createFakeConnection(), createFakeConnection()];
+    for (const { conn } of clients) {
+      registry.addConnection(conn);
+      registry.trackAttachment(conn, "shared");
+    }
+    registry.trackAttachment(clients[0]!.conn, "other");
+
+    registry.untrackSessionForAll("shared");
+    for (const { conn } of clients) {
+      assert.throws(
+        () => registry.requireAttachedToSession(registry.getClientState(conn), "shared"),
+        /not attached/,
+      );
+    }
+    assert.equal(registry.broadcastToSession("shared", "runtime.event", {}), 0);
+    assert.equal(registry.broadcastToSession("other", "runtime.event", {}), 1);
+
+    registry.trackAttachment(clients[1]!.conn, "shared");
+    assert.equal(registry.broadcastToSession("shared", "runtime.event", {}), 1);
+    assert.deepEqual(
+      clients.map((client) => client.encodedCount),
+      [1, 1, 0],
+    );
+  });
+
   it("createRpcFrameHandler returns JSON_RPC_INVALID_PARAMS (-32602) on invalid host params", async () => {
     const dir = await mkdtemp(join(tmpdir(), "spirit-rpc-dispatch-"));
     try {
