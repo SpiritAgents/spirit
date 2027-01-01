@@ -89,6 +89,33 @@ test("lists only controls in interactive mode and truncates on line boundaries",
   assert.equal(truncated.text.split("\n").length, 2);
 });
 
+test("snapshot and find decide label and value truncation after collapsing whitespace", () => {
+  const spaces = " \t\n".repeat(200);
+  const label = "a".repeat(200);
+  const nodes = [
+    node("1", "generic", "Container", { childIds: ["2", "3"], ignored: true }),
+    node("2", "textbox", spaces + label + spaces, {
+      parentId: "1",
+      backendDOMNodeId: 7,
+      value: { value: label + spaces + "hidden" },
+    }),
+    node("3", "button", "run  ".repeat(200), { parentId: "1", backendDOMNodeId: 9 }),
+  ];
+  for (const interactive of [false, true]) {
+    const options = { frameId: "main", refs: new ElementRefs(), maxChars: 1000, interactive };
+    const lines = [
+      `- textbox "${label}" [ref=e1]: "${label}…"`,
+      `- button "${"run ".repeat(50)}…" [ref=e2]`,
+    ];
+    assert.equal(renderAccessibilitySnapshot(nodes, options).text, lines.join("\n"));
+    assert.deepEqual(findInAccessibilitySnapshot(nodes, { ...options, text: "…" }).matches, lines);
+    assert.deepEqual(
+      findInAccessibilitySnapshot(nodes, { ...options, text: "hidden" }).matches,
+      [],
+    );
+  }
+});
+
 test("scopes a snapshot to one element subtree", () => {
   const refs = new ElementRefs();
   const scoped = renderAccessibilitySnapshot(tree, {

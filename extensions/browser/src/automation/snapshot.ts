@@ -143,7 +143,13 @@ function stringValue(value: unknown): string {
 }
 
 function clip(text: string): string {
-  const collapsed = text.replace(/\s+/gu, " ").trim();
+  // Once a normalized prefix overflows, its visible text and ellipsis are final.
+  // Whitespace-heavy prefixes may still need the rest to decide either one.
+  const end = MAX_NAME_CHARS * 2;
+  let collapsed = text.slice(0, end).replace(/\s+/gu, " ").trim();
+  if (text.length > end && collapsed.length <= MAX_NAME_CHARS) {
+    collapsed = text.replace(/\s+/gu, " ").trim();
+  }
   return collapsed.length > MAX_NAME_CHARS ? `${collapsed.slice(0, MAX_NAME_CHARS)}…` : collapsed;
 }
 
@@ -204,8 +210,10 @@ function formatNodeLine(
   if (ref !== undefined) parts.push(`[ref=${ref}]`);
   if (childFrame) parts.push(`[frameId=${childFrame}]`);
   let line = parts.join(" ");
-  const value = clip(stringValue(node.value?.value));
-  if (value && VALUE_ROLES.has(role) && value !== name) line += `: ${JSON.stringify(value)}`;
+  if (VALUE_ROLES.has(role)) {
+    const value = clip(stringValue(node.value?.value));
+    if (value && value !== name) line += `: ${JSON.stringify(value)}`;
+  }
   return line;
 }
 
@@ -269,7 +277,6 @@ export function renderAccessibilitySnapshot(
   const walk = (node: CdpAXNode, depth: number, parentName: string): boolean => {
     const role = stringValue(node.role?.value);
     if (SKIPPED_ROLES.has(role)) return true;
-    const name = clip(stringValue(node.name?.value));
     const childIds = node.childIds;
     const walkChildren = (childDepth: number, childParentName: string): boolean => {
       if (!childIds) return true;
@@ -284,11 +291,13 @@ export function renderAccessibilitySnapshot(
       if (!node.ignored && role !== "RootWebArea" && node.backendDOMNodeId !== undefined) {
         const props = extractNodeProperties(node);
         if (INTERACTIVE_ROLES.has(role) || props.focusable) {
+          const name = clip(stringValue(node.name?.value));
           if (!push(`- ${describe(node, role, name, props)}`)) return false;
         }
       }
-      return walkChildren(0, name);
+      return walkChildren(0, "");
     }
+    const name = clip(stringValue(node.name?.value));
     if (node.ignored || (TRANSPARENT_ROLES.has(role) && !name)) {
       return walkChildren(depth, parentName);
     }
@@ -370,7 +379,6 @@ export function findInAccessibilitySnapshot(
   const walk = (node: CdpAXNode, parentName: string): boolean => {
     const role = stringValue(node.role?.value);
     if (SKIPPED_ROLES.has(role)) return true;
-    const name = clip(stringValue(node.name?.value));
     const childIds = node.childIds;
     const walkChildren = (childParentName: string): boolean => {
       if (!childIds) return true;
@@ -385,11 +393,13 @@ export function findInAccessibilitySnapshot(
       if (!node.ignored && role !== "RootWebArea" && node.backendDOMNodeId !== undefined) {
         const props = extractNodeProperties(node);
         if (INTERACTIVE_ROLES.has(role) || props.focusable) {
+          const name = clip(stringValue(node.name?.value));
           if (!matchAndPush(node, role, name, props)) return false;
         }
       }
-      return walkChildren(name);
+      return walkChildren("");
     }
+    const name = clip(stringValue(node.name?.value));
     if (node.ignored || (TRANSPARENT_ROLES.has(role) && !name)) {
       return walkChildren(parentName);
     }
