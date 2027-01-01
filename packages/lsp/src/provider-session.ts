@@ -112,7 +112,6 @@ export class LspProviderSession {
       throw new LspDisabledError();
     }
     const uri = fileUriForResolvedPath(resolvedPath);
-    const canonicalUri = normalizeLspFileUri(uri);
     // Flush sibling files first so LRU eviction cannot close `uri` after flushing it.
     let flushedOwnChange = false;
     let hasPendingOwn = false;
@@ -132,17 +131,17 @@ export class LspProviderSession {
     const syncedDiskChange =
       flushedOwnChange && this.documentStore.has(uri)
         ? false
-        : await this.openOrSyncDocument(resolvedPath);
+        : await this.openOrSyncDocument(resolvedPath, uri);
     if (!flushedOwnChange && !syncedDiskChange) {
-      const cached = this.diagnosticsByUri.get(canonicalUri);
-      const publishedGen = this.diagnosticsGenerationByUri.get(canonicalUri);
+      const cached = this.diagnosticsByUri.get(uri);
+      const publishedGen = this.diagnosticsGenerationByUri.get(uri);
       if (cached !== undefined && publishedGen === this.contentMutationGeneration) {
         return [...cached];
       }
       // A dependency changed. Resend the unchanged text to trigger fresh diagnostics.
       if (cached !== undefined) {
-        this.diagnosticsByUri.delete(canonicalUri);
-        this.diagnosticsGenerationByUri.delete(canonicalUri);
+        this.diagnosticsByUri.delete(uri);
+        this.diagnosticsGenerationByUri.delete(uri);
         const connection = this.connection?.connection;
         const existing = this.documentStore.get(uri);
         if (connection && existing) {
@@ -162,8 +161,8 @@ export class LspProviderSession {
   }
 
   getCachedDiagnosticsForResolvedPath(resolvedPath: string): LspDiagnostic[] {
-    const canonicalUri = normalizeLspFileUri(fileUriForResolvedPath(resolvedPath));
-    return [...(this.diagnosticsByUri.get(canonicalUri) ?? [])];
+    const uri = fileUriForResolvedPath(resolvedPath);
+    return [...(this.diagnosticsByUri.get(uri) ?? [])];
   }
 
   async dispose(): Promise<void> {
@@ -208,7 +207,7 @@ export class LspProviderSession {
     }
     this.pendingSync.delete(uri);
     if (typeof notification.after.content !== "string") {
-      return this.openOrSyncDocument(notification.resolvedPath);
+      return this.openOrSyncDocument(notification.resolvedPath, uri);
     }
     const text = notification.after.content;
     await this.ensureStarted();
@@ -218,7 +217,6 @@ export class LspProviderSession {
     }
 
     const existing = this.documentStore.get(uri);
-    const canonicalUri = normalizeLspFileUri(uri);
     if (!existing) {
       const opened = this.documentStore.open({
         workspaceRoot: this.options.workspaceRoot,
@@ -226,8 +224,8 @@ export class LspProviderSession {
         text,
       });
       this.contentMutationGeneration += 1;
-      this.diagnosticsByUri.delete(canonicalUri);
-      this.diagnosticsGenerationByUri.delete(canonicalUri);
+      this.diagnosticsByUri.delete(uri);
+      this.diagnosticsGenerationByUri.delete(uri);
       connection.sendNotification("textDocument/didOpen", {
         textDocument: {
           uri: opened.uri,
@@ -250,8 +248,8 @@ export class LspProviderSession {
       return false;
     }
     this.contentMutationGeneration += 1;
-    this.diagnosticsByUri.delete(canonicalUri);
-    this.diagnosticsGenerationByUri.delete(canonicalUri);
+    this.diagnosticsByUri.delete(uri);
+    this.diagnosticsGenerationByUri.delete(uri);
     connection.sendNotification("textDocument/didChange", {
       textDocument: { uri, version: updated.version },
       contentChanges: [{ text }],
@@ -265,9 +263,8 @@ export class LspProviderSession {
       connection.sendNotification("textDocument/didClose", {
         textDocument: { uri: evictedUri },
       });
-      const canonicalEvictedUri = normalizeLspFileUri(evictedUri);
-      this.diagnosticsByUri.delete(canonicalEvictedUri);
-      this.diagnosticsGenerationByUri.delete(canonicalEvictedUri);
+      this.diagnosticsByUri.delete(evictedUri);
+      this.diagnosticsGenerationByUri.delete(evictedUri);
       this.clearDebounce(evictedUri);
       this.pendingSync.delete(evictedUri);
     }
@@ -343,13 +340,11 @@ export class LspProviderSession {
     }
   }
 
-  private async openOrSyncDocument(resolvedPath: string): Promise<boolean> {
+  private async openOrSyncDocument(resolvedPath: string, uri: string): Promise<boolean> {
     if (!this.supportsPath(resolvedPath)) {
       return false;
     }
     const text = await readFile(resolvedPath, "utf8");
-    const uri = fileUriForResolvedPath(resolvedPath);
-    const canonicalUri = normalizeLspFileUri(uri);
     await this.ensureStarted();
     const connection = this.connection?.connection;
     if (!connection) {
@@ -364,8 +359,8 @@ export class LspProviderSession {
         resolvedPath,
         text,
       });
-      this.diagnosticsByUri.delete(canonicalUri);
-      this.diagnosticsGenerationByUri.delete(canonicalUri);
+      this.diagnosticsByUri.delete(uri);
+      this.diagnosticsGenerationByUri.delete(uri);
       connection.sendNotification("textDocument/didOpen", {
         textDocument: {
           uri: opened.uri,
@@ -388,8 +383,8 @@ export class LspProviderSession {
       return false;
     }
     this.contentMutationGeneration += 1;
-    this.diagnosticsByUri.delete(canonicalUri);
-    this.diagnosticsGenerationByUri.delete(canonicalUri);
+    this.diagnosticsByUri.delete(uri);
+    this.diagnosticsGenerationByUri.delete(uri);
     connection.sendNotification("textDocument/didChange", {
       textDocument: { uri, version: updated.version },
       contentChanges: [{ text }],
@@ -399,7 +394,6 @@ export class LspProviderSession {
 
   private async closeDocument(uri: string): Promise<void> {
     const connection = this.connection?.connection;
-    const canonicalUri = normalizeLspFileUri(uri);
     if (connection && this.documentStore.has(uri)) {
       connection.sendNotification("textDocument/didClose", {
         textDocument: { uri },
@@ -407,9 +401,9 @@ export class LspProviderSession {
     }
     this.contentMutationGeneration += 1;
     this.documentStore.close(uri);
-    this.diagnosticsByUri.delete(canonicalUri);
-    this.diagnosticsGenerationByUri.delete(canonicalUri);
-    this.diagnosticWaiters.delete(canonicalUri);
+    this.diagnosticsByUri.delete(uri);
+    this.diagnosticsGenerationByUri.delete(uri);
+    this.diagnosticWaiters.delete(uri);
   }
 
   private handlePublishedDiagnostics(
@@ -417,6 +411,7 @@ export class LspProviderSession {
     diagnostics: LspDiagnostic[],
     version?: number,
   ): void {
+    // Local document keys are already canonical. A server can spell the same URI differently.
     const canonicalUri = normalizeLspFileUri(uri);
     const currentDoc = this.documentStore.get(canonicalUri) ?? this.documentStore.get(uri);
     // Ignore diagnostics published for any version other than the currently open document version.
@@ -435,12 +430,11 @@ export class LspProviderSession {
   }
 
   private async waitForDiagnostics(
-    uri: string,
+    canonicalUri: string,
     waitMs: number,
     options?: { settleQuietMs?: number },
   ): Promise<LspDiagnostic[]> {
     const settleQuietMs = options?.settleQuietMs ?? 0;
-    const canonicalUri = normalizeLspFileUri(uri);
 
     if (settleQuietMs <= 0) {
       const cached = this.diagnosticsByUri.get(canonicalUri);
