@@ -1080,6 +1080,21 @@ it("clears cached history chains when an outer transaction rolls back after save
   expect(historyTexts(store.readArchive(id))).toEqual(["seed", "committed"]);
 });
 
+it("reloads an appended chain when another connection reuses its head", async () => {
+  const { dataDir, store } = await fixture();
+  const id = newSession(store);
+  store.saveArchive(id, archive(["a"]));
+  store.saveArchive(id, archive(["a", "b"]));
+
+  const other = new SessionStore(dataDir);
+  cleanups.push(() => other.close());
+  other.saveArchive(id, archive(["a"]));
+  other.saveArchive(id, archive(["a", "changed"]));
+
+  store.saveArchive(id, archive(["a", "b", "c"]));
+  expect(historyTexts(other.readArchive(id))).toEqual(["a", "b", "c"]);
+});
+
 it("shares media ownership and verifies snapshots across data directory aliases", async () => {
   const { dataDir, store } = await fixture();
   const alias = path.join(dataDir, "alias");
