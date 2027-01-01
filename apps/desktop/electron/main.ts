@@ -175,7 +175,9 @@ let hostServiceReadyPromise: Promise<DesktopHostServiceModule> | undefined;
 let invalidateExtensionUiCache: ((extensionId?: string) => void) | undefined;
 let cachedTrayIconEnabled = true;
 let inFlightQuickMenuSessions: Promise<SessionListItem[]> | undefined;
-let cachedQuickMenuSessions: { sessions: SessionListItem[]; fetchedAt: number } | undefined;
+let cachedQuickMenuSessions:
+  | { sessions: SessionListItem[]; fetchedAt: number; expiry: NodeJS.Timeout }
+  | undefined;
 let inFlightWebHostSync: { config: DesktopWebHostConfigFile; promise: Promise<void> } | undefined;
 
 function ensureDesktopHostServiceReady(): Promise<DesktopHostServiceModule> {
@@ -656,7 +658,15 @@ function listSessionsForQuickMenus(options?: {
       .then((service) => service.invokeDesktopHostCommand("listSessions"))
       .then((listed) => {
         const sessions = Array.isArray(listed) ? (listed as SessionListItem[]) : [];
-        cachedQuickMenuSessions = { sessions, fetchedAt: Date.now() };
+        // Release the full list even if no menu requests it again after this burst.
+        clearTimeout(cachedQuickMenuSessions?.expiry);
+        cachedQuickMenuSessions = {
+          sessions,
+          fetchedAt: Date.now(),
+          expiry: setTimeout(() => {
+            cachedQuickMenuSessions = undefined;
+          }, QUICK_MENU_SESSIONS_BURST_CACHE_MS).unref(),
+        };
         return sessions;
       })
       .finally(() => {
