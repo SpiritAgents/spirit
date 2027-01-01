@@ -880,14 +880,14 @@ fn push_or_coalesce_tool_upsert(
 }
 
 fn streaming_tool_output_excerpt(output: &TaskOutput) -> Option<String> {
-    if output.text.trim().is_empty() {
+    let text = output.text();
+    if text.trim().is_empty() {
         return None;
     }
-    let body = output
-        .text
+    let body = text
         .strip_suffix("\r\n")
-        .or_else(|| output.text.strip_suffix('\n'))
-        .unwrap_or(output.text.as_str());
+        .or_else(|| text.strip_suffix('\n'))
+        .unwrap_or(text);
 
     let mut tail_rev = [""; STREAMING_TOOL_OUTPUT_TAIL_LINES];
     let mut count = 0usize;
@@ -1753,10 +1753,9 @@ mod tests {
             ("single\r\n", true, Some("…\nsingle")),
         ];
         for (text, truncated, expected) in cases {
-            let output = TaskOutput {
-                text: text.to_string(),
-                truncated,
-            };
+            let mut output = TaskOutput::default();
+            output.append(text);
+            output.truncated = truncated;
             assert_eq!(
                 streaming_tool_output_excerpt(&output).as_deref(),
                 expected,
@@ -1765,11 +1764,9 @@ mod tests {
         }
 
         let many_crlf: String = (1..=30).map(|i| format!("row-{i}\r\n")).collect();
-        let excerpt = streaming_tool_output_excerpt(&TaskOutput {
-            text: many_crlf,
-            truncated: false,
-        })
-        .expect("tail excerpt");
+        let mut output = TaskOutput::default();
+        output.append(&many_crlf);
+        let excerpt = streaming_tool_output_excerpt(&output).expect("tail excerpt");
         assert!(excerpt.starts_with("…\nrow-11\n"));
         assert!(excerpt.ends_with("\nrow-30"));
         assert!(!excerpt.contains("row-10\n"));

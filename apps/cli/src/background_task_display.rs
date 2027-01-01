@@ -9,46 +9,57 @@ const MAX_TASK_OUTPUT_CHARS: usize = 16_384;
 #[derive(Clone, Default, Deserialize)]
 pub(crate) struct TaskOutput {
     #[serde(default)]
-    pub text: String,
+    text: String,
     #[serde(default)]
     pub truncated: bool,
+    // A restored preview may be shorter than the cap even when marked truncated.
+    // Count it on the first append, then track only incoming and evicted scalars.
+    #[serde(skip)]
+    char_count: Option<usize>,
 }
 
 impl TaskOutput {
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
     pub fn append(&mut self, text: &str) {
         if text.is_empty() {
             return;
         }
         if text.len() > MAX_TASK_OUTPUT_CHARS {
-            if text.is_ascii() {
-                self.truncated = true;
+            let start = if text.is_ascii() {
+                Some(text.len() - MAX_TASK_OUTPUT_CHARS)
+            } else {
+                text.char_indices()
+                    .rev()
+                    .nth(MAX_TASK_OUTPUT_CHARS - 1)
+                    .map(|(idx, _)| idx)
+            };
+            if let Some(start) = start {
+                self.truncated |= !self.text.is_empty() || start > 0;
                 self.text.clear();
-                self.text
-                    .push_str(&text[text.len() - MAX_TASK_OUTPUT_CHARS..]);
-                return;
-            }
-            if let Some((start_idx, _)) = text.char_indices().rev().nth(MAX_TASK_OUTPUT_CHARS - 1) {
-                if !self.text.is_empty() || start_idx > 0 {
-                    self.truncated = true;
-                }
-                self.text.clear();
-                self.text.push_str(&text[start_idx..]);
+                self.text.push_str(&text[start..]);
+                self.char_count = Some(MAX_TASK_OUTPUT_CHARS);
                 return;
             }
         }
 
+        let count =
+            self.char_count.unwrap_or_else(|| self.text.chars().count()) + text.chars().count();
         self.text.push_str(text);
-        if self.text.len() <= MAX_TASK_OUTPUT_CHARS {
-            return;
-        }
-        if self.text.is_ascii() {
-            let cut = self.text.len() - MAX_TASK_OUTPUT_CHARS;
-            self.truncated = true;
-            self.text.drain(..cut);
-            return;
-        }
-        if let Some((idx, ch)) = self.text.char_indices().rev().nth(MAX_TASK_OUTPUT_CHARS) {
-            let cut = idx + ch.len_utf8();
+        self.char_count = Some(count.min(MAX_TASK_OUTPUT_CHARS));
+        if count > MAX_TASK_OUTPUT_CHARS {
+            let excess = count - MAX_TASK_OUTPUT_CHARS;
+            let cut = if count == self.text.len() {
+                excess
+            } else {
+                self.text
+                    .char_indices()
+                    .nth(excess)
+                    .expect("nonempty retained tail")
+                    .0
+            };
             self.truncated = true;
             self.text.drain(..cut);
         }
@@ -201,6 +212,7 @@ mod tests {
             &TaskOutput {
                 text: "last output".into(),
                 truncated: true,
+                ..TaskOutput::default()
             },
             true,
             true,
@@ -243,6 +255,32 @@ mod tests {
         assert!(output.truncated);
         assert_eq!(output.text.chars().count(), 16_384);
         assert!(output.text.ends_with('終'));
+    }
+
+    #[test]
+    fn task_output_continues_restored_previews_across_utf8_evictions() {
+        let mut output: TaskOutput = serde_json::from_value(json!({
+            "text": "界🚀", "truncated": true,
+        }))
+        .unwrap();
+        output.append(&"x".repeat(MAX_TASK_OUTPUT_CHARS - 2));
+        assert!(output.text.starts_with("界🚀"));
+        assert!(output.truncated);
+
+        output.append("é");
+        assert!(output.text.starts_with('🚀'));
+        output.append("ab");
+        assert_eq!(
+            output.text,
+            format!("{}éab", "x".repeat(MAX_TASK_OUTPUT_CHARS - 3))
+        );
+
+        output.append(&"終".repeat(MAX_TASK_OUTPUT_CHARS));
+        output.append("a");
+        assert_eq!(
+            output.text,
+            format!("{}a", "終".repeat(MAX_TASK_OUTPUT_CHARS - 1))
+        );
     }
 
     #[test]
