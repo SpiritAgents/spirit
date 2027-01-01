@@ -421,6 +421,104 @@ test("LspConnection and LspProviderSession reject pending requests and recover c
   }
 });
 
+test("LspProviderSession cancels a pending edit on delete without starting the server", async () => {
+  const workspaceRoot = await mkdtemp(path.join(tmpdir(), "spirit-lsp-cold-delete-"));
+  const file = { path: "a.py", resolvedPath: path.join(workspaceRoot, "a.py") };
+  const session = new LspProviderSession({
+    providerId: "pyright",
+    workspaceRoot,
+    supportsPath: (resolvedPath) => resolvedPath.endsWith(".py"),
+  });
+
+  try {
+    await session.probe(async () => ({
+      command: process.execPath,
+      args: ["-e", MOCK_LSP_SERVER_SCRIPT, "crash-during-initialize"],
+    }));
+    const edit = { exists: true, content: "x = 1\n" };
+    await session.syncFileChange({
+      ...file,
+      kind: "edit_file",
+      before: { exists: true },
+      after: edit,
+    });
+    await session.syncFileChange({
+      ...file,
+      kind: "delete_file",
+      before: edit,
+      after: { exists: false },
+    });
+    await assert.rejects(session.getDiagnosticsForPath(file.resolvedPath), { code: "ENOENT" });
+
+    // Only a document that needs to be opened should surface an initialization failure.
+    await writeFile(file.resolvedPath, "x = 2\n");
+    await assert.rejects(
+      session.getDiagnosticsForPath(file.resolvedPath),
+      /exited unexpectedly during initialize/u,
+    );
+    await session.probe(async () => ({
+      command: process.execPath,
+      args: ["-e", MOCK_LSP_SERVER_SCRIPT, "record"],
+    }));
+    const diagnostics = await session.getDiagnosticsForPath(file.resolvedPath);
+    assert.equal(diagnostics[0]?.message, "v1");
+    assert.deepEqual(await session.getDiagnosticsForPath(file.resolvedPath), diagnostics);
+  } finally {
+    await session.dispose();
+    await rm(workspaceRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test("LspProviderSession closes a document being opened during server startup", async () => {
+  const workspaceRoot = await mkdtemp(path.join(tmpdir(), "spirit-lsp-start-delete-"));
+  const logPath = path.join(workspaceRoot, "events.ndjson");
+  const file = { path: "a.py", resolvedPath: path.join(workspaceRoot, "a.py") };
+  const sibling = path.join(workspaceRoot, "b.py");
+  const session = new LspProviderSession({
+    providerId: "pyright",
+    workspaceRoot,
+    supportsPath: (resolvedPath) => resolvedPath.endsWith(".py"),
+  });
+
+  try {
+    await writeFile(sibling, "import a\n");
+    await session.probe(async () => ({
+      command: process.execPath,
+      args: ["-e", MOCK_LSP_SERVER_SCRIPT, "record", logPath],
+    }));
+    const edit = { exists: true, content: "x = 1\n" };
+    await session.syncFileChange({
+      ...file,
+      kind: "edit_file",
+      before: { exists: true },
+      after: edit,
+    });
+
+    // Querying a sibling flushes the pending edit and starts the server before yielding.
+    const diagnostics = session.getDiagnosticsForPath(sibling);
+    await session.syncFileChange({
+      ...file,
+      kind: "delete_file",
+      before: edit,
+      after: { exists: false },
+    });
+    await diagnostics;
+    const events = await readLoggedEvents(logPath);
+    const uri = fileUriForResolvedPath(file.resolvedPath);
+    assert.deepEqual(
+      events
+        .filter(
+          (event) => (event.params?.textDocument as { uri?: string } | undefined)?.uri === uri,
+        )
+        .map((event) => event.method),
+      ["textDocument/didOpen", "textDocument/didClose"],
+    );
+  } finally {
+    await session.dispose();
+    await rm(workspaceRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
 test("LspProviderSession flushes pending sibling edits and refreshes stale cross-file diagnostics", async () => {
   const workspaceRoot = await mkdtemp(path.join(tmpdir(), "spirit-lsp-cross-file-"));
   const logPath = path.join(workspaceRoot, "events.ndjson");
