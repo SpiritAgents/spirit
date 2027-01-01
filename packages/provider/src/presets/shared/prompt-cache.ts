@@ -96,35 +96,25 @@ export function findRecentCacheableTurnTailIndices(
     return new Set();
   }
 
+  const limit = Math.trunc(maxBreakpoints);
   const turnTails: number[] = [];
-  let inUserOrToolTurn = false;
-  let currentTurnTail: number | undefined;
+  let foundTailInTurn = false;
 
-  for (let index = 0; index < messages.length; index += 1) {
+  // Walking backwards, the first non-empty message in a merged turn is its tail.
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
-    const role = message?.role;
-    if (message && (role === "user" || role === "tool")) {
-      inUserOrToolTurn = true;
-      if (hasNonEmptyCacheableMessageContent(message)) {
-        currentTurnTail = index;
-      }
+    if (!message || (message.role !== "user" && message.role !== "tool")) {
+      foundTailInTurn = false;
       continue;
     }
-
-    if (inUserOrToolTurn) {
-      if (currentTurnTail !== undefined) {
-        turnTails.push(currentTurnTail);
-      }
-      inUserOrToolTurn = false;
-      currentTurnTail = undefined;
+    if (!foundTailInTurn && hasNonEmptyCacheableMessageContent(message)) {
+      turnTails.push(index);
+      if (turnTails.length === limit) break;
+      foundTailInTurn = true;
     }
   }
 
-  if (inUserOrToolTurn && currentTurnTail !== undefined) {
-    turnTails.push(currentTurnTail);
-  }
-
-  return new Set(turnTails.slice(-maxBreakpoints));
+  return new Set(turnTails.reverse());
 }
 
 /**
@@ -137,23 +127,23 @@ export function applyAnthropicPromptCacheMarkers<
   T extends { role: string; content: unknown; providerOptions?: Record<string, unknown> },
 >(messages: readonly T[], maxHistoryBreakpoints = 2): T[] {
   const systemIndex = findLeadingSystemCacheIndex(messages);
-  const historyIndices = findRecentCacheableTurnTailIndices(messages, maxHistoryBreakpoints);
+  const indices = findRecentCacheableTurnTailIndices(messages, maxHistoryBreakpoints);
+  if (systemIndex !== undefined) indices.add(systemIndex);
 
-  if (systemIndex === undefined && historyIndices.size === 0) {
+  if (indices.size === 0) {
     return [...messages];
   }
 
-  return messages.map((msg, index) => {
-    if (index !== systemIndex && !historyIndices.has(index)) {
-      return msg;
-    }
+  const marked = messages.slice();
+  for (const index of indices) {
+    const msg = messages[index]!;
     const existingProviderOptions = msg.providerOptions ?? {};
     const existingAnthropic =
       typeof existingProviderOptions.anthropic === "object" &&
       existingProviderOptions.anthropic !== null
         ? (existingProviderOptions.anthropic as Record<string, unknown>)
         : {};
-    return {
+    marked[index] = {
       ...msg,
       providerOptions: {
         ...existingProviderOptions,
@@ -163,5 +153,6 @@ export function applyAnthropicPromptCacheMarkers<
         },
       },
     };
-  });
+  }
+  return marked;
 }
