@@ -6,7 +6,6 @@ import { homedir } from "node:os";
 import path from "node:path";
 
 import {
-  isBackgroundTaskTerminal,
   createLlmMessageContentFromText,
   type AssistantAuxArchiveEntry,
   type ChatArchive,
@@ -2114,13 +2113,10 @@ export class SessionManager {
   }
 
   hasActiveBackgroundTasks(sessionId: string): boolean {
-    const session = this.sessions.get(sessionId);
-    if (!session) {
-      return false;
-    }
-    return session.runtimeResult.runtime
-      .backgroundTaskRecords()
-      .some((task) => !isBackgroundTaskTerminal(task.status));
+    // The root scope includes every runtime in this session, including nested work.
+    return (
+      this.sessions.get(sessionId)?.runtimeResult.tasks.hasActive({ runtimeId: "main" }) ?? false
+    );
   }
 
   private hasPendingWork(sessionId: string): boolean {
