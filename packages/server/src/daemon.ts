@@ -165,6 +165,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
         ...(options?.queued ? { queued: true } : {}),
       });
     },
+    hasSnapshotSubscribers: (sessionId) => registry.hasSessionSubscribers(sessionId),
     broadcastSnapshot: (sessionId, snapshot) => {
       registry.broadcastToSession(sessionId, SESSION_SNAPSHOT, { sessionId, snapshot });
     },

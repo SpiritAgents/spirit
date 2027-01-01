@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   createLlmMessageContentFromText,
   setLlmFetchTransportOverrideForTests,
@@ -52,6 +52,46 @@ it("keeps idle sessions unpumped, wakes on user turn and thread message, and dis
   await manager.sendMessage(a.sessionId, b.sessionId, "Wake up");
   await waitFor(() => finished.filter((id) => id === b.sessionId).length === 1);
   await waitFor(() => internalSession(manager, b.sessionId).pump === undefined);
+});
+
+it("projects broadcasts only for subscribed sessions while preserving parent updates and attach", async () => {
+  const { dataDir, workspaceRoot } = await sessionFixture();
+  const subscribed = new Set<string>();
+  const snapshots: string[] = [];
+  const { manager, turn } = turnManager(dataDir, {
+    hasSnapshotSubscribers: (id) => subscribed.has(id),
+    broadcastSnapshot: (id) => snapshots.push(id),
+  });
+  scriptedModel(() => response("Done."));
+  const parent = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
+  const child = await manager.createSession({
+    workspaceRoot,
+    hostKind: "desktop",
+    sessionKind: "subagent",
+    origin: {
+      threadRootId: parent.sessionId,
+      subagentOrigin: { parentSessionId: parent.sessionId, parentToolCallId: "call-1" },
+    },
+  });
+  const project = vi.spyOn(manager, "nativeSubagentSummariesForParent");
+  await turn(child.sessionId, { text: "Start" });
+  expect(project).not.toHaveBeenCalled();
+  expect(snapshots).toEqual([]);
+
+  const attached = manager.attachSession("client", { sessionId: parent.sessionId });
+  expect(attached.snapshot.childSessions).toMatchObject([{ sessionId: child.sessionId }]);
+  subscribed.add(parent.sessionId);
+  project.mockClear();
+  await turn(child.sessionId, { text: "Continue" });
+  expect(snapshots).toContain(parent.sessionId);
+  expect(snapshots).not.toContain(child.sessionId);
+  expect(project).not.toHaveBeenCalledWith(child.sessionId);
+
+  subscribed.clear();
+  snapshots.length = 0;
+  await turn(child.sessionId, { text: "Finish" });
+  expect(snapshots).toEqual([]);
+  expect(manager.snapshot(child.sessionId).isBusy).toBe(false);
 });
 
 it("omits full subagent archive on incremental streaming drains and sends it on initial, attach, user-turn, and finish boundaries", async () => {
