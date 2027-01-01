@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   type MutableRefObject,
+  type SetStateAction,
 } from "react";
 
 import { getElectronShellBridge } from "@/adapters/electron";
@@ -27,6 +28,7 @@ import {
   isWorkspaceToolTabKind,
   isWorkspaceToolTabVisibleInContext,
   type WorkspaceMcpAppToolTab,
+  type WorkspaceToolTab,
 } from "@/lib/workspace-tool-tabs";
 import {
   buildOpenEditorFileInNewTabNavigation,
@@ -40,7 +42,11 @@ import {
 
 import { resolveWorkspaceGitTab } from "@/lib/workspace-git-navigation";
 import { openWorkspaceUrlWithFallback } from "@/lib/workspace-url-navigation";
-import type { DesktopSnapshot } from "@spiritagent/api/types";
+import type {
+  DesktopSnapshot,
+  DesktopWorkspaceToolsSnapshot,
+  DesktopWorkspaceToolTab,
+} from "@spiritagent/api/types";
 
 export type UseWorkspaceToolsControllerOptions = {
   runtime: DesktopRuntime;
@@ -49,6 +55,14 @@ export type UseWorkspaceToolsControllerOptions = {
   onEnsureConversationSurface?: () => void;
   shellUnderlayHiddenRef?: MutableRefObject<boolean>;
 };
+
+function tabSignature(tabs: DesktopWorkspaceToolTab[], activeTabId: string): string {
+  // HTTP decoding can rebuild a tab's fields in a different order from the renderer.
+  const ordered = tabs.map((tab) =>
+    Object.fromEntries(Object.entries(tab).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),
+  );
+  return JSON.stringify({ tabs: ordered, activeTabId });
+}
 
 export function useWorkspaceToolsController({
   runtime,
@@ -66,7 +80,25 @@ export function useWorkspaceToolsController({
       activeTabId: restored.activeTabId ?? base.activeTabId,
     };
   });
-  const [workspaceToolTabs, setWorkspaceToolTabs] = useState(() => initialWorkspaceTools.tabs);
+  const [{ tabs: workspaceToolTabs, base }, setTabState] = useState<{
+    tabs: WorkspaceToolTab[];
+    base: symbol | null;
+  }>(() => ({
+    tabs: initialWorkspaceTools.tabs,
+    base: null,
+  }));
+  const setWorkspaceToolTabs = useCallback(
+    (update: SetStateAction<WorkspaceToolTab[]>) => {
+      setTabState((current) => {
+        // A replacement computed from a previous render cannot overwrite a host
+        // snapshot that React has queued but has not committed yet.
+        if (typeof update !== "function" && base !== current.base) return current;
+        const tabs = typeof update === "function" ? update(current.tabs) : update;
+        return tabs === current.tabs ? current : { ...current, tabs };
+      });
+    },
+    [base],
+  );
   const [activeWorkspaceToolTabId, setActiveWorkspaceToolTabId] = useState(
     () => initialWorkspaceTools.activeTabId,
   );
@@ -79,10 +111,12 @@ export function useWorkspaceToolsController({
       activeWorkspaceToolTabId.startsWith("mcp-app:") ? activeWorkspaceToolTabId : null,
     );
   }, [activeWorkspaceToolTabId, workspaceToolTabs]);
-  const workspaceToolsHostReadyRef = useRef(false);
-  const workspaceToolsHostSignatureRef = useRef("");
-  const workspaceToolsHostRevisionRef = useRef(-1);
-  const persistInFlightRef = useRef<Promise<void> | null>(null);
+  const syncRef = useRef<{
+    base: symbol;
+    revision: number;
+    signature: string;
+    pending: Promise<void> | null;
+  } | null>(null);
   const browserTabEnabled = runtime.hostKind === "electron";
   const runtimeApiReady = runtime.apiReady;
   const runtimeHostKind = runtime.hostKind;
@@ -137,7 +171,7 @@ export function useWorkspaceToolsController({
       }
       setWorkspaceFileRevealNonce((value) => value + 1);
     },
-    [recordOpenedFile, setWorkspaceToolsOpen],
+    [recordOpenedFile, setWorkspaceToolTabs, setWorkspaceToolsOpen],
   );
 
   const openEditorFile = useCallback(
@@ -223,7 +257,7 @@ export function useWorkspaceToolsController({
       setWorkspaceFileRevealAbsolutePath("");
       setWorkspaceFileRevealNonce((value) => value + 1);
     },
-    [setWorkspaceToolsOpen],
+    [setWorkspaceToolTabs, setWorkspaceToolsOpen],
   );
 
   const openGitTab = useCallback(
@@ -244,7 +278,7 @@ export function useWorkspaceToolsController({
       setWorkspaceToolTabs(navigation.tabs);
       setActiveWorkspaceToolTabId(navigation.activeTabId);
     },
-    [setWorkspaceToolsOpen],
+    [setWorkspaceToolTabs, setWorkspaceToolsOpen],
   );
 
   const focusWorkspaceToolTab = useCallback(
@@ -360,68 +394,76 @@ export function useWorkspaceToolsController({
       }
       enterWorkspaceToolsFullScreen();
     },
-    [enterWorkspaceToolsFullScreen],
+    [enterWorkspaceToolsFullScreen, setWorkspaceToolTabs],
   );
 
-  const closeMcpAppTab = useCallback((instanceKey: string) => {
-    const existing = workspaceToolTabsRef.current.find(
-      (tab): tab is WorkspaceMcpAppToolTab =>
-        tab.kind === "mcp-app" && tab.instanceKey === instanceKey,
-    );
-    if (!existing) {
-      return;
-    }
-    const next = closeWorkspaceToolTab(
-      workspaceToolTabsRef.current,
-      activeWorkspaceToolTabIdRef.current,
-      existing.id,
-    );
-    setWorkspaceToolTabs(next.tabs);
-    setActiveWorkspaceToolTabId(next.activeId);
-  }, []);
+  const closeMcpAppTab = useCallback(
+    (instanceKey: string) => {
+      const existing = workspaceToolTabsRef.current.find(
+        (tab): tab is WorkspaceMcpAppToolTab =>
+          tab.kind === "mcp-app" && tab.instanceKey === instanceKey,
+      );
+      if (!existing) {
+        return;
+      }
+      const next = closeWorkspaceToolTab(
+        workspaceToolTabsRef.current,
+        activeWorkspaceToolTabIdRef.current,
+        existing.id,
+      );
+      setWorkspaceToolTabs(next.tabs);
+      setActiveWorkspaceToolTabId(next.activeId);
+    },
+    [setWorkspaceToolTabs],
+  );
+
+  const applySnapshot = useCallback(
+    (snapshot: DesktopWorkspaceToolsSnapshot) => {
+      const sync = syncRef.current;
+      if (sync && snapshot.revision < sync.revision) return;
+      if (snapshot.reveal) setWorkspaceToolsOpen(true);
+      if (sync && snapshot.revision === sync.revision) return;
+
+      const signature = tabSignature(snapshot.tabs, snapshot.activeTabId);
+      // The host can echo our write before or after its reply. Only an acknowledgment
+      // of the submitted list can advance the revision used by queued edits.
+      if (sync && signature === sync.signature) {
+        sync.revision = snapshot.revision;
+        return;
+      }
+
+      // Invalidate old writers synchronously, before React commits the new list.
+      const nextBase = Symbol();
+      syncRef.current = { base: nextBase, revision: snapshot.revision, signature, pending: null };
+      setTabState((current) => ({
+        base: nextBase,
+        tabs: [...snapshot.tabs, ...current.tabs.filter((tab) => tab.kind === "mcp-app")],
+      }));
+      const currentActiveIsMcpApp = workspaceToolTabsRef.current.some(
+        (tab) => tab.kind === "mcp-app" && tab.id === activeWorkspaceToolTabIdRef.current,
+      );
+      if (!currentActiveIsMcpApp) setActiveWorkspaceToolTabId(snapshot.activeTabId);
+    },
+    [setWorkspaceToolsOpen],
+  );
 
   useEffect(() => {
-    workspaceToolsHostReadyRef.current = false;
-    workspaceToolsHostRevisionRef.current = -1;
     if (!runtimeApiReady || !runtimeHostKind || !snapshotReady || webHostAuthRequired) {
       return;
     }
     let disposed = false;
-    const applySnapshot = (
-      snapshot: import("@spiritagent/api/types").DesktopWorkspaceToolsSnapshot,
-    ) => {
-      if (disposed || snapshot.revision < workspaceToolsHostRevisionRef.current) {
-        return;
-      }
-      workspaceToolsHostRevisionRef.current = snapshot.revision;
-      workspaceToolsHostSignatureRef.current = JSON.stringify({
-        tabs: snapshot.tabs,
-        activeTabId: snapshot.activeTabId,
-      });
-      const currentMcpAppTabs = workspaceToolTabsRef.current.filter(
-        (tab): tab is WorkspaceMcpAppToolTab => tab.kind === "mcp-app",
-      );
-      const currentActiveIsMcpApp = currentMcpAppTabs.some(
-        (tab) => tab.id === activeWorkspaceToolTabIdRef.current,
-      );
-      setWorkspaceToolTabs([...snapshot.tabs, ...currentMcpAppTabs]);
-      setActiveWorkspaceToolTabId(
-        currentActiveIsMcpApp ? activeWorkspaceToolTabIdRef.current : snapshot.activeTabId,
-      );
-      workspaceToolsHostReadyRef.current = true;
-      if (snapshot.reveal) {
-        setWorkspaceToolsOpen(true);
-      }
+    const receive = (snapshot: DesktopWorkspaceToolsSnapshot) => {
+      if (!disposed) applySnapshot(snapshot);
     };
-    const unsubscribe = subscribeWorkspaceToolTabsUpdates(applySnapshot);
+    const unsubscribe = subscribeWorkspaceToolTabsUpdates(receive);
     void fetchWorkspaceToolTabs()
-      .then(applySnapshot)
+      .then(receive)
       .catch((error: unknown) => {
         console.error("[workspace-tabs] failed to restore Desktop tabs", error);
       });
     return () => {
       disposed = true;
-      workspaceToolsHostReadyRef.current = false;
+      syncRef.current = null;
       unsubscribe();
     };
   }, [
@@ -431,83 +473,46 @@ export function useWorkspaceToolsController({
     webHostAuthRequired,
     fetchWorkspaceToolTabs,
     subscribeWorkspaceToolTabsUpdates,
-    setWorkspaceToolsOpen,
+    applySnapshot,
   ]);
 
   useEffect(() => {
-    if (
-      !runtimeApiReady ||
-      !runtimeHostKind ||
-      !snapshotReady ||
-      webHostAuthRequired ||
-      !workspaceToolsHostReadyRef.current
-    ) {
-      return;
-    }
-    const persistableTabs = workspaceToolTabs.filter(
-      (tab): tab is import("@spiritagent/api/types").DesktopWorkspaceToolTab =>
-        tab.kind !== "mcp-app",
+    const sync = syncRef.current;
+    if (!sync || sync.base !== base) return;
+    const tabs = workspaceToolTabs.filter(
+      (tab): tab is DesktopWorkspaceToolTab => tab.kind !== "mcp-app",
     );
-    const persistableActiveId = persistableTabs.some((tab) => tab.id === activeWorkspaceToolTabId)
+    const activeTabId = tabs.some((tab) => tab.id === activeWorkspaceToolTabId)
       ? activeWorkspaceToolTabId
-      : defaultActiveWorkspaceToolTabId(persistableTabs);
-    const signature = JSON.stringify({
-      tabs: persistableTabs,
-      activeTabId: persistableActiveId,
-    });
-    if (signature === workspaceToolsHostSignatureRef.current) {
-      return;
-    }
+      : defaultActiveWorkspaceToolTabId(tabs);
+    const signature = tabSignature(tabs, activeTabId);
+    if (signature === sync.signature) return;
+
     let cancelled = false;
     const runPersist = async () => {
-      if (
-        cancelled ||
-        !workspaceToolsHostReadyRef.current ||
-        signature === workspaceToolsHostSignatureRef.current
-      ) {
-        return;
-      }
-      workspaceToolsHostSignatureRef.current = signature;
+      if (cancelled || sync !== syncRef.current || signature === sync.signature) return;
+      sync.signature = signature;
       try {
-        const nextSnapshot = await persistWorkspaceToolTabs({
-          expectedRevision: workspaceToolsHostRevisionRef.current,
-          tabs: persistableTabs,
-          activeTabId: persistableActiveId,
+        const result = await persistWorkspaceToolTabs({
+          expectedRevision: sync.revision,
+          tabs,
+          activeTabId,
         });
-        if (
-          workspaceToolsHostReadyRef.current &&
-          nextSnapshot &&
-          typeof nextSnapshot.revision === "number" &&
-          nextSnapshot.revision > workspaceToolsHostRevisionRef.current
-        ) {
-          workspaceToolsHostRevisionRef.current = nextSnapshot.revision;
-        }
+        // A conflict returns the authoritative snapshot even if the push is delayed.
+        if (syncRef.current === sync) applySnapshot(result);
       } catch (error: unknown) {
-        if (!cancelled && workspaceToolsHostSignatureRef.current === signature) {
-          workspaceToolsHostSignatureRef.current = "";
-        }
+        if (sync.signature === signature) sync.signature = "";
         console.error("[workspace-tabs] failed to persist Desktop tabs", error);
       }
     };
-    const previous = persistInFlightRef.current;
-    const current = (previous ? previous.then(runPersist) : runPersist()).finally(() => {
-      if (persistInFlightRef.current === current) {
-        persistInFlightRef.current = null;
-      }
+    const pending = (sync.pending ? sync.pending.then(runPersist) : runPersist()).finally(() => {
+      if (sync.pending === pending) sync.pending = null;
     });
-    persistInFlightRef.current = current;
+    sync.pending = pending;
     return () => {
       cancelled = true;
     };
-  }, [
-    activeWorkspaceToolTabId,
-    runtimeApiReady,
-    runtimeHostKind,
-    snapshotReady,
-    webHostAuthRequired,
-    persistWorkspaceToolTabs,
-    workspaceToolTabs,
-  ]);
+  }, [activeWorkspaceToolTabId, applySnapshot, base, persistWorkspaceToolTabs, workspaceToolTabs]);
 
   const activeTab = findWorkspaceToolTab(workspaceToolTabs, activeWorkspaceToolTabId);
   const tabVisibilityContext = {
