@@ -179,188 +179,112 @@ async function readTextFileSlice(
   content: string;
 }> {
   const requestedEnd = limit !== undefined ? start + limit - 1 : Number.POSITIVE_INFINITY;
-  const keptLines: string[] = [];
-  let usedBytes = 0;
+  // Keep the selected byte range in chunks. Each CRLF occupies one extra byte
+  // on disk, and an oversized first line needs one UTF-8 code point of lookahead.
+  const firstLineLimit = MAX_READ_FILE_BYTES_DEFAULT + 4;
+  const parts: Buffer[] = [];
+  let fileOffset = 0;
+  let totalLines = 1;
+  let startByte = 0;
+  let endByte = 0;
+  let endLine = start;
+  let crlfCount = 0;
+  let previousCr = false;
   let byteCapped = false;
-  let currentLine = 1;
-  let lastKeptLine = start;
-  let lastNewlineFileOffset = -1;
+  let firstLineOverflowed = false;
 
-  let lineParts: Buffer[] = [];
-  let lineRawBytes = 0;
-  let lineOverflowed = false;
-
-  const finalizeLine = (terminatedByNewline: boolean, lineNum: number): void => {
-    let raw =
-      lineParts.length === 0
-        ? Buffer.alloc(0)
-        : lineParts.length === 1
-          ? lineParts[0]!
-          : Buffer.concat(lineParts, lineRawBytes);
-    lineParts = [];
-    lineRawBytes = 0;
-    const overflowed = lineOverflowed;
-    lineOverflowed = false;
-
-    if (terminatedByNewline && !overflowed && raw.length > 0 && raw[raw.length - 1] === 0x0d) {
-      raw = raw.subarray(0, raw.length - 1);
-    }
-
-    if (overflowed) {
-      if (keptLines.length === 0) {
-        keptLines.push(sliceUtf8PrefixToMaxBytes(raw));
-        lastKeptLine = lineNum;
-      }
+  const finishLine = (rawEnd: number, crlf: boolean): void => {
+    const end = crlf ? rawEnd - 1 : rawEnd;
+    if (end - startByte - crlfCount > MAX_READ_FILE_BYTES_DEFAULT) {
       byteCapped = true;
+      if (totalLines <= start) {
+        firstLineOverflowed = rawEnd - startByte > firstLineLimit;
+        endByte = firstLineOverflowed ? startByte + firstLineLimit : end;
+        endLine = totalLines;
+      }
       return;
     }
-
-    const lineText = raw.toString("utf8");
-    const separatorBytes = keptLines.length > 0 ? 1 : 0;
-    const lineBytes = Buffer.byteLength(lineText, "utf8");
-    if (usedBytes + separatorBytes + lineBytes > MAX_READ_FILE_BYTES_DEFAULT) {
-      if (keptLines.length === 0) {
-        keptLines.push(sliceUtf8PrefixToMaxBytes(Buffer.from(lineText, "utf8")));
-        lastKeptLine = lineNum;
-      }
-      byteCapped = true;
-      return;
-    }
-
-    keptLines.push(lineText);
-    usedBytes += separatorBytes + lineBytes;
-    lastKeptLine = lineNum;
+    endByte = end;
+    endLine = totalLines;
+    if (crlf) crlfCount += 1;
   };
 
-  const processChunk = (chunk: Buffer, chunkFileOffset: number): void => {
-    let pos = 0;
-    const len = chunk.length;
-    while (pos < len) {
-      if (byteCapped || currentLine > requestedEnd) {
-        const nl = chunk.indexOf(0x0a, pos);
-        if (nl === -1) {
-          return;
-        }
-        currentLine += 1;
-        pos = nl + 1;
-        continue;
+  const processChunk = (chunk: Buffer): void => {
+    // Count all lines even after the requested range or byte budget is exhausted.
+    for (let nl = chunk.indexOf(0x0a); nl !== -1; nl = chunk.indexOf(0x0a, nl + 1)) {
+      if (totalLines < start) {
+        startByte = fileOffset + nl + 1;
+      } else if (totalLines <= requestedEnd && !byteCapped) {
+        finishLine(fileOffset + nl, nl === 0 ? previousCr : chunk[nl - 1] === 0x0d);
       }
-
-      if (currentLine < start) {
-        const nl = chunk.indexOf(0x0a, pos);
-        if (nl === -1) {
-          return;
-        }
-        lastNewlineFileOffset = chunkFileOffset + nl;
-        currentLine += 1;
-        pos = nl + 1;
-        continue;
-      }
-
-      const nl = chunk.indexOf(0x0a, pos);
-      const segEnd = nl === -1 ? len : nl;
-      const segLen = segEnd - pos;
-
-      if (segLen > 0 && !lineOverflowed) {
-        const remaining = MAX_READ_FILE_BYTES_DEFAULT - usedBytes - 1;
-        const maxRawNeeded =
-          keptLines.length === 0
-            ? MAX_READ_FILE_BYTES_DEFAULT + 4
-            : remaining >= 0
-              ? remaining + 1
-              : 0;
-        const need = maxRawNeeded - lineRawBytes;
-        if (segLen <= need) {
-          // Copy out of the reused read buffer so subsequent chunk reads cannot overwrite it.
-          lineParts.push(Buffer.from(chunk.subarray(pos, segEnd)));
-          lineRawBytes += segLen;
-        } else {
-          if (need > 0) {
-            lineParts.push(Buffer.from(chunk.subarray(pos, pos + need)));
-            lineRawBytes += need;
-          }
-          lineOverflowed = true;
-          finalizeLine(false, currentLine);
-        }
-      }
-
-      if (nl === -1) {
-        return;
-      }
-
-      if (!byteCapped) {
-        finalizeLine(true, currentLine);
-      }
-      lastNewlineFileOffset = chunkFileOffset + nl;
-      currentLine += 1;
-      pos = nl + 1;
+      totalLines += 1;
     }
+
+    if (totalLines >= start) {
+      const from = Math.max(0, startByte - fileOffset);
+      const keepUntil =
+        totalLines > requestedEnd || byteCapped ? endByte : startByte + firstLineLimit + crlfCount;
+      if (from < chunk.length && fileOffset + from < keepUntil) {
+        // Subsequent reads overwrite the stream buffer.
+        parts.push(Buffer.from(chunk.subarray(from, keepUntil - fileOffset)));
+      }
+    }
+    fileOffset += chunk.length;
+    previousCr = chunk[chunk.length - 1] === 0x0d;
   };
 
-  processChunk(sniff, 0);
-  let fileOffset = sniff.length;
-
+  processChunk(sniff);
   if (!sniffReachedEof) {
     const chunkBuf = Buffer.allocUnsafe(READ_FILE_STREAM_CHUNK_BYTES);
     while (true) {
       const { bytesRead } = await fh.read(chunkBuf, 0, READ_FILE_STREAM_CHUNK_BYTES, fileOffset);
-      if (bytesRead === 0) {
-        break;
-      }
+      if (bytesRead === 0) break;
       const chunk = chunkBuf.subarray(0, bytesRead);
       if (chunk.includes(0)) {
         throw new Error(`Reading binary files as text is not supported: ${errorPath}`);
       }
-      processChunk(chunk, fileOffset);
-      fileOffset += bytesRead;
+      processChunk(chunk);
     }
   }
 
-  const totalLines = currentLine;
-  if (!byteCapped && currentLine >= start && currentLine <= requestedEnd) {
-    finalizeLine(false, currentLine);
-  }
-
-  const s = Math.min(start, totalLines);
+  const startLine = Math.min(start, totalLines);
   if (start > totalLines) {
-    const lastLineStart = lastNewlineFileOffset + 1;
-    const remainingFileBytes = Math.max(fileOffset - lastLineStart, 0);
-    const tailCap = Math.min(remainingFileBytes, MAX_READ_FILE_BYTES_DEFAULT + 5);
-    if (tailCap > 0) {
-      const tailBuf = Buffer.allocUnsafe(tailCap);
-      let tailLen = 0;
-      while (tailLen < tailCap) {
-        const { bytesRead } = await fh.read(
-          tailBuf,
-          tailLen,
-          tailCap - tailLen,
-          lastLineStart + tailLen,
-        );
-        if (bytesRead === 0) {
-          break;
-        }
-        tailLen += bytesRead;
-      }
-      if (tailLen > MAX_READ_FILE_BYTES_DEFAULT + 4) {
-        lineParts = [tailBuf.subarray(0, MAX_READ_FILE_BYTES_DEFAULT + 4)];
-        lineRawBytes = MAX_READ_FILE_BYTES_DEFAULT + 4;
-        lineOverflowed = true;
-      } else if (tailLen > 0) {
-        lineParts = [tailBuf.subarray(0, tailLen)];
-        lineRawBytes = tailLen;
-      }
+    // Clamp a request beyond EOF to the last line without retaining skipped lines.
+    const tail = Buffer.allocUnsafe(Math.min(fileOffset - startByte, firstLineLimit + 1));
+    let tailBytes = 0;
+    while (tailBytes < tail.length) {
+      const { bytesRead } = await fh.read(
+        tail,
+        tailBytes,
+        tail.length - tailBytes,
+        startByte + tailBytes,
+      );
+      if (bytesRead === 0) break;
+      tailBytes += bytesRead;
     }
-    finalizeLine(false, totalLines);
+    parts.push(tail.subarray(0, tailBytes));
+    finishLine(startByte + tailBytes, false);
+  } else if (!byteCapped && totalLines <= requestedEnd) {
+    finishLine(fileOffset, false);
   }
 
-  const e = keptLines.length > 0 ? lastKeptLine : s;
-  return {
-    startLine: s,
-    endLine: e,
-    totalLines,
-    truncated: e < totalLines || byteCapped,
-    content: keptLines.join("\n"),
-  };
+  const length = endByte - startByte;
+  const raw = parts.length === 1 ? parts[0]!.subarray(0, length) : Buffer.concat(parts, length);
+  let content = firstLineOverflowed ? sliceUtf8PrefixToMaxBytes(raw) : raw.toString("utf8");
+  if (crlfCount > 0) content = content.replaceAll("\r\n", "\n");
+  if (Buffer.byteLength(content, "utf8") > MAX_READ_FILE_BYTES_DEFAULT) {
+    // Replacement characters can make malformed UTF-8 exceed the original byte
+    // count. Keep whole lines unless the very first line already exceeds the cap.
+    const encoded = Buffer.from(content, "utf8");
+    const cut = encoded.lastIndexOf(0x0a, MAX_READ_FILE_BYTES_DEFAULT);
+    content = cut === -1 ? sliceUtf8PrefixToMaxBytes(encoded) : encoded.toString("utf8", 0, cut);
+    byteCapped = true;
+    endLine = startLine;
+    for (let nl = content.indexOf("\n"); nl !== -1; nl = content.indexOf("\n", nl + 1)) {
+      endLine += 1;
+    }
+  }
+  return { startLine, endLine, totalLines, truncated: endLine < totalLines || byteCapped, content };
 }
 
 export async function executeReadFile(
