@@ -24,13 +24,12 @@ import { useAppSurfaceNavigation } from "@/hooks/useAppSurfaceNavigation";
 import { useApprovalPreviewDemo } from "@/hooks/useApprovalPreviewDemo";
 import { useCompactionUiDemo } from "@/hooks/useCompactionUiDemo";
 import { useComposerController } from "@/hooks/useComposerController";
-import { useConversationViewState } from "@/hooks/useConversationViewState";
+import { useConversationControls } from "@/hooks/useConversationViewState";
 import { useDesktopKeyboardShortcuts } from "@/hooks/useDesktopKeyboardShortcuts";
 import { useDesktopRuntime } from "@/hooks/useDesktopRuntime";
 import { useDesktopShellEffects } from "@/hooks/useDesktopShellEffects";
 import { useFont } from "@/hooks/useFont";
 import { useLongConversationListDemo } from "@/hooks/useLongConversationListDemo";
-import { useMessageRewind } from "@/hooks/useMessageRewind";
 import { useSubagentViewer } from "@/hooks/useSubagentViewer";
 import { useToolCardPreviewDemo } from "@/hooks/useToolCardPreviewDemo";
 import { useUiLayoutScale } from "@/hooks/useUiLayoutScale";
@@ -132,17 +131,11 @@ export default function App() {
 
   const { beginSessionNavigation, handleNewThread, handleNewThreadInWorkspace } = surfaceNav;
 
-  const conversation = useConversationViewState({
+  const conversation = useConversationControls({
     runtime,
     snapshot,
     subagentViewActive,
     subagentViewer,
-    compactionDemo,
-    longConversationListDemo,
-    approvalPreviewDemo,
-    toolCardPreviewDemo,
-    t,
-    language: i18n.language,
     conversationAbortShortcutTargetRef,
   });
 
@@ -176,13 +169,6 @@ export default function App() {
     onEnsureConversationSurface: surfaceNav.handleEnsureConversationSurface,
     subscribeComposerDraft: false,
     onBeginSideChat: handleBeginSideChat,
-  });
-
-  useMessageRewind({
-    runtime,
-    messages: conversation.messages,
-    subagentViewer,
-    messageRewindComposerEnabled: composer.messageRewindComposerEnabled,
   });
 
   const handleSelectSession = useCallback(
@@ -387,7 +373,6 @@ export default function App() {
                             snapshot={snapshot}
                             surfaceNav={surfaceNav}
                             onExtensionPageShortcut={handleExtensionPageShortcut}
-                            conversation={conversation}
                             composer={composer}
                             workspaceTools={workspaceTools}
                             subagentViewActive={subagentViewActive}

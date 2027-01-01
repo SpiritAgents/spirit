@@ -166,11 +166,17 @@ export function stabilizeConversationMessages(
   return allReused ? previous : merged;
 }
 
-export type UseConversationViewStateOptions = {
+type ConversationControlOptions = {
   runtime: DesktopRuntime;
   snapshot: DesktopSnapshot | null;
   subagentViewActive: boolean;
   subagentViewer: SubagentViewer;
+  /** When true, composer interrupt/send state follows this pane snapshot, not global runtime. */
+  useIsolatedPane?: boolean;
+  conversationAbortShortcutTargetRef?: ConversationAbortShortcutTargetRef;
+};
+
+export type UseConversationViewStateOptions = ConversationControlOptions & {
   compactionDemo: CompactionDemo;
   compactionDemoActive?: boolean;
   longConversationListDemo: LongConversationListDemo;
@@ -181,10 +187,87 @@ export type UseConversationViewStateOptions = {
   toolCardPreviewDemoActive?: boolean;
   t: TFunction;
   language: string;
-  /** When true, composer interrupt/send state follows this pane snapshot, not global runtime. */
-  useIsolatedPane?: boolean;
-  conversationAbortShortcutTargetRef?: ConversationAbortShortcutTargetRef;
 };
+
+/** Shell shortcuts and composer actions stay active even when there is no mounted message list. */
+export function useConversationControls({
+  runtime,
+  snapshot,
+  subagentViewActive,
+  subagentViewer,
+  useIsolatedPane = false,
+  conversationAbortShortcutTargetRef,
+}: ConversationControlOptions) {
+  const sessionId = snapshot?.activeSession?.sessionId ?? "";
+  const pendingApproval = snapshot?.conversation.pendingToolApproval;
+  const pendingQuestions = useIsolatedPane
+    ? (snapshot?.conversation.pendingQuestions ?? null)
+    : runtime.pendingQuestions;
+
+  const paneSendBusy =
+    useIsolatedPane && Boolean(sessionId) && runtime.paneSendBusySessionId === sessionId;
+  const conversationInterruptible = useIsolatedPane
+    ? resolvePaneCanInterrupt(snapshot) && !paneSendBusy
+    : runtime.summary.canInterrupt && !busyActionBlocksConversationAbort(runtime.busyAction);
+  const continueBusy = useIsolatedPane
+    ? resolvePaneComposerBusy(snapshot, paneSendBusy)
+    : Boolean(runtime.busyAction) || snapshot?.conversation.isBusy === true;
+  const conversationAbortShortcutEligibleRef = useRef(false);
+  useLayoutEffect(() => {
+    conversationAbortShortcutEligibleRef.current = conversationInterruptible;
+  }, [conversationInterruptible]);
+
+  const hasMultipleVisiblePanes = countVisiblePaneSessions(snapshot) > 1;
+  useLayoutEffect(() => {
+    if (!conversationAbortShortcutTargetRef || hasMultipleVisiblePanes) {
+      return;
+    }
+    conversationAbortShortcutTargetRef.current = {
+      eligible: conversationInterruptible,
+    };
+    return () => {
+      if (!conversationAbortShortcutTargetRef.current.sessionId) {
+        conversationAbortShortcutTargetRef.current = { eligible: false };
+      }
+    };
+  }, [conversationInterruptible, conversationAbortShortcutTargetRef, hasMultipleVisiblePanes]);
+
+  const closeSubagentViewer = subagentViewer.close;
+  const subagentViewerToolCallId = subagentViewer.toolCallId;
+  const previousSessionIdRef = useRef(sessionId);
+
+  const hasSnapshotSubagentViewer = Boolean(snapshot?.subagentViewer);
+  const missingSubagentViewer =
+    subagentViewActive &&
+    !hasSnapshotSubagentViewer &&
+    !(
+      subagentViewerToolCallId &&
+      isSubagentToolCallPending(
+        snapshot?.conversation.messages ?? EMPTY_MESSAGES,
+        subagentViewerToolCallId,
+      )
+    );
+
+  useEffect(() => {
+    const sessionChanged = previousSessionIdRef.current !== sessionId;
+    previousSessionIdRef.current = sessionId;
+    if (!subagentViewActive) {
+      return;
+    }
+    if (sessionChanged || missingSubagentViewer) {
+      void closeSubagentViewer();
+    }
+  }, [closeSubagentViewer, missingSubagentViewer, sessionId, subagentViewActive]);
+
+  return {
+    sessionId,
+    pendingApproval,
+    pendingQuestions,
+    conversationInterruptible,
+    continueBusy,
+    conversationAbortShortcutEligibleRef,
+  };
+}
 
 export function useConversationViewState({
   runtime,
@@ -211,7 +294,21 @@ export function useConversationViewState({
   const effectiveToolCardPreviewDemoActive =
     toolCardPreviewDemoActive ?? toolCardPreviewDemo.active;
   const models = snapshot?.config.models ?? EMPTY_MODELS;
-  const sessionId = snapshot?.activeSession?.sessionId ?? "";
+  const {
+    sessionId,
+    pendingApproval,
+    pendingQuestions,
+    conversationInterruptible,
+    continueBusy,
+    conversationAbortShortcutEligibleRef,
+  } = useConversationControls({
+    runtime,
+    snapshot,
+    subagentViewActive,
+    subagentViewer,
+    useIsolatedPane,
+    conversationAbortShortcutTargetRef,
+  });
   const workspace =
     runtime.pendingWorkspaceSwitches?.get(useIsolatedPane && sessionId ? sessionId : undefined) ??
     snapshot;
@@ -344,7 +441,6 @@ export function useConversationViewState({
   );
 
   const rewindWarnings = snapshot?.conversation.rewindWarnings ?? EMPTY_REWIND_WARNINGS;
-  const pendingApproval = snapshot?.conversation.pendingToolApproval;
   const showPendingApprovalInComposer = Boolean(
     pendingApproval &&
     (!subagentViewActive ||
@@ -386,67 +482,6 @@ export function useConversationViewState({
     },
     [],
   );
-
-  const panePendingQuestions = snapshot?.conversation.pendingQuestions ?? null;
-  const pendingQuestions = useIsolatedPane ? panePendingQuestions : runtime.pendingQuestions;
-  const showPendingQuestionsInComposer = useIsolatedPane
-    ? Boolean(panePendingQuestions)
-    : Boolean(pendingQuestions);
-
-  const paneSendBusy =
-    useIsolatedPane && Boolean(sessionId) && runtime.paneSendBusySessionId === sessionId;
-  const conversationInterruptible = useIsolatedPane
-    ? resolvePaneCanInterrupt(snapshot) && !paneSendBusy
-    : runtime.summary.canInterrupt && !busyActionBlocksConversationAbort(runtime.busyAction);
-  const continueBusy = useIsolatedPane
-    ? resolvePaneComposerBusy(snapshot, paneSendBusy)
-    : Boolean(runtime.busyAction) || snapshot?.conversation.isBusy === true;
-  const conversationAbortShortcutEligibleRef = useRef(false);
-  useLayoutEffect(() => {
-    conversationAbortShortcutEligibleRef.current = conversationInterruptible;
-  }, [conversationInterruptible]);
-
-  const hasMultipleVisiblePanes = countVisiblePaneSessions(snapshot) > 1;
-  useLayoutEffect(() => {
-    if (!conversationAbortShortcutTargetRef || hasMultipleVisiblePanes) {
-      return;
-    }
-    conversationAbortShortcutTargetRef.current = {
-      eligible: conversationInterruptible,
-    };
-    return () => {
-      if (!conversationAbortShortcutTargetRef.current.sessionId) {
-        conversationAbortShortcutTargetRef.current = { eligible: false };
-      }
-    };
-  }, [conversationInterruptible, conversationAbortShortcutTargetRef, hasMultipleVisiblePanes]);
-
-  const closeSubagentViewer = subagentViewer.close;
-  const subagentViewerToolCallId = subagentViewer.toolCallId;
-  const previousSessionIdRef = useRef(sessionId);
-
-  const hasSnapshotSubagentViewer = Boolean(snapshot?.subagentViewer);
-  const missingSubagentViewer =
-    subagentViewActive &&
-    !hasSnapshotSubagentViewer &&
-    !(
-      subagentViewerToolCallId &&
-      isSubagentToolCallPending(
-        snapshot?.conversation.messages ?? EMPTY_MESSAGES,
-        subagentViewerToolCallId,
-      )
-    );
-
-  useEffect(() => {
-    const sessionChanged = previousSessionIdRef.current !== sessionId;
-    previousSessionIdRef.current = sessionId;
-    if (!subagentViewActive) {
-      return;
-    }
-    if (sessionChanged || missingSubagentViewer) {
-      void closeSubagentViewer();
-    }
-  }, [closeSubagentViewer, missingSubagentViewer, sessionId, subagentViewActive]);
 
   const stopCompactionDemo = compactionDemo.stop;
   const stopLongConversationListDemo = longConversationListDemo.stop;
@@ -494,7 +529,7 @@ export function useConversationViewState({
     conversationScrollOccludeMaskStyle,
     onConversationScrollOccludeMaskStyleChange,
     pendingQuestions,
-    showPendingQuestionsInComposer,
+    showPendingQuestionsInComposer: Boolean(pendingQuestions),
     conversationInterruptible,
     continueBusy,
     conversationAbortShortcutEligibleRef,

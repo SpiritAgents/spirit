@@ -3,11 +3,13 @@
 import "../components/setup";
 
 import { render } from "@testing-library/react";
-import { createRef } from "react";
 import { describe, expect, test, vi } from "vitest";
 
-import { useConversationViewState } from "@/hooks/useConversationViewState";
-import type { ConversationAbortShortcutTarget } from "@/lib/conversation-abort-shortcut";
+import {
+  useConversationControls,
+  useConversationViewState,
+} from "@/hooks/useConversationViewState";
+import type { ConversationAbortShortcutTargetRef } from "@/lib/conversation-abort-shortcut";
 import type { ConversationMessageSnapshot, DesktopSnapshot } from "@spiritagent/api/types";
 
 function createBaseHarness() {
@@ -228,37 +230,48 @@ describe("useConversationViewState split-pane subagent viewer scoping", () => {
     expect(close).toHaveBeenCalledTimes(1);
   });
 
-  test("resets conversationAbortShortcutTargetRef.current on unmount in single-pane mode", () => {
-    const { noopDemo, runtime, t } = createBaseHarness();
-    const targetRef = createRef<ConversationAbortShortcutTarget>();
-    targetRef.current = { eligible: false };
+  test("the shell leaves a focused split target alone and reclaims shortcuts in a single pane", () => {
+    const { runtime } = createBaseHarness();
+    const targetRef: ConversationAbortShortcutTargetRef = { current: { eligible: false } };
+    const main = createSnapshot({ sessionId: "session-1" });
+    const peer = createSnapshot({ sessionId: "session-2" });
+    const split = {
+      ...main,
+      paneSessions: {
+        "session-2": {
+          conversation: peer.conversation,
+          activeSession: peer.activeSession,
+          isForegroundActive: false,
+        },
+      },
+    };
 
-    function Host() {
-      useConversationViewState({
+    function Host({ snapshot }: { snapshot: DesktopSnapshot }) {
+      useConversationControls({
         runtime,
-        snapshot: createSnapshot({ sessionId: "session-1" }),
+        snapshot,
         subagentViewActive: false,
         subagentViewer: {
-          back: async () => {},
+          back: vi.fn(),
           active: false,
           toolCallId: null,
           open: vi.fn(),
           close: vi.fn(),
-        } as never,
-        compactionDemo: noopDemo as never,
-        longConversationListDemo: noopDemo as never,
-        approvalPreviewDemo: noopDemo as never,
-        toolCardPreviewDemo: noopDemo as never,
-        t,
-        language: "en-US",
-        conversationAbortShortcutTargetRef: targetRef as never,
+        },
+        conversationAbortShortcutTargetRef: targetRef,
       });
       return null;
     }
 
-    const { unmount } = render(<Host />);
+    const { rerender, unmount } = render(<Host snapshot={main} />);
     expect(targetRef.current).toEqual({ eligible: true });
 
+    targetRef.current = { sessionId: "session-2", eligible: false };
+    rerender(<Host snapshot={split} />);
+    expect(targetRef.current).toEqual({ sessionId: "session-2", eligible: false });
+
+    rerender(<Host snapshot={main} />);
+    expect(targetRef.current).toEqual({ eligible: true });
     unmount();
     expect(targetRef.current).toEqual({ eligible: false });
   });
