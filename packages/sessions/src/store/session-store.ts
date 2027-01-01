@@ -107,6 +107,24 @@ export interface StoredSession {
   clientState?: Record<string, unknown>;
 }
 
+export type StoredSessionSummary = Pick<
+  StoredSession,
+  | "id"
+  | "kind"
+  | "workspaceRoot"
+  | "title"
+  | "gitBranch"
+  | "pinnedAtUnixMs"
+  | "updatedAtUnixMs"
+  | "requestSource"
+  | "origin"
+>;
+
+interface SessionListFilter {
+  kinds?: readonly StoredSessionKind[];
+  workspaceRoot?: string;
+}
+
 export interface CreateStoredSessionInput {
   id: string;
   kind?: StoredSessionKind;
@@ -238,10 +256,11 @@ const MAX_HASH_SNAPSHOT_NODES = 65_536;
 const MAX_CACHED_HISTORY_CHAINS = 128;
 const MAX_CONCURRENT_BLOB_READS = 16;
 
-const SESSION_COLUMNS = `id, kind, workspace_root, title, title_source, git_branch, work_location,
-  worktree_path, worktree_branch, model_ref, approval_level,
-  pinned_at, created_at, updated_at, origin, initialized, client_state,
+const SESSION_LIST_COLUMNS = `id, kind, workspace_root, title, git_branch, pinned_at,
+  created_at, updated_at, origin, model_ref, client_state,
   json_extract(runtime_state, '$.requestSource') AS request_source`;
+const SESSION_COLUMNS = `${SESSION_LIST_COLUMNS}, title_source, work_location,
+  worktree_path, worktree_branch, approval_level, initialized`;
 
 type ForkPointKey = string | { compaction: string };
 
@@ -364,6 +383,40 @@ function sessionFromRow(row: SqlRow): StoredSession {
     ...(origin ? { origin } : {}),
     initialized: row.initialized === 1,
     ...(clientState ? { clientState } : {}),
+  };
+}
+
+function sessionListing(filter: SessionListFilter) {
+  const kinds = filter.kinds ?? ["default", "automation"];
+  if (!kinds.length) return;
+  const conditions = ["initialized = 1", `kind IN (${kinds.map(() => "?").join(", ")})`];
+  const params: SqlValue[] = [...kinds];
+  if (filter.workspaceRoot !== undefined) {
+    conditions.push("workspace_root = ?");
+    params.push(filter.workspaceRoot);
+  }
+  return {
+    sql: `FROM sessions WHERE ${conditions.join(" AND ")} ORDER BY updated_at DESC, id`,
+    params,
+  };
+}
+
+function sessionSummaryFromRow(row: SqlRow): StoredSessionSummary {
+  // Report corrupt metadata in the same order as a full read, even beyond a client limit.
+  parseJson(row.model_ref);
+  const requestSource = parseJson<StoredRequestSource>(row.request_source);
+  const origin = parseJson<StoredSessionOrigin>(row.origin);
+  parseJson(row.client_state);
+  return {
+    id: String(row.id),
+    kind: String(row.kind) as StoredSessionKind,
+    workspaceRoot: String(row.workspace_root),
+    title: optionalText(row.title),
+    gitBranch: optionalText(row.git_branch),
+    pinnedAtUnixMs: optionalNumber(row.pinned_at),
+    updatedAtUnixMs: Number(row.updated_at),
+    requestSource,
+    origin,
   };
 }
 
@@ -560,29 +613,24 @@ export class SessionStore {
     return this.requireSession(sessionId);
   }
 
+  /** Read the fields used by the session list without constructing full session objects. */
+  listSessionSummaries(filter: SessionListFilter = {}): StoredSessionSummary[] {
+    const listing = sessionListing(filter);
+    if (!listing) return [];
+    return this.database
+      .all(`SELECT ${SESSION_LIST_COLUMNS} ${listing.sql}`, ...listing.params)
+      .map(sessionSummaryFromRow);
+  }
+
   /**
    * Initialized sessions, most recently active first. Reads session rows only: no history or
    * timeline payload is touched.
    */
-  listSessions(
-    filter: { kinds?: readonly StoredSessionKind[]; workspaceRoot?: string } = {},
-  ): StoredSession[] {
-    const kinds = filter.kinds ?? ["default", "automation"];
-    if (kinds.length === 0) {
-      return [];
-    }
-    const conditions = ["initialized = 1", `kind IN (${kinds.map(() => "?").join(", ")})`];
-    const params: SqlValue[] = [...kinds];
-    if (filter.workspaceRoot !== undefined) {
-      conditions.push("workspace_root = ?");
-      params.push(filter.workspaceRoot);
-    }
+  listSessions(filter: SessionListFilter = {}): StoredSession[] {
+    const listing = sessionListing(filter);
+    if (!listing) return [];
     return this.database
-      .all(
-        `SELECT ${SESSION_COLUMNS} FROM sessions WHERE ${conditions.join(" AND ")}
-         ORDER BY updated_at DESC, id`,
-        ...params,
-      )
+      .all(`SELECT ${SESSION_COLUMNS} ${listing.sql}`, ...listing.params)
       .map(sessionFromRow);
   }
 
