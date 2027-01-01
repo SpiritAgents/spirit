@@ -802,6 +802,42 @@ test("apply_patch update attaches the real before/after pair to hostUi", async (
   }
 });
 
+test("apply_patch reports whole-file code point counts in both output and rewind history", async () => {
+  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-patch-count-"));
+  const spiritDataDir = join(workspaceRoot, ".spirit-data");
+  const requests: Array<{ oldChars?: number; newChars?: number }> = [];
+  const service = new NodeHostToolService(
+    { workspaceRoot, spiritDataDir },
+    {
+      fileChangeObserver: {
+        recordFileChange: ({ request }) => {
+          requests.push(request);
+        },
+      },
+    },
+  );
+  try {
+    await writeFile(join(workspaceRoot, "note.txt"), "base\nold\n");
+    const output = await service.execute({
+      name: "apply_patch",
+      operation: {
+        type: "update_file",
+        path: "note.txt",
+        diff: "@@ \n-old\n+e\u0301😀🎉\ud800x\udc00\n*** End Patch",
+      },
+    });
+    assertHostToolExecutionOutput(output);
+    const summary = JSON.parse(output.summaryText);
+    assert.equal(summary.oldChars, 9);
+    // The combining mark and each unpaired surrogate count separately.
+    assert.equal(summary.newChars, 13);
+    assert.equal(requests[0]?.oldChars, summary.oldChars);
+    assert.equal(requests[0]?.newChars, summary.newChars);
+  } finally {
+    await rm(workspaceRoot, { recursive: true, force: true });
+  }
+});
+
 test("apply_patch delete attaches the doomed content to hostUi", async () => {
   const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-apply-patch-delete-"));
   const spiritDataDir = join(workspaceRoot, ".spirit-data");
