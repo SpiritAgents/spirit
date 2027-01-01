@@ -92,6 +92,7 @@ import {
   type StoredSessionOrigin,
   type StoredSession,
   type StoredSessionModel,
+  type StoredSubagentIndexEntry,
 } from "@spiritagent/sessions/store/session-store";
 
 import {
@@ -261,7 +262,12 @@ interface ServerSession {
 interface NativeSubagentLink {
   parentSessionId: string;
   parentToolCallId: string;
-  stored: StoredSession;
+  stored: StoredSubagentIndexEntry;
+}
+
+interface StoredSubagentIndex {
+  byId: Map<string, StoredSubagentIndexEntry>;
+  byParent: Map<string, StoredSubagentIndexEntry[]>;
 }
 
 export interface SessionManagerCallbacks {
@@ -464,14 +470,9 @@ export class SessionManager {
   /** Cached subagent origin per sessionId to avoid SQLite lookups during ancestor/link walks. */
   private readonly subagentOriginCache = new Map<string, SubagentSessionOrigin | null>();
   /** Cached stored row for live or recently inspected subagent sessions. */
-  private readonly storedSubagentRowCache = new Map<string, StoredSession>();
-  /** Lazily loaded index of initialized stored subagent sessions (matches listSessions({ kinds: ["subagent"] })). */
-  private storedSubagentIndex:
-    | {
-        byId: Map<string, StoredSession>;
-        byParent: Map<string, StoredSession[]>;
-      }
-    | undefined;
+  private readonly storedSubagentRowCache = new Map<string, StoredSubagentIndexEntry>();
+  /** Lazily loaded index of initialized stored subagent sessions. */
+  private storedSubagentIndex: StoredSubagentIndex | undefined;
   /** parentSessionId -> childSessionIds whose full archive has already been pushed to current clients. */
   private readonly announcedSubagentArchives = new Map<string, Set<string>>();
   private catalogRevision = 0;
@@ -3422,7 +3423,7 @@ export class SessionManager {
   }
 
   private nativeSubagentSummary(
-    stored: StoredSession,
+    stored: StoredSubagentIndexEntry,
     parentToolCallId: string,
   ): RuntimeSubagentSessionSummary {
     const target = this.sessions.get(stored.id);
@@ -3468,17 +3469,13 @@ export class SessionManager {
     children.add(sessionId);
   }
 
-  private ensureStoredSubagentIndex(): {
-    byId: Map<string, StoredSession>;
-    byParent: Map<string, StoredSession[]>;
-  } {
+  private ensureStoredSubagentIndex(): StoredSubagentIndex {
     if (this.storedSubagentIndex) {
       return this.storedSubagentIndex;
     }
-    const byId = new Map<string, StoredSession>();
-    const byParent = new Map<string, StoredSession[]>();
-    const rows = this.store.listSessions({ kinds: ["subagent"] });
-    for (const row of rows) {
+    const byId = new Map<string, StoredSubagentIndexEntry>();
+    const byParent = new Map<string, StoredSubagentIndexEntry[]>();
+    for (const row of this.store.listSubagentIndexEntries()) {
       byId.set(row.id, row);
       this.storedSubagentRowCache.set(row.id, row);
       const origin = row.origin?.subagentOrigin;
@@ -3618,7 +3615,7 @@ export class SessionManager {
     return undefined;
   }
 
-  private storedSubagentRowFor(sessionId: string): StoredSession | undefined {
+  private storedSubagentRowFor(sessionId: string): StoredSubagentIndexEntry | undefined {
     const indexed = this.storedSubagentIndex?.byId.get(sessionId);
     if (indexed) {
       return indexed;

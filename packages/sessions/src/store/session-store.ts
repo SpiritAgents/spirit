@@ -145,6 +145,17 @@ export interface StoredSessionPatch {
   clientState?: Record<string, unknown> | null;
 }
 
+export type StoredSubagentIndexEntry = Pick<
+  StoredSession,
+  | "id"
+  | "title"
+  | "worktreePath"
+  | "worktreeBranch"
+  | "createdAtUnixMs"
+  | "updatedAtUnixMs"
+  | "origin"
+>;
+
 export interface StoredTimeline {
   revision: number;
   updatedAtUnixMs: number;
@@ -511,6 +522,34 @@ export class SessionStore {
       sessionId,
     );
     return row ? sessionFromRow(row) : undefined;
+  }
+
+  /** The daemon keeps these links and summary fields across snapshots of every thread. */
+  listSubagentIndexEntries(): StoredSubagentIndexEntry[] {
+    // Keep pinned_at for SQLite integer range checks and validate JSON in full-read order.
+    return this.database
+      .all(
+        `SELECT id, title, worktree_path, worktree_branch, model_ref, pinned_at,
+                created_at, updated_at, origin, client_state,
+                json_extract(runtime_state, '$.requestSource') AS request_source
+         FROM sessions WHERE initialized = 1 AND kind = 'subagent'
+         ORDER BY updated_at DESC, id`,
+      )
+      .map((row) => {
+        parseJson(row.model_ref);
+        parseJson(row.request_source);
+        const origin = parseJson<StoredSessionOrigin>(row.origin);
+        parseJson(row.client_state);
+        return {
+          id: String(row.id),
+          title: optionalText(row.title),
+          worktreePath: optionalText(row.worktree_path),
+          worktreeBranch: optionalText(row.worktree_branch),
+          createdAtUnixMs: Number(row.created_at),
+          updatedAtUnixMs: Number(row.updated_at),
+          origin,
+        };
+      });
   }
 
   requireSession(sessionId: string): StoredSession {
