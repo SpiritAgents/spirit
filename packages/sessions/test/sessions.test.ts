@@ -4,10 +4,19 @@ import { test } from "vitest";
 import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 
 import {
+  ChatSessionSchemaError,
+  normalizeTimelineSnapshotForPersistence,
+} from "../src/host/chat-schema.js";
+import {
   DesktopMessageTimeline,
   type DesktopTimelineTurnSnapshot,
 } from "../src/host/message-timeline.js";
-import { sessionBundleFromRestored } from "../src/host/session-bundle.js";
+import { registerStoredSessionBundle } from "../src/host/session-activation.js";
+import {
+  nextMessageIdFromMessages,
+  sessionBundleFromRestored,
+} from "../src/host/session-bundle.js";
+import { SessionRegistry } from "../src/host/session-registry.js";
 import { buildSessionClientState, restoreStoredSessionState } from "../src/host/sessions.js";
 import { FIXTURE_SESSION_ID, buildStoredSessionDocument } from "./stored-session-fixture.js";
 
@@ -73,6 +82,62 @@ test("client state round-trips through a stored session", () => {
     clientState.queuedUserTurns?.map((turn) => turn.text),
     ["next"],
   );
+});
+
+test("long histories reserve the highest message ID even when it precedes the last row", () => {
+  const messages = Array.from({ length: 150_000 }, (_, index): ConversationMessageSnapshot => ({
+    id: index + 1,
+    role: "user",
+    content: "Request",
+    pending: false,
+  }));
+  messages[0]!.id = 200_000;
+  assert.equal(nextMessageIdFromMessages(messages), 200_001);
+});
+
+test("reopening a stored timeline reserves out-of-order IDs and isolates each live timeline", () => {
+  const original = timelineFactory()([]);
+  original.beginUserTurn("Inspect");
+  original.beginAssistantSegment();
+  original.appendAssistantTextChunk("Done");
+  original.completeActiveAssistantSegment();
+  const turns = normalizeTimelineSnapshotForPersistence(original.snapshot());
+  turns[0]!.userRow!.messageId = 80;
+  const document = buildStoredSessionDocument({ desktopMessageTimeline: turns });
+  const registry = new SessionRegistry();
+  const open = () =>
+    registerStoredSessionBundle(registry, document.workspaceRoot, document, timelineFactory());
+
+  const first = open();
+  assert.equal(first.messageIdCounter, 81);
+  assert.equal(first.messageTimeline.beginUserTurn("Continue").id, 81);
+  const second = open();
+  assert.deepEqual(
+    second.messages.map((message) => message.content),
+    ["Inspect", "Done"],
+  );
+  assert.equal(second.messageTimeline.beginUserTurn("Retry").id, 81);
+  assert.equal(first.messageTimeline.toMessages().at(-1)?.content, "Continue");
+
+  turns[0]!.userRow!.pending = true;
+  assert.throws(open, ChatSessionSchemaError);
+  assert.equal(registry.get(document.sessionId), second);
+});
+
+test("registration uses projected messages until a timeline is available", () => {
+  const document = buildStoredSessionDocument({
+    desktopMessageTimeline: [],
+    projectedMessages: [{ id: 42, role: "user", content: "Offline", pending: false }],
+  });
+  const bundle = registerStoredSessionBundle(
+    new SessionRegistry(),
+    document.workspaceRoot,
+    document,
+    timelineFactory(),
+  );
+  assert.equal(bundle.messageTimeline.toMessages()[0]?.content, "Offline");
+  assert.equal(bundle.messageTimeline.beginAssistantSegment().id, 43);
+  assert.equal(bundle.initialTimelineRevision, undefined);
 });
 
 test("worktree location survives storage and bundle restoration", () => {

@@ -37,7 +37,6 @@ import type { ExtensionWarmupTrigger } from "@spiritagent/sessions/host/extensio
 import type {
   DesktopMessageTimeline,
   DesktopTimelineSegmentKind,
-  DesktopTimelineTurnSnapshot,
 } from "@spiritagent/sessions/host/message-timeline";
 import type { RemoteDesktopRuntime } from "@spiritagent/sessions/host/remote-runtime";
 import type { DesktopRuntimeEventOrchestrator } from "@spiritagent/sessions/host/runtime-event-orchestrator";
@@ -190,7 +189,6 @@ export interface WorkbenchServiceContext {
     desktopMessages(bundle?: SessionBundle): ConversationMessageSnapshot[];
     createMessageTimelineFromMessages(
       messages: ConversationMessageSnapshot[],
-      timelineSnapshot?: DesktopTimelineTurnSnapshot[],
     ): DesktopMessageTimeline;
     rebuildMessageTimelineFromMessages(bundle?: SessionBundle): void;
     takeNextTimelineAssistantSegmentKind(bundle: SessionBundle): DesktopTimelineSegmentKind;

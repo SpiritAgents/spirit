@@ -35,8 +35,8 @@ import { buildDesktopLspSnapshot, defaultDesktopLspSnapshot } from "@spiritagent
 import { normalizeApprovalLevel } from "@spiritagent/permissions/approval-level";
 import { resolveEffectivePaneActiveModel } from "@spiritagent/sessions/host/active-model-sync";
 import {
-  hydratedTimelineSnapshotToMessages,
   hydrateTimelineSnapshotFromPersistence,
+  messageTimelineFromHydratedSnapshot,
   validateTimelineSnapshot,
   type PersistedDesktopTimelineTurnSnapshot,
 } from "@spiritagent/sessions/host/chat-schema";
@@ -63,7 +63,6 @@ import { appendQueuedUserTurnSnapshots } from "@spiritagent/sessions/host/messag
 import {
   DesktopMessageTimeline,
   type DesktopTimelineSegmentKind,
-  type DesktopTimelineTurnSnapshot,
 } from "@spiritagent/sessions/host/message-timeline";
 import { resolveModelProfile } from "@spiritagent/sessions/host/model-config-access";
 import {
@@ -693,15 +692,7 @@ export class RuntimeController {
       bundle.rewindableMessageIds = new Set(restoredPresentation.rewindableMessageIds);
     if (restoredPresentation.timeline) {
       validateTimelineSnapshot(restoredPresentation.timeline);
-      const hydratedTimeline = hydrateTimelineSnapshotFromPersistence(
-        restoredPresentation.timeline,
-      );
-      bundle.messages = hydratedTimelineSnapshotToMessages(hydratedTimeline);
-      bundle.messageTimeline = this.createMessageTimelineFromMessages(
-        bundle.messages,
-        hydratedTimeline,
-      );
-      bundle.messageIdCounter = nextMessageIdFromMessages(bundle.messages);
+      this.restoreStoredTimeline(bundle, restoredPresentation.timeline);
       this.bundleOrchestrations.delete(bundle);
       markTimelinesPersisted(bundle, restoredPresentation.timelineSequence);
     } else if (restoredPresentation.projectedMessages) {
@@ -1313,23 +1304,8 @@ export class RuntimeController {
 
   createMessageTimelineFromMessages(
     messages: ConversationMessageSnapshot[],
-    timelineSnapshot?: DesktopTimelineTurnSnapshot[],
   ): DesktopMessageTimeline {
     let nextTimelineMessageId = nextMessageIdFromMessages(messages);
-    if (timelineSnapshot && timelineSnapshot.length > 0) {
-      try {
-        return DesktopMessageTimeline.fromSnapshot(timelineSnapshot, {
-          allocateMessageId: () => nextTimelineMessageId++,
-          reserveMessageId: (messageId) => {
-            if (messageId >= nextTimelineMessageId) {
-              nextTimelineMessageId = messageId + 1;
-            }
-          },
-        });
-      } catch {
-        nextTimelineMessageId = nextMessageIdFromMessages(messages);
-      }
-    }
     return DesktopMessageTimeline.fromMessages(messages, {
       allocateMessageId: () => nextTimelineMessageId++,
       reserveMessageId: (messageId) => {
@@ -1449,13 +1425,24 @@ export class RuntimeController {
     syncChildArchivesFromService(this.conversationContinuationContext(), bundle);
   }
 
+  private restoreStoredTimeline(
+    bundle: SessionBundle,
+    turns: PersistedDesktopTimelineTurnSnapshot[],
+  ): void {
+    const timeline = messageTimelineFromHydratedSnapshot(
+      hydrateTimelineSnapshotFromPersistence(turns),
+    );
+    const messages = timeline.toDetachedMessages();
+    const nextMessageId = nextMessageIdFromMessages(messages);
+    bundle.messages = messages;
+    bundle.messageTimeline = timeline;
+    bundle.messageIdCounter = nextMessageId;
+  }
+
   applyRewindResult(bundle: SessionBundle, result: SessionRewindResult): void {
-    const timeline = result.desktopMessageTimeline as PersistedDesktopTimelineTurnSnapshot[];
-    const hydratedTimeline = hydrateTimelineSnapshotFromPersistence(timeline);
-    bundle.messages = hydratedTimelineSnapshotToMessages(hydratedTimeline);
-    bundle.messageTimeline = this.createMessageTimelineFromMessages(
-      bundle.messages,
-      hydratedTimeline,
+    this.restoreStoredTimeline(
+      bundle,
+      result.desktopMessageTimeline as PersistedDesktopTimelineTurnSnapshot[],
     );
     bundle.runtime?.acceptRewind(
       result.desktopMessageTimelineRevision,
@@ -1465,7 +1452,6 @@ export class RuntimeController {
     bundle.subagentDesktopMessagesBySessionId.clear();
     bundle.rewindableMessageIds = new Set(result.rewindableMessageIds);
     bundle.rewindWarnings = result.warnings.map((warning) => ({ ...warning }));
-    bundle.messageIdCounter = nextMessageIdFromMessages(bundle.messages);
     bundle.conversationRevision += 1;
     bundle.contextUsage = undefined;
     cancelTodoClearingFromService(this.sessionTodosContext(), bundle.id);

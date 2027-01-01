@@ -10,6 +10,7 @@ import type {
 import {
   ensureStoredSessionBundleRegistered,
   finishSessionActivationCommand,
+  registerStoredSessionBundle,
   type SessionActivationContext,
 } from "./session-activation.js";
 import type { SessionBundle } from "./session-bundle.js";
@@ -17,8 +18,6 @@ import { releaseSessionBundle } from "./session-release.js";
 import { isSessionNotFound, loadSessionView } from "./daemon-sessions.js";
 import { resolveStoredSessionWorkspaceRoot } from "./resolve-session-workspace-root.js";
 import { sameWorkspaceRoot } from "./service-utils.js";
-import { markClientStatePersisted, markTimelinesPersisted } from "./session-persistence.js";
-import { restoreStoredSessionState } from "./sessions.js";
 import {
   ensureVisiblePaneActiveModels,
   freezePaneActiveModelIfNeeded,
@@ -166,17 +165,9 @@ export async function registerVisiblePaneSessions(
       if (registry.get(sessionId)) {
         continue;
       }
-      const bundle = registry.registerRestored(
-        outcome.workspaceRoot,
-        restoreStoredSessionState(outcome.document),
-        (messages, timeline) => ctx.createMessageTimelineFromMessages(messages, timeline),
+      registerStoredSessionBundle(registry, outcome.workspaceRoot, outcome.document, (messages) =>
+        ctx.createMessageTimelineFromMessages(messages),
       );
-      if (!bundle.runtime) {
-        if (outcome.document.desktopMessageTimeline.length > 0) {
-          markTimelinesPersisted(bundle);
-        }
-        markClientStatePersisted(bundle);
-      }
     } catch {
       // Preserve partial-failure isolation across panes.
     }

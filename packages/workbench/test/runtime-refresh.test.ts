@@ -6,10 +6,13 @@ import { createConfigStore } from "@spiritagent/config";
 import {
   ChatSessionSchemaError,
   hydrateTimelineSnapshotFromPersistence,
-  timelinePersistedSnapshotToMessages,
+  messageTimelineFromHydratedSnapshot,
 } from "@spiritagent/sessions/host/chat-schema";
 import { closeSharedDesktopServerClient } from "@spiritagent/sessions/host/remote-runtime";
-import { createEmptySessionBundle } from "@spiritagent/sessions/host/session-bundle";
+import {
+  createEmptySessionBundle,
+  type SessionBundle,
+} from "@spiritagent/sessions/host/session-bundle";
 import { markTimelinesPersisted } from "@spiritagent/sessions/host/session-persistence";
 import { loadConfig, spiritDataDir } from "@spiritagent/sessions/host/storage";
 
@@ -254,14 +257,42 @@ function timelineWithUser(text: string) {
   ];
 }
 
-function setLocalTimeline(service: DesktopHostService, bundle: any, timeline: any[]) {
-  bundle.messages = timelinePersistedSnapshotToMessages(timeline);
-  bundle.messageTimeline = (service as any).controllers.runtime.createMessageTimelineFromMessages(
-    bundle.messages,
-    hydrateTimelineSnapshotFromPersistence(timeline),
+function setLocalTimeline(bundle: SessionBundle, text: string) {
+  bundle.messageTimeline = messageTimelineFromHydratedSnapshot(
+    hydrateTimelineSnapshotFromPersistence(timelineWithUser(text)),
   );
+  bundle.messages = bundle.messageTimeline.toDetachedMessages();
   bundle.messageIdCounter = 2;
 }
+
+test("rewind isolates editable messages and reserves their IDs for subsequent turns", async () => {
+  await withHostService(async ({ service, bundle }) => {
+    const { runtime } = service["controllers"];
+    await runtime.refreshRuntimeForBundle(bundle);
+    assert.ok(bundle.runtime);
+    const turns = timelineWithUser("Keep");
+    turns[0]!.userRow.messageId = 37;
+    runtime.applyRewindResult(bundle, {
+      desktopMessageTimeline: turns,
+      desktopMessageTimelineRevision: 3,
+      presentationSequence: 4,
+      rewindableMessageIds: [37],
+      todos: [],
+      restored: 0,
+      skipped: 0,
+      warnings: [],
+    });
+    assert.equal(bundle.runtime.appliedRewindRevision, 3);
+    assert.equal(bundle.runtime.presentationSequence(), 4);
+    assert.equal(bundle.persisted.presentationSequence, 4);
+    bundle.messages[0]!.content = "Edited";
+    assert.equal(bundle.messageTimeline.toMessages()[0]?.content, "Keep");
+    assert.equal(turns[0]?.userRow.content, "Keep");
+    assert.equal(bundle.messageIdCounter, 38);
+    assert.equal(bundle.messageTimeline.beginUserTurn("Next").id, 38);
+    assert.deepEqual([...bundle.rewindableMessageIds], [37]);
+  });
+});
 
 test("a fresh empty daemon timeline initializes the runtime and permits the first user turn", async () => {
   await withHostService(async ({ service, bundle, config }) => {
@@ -406,7 +437,7 @@ test.each([
   "a matching timeline revision only acknowledges new journal entries at sequence $sequence",
   async ({ sequence, entries, pushes }) => {
     await withHostService(async ({ service, bundle }) => {
-      setLocalTimeline(service, bundle, timelineWithUser("Stored request."));
+      setLocalTimeline(bundle, "Stored request.");
       bundle.initialTimelineRevision = 2;
       markTimelinesPersisted(bundle);
       daemon.archive = {
@@ -436,7 +467,7 @@ test.each([
 
 test("an empty authoritative baseline clears stale local rows before replaying offline entries", async () => {
   await withHostService(async ({ service, bundle }) => {
-    setLocalTimeline(service, bundle, timelineWithUser("Stale local message."));
+    setLocalTimeline(bundle, "Stale local message.");
     daemon.archive.presentation = {
       sequence: 4,
       entries: [
@@ -469,7 +500,7 @@ test("an empty authoritative baseline clears stale local rows before replaying o
 
 test("an empty reset baseline clears the prior conversation and resets message numbering", async () => {
   await withHostService(async ({ service, bundle }) => {
-    setLocalTimeline(service, bundle, timelineWithUser("Prior conversation."));
+    setLocalTimeline(bundle, "Prior conversation.");
 
     await (service as any).controllers.runtime.refreshRuntimeForBundle(bundle);
 
