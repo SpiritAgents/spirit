@@ -59,6 +59,20 @@ test("applyConversationDelta updates revisions and Git state without replacing t
   assert.equal(applied.snapshotRevision, 2);
   assert.equal(applied.sessionListRevision, 2);
   assert.deepEqual(applied.git, { isRepo: true, dirty: true });
+  assert.equal(applied.conversation.revision, 2);
+  assert.equal(applied.conversation.messages, prev.conversation.messages);
+});
+
+test("an empty replacement tail can still truncate a conversation", () => {
+  const prev = snapshot({ messages: [message(1, "keep"), message(2, "remove")] });
+  const next = snapshot({ messages: [message(1, "keep")], conversation: { revision: 2 } });
+  const delta = diffLiveSnapshots(prev, next);
+  assert.ok(delta);
+  const applied = applyConversationDelta(prev, delta);
+  assert.ok(applied);
+  assert.deepEqual(applied.conversation, next.conversation);
+  assert.equal(applied.conversation.messages[0], prev.conversation.messages[0]);
+  assert.equal(prev.conversation.messages.length, 2);
 });
 
 test("applyConversationDelta appends streaming text, thinking, and tool output", () => {
@@ -138,6 +152,7 @@ test("applyConversationDelta rejects inapplicable deltas", () => {
     undefined,
   );
   assert.equal(applyConversationDelta(prev, { ...good, fromIndex: 5, totalCount: 6 }), undefined);
+  assert.equal(applyConversationDelta(prev, { ...good, totalCount: 2 }), undefined);
   assert.equal(
     applyConversationDelta(prev, { ...good, tailMessages: [message(9, "x")] }),
     undefined,
@@ -175,6 +190,7 @@ test("applyConversationDelta preserves existing messages in a split pane", () =>
     prevPaneConversation.messages[0],
   );
   assert.equal(applied.paneSessions[paneSessionId].conversation.messages.length, 2);
+  assert.equal(applied.conversation.messages, prev.conversation.messages);
 });
 
 test("applyConversationDelta rejects pane deltas without a matching local pane", () => {

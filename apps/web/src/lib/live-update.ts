@@ -81,8 +81,17 @@ function applyMessagesDelta(
   if (delta.fromIndex > current.messages.length) {
     return undefined;
   }
-  const messages = current.messages.slice(0, delta.fromIndex);
-  messages.push(...delta.tailMessages);
+  // A split pane can stream while the foreground only receives a new header.
+  // Keep its history reference so the renderer can reuse the reconciled rows.
+  let messages = current.messages;
+  if (
+    delta.fromIndex !== current.messages.length ||
+    !Array.isArray(delta.tailMessages) ||
+    delta.tailMessages.length !== 0
+  ) {
+    messages = current.messages.slice(0, delta.fromIndex);
+    messages.push(...delta.tailMessages);
+  }
   if (messages.length !== delta.totalCount) {
     return undefined;
   }
