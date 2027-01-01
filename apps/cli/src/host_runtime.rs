@@ -69,6 +69,7 @@ pub enum RuntimeEvent {
     },
     /// A direct generation turn returns host artifact paths or the original error.
     DirectModelTurnFinished(Result<Vec<String>, String>),
+    TurnFinished(crate::host_protocol::SessionTurnFinishedNotification),
     OpenAskQuestions {
         request_id: Option<String>,
         tool_call_id: String,
@@ -110,26 +111,32 @@ pub(crate) fn remove_aux_for_removed_message(
         .collect();
 }
 
-pub(crate) fn extract_provider_tool_host_ui(
-    host_ui: Option<&Value>,
-) -> (
-    Option<crate::view::LocalizedToolCardHeadlines>,
-    Option<bool>,
-) {
+pub(crate) fn apply_provider_tool_host_ui(block: &mut ToolUiBlock, host_ui: Option<&Value>) {
     let Some(provider_tool) = host_ui
         .and_then(|ui| ui.get("providerTool"))
         .and_then(Value::as_object)
     else {
-        return (None, None);
+        return;
     };
-    let headlines = provider_tool
+    if let Some(headlines) = provider_tool
         .get("headlines")
-        .and_then(|value| {
-            serde_json::from_value::<crate::view::LocalizedToolCardHeadlines>(value.clone()).ok()
-        })
-        .filter(|map| !map.is_empty());
-    let suppress_expand = provider_tool.get("suppressExpand").and_then(Value::as_bool);
-    (headlines, suppress_expand)
+        .and_then(|value| serde_json::from_value::<LocalizedToolCardHeadlines>(value.clone()).ok())
+        .filter(|map| !map.is_empty())
+    {
+        block.tool_card_headlines = Some(headlines);
+    }
+    if block.tool_name == "external"
+        && let Some(detail) = provider_tool.get("detail").and_then(Value::as_str)
+    {
+        block
+            .detail_lines
+            .extend(detail.trim().lines().map(str::to_owned));
+    }
+    if block.phase == ToolUiPhase::Succeeded
+        && let Some(suppress) = provider_tool.get("suppressExpand").and_then(Value::as_bool)
+    {
+        block.suppress_expand = Some(suppress);
+    }
 }
 
 fn tool_call_id_of(message: &ThreadMessage) -> Option<&str> {
@@ -140,7 +147,7 @@ fn tool_call_id_of(message: &ThreadMessage) -> Option<&str> {
         .filter(|id| !id.is_empty())
 }
 
-fn merge_existing_tool_metadata(existing: &ThreadMessage, next: &mut ThreadMessage) {
+pub(crate) fn merge_existing_tool_metadata(existing: &ThreadMessage, next: &mut ThreadMessage) {
     if let (Some(prev), Some(next_block)) = (existing.tool_block.as_ref(), next.tool_block.as_mut())
     {
         if next_block.parent_tool_call_id.is_none() {
@@ -149,6 +156,18 @@ fn merge_existing_tool_metadata(existing: &ThreadMessage, next: &mut ThreadMessa
         next_block.artifact = next_block.artifact.or(prev.artifact);
         if next_block.tool_card_headlines.is_none() {
             next_block.tool_card_headlines = prev.tool_card_headlines.clone();
+        }
+        // Output chunks can omit the native presentation. A later detail takes precedence.
+        if prev.tool_name == "external"
+            && prev.phase == ToolUiPhase::Running
+            && next_block.tool_name == "external"
+            && matches!(
+                next_block.phase,
+                ToolUiPhase::Running | ToolUiPhase::Succeeded | ToolUiPhase::Failed
+            )
+            && next_block.detail_lines.is_empty()
+        {
+            next_block.detail_lines.clone_from(&prev.detail_lines);
         }
         if next_block.suppress_expand.is_none() {
             next_block.suppress_expand = prev.suppress_expand;
@@ -785,7 +804,11 @@ fn preview_summary_for_tool(tool_name: &str, request: &ToolUiRequest) -> (String
                 .or_else(|| string_arg(request, "filePath"))
                 .map(str::to_string)
                 .unwrap_or_else(|| t!("tui.tool.fallback_file").into_owned());
-            (t!("tui.tool.preview.read").into_owned(), vec![path])
+            let mut details = vec![path];
+            if let Some(range) = string_arg(request, "rangeLabel") {
+                details.push(range.to_owned());
+            }
+            (t!("tui.tool.preview.read").into_owned(), details)
         }
         "ls" => (
             t!("tui.tool.preview.ls").into_owned(),
@@ -1240,19 +1263,18 @@ pub(crate) fn build_tool_result_block(
             output_excerpt(),
         ),
         "read_file" => {
-            let (offset, end) = read_file_range_display(request);
-            make_block(
-                t!("tui.tool.result.read_done").into_owned(),
-                vec![
-                    t!(
-                        "tui.tool.detail.path",
-                        path = string_arg(request, "path").unwrap_or("<unknown>")
-                    )
-                    .into_owned(),
-                    t!("tui.tool.detail.line_range", start = offset, end = end).into_owned(),
-                ],
-                None,
-            )
+            let path = string_arg(request, "path")
+                .or_else(|| string_arg(request, "filePath"))
+                .unwrap_or("<unknown>");
+            let mut details = vec![t!("tui.tool.detail.path", path = path).into_owned()];
+            if let Some(range) = string_arg(request, "rangeLabel") {
+                details.push(range.to_owned());
+            } else if u64_arg(request, "offset").is_some() || u64_arg(request, "limit").is_some() {
+                let (offset, end) = read_file_range_display(request);
+                details
+                    .push(t!("tui.tool.detail.line_range", start = offset, end = end).into_owned());
+            }
+            make_block(t!("tui.tool.result.read_done").into_owned(), details, None)
         }
         "grep" => make_block(
             t!("tui.tool.result.grep_done").into_owned(),

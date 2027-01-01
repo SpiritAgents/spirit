@@ -1,3 +1,5 @@
+import { StreamDiagnostics } from "./stream-diagnostics.js";
+import { createHarnessDriver } from "./runtime-factory/harness-driver.js";
 import { homedir } from "node:os";
 import path from "node:path";
 
@@ -50,6 +52,7 @@ import {
 import { RuntimeSessionStore } from "@spiritagent/sessions/store/runtime-session-store";
 import {
   openSessionStore,
+  type SessionUsage,
   type StoredRequestSource,
   type StoredSessionKind,
   type StoredSessionModel,
@@ -81,10 +84,11 @@ import { createRequestForks } from "./runtime-factory/request-forks.js";
 import {
   createRuntimeStateFactories,
   exportRuntimeStateSnapshot,
+  buildHarnessSystemPrompt,
   type RuntimePromptContextDeps,
 } from "./runtime-factory/state-export.js";
 import { setupRuntimeToolExecutor } from "./runtime-factory/tool-executor-setup.js";
-import { saveToolOutputImage } from "./runtime-factory/tool-output-images.js";
+import { historyMedia } from "./runtime-factory/history-media.js";
 
 export type ServerRuntimeTransportConfig = ProviderRuntimeConfig;
 export type ServerHostRuntime = AgentRuntime<
@@ -156,7 +160,6 @@ export interface ServerRuntimeOptions {
   /** Invoked synchronously after durable session state is saved to SQLite. */
   onPersisted?: () => void;
   /** Bound to the owning session for the lifetime of the runtime. */
-  setThreadTitle?: (title: string) => Promise<void>;
   log?: (message: string) => void;
   /**
    * Host UI Markdown / rendering hints from the client (Desktop Mermaid).
@@ -191,6 +194,7 @@ interface ServerRuntimeBindings extends ReturnType<ReturnType<typeof createReque
   enabledSkillCatalog: ToolAgentEnabledSkillCatalogEntry[];
   /** Mutable array reference — turn handlers read it, slash activation mutates it. */
   activeSkills: ToolAgentActiveSkill[];
+  streamDiagnostics?: StreamDiagnostics;
   setApprovalLevel: (level: ApprovalLevel) => void;
   approvalLevelSnapshot: () => ApprovalLevel;
   /** Re-read installed extensions and refresh system prompts, instructions, and MCP. */
@@ -484,7 +488,6 @@ export async function createServerRuntime(
             ...(options.threadId ? { threadId: options.threadId } : {}),
             onEvent,
             sessionKind,
-            ...(options.setThreadTitle ? { setThreadTitle: options.setThreadTitle } : {}),
           });
           try {
             reconfigureOptions?.beforeReplace?.();
@@ -589,7 +592,6 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
   const { workspaceRoot, spiritDataDir, sessionId, hostKind, onEvent } = options;
   const log = options.log ?? (() => {});
   const isDreamCollector = options.sessionKind === "dream-collector";
-  const isUserThread = options.sessionKind === "default" || options.sessionKind === "side-chat";
   if (isDreamCollector && !options.dreamScope) {
     throw new Error("dream-collector session requires dreamScope");
   }
@@ -633,7 +635,11 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
         enableMcpApps: hostKind !== "cli",
       }));
 
+  const lifetime = new AbortController();
+  const diagnostics = new StreamDiagnostics(spiritDataDir, sessionId);
   const disposeOwnedResources = async (): Promise<void> => {
+    diagnostics.dispose();
+    lifetime.abort();
     transcriptWriter.evictSession(sessionId);
     const cleanups: Promise<void>[] = [];
     if (ownsMcpService) {
@@ -663,7 +669,17 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
     }
 
     let latestInputTokens = options.initialLastInputTokens;
+    const recordUsage = (entry: SessionUsage) => {
+      try {
+        openSessionStore(spiritDataDir).recordUsage(sessionId, entry);
+      } catch (error) {
+        // Accounting failures must not turn a completed, billable request into a retry.
+        log(`[runtime-factory] failed to record session usage: ${String(error)}`);
+      }
+    };
     const providerSession = await resolveProviderSessionBinding({
+      diagnostics,
+      recordUsage,
       sessionId,
       providerRuntime,
       ...(isDreamCollector
@@ -711,7 +727,6 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       ...(extensionBinding?.profile ? { modelProfile: extensionBinding.profile } : {}),
       ...(activeMcpProvider ? { activeMcpProvider } : {}),
       webFetchEnabled: transportConfig.webFetchEnabled !== false,
-      ...(isUserThread && options.setThreadTitle ? { setThreadTitle: options.setThreadTitle } : {}),
       ...(options.onFileChange ? { onFileChange: options.onFileChange } : {}),
     });
 
@@ -765,6 +780,8 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
     let backgroundCompactionEnabled = extConfig.backgroundCompaction !== false;
 
     const promptContextDeps: RuntimePromptContextDeps = {
+      sessionId,
+      harness: Boolean(extensionBinding?.harness),
       workspaceRoot,
       transportConfig,
       toolExecutor,
@@ -777,7 +794,15 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       getAttribution: () => attribution,
     };
     const stateFactories = createRuntimeStateFactories(promptContextDeps);
+    let publishTitle: ((title?: string) => void) | undefined;
+    const nativeTitle = extensionBinding?.harness
+      ? new Promise<string | undefined>((resolve) => {
+          publishTitle = resolve;
+          lifetime.signal.addEventListener("abort", () => resolve(undefined), { once: true });
+        })
+      : undefined;
     const requestForks = createRequestForks({
+      ...(nativeTitle ? { nativeTitle } : {}),
       sessionId,
       providerRuntime,
       providerSession,
@@ -789,6 +814,8 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
     const runtimeOptions: AgentRuntimeOptions<ProviderRuntimeConfig, ToolAgentState, JsonValue> = {
       toolExecutor,
       ...stateFactories,
+      observeStream: (turn) =>
+        diagnostics.begin(turn, isDreamCollector ? "dream-collector" : "agent"),
       appendToolResultMessage,
       assistantToolCallMessageFromState,
       finalAssistantHistoryMessageFromState,
@@ -797,13 +824,35 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       extractAssistantText: extractLastAssistantText,
       truncateStateForContextRetry: truncateToolAgentStateForContextRetry,
       truncateHistoryForCompaction,
+      ...(extensionBinding?.harness
+        ? {
+            harnessTurn: createHarnessDriver({
+              diagnostics,
+              recordUsage,
+              onTitle: (title) => publishTitle?.(title),
+              service: wiredExecutor.service,
+              ...(wiredExecutor.fileChangeObserver
+                ? { fileChangeObserver: wiredExecutor.fileChangeObserver }
+                : {}),
+              sessionId,
+              workspaceRoot,
+              spiritDataDir,
+              toolExecutor,
+              providerRuntime,
+              binding: extensionBinding,
+              lifetime: lifetime.signal,
+              resolveSystemPrompt: () => buildHarnessSystemPrompt(promptContextDeps),
+              getLatestInputTokens: () => latestInputTokens,
+            }),
+          }
+        : {}),
       ...(extensionBinding?.directOperation && providerSession.modelRef
         ? {
             directToolTurn: directModelTurn(
               providerRuntime,
               providerSession.modelRef,
               extensionBinding.directOperation,
-              { workspaceRoot, expectedInstanceHash: providerSession.modelRef.instanceHash },
+              { expectedInstanceHash: providerSession.modelRef.instanceHash },
             ),
           }
         : {
@@ -826,7 +875,13 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
         transcriptWriter.appendSession({ messages, sessionId }),
       persistToolOutputArchive: async (input) =>
         persistToolOutputArchive(spiritDataDir, { ...input, sessionId }),
-      persistToolOutputImage: (base64) => saveToolOutputImage(providerRuntime.assets, base64),
+      ...historyMedia(
+        spiritDataDir,
+        sessionId,
+        providerRuntime.assets,
+        workspaceRoot,
+        !!extensionBinding?.directOperation,
+      ),
       config: transportConfig,
       ...(transportConfig.profile?.contextLength
         ? { contextLength: transportConfig.profile.contextLength }
@@ -835,13 +890,15 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
         backgroundCompactionEnabled &&
         !!extensionBinding &&
         !extensionBinding.directOperation &&
+        !extensionBinding.harness &&
         (providerSession.lastAgentRequest()?.model.profile ?? transportConfig.profile)
           ?.backgroundCompaction !== false,
       llmTransport: new ProviderContractLlmTransport(requestForks.summaryFork),
       onEvent: (event) => {
         if (event.kind === "context-usage-updated") {
-          latestInputTokens = event.usage.inputTokens;
+          latestInputTokens = event.usage.contextWindow?.used ?? event.usage.inputTokens;
         }
+        diagnostics.event(event);
         onEvent(event);
       },
     };
@@ -852,6 +909,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       disposeOwnedResources,
       ...(hostPromptProviderId ? { providerId: hostPromptProviderId } : {}),
       bind: (runtime) => ({
+        streamDiagnostics: diagnostics,
         runtime,
         toolExecutor,
         mcpService,

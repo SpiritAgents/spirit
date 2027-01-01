@@ -553,6 +553,8 @@ export interface SpiritMessageTarget {
 }
 
 export interface SpiritHostSessions {
+  /** Rename the calling thread with a single-use authorization. Requires "sessions". */
+  setThreadTitle(senderId: string, callToken: string, title: string): Promise<void>;
   /** Start a new thread without waiting for a reply. Requires "sessions". */
   createThread(
     senderId: string,
@@ -579,7 +581,7 @@ export interface SpiritHostSessions {
 /** Workspace-safe references to artifacts saved by the selected provider. */
 export interface SpiritModelInvocationResult {
   model: string;
-  assets: { ref: string; mimeType?: string; revisedPrompt?: string }[];
+  assets: { path: string; mimeType: string; revisedPrompt?: string }[];
 }
 
 export interface SpiritHostModels {

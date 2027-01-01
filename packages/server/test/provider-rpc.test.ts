@@ -182,6 +182,30 @@ export function activate() {
     providers: {
       studio: {
         async *authorize(ctx) {
+          if (ctx.config?.flow === "install") {
+            for (const requestId of ["first", "second"]) {
+              const reply = yield { type: "install-required", requestId, name: "Model CLI", command: "model" };
+              if (reply?.confirmInstall !== requestId) throw new Error("Missing confirmation.");
+              yield { type: "installing", name: "Model CLI" };
+            }
+            yield { type: "completed", credentials: {} };
+            return;
+          }
+          if (ctx.config?.flow === "code") {
+            yield { type: "waiting" };
+            yield { type: "authorization-code", url: "https://studio.invalid/connect" };
+            const code = await ctx.requestAuthorizationCode();
+            if (code !== "test-code") throw new Error("Unexpected input.");
+            let consumed = false;
+            try {
+              await ctx.requestAuthorizationCode();
+            } catch {
+              consumed = true;
+            }
+            if (!consumed) throw new Error("Input was available twice.");
+            yield { type: "completed", credentials: {} };
+            return;
+          }
           if (ctx.config?.flow === "loopback") {
             yield {
               type: "open-url",
@@ -640,6 +664,60 @@ describe("daemon provider.* RPC suite", () => {
     // Release the reserved ID before connecting with it.
     await client.call(PROVIDER_AUTH_CANCEL, { sessionId: authBegin.sessionId });
 
+    const install = await client.call<{ sessionId: string }>(PROVIDER_AUTH_BEGIN, {
+      extensionId: "built-in/studio-provider",
+      providerId: "studio",
+      loopbackAvailable: false,
+      config: { flow: "install" },
+    });
+    const installPoll = (params: Record<string, unknown> = {}) =>
+      client.call<{ step: { type: string; requestId?: string } }>(PROVIDER_AUTH_POLL, {
+        sessionId: install.sessionId,
+        ...params,
+      });
+    assert.equal((await installPoll()).step.requestId, "first");
+    await assert.rejects(installPoll({ authorizationCode: "first" }), /not waiting/);
+    await assert.rejects(installPoll({ confirmInstall: "first", advance: false }), /advancing/);
+    await assert.rejects(
+      installPoll({ confirmInstall: "first", authorizationCode: "code" }),
+      /advancing/,
+    );
+    assert.equal((await installPoll({ confirmInstall: "first" })).step.type, "installing");
+    await assert.rejects(installPoll({ confirmInstall: "first" }), /not waiting/);
+    assert.equal((await installPoll()).step.requestId, "second");
+    await assert.rejects(installPoll({ confirmInstall: "first" }), /not waiting/);
+    assert.equal((await installPoll()).step.requestId, "second");
+    assert.equal((await installPoll({ confirmInstall: "second" })).step.type, "installing");
+    assert.equal((await installPoll()).step.type, "completed");
+    await client.call(PROVIDER_AUTH_CANCEL, { sessionId: install.sessionId });
+
+    const codeAuth = await client.call<{ sessionId: string; step: { type: string } }>(
+      PROVIDER_AUTH_BEGIN,
+      {
+        extensionId: "built-in/studio-provider",
+        providerId: "studio",
+        loopbackAvailable: false,
+        config: { flow: "code" },
+      },
+    );
+    assert.equal(codeAuth.step.type, "waiting");
+    const codePoll = (params: Record<string, unknown> = {}) =>
+      client.call<{ step: Record<string, unknown>; status: string }>(PROVIDER_AUTH_POLL, {
+        sessionId: codeAuth.sessionId,
+        ...params,
+      });
+    await assert.rejects(codePoll({ authorizationCode: "premature" }), /not waiting/);
+    assert.equal((await codePoll()).step.type, "authorization-code");
+    // Polling must neither consume nor bypass a pending interactive step.
+    assert.equal((await codePoll()).step.type, "authorization-code");
+    await assert.rejects(codePoll({ authorizationCode: "two\nlines" }), /single-line/);
+    const verified = await codePoll({ authorizationCode: "test-code" });
+    assert.deepEqual(verified.step, { type: "completed", credentialSlots: [] });
+    assert.equal(verified.status, "completed");
+    assert.deepEqual(await codePoll({ advance: false }), verified);
+    await assert.rejects(codePoll({ authorizationCode: "test-code" }), /not waiting/);
+    await client.call(PROVIDER_AUTH_CANCEL, { sessionId: codeAuth.sessionId });
+
     const failedAuth = await client.call<{
       status: string;
       step?: { type: string; code?: string; message?: string };
@@ -1015,10 +1093,8 @@ describe("daemon provider.* RPC suite", () => {
 
     const readImg = await assets.read(savedImage);
     assert.deepEqual([...readImg.bytes], [1, 2, 3]);
-    const readViaManagedRef = await assets.read({
-      id: `spirit://generated/video/${path.basename(savedVideo.id)}`,
-    });
-    assert.deepEqual([...readViaManagedRef.bytes], [4, 5, 6]);
+    const readVideo = await assets.read(savedVideo);
+    assert.deepEqual([...readVideo.bytes], [4, 5, 6]);
 
     const secretFile = path.join(outsideDir, "secret.txt");
     await writeFile(secretFile, "top-secret", "utf8");

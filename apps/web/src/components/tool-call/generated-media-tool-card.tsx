@@ -1,31 +1,30 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { Download } from "lucide-react";
+import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { ToolBlockSnapshot } from "@spiritagent/api/types";
+import { LoaderCircle } from "@spiritagent/icons/loader-circle";
 import { toolCallPhaseShowsShimmer } from "@spiritagent/sessions/lib/tool-call-shimmer";
+import { Button } from "@spiritagent/ui/button";
 import { cn } from "@spiritagent/ui/cn";
-import {
-  isPreviewableImagePath,
-  isPreviewableVideoPath,
-  readCachedLocalFilePreviewDataUrl,
-  rememberLocalFilePreviewDataUrl,
-} from "@spiritagent/ui/composer";
-import { isManagedGeneratedVideoRef } from "@spiritagent/ui/rendering/managed-generated-asset";
+import { isPreviewableImagePath, isPreviewableVideoPath } from "@spiritagent/ui/composer";
+import { resolveLocalFilePath } from "@spiritagent/ui/rendering/markdown-local-image-src";
+import { useLocalMediaPreview } from "@spiritagent/ui/rendering/use-local-media-preview";
 
 import { LocalImagePreviewDialog } from "@/components/local-image-preview-dialog";
+import { showDesktopErrorToast } from "@/lib/desktop-error-toast";
 import { generatedMediaLayout } from "@/lib/generated-media-layout";
 import { getToolCallSummaryParts } from "@/lib/tool-call-display";
 import type {
   ReadLocalImagePreview,
   ReadLocalVideoPreview,
-  ReadManagedVideoPreview,
   SaveLocalImageAs,
 } from "./tool-call-types";
 
 type Artifact = NonNullable<ToolBlockSnapshot["artifact"]>;
 type PreviewActions = {
+  workspaceRoot: string;
   readLocalImagePreviewDataUrl: ReadLocalImagePreview;
   readLocalVideoPreviewUrl: ReadLocalVideoPreview;
-  readManagedVideoPreviewUrl: ReadManagedVideoPreview;
   saveLocalImageAs: SaveLocalImageAs;
 };
 
@@ -63,6 +62,22 @@ export function GeneratedImagePreviewHost({
   );
 }
 
+function useGeneratedImageSave(saveLocalImageAs: SaveLocalImageAs) {
+  const [saving, setSaving] = useState(false);
+  const saveImage = async (path: string) => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      await saveLocalImageAs(path);
+    } catch (error) {
+      showDesktopErrorToast(error instanceof Error ? error.message : String(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return { saveImage, saving };
+}
+
 function GeneratedImageDialog({
   image,
   saveLocalImageAs,
@@ -72,16 +87,7 @@ function GeneratedImageDialog({
   saveLocalImageAs: SaveLocalImageAs;
   onClose: () => void;
 }) {
-  const [saving, setSaving] = useState(false);
-  const saveImage = async () => {
-    if (saving) return;
-    setSaving(true);
-    try {
-      await saveLocalImageAs(image.path);
-    } finally {
-      setSaving(false);
-    }
-  };
+  const { saveImage, saving } = useGeneratedImageSave(saveLocalImageAs);
 
   return (
     <LocalImagePreviewDialog
@@ -90,7 +96,7 @@ function GeneratedImageDialog({
         if (!open) onClose();
       }}
       previewDataUrl={image.src}
-      onSave={saveImage}
+      onSave={() => void saveImage(image.path)}
       saving={saving}
     />
   );
@@ -98,14 +104,15 @@ function GeneratedImageDialog({
 
 function GeneratedAssetPreview({
   path,
+  workspaceRoot,
   artifact,
   aspectRatio,
   generating,
   progress,
   readLocalImagePreviewDataUrl,
   readLocalVideoPreviewUrl,
-  readManagedVideoPreviewUrl,
-}: Omit<PreviewActions, "saveLocalImageAs"> & {
+  saveLocalImageAs,
+}: PreviewActions & {
   path: string;
   artifact: Artifact;
   aspectRatio: number;
@@ -114,38 +121,20 @@ function GeneratedAssetPreview({
 }) {
   const { t } = useTranslation();
   const image = artifact === "image";
-  const read = image
-    ? isPreviewableImagePath(path) && readLocalImagePreviewDataUrl
-    : isManagedGeneratedVideoRef(path)
-      ? readManagedVideoPreviewUrl
-      : isPreviewableVideoPath(path) && readLocalVideoPreviewUrl;
-  // Each mounted preview is keyed by its asset. A sibling reader may fill the shared cache
-  // while this read is pending, including when our read eventually returns no data.
-  const [ownPreview, setOwnPreview] = useState<string | null>();
-  const src = (read && readCachedLocalFilePreviewDataUrl(path)) || ownPreview;
+  const filePath = resolveLocalFilePath(path, workspaceRoot);
+  const previewable = image ? isPreviewableImagePath(path) : isPreviewableVideoPath(path);
+  const { src, onError } = useLocalMediaPreview(
+    previewable ? filePath : null,
+    image ? readLocalImagePreviewDataUrl : readLocalVideoPreviewUrl,
+    artifact,
+  );
   const openImage = useContext(GeneratedImagePreviewContext);
-  useEffect(() => {
-    if (!read || readCachedLocalFilePreviewDataUrl(path)) return;
-    let cancelled = false;
-    void read(path)
-      .then((url) => {
-        if (cancelled) return;
-        // Blob URLs belong to the runtime cache and can be revoked on eviction.
-        if (url && !url.startsWith("blob:")) rememberLocalFilePreviewDataUrl(path, url);
-        setOwnPreview(url);
-      })
-      .catch(() => {
-        if (!cancelled) setOwnPreview(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [path, read]);
+  const { saveImage, saving } = useGeneratedImageSave(saveLocalImageAs);
 
   const frame =
     "relative w-full overflow-hidden rounded-md border border-border/45 bg-muted/20 transition-colors duration-200 motion-reduce:transition-none";
-  if (!src) {
-    const pending = generating || (read && src === undefined);
+  if (!src || !filePath) {
+    const pending = generating || src === undefined;
     return (
       <div className="min-w-0">
         <div className={frame} style={{ aspectRatio }}>
@@ -162,9 +151,28 @@ function GeneratedAssetPreview({
           </div>
         </div>
         {!pending && path ? (
-          <p className="mt-2 truncate font-mono text-[11px] text-muted-foreground" title={path}>
-            {path}
-          </p>
+          <div className="mt-2 flex items-center gap-2 text-muted-foreground">
+            <p className="flex-1 truncate font-mono text-[11px]" title={path}>
+              {path}
+            </p>
+            {image && previewable && filePath ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                title={t("app.downloadImage")}
+                aria-label={t("app.downloadImage")}
+                disabled={saving}
+                onClick={() => void saveImage(filePath)}
+              >
+                {saving ? (
+                  <LoaderCircle className="animate-spin" aria-hidden strokeWidth={1.75} />
+                ) : (
+                  <Download aria-hidden strokeWidth={1.75} />
+                )}
+              </Button>
+            ) : null}
+          </div>
         ) : null}
       </div>
     );
@@ -172,7 +180,13 @@ function GeneratedAssetPreview({
   if (!image) {
     return (
       <div className={frame} style={{ aspectRatio }}>
-        <video src={src} className="size-full object-contain" controls preload="metadata" />
+        <video
+          src={src}
+          onError={onError}
+          className="size-full object-contain"
+          controls
+          preload="metadata"
+        />
       </div>
     );
   }
@@ -185,10 +199,11 @@ function GeneratedAssetPreview({
         "group/image-card cursor-zoom-in outline-none hover:border-border/70 focus-visible:ring-2 focus-visible:ring-ring/50",
       )}
       aria-label={t("app.viewLargeImage")}
-      onClick={() => openImage?.({ path, src })}
+      onClick={() => openImage?.({ path: filePath, src })}
     >
       <img
         src={src}
+        onError={onError}
         alt=""
         className="size-full object-contain transition-transform duration-300 group-hover/image-card:scale-[1.015] motion-reduce:transition-none motion-reduce:group-hover/image-card:scale-100"
         draggable={false}
@@ -224,6 +239,7 @@ export function GeneratedMediaToolCard({
               path={path}
               generating={toolCallPhaseShowsShimmer(tool.phase)}
               progress={progress}
+              saveLocalImageAs={saveLocalImageAs}
               {...actions}
             />
           ))}

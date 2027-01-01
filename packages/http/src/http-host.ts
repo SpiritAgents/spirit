@@ -3,8 +3,6 @@ import { readFile, stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { isIP, type AddressInfo } from "node:net";
 import path from "node:path";
-import type { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
 
 import type { HostCommandName } from "@spiritagent/api/commands";
 import {
@@ -40,6 +38,7 @@ import {
   writeCors,
   writeJson,
 } from "./http-io.js";
+import { MEDIA_PREFIX, MediaPreviewRoutes, type OpenMediaPreview } from "./media-preview.js";
 import { handleMcpAppSandboxRequest, resolveMcpAppSandboxUrlForRequest } from "./mcp-sandbox.js";
 import {
   createDefaultApiRouter,
@@ -123,10 +122,7 @@ export interface DesktopHttpStaticOptions {
 export interface DesktopHttpHostOptions {
   host: string;
   port: number;
-  openGeneratedMedia?: (
-    kind: "image" | "video",
-    basename: string,
-  ) => Promise<{ mimeType: string; size: number; stream: Readable } | undefined>;
+  openMediaPreview?: OpenMediaPreview;
   invokeHostCommand: DesktopHostCommandInvoker;
   pages?: DesktopHttpPages;
   onHostCommandResult?: DesktopHostCommandResultHandler;
@@ -365,7 +361,7 @@ export function createDesktopHttpHost(options: DesktopHttpHostOptions): DesktopH
       activeRequestHandler?.dispose();
       const requestHandler = createDesktopHttpRequestHandler({
         host: options.host,
-        openGeneratedMedia: options.openGeneratedMedia,
+        openMediaPreview: options.openMediaPreview,
         invokeHostCommand: options.invokeHostCommand,
         pages: options.pages,
         onHostCommandResult: options.onHostCommandResult,
@@ -489,7 +485,7 @@ export function createDesktopHttpHost(options: DesktopHttpHostOptions): DesktopH
 
 export function createDesktopHttpRequestHandler({
   host,
-  openGeneratedMedia,
+  openMediaPreview,
   invokeHostCommand,
   pages,
   onHostCommandResult,
@@ -505,7 +501,7 @@ export function createDesktopHttpRequestHandler({
 }: {
   /** The host the service listens on; used for Host header validation (DNS rebinding protection). */
   host: string;
-  openGeneratedMedia?: DesktopHttpHostOptions["openGeneratedMedia"];
+  openMediaPreview?: DesktopHttpHostOptions["openMediaPreview"];
   invokeHostCommand: DesktopHostCommandInvoker;
   pages?: DesktopHttpPages;
   onHostCommandResult?: DesktopHostCommandResultHandler;
@@ -524,6 +520,16 @@ export function createDesktopHttpRequestHandler({
   const sharedDeltaCache: SharedEventDeltaCache = new WeakMap();
   const staticCache = new BoundedStaticAssetCache();
   const cleanups: Array<() => void> = [];
+  const media = new MediaPreviewRoutes(openMediaPreview);
+  const mediaRef = new WeakRef(media);
+  if (openMediaPreview) {
+    const unsubscribeMedia = subscribeDesktopWebHostDeviceRevocation((event) => {
+      const routes = mediaRef.deref();
+      if (routes) routes.revoke(event);
+      else unsubscribeMedia();
+    });
+    cleanups.push(unsubscribeMedia);
+  }
   if (!providedGrantRegistry) {
     // Hold a WeakRef in the global revocation set so forgotten programmatic handlers cannot leak memory.
     const grantRegistryRef = new WeakRef(grantRegistry);
@@ -545,6 +551,7 @@ export function createDesktopHttpRequestHandler({
     cleanups.push(unsubscribeGlobal);
     const unsubscribeAuth = auth.onDeviceRevoked?.((deviceId) => {
       grantRegistryRef.deref()?.revokeDevice(deviceId);
+      mediaRef.deref()?.revoke({ kind: "device", deviceId });
     });
     if (unsubscribeAuth) {
       cleanups.push(unsubscribeAuth);
@@ -616,11 +623,20 @@ export function createDesktopHttpRequestHandler({
         return;
       }
 
+      if (pathname.startsWith(MEDIA_PREFIX)) {
+        await media.handle(request, response, authorizationBearerToken(request), (token) =>
+          auth.requestAccess(token, {
+            ...desktopWebRequestAuditMetadata(request),
+            recordConnection: false,
+          }),
+        );
+        return;
+      }
+
       if (pathname.startsWith("/api/")) {
         await handleApiRequest({
           request,
           response,
-          openGeneratedMedia,
           pathname,
           searchParams,
           runHostCommand,
@@ -672,6 +688,7 @@ export function createDesktopHttpRequestHandler({
     if (!providedGrantRegistry) {
       grantRegistry.revokeAll();
     }
+    media.dispose();
     staticCache.clear();
   };
 
@@ -688,7 +705,6 @@ export function resolveDesktopWebHostFromEnv(): { host: string; port: number } {
 async function handleApiRequest({
   request,
   response,
-  openGeneratedMedia,
   pathname,
   searchParams,
   runHostCommand,
@@ -704,7 +720,6 @@ async function handleApiRequest({
 }: {
   request: IncomingMessage;
   response: ServerResponse;
-  openGeneratedMedia?: DesktopHttpHostOptions["openGeneratedMedia"];
   pathname: string;
   searchParams: URLSearchParams;
   runHostCommand: RunHostCommand;
@@ -733,35 +748,12 @@ async function handleApiRequest({
   const device = access.device;
   const method = request.method?.toUpperCase() ?? "GET";
 
-  if (pathname === "/api/events" || pathname === "/api/generated-media") {
+  if (pathname === "/api/events") {
     if (method !== "GET") {
       response.setHeader("Allow", "GET");
       await writeJson(request, response, 405, {
         error: `Method not allowed: ${method} ${pathname}`,
       });
-      return;
-    }
-    if (pathname === "/api/generated-media") {
-      const kind = searchParams.get("kind");
-      const basename = searchParams.get("basename");
-      const media =
-        (kind === "image" || kind === "video") && basename
-          ? await openGeneratedMedia?.(kind, basename)
-          : undefined;
-      if (!media) {
-        await writeJson(request, response, 404, { error: "Generated media unavailable." });
-        return;
-      }
-      response.setHeader("Cache-Control", "private, no-store");
-      response.setHeader("Content-Type", media.mimeType);
-      response.setHeader("Content-Length", media.size);
-      response.setHeader("X-Content-Type-Options", "nosniff");
-      try {
-        await pipeline(media.stream, response);
-      } catch {
-        // The response may already be streaming when the client disconnects.
-        response.destroy();
-      }
       return;
     }
     await handleEventsStreamRequest({

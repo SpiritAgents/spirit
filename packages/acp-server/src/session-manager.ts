@@ -20,7 +20,7 @@ import {
   SESSION_ATTACH,
   SESSION_CREATE,
   SESSION_DETACH,
-  SESSION_EXPORT_ARCHIVE,
+  SESSION_READ_REPLAY,
   SESSION_REPLY_PENDING_APPROVAL,
   SESSION_REPLY_PENDING_QUESTIONS,
   SESSION_REPLY_TRUST,
@@ -96,12 +96,12 @@ interface TrackedSession extends AcpSessionState {
   onTrustRequest?: TrustRequestSink;
   onTitleUpdated?: TitleUpdatedSink;
   generation: number;
+  cancelGeneration: number;
   /** `clientTurnId` of the ACP-submitted turn not yet confirmed finished or aborted on the daemon. */
   ownedTurnId?: string | undefined;
   closing: boolean;
   closingPromise?: Promise<void> | undefined;
   pendingAbort?: Promise<void> | undefined;
-  pendingSubmit?: Promise<unknown> | undefined;
   needsReattach: boolean;
   workspaceChangeSeq: number;
   waiter?:
@@ -235,6 +235,7 @@ export class SessionManager {
       ...(options?.onTrustRequest ? { onTrustRequest: options.onTrustRequest } : {}),
       ...(options?.onTitleUpdated ? { onTitleUpdated: options.onTitleUpdated } : {}),
       generation: 0,
+      cancelGeneration: 0,
       closing: false,
       needsReattach: false,
       workspaceChangeSeq: 0,
@@ -341,15 +342,13 @@ export class SessionManager {
     const skillCatalogPromise = this.shuttingDown
       ? Promise.resolve<ToolAgentEnabledSkillCatalogEntry[]>([])
       : this.loadSkillCatalog(initialWorkspaceRoot, undefined, initialBinding);
-    const exportPromise: Promise<
+    const replayPromise: Promise<
       { ok: true; value: { llmHistory?: LlmMessage[] } } | { ok: false; error: unknown }
     > = this.shuttingDown
       ? Promise.resolve({ ok: true as const, value: { llmHistory: [] } })
       : this.daemon
-          .call<{ llmHistory?: LlmMessage[] }>(SESSION_EXPORT_ARCHIVE, {
+          .call<{ llmHistory?: LlmMessage[] }>(SESSION_READ_REPLAY, {
             sessionId: info.sessionId,
-            messages: [],
-            assistantAux: [],
           })
           .then(
             (value) => ({ ok: true as const, value }),
@@ -374,6 +373,7 @@ export class SessionManager {
       ...(options?.onTrustRequest ? { onTrustRequest: options.onTrustRequest } : {}),
       ...(options?.onTitleUpdated ? { onTitleUpdated: options.onTitleUpdated } : {}),
       generation: 0,
+      cancelGeneration: 0,
       closing: false,
       needsReattach: false,
       workspaceChangeSeq: 0,
@@ -388,23 +388,23 @@ export class SessionManager {
     const workspaceUnchanged =
       normalizeComparablePath(attached.session.workspaceRoot) ===
         normalizeComparablePath(initialWorkspaceRoot) && workspaceBinding === initialBinding;
-    const [catalog, exportResult] = await Promise.all([
+    const [catalog, replayResult] = await Promise.all([
       workspaceUnchanged
         ? skillCatalogPromise
         : this.loadSkillCatalog(attached.session.workspaceRoot, undefined, workspaceBinding),
-      exportPromise,
+      replayPromise,
     ]);
     tracked.enabledSkillCatalog = catalog;
     if (this.shuttingDown) {
       throw new Error("ACP host is shutting down.");
     }
-    if (!exportResult.ok) {
-      throw exportResult.error;
+    if (!replayResult.ok) {
+      throw replayResult.error;
     }
     const loaded = this.buildLoadedState(
       tracked,
       (attached.snapshot as DaemonSnapshotLike | undefined) ?? {},
-      exportResult.value,
+      replayResult.value,
     );
     this.inspectSnapshotInteractions(tracked, attached.snapshot as DaemonSnapshotLike | undefined);
     return loaded;
@@ -414,7 +414,7 @@ export class SessionManager {
     tracked: TrackedSession,
     existingSnapshot?: DaemonSnapshotLike,
   ): Promise<LoadedSessionState> {
-    const [snapshot, exported] = await Promise.all([
+    const [snapshot, replay] = await Promise.all([
       existingSnapshot !== undefined
         ? Promise.resolve(existingSnapshot)
         : this.daemon
@@ -422,23 +422,21 @@ export class SessionManager {
               sessionId: tracked.sessionId,
             })
             .then((result) => result?.snapshot ?? {}),
-      this.daemon.call<{ llmHistory?: LlmMessage[] }>(SESSION_EXPORT_ARCHIVE, {
+      this.daemon.call<{ llmHistory?: LlmMessage[] }>(SESSION_READ_REPLAY, {
         sessionId: tracked.sessionId,
-        messages: [],
-        assistantAux: [],
       }),
     ]);
-    return this.buildLoadedState(tracked, snapshot, exported);
+    return this.buildLoadedState(tracked, snapshot, replay);
   }
 
   private buildLoadedState(
     tracked: TrackedSession,
     snapshot: DaemonSnapshotLike,
-    exported: { llmHistory?: LlmMessage[] } | undefined,
+    replay: { llmHistory?: LlmMessage[] } | undefined,
   ): LoadedSessionState {
     return {
       ...this.summary(tracked),
-      history: Array.isArray(exported?.llmHistory) ? exported.llmHistory : [],
+      history: Array.isArray(replay?.llmHistory) ? replay.llmHistory : [],
       backgroundTasks: Array.isArray(snapshot.backgroundTasks) ? snapshot.backgroundTasks : [],
       backgroundTaskNotifications: Array.isArray(snapshot.backgroundTaskNotifications)
         ? snapshot.backgroundTaskNotifications
@@ -513,14 +511,12 @@ export class SessionManager {
     client?: ServerRpcClient,
   ): Promise<void> {
     const previous = session.pendingAbort ?? Promise.resolve();
-    const pendingSubmit = session.pendingSubmit;
     let abortCall!: Promise<void>;
     abortCall = previous
       .catch(() => {})
       .then(async () => {
-        if (pendingSubmit) {
-          await pendingSubmit.catch(() => {});
-        }
+        // WebSocket preserves send order. The scheduler also cancels a matching submit
+        // still waiting for its lock or MCP discovery, before the RPC reply is ready.
         const payload = { sessionId: session.sessionId, clientTurnId };
         if (client) {
           await client.call(SESSION_ABORT, payload);
@@ -545,12 +541,14 @@ export class SessionManager {
     text: string,
     images: string[],
     skills: ToolAgentActiveSkill[],
+    acpMcp?: { workspaceRoot: string; servers: import("@agentclientprotocol/sdk").McpServer[] },
   ): Promise<StopReason> {
     const session = this.sessions.get(sessionId);
     if (!session || session.closing) {
       throw new Error(`Session ${sessionId} not found`);
     }
 
+    const cancelGeneration = session.cancelGeneration;
     if (session.pendingAbort) {
       // A prior `cancel()` already sent `session.abort`; wait for its reply (and preceding
       // `cancelled` notification) before checking whether the daemon turn is still active.
@@ -568,18 +566,15 @@ export class SessionManager {
       throw new Error("ACP daemon connection dropped before prompt submission.");
     }
 
-    session.generation += 1;
-    const generation = session.generation;
+    if (session.cancelGeneration !== cancelGeneration) return "cancelled";
+    const generation = ++session.generation;
     const priorTurnId = session.waiter?.clientTurnId ?? session.ownedTurnId;
-    if (session.waiter) {
-      session.waiter.resolve("cancelled");
-      session.waiter = undefined;
-    }
-
-    if (priorTurnId) {
-      // Daemon broadcasts `session.turnFinished("cancelled")` before replying to `session.abort`,
-      // so awaiting abort ensures the cancelled notification settles before the next waiter registers.
-      await this.abortRemote(session, priorTurnId, client);
+    const previous = session.waiter;
+    session.waiter = undefined;
+    try {
+      if (priorTurnId) await this.abortRemote(session, priorTurnId, client);
+    } finally {
+      previous?.resolve("cancelled");
     }
     if (session.closing || session.generation !== generation) {
       return "cancelled";
@@ -607,24 +602,15 @@ export class SessionManager {
     session.waiter = waiter;
     session.ownedTurnId = clientTurnId;
 
-    let submitPromise!: Promise<unknown>;
-    submitPromise = client
-      .call(SESSION_SUBMIT_USER_TURN, {
+    try {
+      await client.call(SESSION_SUBMIT_USER_TURN, {
         sessionId,
         text,
         clientTurnId,
+        ...(acpMcp ? { acpMcp } : {}),
         ...(images.length > 0 ? { explicitImages: images } : {}),
         ...(skills.length > 0 ? { activeSkills: skills } : {}),
-      })
-      .finally(() => {
-        if (session.pendingSubmit === submitPromise) {
-          session.pendingSubmit = undefined;
-        }
       });
-    session.pendingSubmit = submitPromise;
-
-    try {
-      await submitPromise;
     } catch (error) {
       if (session.waiter === waiter) {
         session.waiter = undefined;
@@ -644,18 +630,17 @@ export class SessionManager {
       return;
     }
     session.generation += 1;
+    session.cancelGeneration += 1;
     const targetTurnId = session.waiter?.clientTurnId ?? session.ownedTurnId;
-    if (session.waiter) {
-      session.waiter.resolve("cancelled");
-      session.waiter = undefined;
-    }
-    if (!targetTurnId) {
-      return;
-    }
+    if (!targetTurnId) return;
+    const waiter = session.waiter;
+    session.waiter = undefined;
     try {
       await this.abortRemote(session, targetTurnId);
     } catch (error) {
       console.error("[acp-server] session.abort failed:", error);
+    } finally {
+      waiter?.resolve("cancelled");
     }
   }
 

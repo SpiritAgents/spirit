@@ -7,10 +7,9 @@ export type DesktopWorkspaceLinkHandlers = {
 
 function normalizeHttpWorkspaceUrl(input: string): string | null {
   const trimmed = input.trim();
-  if (!trimmed) return null;
-  const withScheme = /^[a-zA-Z][a-zA-Z\d+\-.]*:\/\//.test(trimmed) ? trimmed : `https://${trimmed}`;
+  if (!/^https?:\/\//iu.test(trimmed)) return null;
   try {
-    const parsed = new URL(withScheme);
+    const parsed = new URL(trimmed);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
     return parsed.toString();
   } catch {

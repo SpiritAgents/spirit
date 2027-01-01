@@ -364,6 +364,47 @@ html.spirit-desktop-native.spirit-desktop-translucency
   }
 }
 
+[data-slot="indeterminate-progress"] {
+  container-type: inline-size;
+}
+
+@keyframes spirit-progress-travel {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(100cqi);
+  }
+}
+
+[data-slot="indeterminate-progress"]::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 24%;
+  border-radius: inherit;
+  background: currentColor;
+  /* The shadow enters as the bar exits, one track width behind it. */
+  box-shadow: -100cqi 0 currentColor;
+  transform: translateX(38cqi);
+  animation: spirit-progress-travel 1.65s linear infinite;
+}
+
+[data-slot="indeterminate-progress"]:dir(rtl)::before {
+  animation-direction: reverse;
+}
+
+html.spirit-reduce-motion [data-slot="indeterminate-progress"]::before {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-spirit-reduce-motion="off"]) [data-slot="indeterminate-progress"]::before {
+    animation: none;
+  }
+}
+
 @keyframes spirit-skeleton-sweep {
   from {
     transform: translate3d(var(--skeleton-shimmer-from-x, -100%), 0, 0);

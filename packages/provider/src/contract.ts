@@ -1,6 +1,10 @@
 import type { ProviderModelSuggestion } from "./model-listing.js";
 import type { LocalizedToolCardHeadlines } from "./tool-card.js";
-import type { AuthorizationStep, ProviderConfigSchema } from "./connect-form.js";
+import type {
+  AuthorizationStep,
+  InstallConfirmation,
+  ProviderConfigSchema,
+} from "./connect-form.js";
 import type { EffectiveModelKnobs, ModelProfile, ResolvedModelProfile } from "./profile.js";
 import type {
   JsonObject,
@@ -16,13 +20,19 @@ import type {
   ProviderUsage,
 } from "./types.js";
 
-/** Read-only forks inherit agent settings but must never expose provider-executed tools. */
+/** Read-only forks inherit agent settings but must prevent provider-side tool execution. */
 export type ProviderForkPurpose =
   | "compaction-summary"
   | "composer-prediction"
+  | "process-group-title"
   | "session-title"
   | "worktree-naming";
 export type ProviderTurnPurpose = "agent" | "utility" | "dream-collector" | ProviderForkPurpose;
+
+/** These read-only requests reuse the agent tool prefix with selection disabled. */
+export function isToolPrefixFork(purpose: ProviderTurnPurpose): boolean {
+  return purpose === "composer-prediction" || purpose === "process-group-title";
+}
 
 export interface ProviderRequestModel {
   name: string;
@@ -186,6 +196,8 @@ export interface ProviderAuthorizationContext {
   log: ProviderLogger;
   /** True when the requesting client's browser is on the same host as the authorizing process. */
   loopbackAvailable: boolean;
+  /** Consume the client's single-use input after yielding an authorization-code step. */
+  requestAuthorizationCode(signal?: AbortSignal): Promise<string>;
   /** Absolute directory where the extension may store non-secret host metadata if needed. */
   dataDir: string;
   signal: AbortSignal;
@@ -197,6 +209,7 @@ export interface ProviderConnectionResult {
 }
 
 export interface ProviderInstance {
+  harness?: import("./harness.js").ProviderHarnessCapability;
   chat?: ProviderChatCapability;
   jsonSchema?: ProviderJsonSchemaCapability;
   modelCapabilities?: Record<string, ProviderModelCapability>;
@@ -209,6 +222,8 @@ export interface ProviderInstance {
 /** Entry exported by a provider extension under `activate().providers[providerId]`. */
 export interface ProviderImplementation {
   createInstance(ctx: ProviderInstanceContext): ProviderInstance | Promise<ProviderInstance>;
-  /** Optional headless provider-instance authorization step generator (`open-url` / `device-code`). */
-  authorize?(ctx: ProviderAuthorizationContext): AsyncIterable<AuthorizationStep>;
+  /** Optional headless provider-instance authorization step generator. */
+  authorize?(
+    ctx: ProviderAuthorizationContext,
+  ): AsyncIterable<AuthorizationStep, void, InstallConfirmation | undefined>;
 }

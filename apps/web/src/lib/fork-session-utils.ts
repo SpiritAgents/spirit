@@ -1,12 +1,7 @@
 import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
+import { isForkableForkAnchor } from "@spiritagent/sessions/lib/fork-session-utils";
 
-/** Matches UI fork anchor: completed assistant row with body text or a tool card. */
-export function isForkableForkAnchor(message: ConversationMessageSnapshot): boolean {
-  if (message.role !== "assistant" || message.pending) {
-    return false;
-  }
-  return Boolean(message.content.trim() || message.tool);
-}
+export { isForkableForkAnchor };
 
 export function findLastForkableAssistantMessageId(
   messages: readonly ConversationMessageSnapshot[],

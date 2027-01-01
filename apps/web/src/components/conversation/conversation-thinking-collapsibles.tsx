@@ -13,8 +13,6 @@ import { TOOL_CARD_EXPAND_CHEVRON_CLASS } from "@/components/tool-call/tool-call
 import type {
   ReadLocalImagePreview,
   ReadLocalVideoPreview,
-  ReadManagedImagePreview,
-  ReadManagedVideoPreview,
 } from "@/components/tool-call/tool-call-types";
 import { assistantCompactionLive } from "@/lib/conversation-compaction-ui";
 import {
@@ -87,22 +85,16 @@ export function AssistantThinkingCollapsible({
   message,
   reasoningLive,
   collapseDuringToolPreview,
-  readManagedImagePreviewDataUrl,
-  readManagedVideoPreviewUrl,
   readLocalImagePreviewDataUrl,
   readLocalVideoPreviewUrl,
   localImageBaseDir,
-  localImageAllowedRootDir,
 }: {
   message: ConversationMessageSnapshot;
   reasoningLive: boolean;
   collapseDuringToolPreview: boolean;
-  readManagedImagePreviewDataUrl: ReadManagedImagePreview;
-  readManagedVideoPreviewUrl: ReadManagedVideoPreview;
   readLocalImagePreviewDataUrl?: ReadLocalImagePreview;
   readLocalVideoPreviewUrl?: ReadLocalVideoPreview;
   localImageBaseDir?: string;
-  localImageAllowedRootDir?: string;
 }) {
   const thinking = message.aux?.thinking?.trim() ?? "";
   const showThinkingBody = Boolean(thinking && !isGenericPendingThinkingStatusText(thinking));
@@ -156,12 +148,9 @@ export function AssistantThinkingCollapsible({
               content={thinking}
               streaming={thinkingActive && expanded}
               tone="muted"
-              readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
-              readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
               readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
               readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
               localImageBaseDir={localImageBaseDir}
-              localImageAllowedRootDir={localImageAllowedRootDir}
             />
           </div>
         </AnimatedCollapseContent>
@@ -173,21 +162,15 @@ export function AssistantThinkingCollapsible({
 export function AssistantCompactionCollapsible({
   message,
   pendingAuxState,
-  readManagedImagePreviewDataUrl,
-  readManagedVideoPreviewUrl,
   readLocalImagePreviewDataUrl,
   readLocalVideoPreviewUrl,
   localImageBaseDir,
-  localImageAllowedRootDir,
 }: {
   message: ConversationMessageSnapshot;
   pendingAuxState?: PendingAssistantAux;
-  readManagedImagePreviewDataUrl: ReadManagedImagePreview;
-  readManagedVideoPreviewUrl: ReadManagedVideoPreview;
   readLocalImagePreviewDataUrl?: ReadLocalImagePreview;
   readLocalVideoPreviewUrl?: ReadLocalVideoPreview;
   localImageBaseDir?: string;
-  localImageAllowedRootDir?: string;
 }) {
   const compaction = message.aux?.compaction?.trim() ?? "";
   const compactionLive = assistantCompactionLive(message, pendingAuxState);
@@ -237,12 +220,9 @@ export function AssistantCompactionCollapsible({
               content={compaction}
               streaming={compactionActive}
               tone="muted"
-              readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
-              readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
               readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
               readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
               localImageBaseDir={localImageBaseDir}
-              localImageAllowedRootDir={localImageAllowedRootDir}
             />
           </div>
         </AnimatedCollapseContent>

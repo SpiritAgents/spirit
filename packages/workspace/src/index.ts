@@ -13,7 +13,12 @@ export * from "./git-runner.js";
 export * from "./git-workspace.js";
 export * from "./image-file-support.js";
 export * from "./video-file-support.js";
-export * from "./managed-generated-asset.js";
+export {
+  GENERATED_IMAGES_DIR,
+  GENERATED_VIDEOS_DIR,
+  generatedDirForKind,
+  type GeneratedMediaKind,
+} from "./generated-media.js";
 export * from "./thread-worktree.js";
 export * from "./workspace-file-reference-query.js";
 export * from "./workspace-file-references.js";

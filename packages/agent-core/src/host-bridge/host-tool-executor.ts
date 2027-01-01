@@ -38,9 +38,12 @@ import {
 } from "../lsp/tool-request.js";
 import type { LspDiagnosticsToolRequest } from "../lsp/types.js";
 import type { LspHostBindings, LspHostServiceInstance } from "./lsp-host-bindings.js";
-import { McpAccessGrants, type McpAccessCallContext } from "../mcp/access.js";
+import { McpAccessGrants } from "../mcp/access.js";
 import type { ActiveMcpProviderContext } from "../mcp/provider.js";
 import type { ActiveMcpSessionContext } from "../mcp/session.js";
+import type { McpToolIndexEntry, ToolAgentMcpResourceCatalogEntry } from "../mcp/types.js";
+import type { McpPromptCatalogEntry } from "../mcp/tooling-cache.js";
+import type { McpGetPromptResult, McpReadResourceResult } from "../mcp/client.js";
 import { McpService, type McpCallToolOptions, type McpToolRequest } from "../mcp/service.js";
 import { parseLazyToolGatewayArguments } from "../tool-gateway/parse.js";
 import type { McpUiOpener } from "../mcp/spirit-ui.js";
@@ -84,13 +87,19 @@ export interface LocalHostToolService {
   backgroundStatusText?(request: JsonValue): string | undefined;
   abortRunningShell?(): void;
   setTodoScope?(scope: { sessionId: string } | undefined): void;
-  /** Canonical absolute path `read_file` would read for `path`. */
-  resolveReadFilePath?(path: string): Promise<string>;
+  /** Resolve and authorize together so MCP cannot receive a different target. */
+  authorizeReadFilePath?(
+    path: string,
+    allowGeneratedMedia?: boolean,
+  ): Promise<{ canonicalPath: string; decision: AuthorizationDecision }>;
 }
 
 export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
   private mcpAccessGrants = new McpAccessGrants();
-  private readonly mcpAccess = new WeakMap<object, Omit<McpAccessCallContext, "grants">>();
+  private readonly mcpAccess = new WeakMap<
+    object,
+    Omit<NonNullable<McpCallToolOptions["access"]>, "grants">
+  >();
   private hostToolDefinitionsCache: ToolDefinition[] = [];
   private todoToolDefinitionsCache: ToolDefinition[] = [];
   private dreamToolDefinitionsCache: ToolDefinition[] = [];
@@ -336,20 +345,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
             `Arguments for MCP tool ${lazyTarget.server}/${lazyTarget.tool} must be a JSON object`,
           );
         }
-        const gatewayArgs = JSON.stringify({
-          provider: "mcp",
-          server: lazyTarget.server,
-          tool: lazyTarget.tool,
-          arguments: parsedArgs,
-        });
-        const localMcpRequest = await this.mcp.requestFromFunctionCall(
-          TOOL_CALL_TOOL_NAME,
-          gatewayArgs,
-        );
-        if (localMcpRequest) {
-          return localMcpRequest;
-        }
-        throw new Error(`Unknown MCP tool: ${lazyTarget.server}/${lazyTarget.tool}`);
+        return this.requestFromMcpCall(lazyTarget.server, lazyTarget.tool, parsedArgs);
       }
       const entry = findBuiltInLazyToolIndexEntry(
         this.builtInLazyToolsCache,
@@ -393,9 +389,100 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     );
   }
 
+  /** The same scoped gateway serves both Code Mode and externally hosted turns. */
+  async requestFromMcpCall(
+    server: string,
+    tool: string,
+    args: Record<string, unknown>,
+  ): Promise<JsonValue> {
+    const request = await this.mcp.requestFromFunctionCall(
+      TOOL_CALL_TOOL_NAME,
+      JSON.stringify({ provider: "mcp", server, tool, arguments: args }),
+    );
+    if (!request) throw new Error(`Unknown MCP tool: ${server}/${tool}`);
+    return request;
+  }
+
+  async discoverModelMcpTools(signal: AbortSignal): Promise<readonly McpToolIndexEntry[]> {
+    if (this.dreamOnlyToolSurface) return [];
+    await this.mcp.waitForInitialToolingCache(undefined, signal);
+    signal.throwIfAborted();
+    return this.modelMcpTools();
+  }
+
+  modelMcpTools(): readonly McpToolIndexEntry[] {
+    if (this.dreamOnlyToolSurface) return [];
+    const visible = new Map<string, boolean>();
+    return this.mcp.toolIndexEntries({ activeProvider: this.activeProvider }).filter((entry) => {
+      if (entry.ui?.appOnly) return false;
+      if (!visible.has(entry.server)) {
+        visible.set(
+          entry.server,
+          this.mcp.isServerVisibleForProvider(entry.server, this.activeProvider),
+        );
+      }
+      return visible.get(entry.server);
+    });
+  }
+
+  modelMcpCatalog(): {
+    resources: ReadonlyMap<string, readonly ToolAgentMcpResourceCatalogEntry[]>;
+    prompts: ReadonlyMap<string, readonly McpPromptCatalogEntry[]>;
+  } {
+    if (this.dreamOnlyToolSurface) return { resources: new Map(), prompts: new Map() };
+    const filter = { activeProvider: this.activeProvider };
+    const resources = new Map<string, readonly ToolAgentMcpResourceCatalogEntry[]>();
+    for (const server of this.mcp.catalogSnapshot(filter).servers) {
+      if (server.resources.length) resources.set(server.name, server.resources);
+    }
+    return { resources, prompts: this.mcp.modelPromptCatalog(filter) };
+  }
+
+  /** MCP peers need the original contents, including blobs omitted from Code Mode summaries. */
+  async readModelMcpResource(
+    server: string,
+    uri: string,
+    signal: AbortSignal,
+  ): Promise<McpReadResourceResult> {
+    if (this.dreamOnlyToolSurface) throw new Error("MCP resources are unavailable.");
+    await this.mcp.assertResourceReadable(server, uri, { activeProvider: this.activeProvider });
+    signal.throwIfAborted();
+    return this.mcp.readResource(server, uri, {
+      activeProvider: this.activeProvider,
+      enforceProviderScope: true,
+      signal,
+    });
+  }
+
+  async getModelMcpPrompt(
+    server: string,
+    name: string,
+    args: Record<string, string> | undefined,
+    signal: AbortSignal,
+  ): Promise<McpGetPromptResult> {
+    if (this.dreamOnlyToolSurface) throw new Error("MCP prompts are unavailable.");
+    await this.mcp.ensureToolingCache(server);
+    signal.throwIfAborted();
+    return this.mcp.getPrompt(server, name, JSON.stringify(args), {
+      activeProvider: this.activeProvider,
+      signal,
+    });
+  }
+
   async authorize(request: JsonValue): Promise<AuthorizationDecision> {
     if (isExecuteToolRequest(request)) {
       return { kind: "allowed" };
+    }
+    if (
+      isJsonObject(request) &&
+      request.kind === "getMcpPrompt" &&
+      typeof request.server === "string"
+    ) {
+      await this.mcp.ensureToolingCache(request.server);
+      const prompts = this.modelMcpCatalog().prompts.get(request.server);
+      return prompts?.some((entry) => entry.name === request.name)
+        ? { kind: "allowed" }
+        : { kind: "denied", reason: "Unknown or unavailable MCP prompt." };
     }
     if (this.mcp.isFetchMcpResourceToolRequest(request)) {
       await this.mcp.ensureToolingCache(request.server);
@@ -468,6 +555,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     if (isExecuteToolRequest(request)) {
       return undefined;
     }
+    if (isJsonObject(request) && request.kind === "getMcpPrompt") return undefined;
     if (this.mcp.isFetchMcpResourceToolRequest(request)) {
       return undefined;
     }
@@ -894,9 +982,10 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     }
 
     if (!previewOnly && access.paths.length > 0) {
-      if (!this.localHostService?.resolveReadFilePath) {
+      if (!this.localHostService?.authorizeReadFilePath) {
         return { kind: "denied", reason: "Local file paths are unavailable in this host." };
       }
+      const reference = this.mcp.lookupModelReference(target.server, target.tool);
       const resolvedPaths: Record<string, string | string[]> = {};
       for (const { argument } of access.paths) {
         const value = args[argument];
@@ -905,10 +994,16 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
         if (!values.every((item): item is string => typeof item === "string" && item.length > 0)) {
           return { kind: "denied", reason: `${argument} must contain file paths` };
         }
+        // Only model reference arrays are reopened and validated by the provider runtime.
+        const isReference = reference?.argument === argument && Array.isArray(value);
+        if (isReference) pending.modelReference = reference;
         const canonical: string[] = [];
         for (const item of values) {
-          canonical.push(await this.localHostService.resolveReadFilePath(item));
-          const decision = await this.localHostService.authorize({ name: "read_file", path: item });
+          const { canonicalPath, decision } = await this.localHostService.authorizeReadFilePath(
+            item,
+            isReference,
+          );
+          canonical.push(canonicalPath);
           if (decision.kind === "denied") return decision;
           if (decision.kind === "need-approval") approvals.push(decision);
         }

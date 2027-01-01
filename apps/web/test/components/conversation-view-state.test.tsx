@@ -52,7 +52,6 @@ vi.mock("@/contexts/conversation-split-context", () => ({
     setPaneDropTarget: mockSetPaneDropTarget,
     addMessageQuoteToSideChat: mockAddMessageQuoteToSideChat,
     isSideChatPane: () => false,
-    moveBackgroundShortcutTarget: null,
     registerQuoteScrollHandler: mockRegisterQuoteScrollHandler,
   }),
 }));
@@ -179,7 +178,6 @@ function buildProps(overrides?: {
       messages: [],
       models: [],
       conversationRenderItems: [],
-      executeChildTools: new Map(),
       sessionId,
       conversationListScopeKey: "main",
       conversationListRemountEpoch: 0,

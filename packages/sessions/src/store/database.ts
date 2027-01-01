@@ -156,6 +156,68 @@ const MIGRATIONS: readonly string[] = [
     resolved INTEGER NOT NULL DEFAULT 0 CHECK (resolved IN (0, 1) AND (resolved = 1 OR suggestion IS NULL))
   ) STRICT;
   `,
+  `
+  CREATE TABLE session_usage (
+    id INTEGER PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    started_at INTEGER NOT NULL,
+    harness TEXT NOT NULL,
+    provider_id TEXT NOT NULL,
+    instance_id TEXT NOT NULL,
+    model TEXT NOT NULL,
+    purpose TEXT NOT NULL,
+    effort TEXT,
+    service_tier TEXT,
+    input_tokens INTEGER NOT NULL,
+    output_tokens INTEGER NOT NULL,
+    reasoning_tokens INTEGER,
+    cache_read_tokens INTEGER,
+    cache_write_tokens INTEGER
+  ) STRICT;
+  CREATE INDEX session_usage_by_session ON session_usage (session_id, started_at);
+  `,
+  `
+  CREATE TABLE session_media (
+    session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    path TEXT NOT NULL,
+    PRIMARY KEY (session_id, path)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX session_media_path ON session_media (path);
+
+  -- Forks and pinned child histories copy rows directly. Retain their snapshots
+  -- through compaction and rewind until the last owning session is deleted.
+  CREATE TRIGGER retain_history_media AFTER INSERT ON history_entries
+  WHEN instr(NEW.payload, '"path":') > 0
+  BEGIN
+    INSERT OR IGNORE INTO session_media (session_id, path)
+    SELECT NEW.session_id, part.value ->> '$.path'
+    FROM json_each(NEW.payload, '$.content') AS part
+    WHERE part.value ->> '$.type' IN ('image', 'video', 'audio', 'document')
+      AND EXISTS (SELECT 1 FROM session_media WHERE path = part.value ->> '$.path');
+  END;
+
+  -- Compaction may have removed a forked tool card's media from the model chain.
+  CREATE TRIGGER retain_timeline_media AFTER INSERT ON timeline_turns
+  WHEN instr(NEW.payload, '"imagePaths":') > 0 OR instr(NEW.payload, '"videoPaths":') > 0
+  BEGIN
+    INSERT OR IGNORE INTO session_media (session_id, path)
+    SELECT NEW.session_id, item.value
+    FROM json_tree(NEW.payload, '$.segments') AS item
+    WHERE item.type = 'text'
+      AND (item.fullkey LIKE '%.tool.imagePaths[%]' OR item.fullkey LIKE '%.tool.videoPaths[%]')
+      AND EXISTS (SELECT 1 FROM session_media WHERE path = item.value);
+  END;
+  `,
+  `
+  CREATE TABLE process_group_titles (
+    session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    first_call_id TEXT NOT NULL,
+    through_call_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    sequence INTEGER NOT NULL,
+    PRIMARY KEY (session_id, sequence, first_call_id)
+  ) STRICT, WITHOUT ROWID;
+  `,
 ];
 
 export type SqlValue = string | number | bigint | null | Uint8Array;

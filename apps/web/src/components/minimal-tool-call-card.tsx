@@ -12,7 +12,6 @@ import {
 } from "react";
 import { DelayToolDuration } from "./delay-tool-duration";
 
-import { Command, SquareArrowOutUpRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { useToolCallDiffHost } from "@/components/tool-call-diff-host-context";
@@ -27,11 +26,11 @@ import {
   JsonToolArgumentsHighlight,
   ShellToolCommandHighlight,
 } from "@/components/shell-tool-command-highlight";
-import { EXECUTE_TOOL_NAME } from "@/lib/execute-tool-group";
 import {
-  TOOL_CARD_EXPAND_CHEVRON_CLASS,
-  TOOL_CARD_HEADER_BUTTON_CLASS,
-} from "@/components/tool-call/tool-call-chrome";
+  EXECUTE_TOOL_NAME,
+  executeGroupIsRunning,
+} from "@spiritagent/sessions/lib/execute-tool-group";
+import { TOOL_CARD_EXPAND_CHEVRON_CLASS } from "@/components/tool-call/tool-call-chrome";
 const ShellToolXtermOutput = lazy(() =>
   import("@/components/shell-tool-xterm-output").then((mod) => ({
     default: mod.ShellToolXtermOutput,
@@ -40,9 +39,6 @@ const ShellToolXtermOutput = lazy(() =>
 import { useCollapsibleChildMount } from "@spiritagent/ui/hooks/use-collapsible-child-mount";
 import { TodoItemsList } from "@/components/composer-todo-card";
 import { Button } from "@spiritagent/ui/button";
-import { Kbd, KbdGroup } from "@spiritagent/ui/kbd";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@spiritagent/ui/tooltip";
-import { desktopShellPlatform } from "@/lib/desktop-shell";
 import { AnimatedCollapse, AnimatedCollapseContent } from "@spiritagent/ui/animated-collapse";
 import { ScrollArea } from "@spiritagent/ui/scroll-area";
 import { buildToolCallDiffLines } from "@spiritagent/ui/rendering/diff-display-lines";
@@ -57,6 +53,7 @@ import {
   getToolCallSummaryParts,
   shellToolExpandableDetailLines,
   toolCallPhaseShowsShimmer,
+  toolCallShowsFailureSuffix,
   toolHasExpandableContent,
   type ShellToolSummaryParts,
 } from "@/lib/tool-call-display";
@@ -77,57 +74,6 @@ import { resolveReadFileTargetFromTool } from "@/lib/read-file-tool-navigation";
 import { cn } from "@spiritagent/ui/cn";
 import type { EditorFileTarget } from "@/lib/workspace-editor-navigation";
 import type { ToolBlockSnapshot } from "@spiritagent/api/types";
-
-export const MoveToBackgroundButton = memo(function MoveToBackgroundButton({
-  toolCallId,
-  onMoveToBackground,
-  showShortcut,
-  className,
-}: {
-  toolCallId: string;
-  onMoveToBackground: (toolCallId: string) => void;
-  showShortcut: boolean;
-  className?: string;
-}) {
-  const { t } = useTranslation();
-  const darwin = desktopShellPlatform() === "darwin";
-  return (
-    <Tooltip delayDuration={300} disableHoverableContent>
-      <TooltipTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          // Keep the 24px icon-xs hit target from inflating 13px single-line process headers
-          // (~19.5px) when this button mounts/unmounts as an execute call starts and finishes.
-          className={cn(TOOL_CARD_HEADER_BUTTON_CLASS, "-my-1", className)}
-          aria-label={t("tool.moveToBackground")}
-          onClick={(event) => {
-            event.stopPropagation();
-            onMoveToBackground(toolCallId);
-          }}
-        >
-          <SquareArrowOutUpRight className="size-3.5" strokeWidth={1.75} aria-hidden />
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent side="bottom" sideOffset={4}>
-        <span>{t("tool.moveToBackground")}</span>
-        {showShortcut ? (
-          <KbdGroup>
-            {darwin ? (
-              <Kbd>
-                <Command className="size-3" strokeWidth={1.75} aria-hidden />
-              </Kbd>
-            ) : (
-              <Kbd>Ctrl</Kbd>
-            )}
-            <Kbd>B</Kbd>
-          </KbdGroup>
-        ) : null}
-      </TooltipContent>
-    </Tooltip>
-  );
-});
 
 const summaryClass = "text-[13px] leading-relaxed text-muted-foreground";
 
@@ -177,7 +123,7 @@ const summaryResultDetailToneClass: Record<ToolSummaryResultDetailTone, string> 
   failed: toolCardFailedStatusClass,
 };
 
-export const ToolCallSummaryRow = memo(function ToolCallSummaryRow({
+const ToolCallSummaryRow = memo(function ToolCallSummaryRow({
   tool,
   headline,
   detail,
@@ -211,8 +157,7 @@ export const ToolCallSummaryRow = memo(function ToolCallSummaryRow({
         : resolveToolLineDeltaForDisplay(tool),
     [editLineDeltaProp, hideLineDelta, tool],
   );
-  const statusSuffix =
-    tool.phase === "failed" && !tool.taskNotification ? t("settings.failed") : undefined;
+  const statusSuffix = toolCallShowsFailureSuffix(tool) ? t("settings.failed") : undefined;
   const statusSuffixTone: ToolSummaryStatusSuffixTone | undefined = statusSuffix
     ? shellSummary
       ? "failed-status"
@@ -283,12 +228,21 @@ export const MinimalToolSummary = memo(function MinimalToolSummary({
     ? "spirit-thinking-shimmer-text font-normal tracking-wide"
     : summaryClass;
   const truncateSummary = detailTone !== "default";
+  const truncateToneClass = statusSuffix
+    ? statusSuffixToneClass[statusSuffixTone]
+    : resultDetail
+      ? summaryResultDetailToneClass[resultDetailTone]
+      : (detailNode ?? detail)
+        ? summaryDetailToneClass[detailTone]
+        : shellSummary
+          ? "text-foreground-subtle"
+          : "text-muted-foreground";
 
   return (
     <span
       className={cn(
         "min-w-0 text-[13px] leading-relaxed",
-        truncateSummary ? cn("block truncate", toolCardFileNameDetailClass) : "break-words",
+        truncateSummary ? cn("block truncate", truncateToneClass) : "break-words",
       )}
     >
       {shellSummary ? (
@@ -560,7 +514,12 @@ const FileToolDiffExpandedBody = memo(function FileToolDiffExpandedBody({
   }
 
   if (displayDiff) {
-    return <FileToolDiffScrollView diff={displayDiff} />;
+    return (
+      <>
+        <FileToolDiffScrollView diff={displayDiff} />
+        {tool.phase === "failed" && tool.outputExcerpt && <GenericToolExpandedBody tool={tool} />}
+      </>
+    );
   }
 
   return <GenericToolExpandedBody tool={tool} />;
@@ -809,9 +768,11 @@ export const MinimalToolCallCard = memo(function MinimalToolCallCard({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- explicit language invalidation for global i18n helper
     [i18n.language, i18n.resolvedLanguage, tool],
   );
-  const shimmerActive = toolCallPhaseShowsShimmer(tool.phase);
   const isShell = tool.toolName === "shell";
   const isExecute = tool.toolName === EXECUTE_TOOL_NAME;
+  const shimmerActive = isExecute
+    ? executeGroupIsRunning(tool)
+    : toolCallPhaseShowsShimmer(tool.phase);
   const isSubagent = tool.toolName === "subagent";
   const subagentToolCallId = tool.toolCallId?.trim() ?? "";
   const canOpenSubagentViewer = Boolean(isSubagent && onOpenSubagentViewer && subagentToolCallId);
@@ -831,7 +792,9 @@ export const MinimalToolCallCard = memo(function MinimalToolCallCard({
   const canOpenFileDiffNav = Boolean(!shimmerActive && fileDiffEditorTarget && onOpenReadFile);
   const editLineDelta = useMemo(() => resolveToolLineDeltaForDisplay(tool), [tool]);
   const isFileDiff = isFileDiffTool(tool.toolName);
-  const isProviderToolCard = Boolean(tool.toolCardHeadlines) && tool.toolName !== "tool_call";
+  const isProviderToolCard =
+    tool.toolName === "external" ||
+    (Boolean(tool.toolCardHeadlines) && tool.toolName !== "tool_call");
   const shellCommand = useMemo(
     () => (isShell ? resolveShellToolExpandedCommand(tool) : undefined),
     [isShell, tool],
@@ -851,7 +814,15 @@ export const MinimalToolCallCard = memo(function MinimalToolCallCard({
       resultDetailTone={summary.resultDetailTone}
       shellSummary={summary.shellSummary}
       shimmerActive={shimmerActive}
-      detailTone={isShell ? "shell-command" : tool.taskNotification ? "single-line" : "default"}
+      detailTone={
+        isShell
+          ? summary.shellSummary
+            ? "shell-command"
+            : "single-line"
+          : tool.taskNotification
+            ? "single-line"
+            : "default"
+      }
       hideLineDelta={canOpenFileDiffNav}
       hideLspBadge={canOpenFileDiffNav}
       editLineDelta={editLineDelta ?? null}

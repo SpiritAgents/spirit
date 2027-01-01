@@ -34,6 +34,8 @@ pub(crate) fn new_form(
                 question: AskQuestionsQuestionView {
                     id: question.id.clone(),
                     allow_multiple: question.allow_multiple,
+                    allow_custom_text: question.options.is_empty()
+                        || question.allow_custom_text.unwrap_or(true),
                     options: question
                         .options
                         .iter()
@@ -457,7 +459,7 @@ pub(crate) fn question_answered(question: &AskQuestionsQuestionView) -> bool {
 }
 
 pub(crate) fn question_row_count(question: &AskQuestionsQuestionView) -> usize {
-    question.options.len() + 1
+    question.options.len() + usize::from(question.allow_custom_text)
 }
 
 fn build_answered_result(form: &mut BottomFormView) -> Result<AskQuestionsResult, String> {
@@ -506,8 +508,9 @@ fn clear_option_selections(question: &mut AskQuestionsQuestionView) {
 
 fn is_custom_input_row(form: &BottomFormView) -> bool {
     !submit_selected(form)
-        && current_question(form)
-            .is_some_and(|question| question.selected_row >= question.options.len())
+        && current_question(form).is_some_and(|question| {
+            question.allow_custom_text && question.selected_row >= question.options.len()
+        })
 }
 
 fn question_mut(form: &mut BottomFormView) -> &mut AskQuestionsQuestionView {
@@ -601,6 +604,7 @@ mod tests {
             id: id.to_string(),
             title: title.to_string(),
             allow_multiple: false,
+            allow_custom_text: None,
             options: vec![
                 AskQuestionsOptionSpec {
                     id: "a".to_string(),
@@ -614,6 +618,17 @@ mod tests {
                 },
             ],
         }
+    }
+
+    #[test]
+    fn closed_choices_end_at_the_last_option() {
+        let mut spec = single_select_question("q", "Choose");
+        spec.allow_custom_text = Some(false);
+        let mut form = build_form(vec![spec]);
+        select_next_row(&mut form);
+        select_next_row(&mut form);
+        assert_eq!(question_mut(&mut form).selected_row, 1);
+        assert!(!is_custom_input_row(&form));
     }
 
     #[test]
@@ -745,6 +760,7 @@ mod tests {
             id: id.to_string(),
             title: title.to_string(),
             allow_multiple: false,
+            allow_custom_text: None,
             options: Vec::new(),
         };
         let mut open_form = build_form(vec![open_q("q1", "One"), open_q("q2", "Two")]);

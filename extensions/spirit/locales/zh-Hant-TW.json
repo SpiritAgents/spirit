@@ -28,5 +28,10 @@
       "sendTitle": "將「{{thread}}」切換到來自 {{provider}} 的 {{model}} 並傳送此訊息？",
       "notice": "此執行緒的歷史記錄將分享給新提供者。"
     }
+  },
+  "renameThread": {
+    "default": "重新命名執行緒",
+    "running": "重新命名執行緒",
+    "succeeded": "重新命名執行緒"
   }
 }

@@ -32,7 +32,6 @@ import { cn } from "@spiritagent/ui/cn";
 import type { FontPreference } from "@/lib/font";
 import { overlaySidebarTranslucencyMaskStyle } from "@/lib/mask-styles";
 import { useIsRtl } from "@/lib/direction";
-import type { MoveBackgroundShortcutTarget } from "@/lib/move-background-shortcut";
 import type { DesktopSnapshot } from "@spiritagent/api/types";
 
 export interface AppMainFrameProps {
@@ -61,7 +60,6 @@ export interface AppMainFrameProps {
   onFontChange: (next: FontPreference) => void;
   composerControlsRef: MutableRefObject<FocusedPaneComposerControls | null>;
   conversationAbortShortcutTargetRef: MutableRefObject<ConversationAbortShortcutTarget>;
-  onMoveBackgroundShortcutTargetChange: (target: MoveBackgroundShortcutTarget) => void;
   registerBeginSideChat: (handler: (() => void) | null) => void;
   onNewThread: () => void;
   onNewThreadInWorkspace: (workspaceRoot: string) => void;
@@ -127,7 +125,6 @@ export function AppMainFrame({
   onFontChange,
   composerControlsRef,
   conversationAbortShortcutTargetRef,
-  onMoveBackgroundShortcutTargetChange,
   registerBeginSideChat,
   onNewThread,
   onNewThreadInWorkspace,
@@ -237,7 +234,6 @@ export function AppMainFrame({
               runtime={runtime}
               snapshot={snapshot}
               conversationAbortShortcutTargetRef={conversationAbortShortcutTargetRef}
-              onMoveBackgroundShortcutTargetChange={onMoveBackgroundShortcutTargetChange}
               registerBeginSideChat={registerBeginSideChat}
               onEnsureConversationSurface={surfaceNav.handleEnsureConversationSurface}
             >

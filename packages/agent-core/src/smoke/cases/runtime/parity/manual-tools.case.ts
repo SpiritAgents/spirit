@@ -217,10 +217,11 @@ export async function runManualToolsCase(): Promise<RuntimeParityCaseResult> {
   if (
     !manualCompactionCompleted ||
     manualCompactionCompleted.kind !== "completed" ||
-    manualCompactionCompleted.result.droppedMessages <= 0
+    !manualCompactionCompleted.result.summary
   ) {
     throw new Error("manual compaction smoke did not get an effective compaction result.");
   }
+  const summary = manualCompactionCompleted.result.summary;
   const drainedManualCompactionEvents = manualForegroundCompactionRuntime.drainEvents();
   if (!drainedManualCompactionEvents.some((event) => event.kind === "begin-assistant-response")) {
     throw new Error("manual compaction smoke is missing the begin event.");
@@ -237,11 +238,13 @@ export async function runManualToolsCase(): Promise<RuntimeParityCaseResult> {
   if (
     !drainedManualCompactionEvents.some(
       (event) =>
-        event.kind === "replace-pending-assistant" &&
-        event.text.includes("Compaction complete: context messages"),
+        event.kind === "update-pending-assistant-compaction" &&
+        event.finalized &&
+        event.manualCompletedAt &&
+        event.text === summary,
     )
   ) {
-    throw new Error("manual compaction smoke is missing the completion notice event.");
+    throw new Error("manual compaction smoke is missing the final summary.");
   }
   if (
     !drainedManualCompactionEvents.some((event) => event.kind === "assistant-response-completed")

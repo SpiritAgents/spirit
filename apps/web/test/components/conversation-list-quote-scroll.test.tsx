@@ -15,13 +15,16 @@ import {
 import { ScrollArea } from "@spiritagent/ui/scroll-area";
 import type { ConversationMessageSnapshot, ModelRef } from "@spiritagent/api/types";
 
-vi.mock("@/components/conversation/message-card", () => {
+vi.mock("@/components/conversation/message-card", async (importOriginal) => {
   const MessageCard = memo(function MessageCardStub(props: Record<string, unknown>) {
     const index = props.listIndex as number;
     const message = props.message as ConversationMessageSnapshot;
     return <div data-testid={`message-${index}`}>{message.content}</div>;
   });
-  return { MessageCard };
+  return {
+    ...(await importOriginal<typeof import("@/components/conversation/message-card")>()),
+    MessageCard,
+  };
 });
 
 vi.mock("@/components/tool-call/tool-call-collapsible", () => ({
@@ -36,7 +39,6 @@ function createHarness() {
     busyAction: "",
     continueAssistantCompletion: vi.fn(),
     abortShell: vi.fn(),
-    moveToBackground: vi.fn(),
     reorderQueuedUserTurn: vi.fn(),
     sendQueuedUserTurnNow: vi.fn(),
     removeQueuedUserTurn: vi.fn(),
@@ -45,8 +47,6 @@ function createHarness() {
     setModelMode: vi.fn(),
     setModelThinkingEnabled: vi.fn(),
     setModelServiceTier: vi.fn(),
-    readManagedImagePreviewDataUrl: vi.fn(),
-    readManagedVideoPreviewUrl: vi.fn(),
     readLocalImagePreviewDataUrl: vi.fn(),
     readLocalVideoPreviewUrl: vi.fn(),
     saveLocalImageAs: vi.fn(),
@@ -69,7 +69,6 @@ function createHarness() {
         kind: "message" as const,
         messageIndex,
       })),
-      executeChildTools: new Map(),
       pinScrollToTail,
       cancelSendTop,
       releaseTailFollow,

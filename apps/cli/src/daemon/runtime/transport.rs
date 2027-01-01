@@ -7,7 +7,8 @@ use std::time::Duration;
 use crate::{
     host_protocol::{
         BridgeRuntimeEvent, BridgeRuntimeSnapshot, PendingWorkspaceCapabilityTrustRequest,
-        WorkspaceCapabilityTrustDecision, WorkspaceCapabilityTrustRequest,
+        SessionTurnFinishedNotification, WorkspaceCapabilityTrustDecision,
+        WorkspaceCapabilityTrustRequest,
     },
     host_runtime::RuntimeEvent,
     logging,
@@ -229,7 +230,14 @@ impl DaemonRuntime {
             && let Some(sequence) = params.get("presentationSequence").and_then(Value::as_u64)
         {
             self.presentation_sequence = self.presentation_sequence.max(sequence);
-            if sequence <= self.recovered_presentation_sequence {
+            // The recovered conversation contains messages, but cannot open
+            // question forms or present pending approval decisions.
+            if sequence <= self.recovered_presentation_sequence
+                && !matches!(
+                    params["event"]["kind"].as_str(),
+                    Some("questions-requested" | "approval-requested" | "approval-resolved")
+                )
+            {
                 return;
             }
         }
@@ -287,11 +295,24 @@ impl DaemonRuntime {
                 }
             }
             "session.turnFinished" if for_this_session => {
-                if params.get("queued").and_then(Value::as_bool) == Some(true) {
-                    if let Some(client_turn_id) = params.get("clientTurnId").and_then(Value::as_str)
-                    {
-                        self.pending_local_client_turn_ids.remove(client_turn_id);
-                    }
+                let finished =
+                    match serde_json::from_value::<SessionTurnFinishedNotification>(params) {
+                        Ok(finished) => finished,
+                        Err(err) => {
+                            self.handle_daemon_error(anyhow!(
+                                "invalid session.turnFinished: {err}"
+                            ));
+                            return;
+                        }
+                    };
+                let queued = finished.queued == Some(true);
+                if let Some(id) = &finished.client_turn_id {
+                    self.pending_local_client_turn_ids.remove(id);
+                }
+                self.sync
+                    .events
+                    .push_back(RuntimeEvent::TurnFinished(finished));
+                if queued {
                     return;
                 }
                 // Terminal state is also reflected in the pushed snapshot; a
@@ -301,11 +322,12 @@ impl DaemonRuntime {
                 }
             }
             "session.desktopTimelineUpdated" if for_this_session => {
-                // This client's own pushes and rewinds are already reflected in
-                // its view; only another client's update needs a resync, which
-                // the TUI applies once idle (full snapshot pull).
                 let revision = params.get("revision").and_then(Value::as_u64);
-                if revision.is_none_or(|revision| revision > self.timeline_revision) {
+                if params["reset"] == true {
+                    // A reset invalidates the whole view regardless of its revision.
+                    self.timeline_revision = 0;
+                    self.sync.desktop_timeline_resync_pending = true;
+                } else if revision.is_none_or(|revision| revision > self.timeline_revision) {
                     self.sync.desktop_timeline_resync_pending = true;
                 }
             }

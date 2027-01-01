@@ -308,6 +308,22 @@
       "types": "./dist/lib/todo-tool-display.d.ts",
       "default": "./dist/lib/todo-tool-display.js"
     },
+    "./lib/fork-session-utils": {
+      "types": "./dist/lib/fork-session-utils.d.ts",
+      "default": "./dist/lib/fork-session-utils.js"
+    },
+    "./lib/process-groups": {
+      "types": "./dist/lib/process-groups.d.ts",
+      "default": "./dist/lib/process-groups.js"
+    },
+    "./lib/execute-tool-group": {
+      "types": "./dist/lib/execute-tool-group.d.ts",
+      "default": "./dist/lib/execute-tool-group.js"
+    },
+    "./lib/process-tool-category": {
+      "types": "./dist/lib/process-tool-category.d.ts",
+      "default": "./dist/lib/process-tool-category.js"
+    },
     "./lib/tool-call-shimmer": {
       "types": "./dist/lib/tool-call-shimmer.d.ts",
       "default": "./dist/lib/tool-call-shimmer.js"

@@ -1,3 +1,4 @@
+import { ProcessGroupTitleService } from "./process-group-title-service.js";
 import { ComposerPredictionService } from "./composer-prediction-service.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -6,6 +7,7 @@ import path from "node:path";
 
 import {
   isBackgroundTaskTerminal,
+  createLlmMessageContentFromText,
   type AssistantAuxArchiveEntry,
   type ChatArchive,
   type JsonValue,
@@ -31,11 +33,15 @@ import type {
   DesktopExtensionHostSessions,
   DesktopExtensionWorkspaceTarget,
 } from "@spiritagent/sessions/host/extension-host-adapter";
-import { projectConversationMessagesFromSession } from "@spiritagent/sessions/host/timeline-projection";
+import {
+  projectConversationMessagesFromSession,
+  projectSessionConversation,
+  uncommittedResponseEntries,
+} from "@spiritagent/sessions/host/timeline-projection";
 import type { EffortToken } from "@spiritagent/provider";
 import { computeInstanceConfigHash } from "@spiritagent/provider-host";
 import { isProviderModelReady } from "@spiritagent/api/provider-readiness";
-import { listSessionModels } from "./session-model-catalog.js";
+import { listSessionModels, sessionModelOptions } from "./session-model-catalog.js";
 import type {
   SessionRewindResult,
   StoredSessionTitleSource,
@@ -55,7 +61,7 @@ import type {
   WorkspaceCapabilityTrustRequest,
 } from "@spiritagent/api/workspace-trust";
 import type { HostDreamScope, HostDreamSourceSessionRef } from "@spiritagent/automations/dreams";
-import { modelRefsEqual, type ModelRef } from "@spiritagent/config";
+import { modelRefsEqual, modelRefKey, type ModelRef } from "@spiritagent/config";
 import { forkSession } from "./session-fork.js";
 import type { SpiritThreadModelSelection } from "@spiritagent/extension-sdk";
 import { assertRecipientModel, resolveThreadModel, threadApprovalToken } from "./thread-model.js";
@@ -105,7 +111,11 @@ import { invokeModelTool } from "./runtime-factory/model-capabilities.js";
 import { DaemonProviderRuntime } from "./provider-runtime.js";
 import { buildServerSnapshot } from "./snapshot-projector.js";
 import { SessionTitleService } from "./session-title-service.js";
-import type { SessionWorkspaceChangedParams } from "./protocol/methods.js";
+import type {
+  SessionWorkspaceChangedParams,
+  SessionModelOptions,
+  SessionModelSelection,
+} from "./protocol/methods.js";
 import {
   normalizeWorkspaceCatalogKey,
   WorkspaceCatalogService,
@@ -152,6 +162,10 @@ export type SessionLifecycleEvent =
     };
 
 export type SessionLifecycleListener = (event: SessionLifecycleEvent) => void;
+
+type SessionConfigChange =
+  | { modelRef: ModelRef | undefined; preserveThreadModel: boolean; selection?: never }
+  | { modelRef?: never; preserveThreadModel?: never; selection: SessionModelSelection };
 
 export interface ServerSessionInfo {
   sessionId: string;
@@ -207,7 +221,12 @@ interface PendingTrustRequest {
 }
 
 interface ServerSession {
+  /** Only the latest contiguous write can be served as a suffix. Never retain its payload. */
+  timelineChange?: { revision: number; start: number };
+  processTitles?: ProcessGroupTitleService;
   predictions: ComposerPredictionService;
+  isolatedMcp?: boolean;
+  activeAcpMcp?: ReturnType<import("./acp-mcp.js").AcpMcpBinding>;
   pendingConfigChanges: number;
   info: ServerSessionInfo;
   runtimeResult: ServerRuntimeResult;
@@ -304,7 +323,7 @@ export interface SessionManagerCallbacks {
     },
   ) => void;
   broadcastFileChange: (sessionId: string, change: unknown) => void;
-  broadcastDesktopTimelineUpdated?: (sessionId: string, revision: number) => void;
+  broadcastDesktopTimelineUpdated?: (sessionId: string, revision: number, reset?: boolean) => void;
   /** Session title changes, including automatic and explicit renames. */
   broadcastTitleUpdated?: (
     sessionId: string,
@@ -575,6 +594,19 @@ export class SessionManager {
       },
       sessions: {
         get: async (sessionId) => this.getSessionInfo(sessionId),
+        setThreadTitle: async (sender, token, title) => {
+          const source = this.requireSession(sender).runtimeResult;
+          const call = source.mcpService.takeSessionCall(token, sender);
+          call.signal?.throwIfAborted();
+          if (
+            call.toolName !== "set_thread_title" ||
+            !isDeepStrictEqual(call.args, { title }) ||
+            typeof title !== "string" ||
+            !title.trim()
+          )
+            throw new Error("Invalid thread title request.");
+          await this.rename(sender, title);
+        },
         createThread: async (sender, token, request) => {
           const source = this.requireSession(sender).runtimeResult;
           const call = source.mcpService.takeSessionCall(token, sender);
@@ -674,6 +706,7 @@ export class SessionManager {
       : undefined;
     return this.mcpRegistry.forWorkspace(workspaceRoot, {
       enableMcpApps: supportsMcpAppsForHostKind(hostKind),
+      ...(this.sessions.get(sessionId)?.isolatedMcp ? { isolatedSessionId: sessionId } : {}),
       includeWorkspace,
       ...(trust ? { trust } : {}),
     });
@@ -883,7 +916,6 @@ export class SessionManager {
       sessionId,
       threadId: this.owningThread(sessionId, params.origin?.subagentOrigin),
       ...(params.title?.trim() ? { title: params.title.trim() } : {}),
-      setThreadTitle: (title) => this.rename(sessionId, title),
       ...(requireExisting ? { requireExisting: true } : {}),
       ...(params.requireConfiguredModel ? { requireConfiguredModel: true } : {}),
       ...(params.deferCatalogRefresh ? { deferCatalogRefresh: true } : {}),
@@ -1014,6 +1046,24 @@ export class SessionManager {
       fileChanges: Promise.resolve(),
       workspaceMoves: Promise.resolve(),
     };
+    if (
+      (info.hostKind === "web" || info.hostKind === "desktop") &&
+      (info.sessionKind === "default" || info.sessionKind === "side-chat")
+    ) {
+      session.processTitles = new ProcessGroupTitleService({
+        read: () => this.store.readProcessGroupTitles(sessionId),
+        sequence: () => this.store.processGroupSequence(sessionId),
+        capture: () =>
+          session.closing || session.pendingConfigChanges
+            ? undefined
+            : session.runtimeResult.captureProcessGroupSampler(),
+        publish: (entry) => {
+          if (session.closing || this.sessions.get(sessionId) !== session) return;
+          this.store.saveProcessGroupTitle(sessionId, entry);
+          this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
+        },
+      });
+    }
     runtimeResult.runtime.setThreadMessageSource(() => session.turns.takeThreadMessages());
     this.sessions.set(sessionId, session);
     if (info.sessionKind === "subagent" || info.subagentOrigin) {
@@ -1054,6 +1104,7 @@ export class SessionManager {
         };
         ensureCurrent();
         session.predictions.stop();
+        session.processTitles?.stop();
         const fresh = await this.reconfigureSessionWorkspace(session, session.info.workspaceRoot, {
           model,
           includeWorkspaceScope: session.includeWorkspaceScope,
@@ -1071,17 +1122,31 @@ export class SessionManager {
         await fresh.persist();
         this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
       },
-      onClientTurnStarting: () => {
+      onTurnStarting: (turn) => {
         const session = getSession();
-        if (this.backgroundSessions.takeOver(sessionId) || session.backgroundParentId) {
+        if (turn.acpMcp) {
+          if (session.info.sessionKind === "dream-collector")
+            throw new Error("Cannot bind MCP servers to this session.");
+          session.isolatedMcp = true;
+        }
+        if (
+          !turn.threadMessage &&
+          (this.backgroundSessions.takeOver(sessionId) || session.backgroundParentId)
+        ) {
           delete session.backgroundParentId;
           return this.restoreSessionBindings(session);
         }
+        if (turn.acpMcp) return this.syncSessionMcpService(session);
       },
-      prepareUserTurnStart: async (turn, isStillCurrent) => {
+      prepareUserTurnStart: async (turn, isStillCurrent, signal) => {
         const session = getSession();
         if (session.info.sessionKind !== "dream-collector") {
-          await session.runtimeResult.mcpService.waitForInitialToolingCache();
+          const { mcpService } = session.runtimeResult;
+          if (turn.acpMcp) {
+            if (!isStillCurrent()) return null;
+            session.activeAcpMcp = turn.acpMcp(mcpService, session.info.workspaceRoot);
+          }
+          await mcpService.waitForInitialToolingCache(undefined, signal);
           if (!isStillCurrent()) {
             return null;
           }
@@ -1116,7 +1181,14 @@ export class SessionManager {
       },
       messageSender: (senderThreadId) => this.messageSender(senderThreadId, sessionId),
       onUserTurnBroadcast: (turn, presentationSequence, sender) => {
-        this.callbacks.broadcastUserTurnSubmitted?.(sessionId, turn, presentationSequence, sender);
+        if (sender?.kind !== "internal") getSession().processTitles?.finish();
+        const { acpMcp: _privateBinding, ...visible } = turn;
+        this.callbacks.broadcastUserTurnSubmitted?.(
+          sessionId,
+          visible,
+          presentationSequence,
+          sender,
+        );
         const session = getSession();
         if (
           session.info.subagentOrigin &&
@@ -1137,14 +1209,17 @@ export class SessionManager {
         if (session.agentTurn && session.info.sessionKind === "default")
           this.callbacks.onBackgroundSessionChanged?.(sessionId, true);
       },
-      onActiveTurnFinished: (stopReason, result, clientTurnId) => {
+      onActiveTurnFinished: (stopReason, result, clientTurnId, manualSummary) => {
         const session = getSession();
+        session.processTitles?.finish();
         if (
           result?.kind === "completed" &&
           result.assistantText.trim() &&
           session.info.sessionKind !== "dream-collector"
         ) {
           this.store.saveForkPoint(sessionId, result.assistantText);
+        } else if (manualSummary?.trim()) {
+          this.store.saveForkPoint(sessionId, { compaction: manualSummary });
         }
         if (session.info.sessionKind === "subagent") {
           this.syncStoredSubagentFromStore(sessionId);
@@ -1174,9 +1249,13 @@ export class SessionManager {
           !session.backgroundParentId &&
           (session.info.sessionKind === "default" || session.info.sessionKind === "side-chat") &&
           !session.turns.queuedCount() &&
-          session.runtimeResult.requestSource
+          (session.runtimeResult.requestSource ||
+            (result?.kind === "completed" && result.suggestion !== undefined))
         ) {
-          session.predictions.settled(result?.kind === "completed");
+          session.predictions.settled(
+            result?.kind === "completed",
+            result?.kind === "completed" ? result.suggestion : undefined,
+          );
         }
         delete session.agentTurn;
         this.syncPump(session);
@@ -1199,6 +1278,8 @@ export class SessionManager {
           session.runtimeResult.clearAgentRequest();
           this.ensurePump(session);
         } else if (wasBusy) {
+          session.activeAcpMcp?.release();
+          delete session.activeAcpMcp;
           // A cancelled or locally handled turn may never contact the provider.
           session.runtimeResult.cancelPendingRequestFork();
           session.runtimeResult.requestSource = session.runtimeResult.captureRequestSource();
@@ -1481,6 +1562,7 @@ export class SessionManager {
         }
       });
       this.syncPump(session);
+      if (child) parent.processTitles?.confirmSubagent(parentToolCallId);
       return this.projectExtensionSessionInfo(session);
     } catch (error) {
       await this.destroySession(target.sessionId);
@@ -1509,7 +1591,7 @@ export class SessionManager {
         : {}),
       includeWorkspaceMcp: session.includeWorkspaceMcp,
     });
-    if (!owner) await this.mcpRegistry.disposeSession(sessionId);
+    if (!owner && !session.isolatedMcp) await this.mcpRegistry.disposeSession(sessionId);
   }
 
   private async restoreSessionBindings(session: ServerSession): Promise<void> {
@@ -1887,6 +1969,7 @@ export class SessionManager {
       model?: StoredSessionModel;
     } = {},
   ): Promise<ServerRuntimeResult> {
+    session.processTitles?.stop();
     const current = session.runtimeResult;
     const isNoWorkspace = this.workspaceCatalog.isNoWorkspaceRoot(workspaceRoot);
     const includeWorkspaceScope = options.includeWorkspaceScope ?? !isNoWorkspace;
@@ -1995,7 +2078,12 @@ export class SessionManager {
     options: { closeIfUnattached?: boolean } = {},
   ): Promise<{ closed: boolean }> {
     const clients = this.attachments.get(sessionId);
-    this.sessions.get(sessionId)?.predictions.interest(clientId, false);
+    const session = this.sessions.get(sessionId);
+    session?.predictions.interest(clientId, false);
+    if (session?.activeAcpMcp?.clientId === clientId) {
+      session.activeAcpMcp.release();
+      delete session.activeAcpMcp;
+    }
     const wasAttached = Boolean(clients?.has(clientId));
     if (wasAttached && clients) {
       clients.delete(clientId);
@@ -2139,6 +2227,8 @@ export class SessionManager {
       this.nativeSubagentSummariesForParent(session.info.sessionId),
     );
     const delegated = this.liveDescendants(session.info.sessionId);
+    if (session.processTitles?.titles.length)
+      snapshot.processGroupTitles = session.processTitles.titles;
     if (!snapshot.currentPendingApproval) {
       for (const target of delegated) {
         const approval = target.runtimeResult.runtime.currentPendingApproval();
@@ -2282,6 +2372,12 @@ export class SessionManager {
     this.callbacks.broadcastRuntimeEvent(sessionId, event, presentationSequence);
     const session = this.sessions.get(sessionId);
     if (session && !session.closing) {
+      const pump = session.runtimeResult.streamDiagnostics?.pump;
+      if (pump && presentationSequence !== undefined) {
+        pump.lastBroadcastAt = Date.now();
+        pump.broadcastSequence = presentationSequence;
+      }
+      session.processTitles?.observe(event);
       this.ensurePump(session, { immediate: event.kind === "background-task-changed" });
     }
     if (
@@ -2400,20 +2496,28 @@ export class SessionManager {
       return;
     }
     session.polling = true;
+    const diagnostics = session.runtimeResult.streamDiagnostics;
+    diagnostics?.poll("queued");
     session.pumpDirty = false;
     void this.serializeSession(
       session,
       async () => {
         if (this.sessions.get(session.info.sessionId) !== session || session.closing) return;
         const { runtime } = session.runtimeResult;
+        diagnostics?.poll("refresh-caches");
         await session.runtimeResult.toolExecutor.refreshCaches();
+        diagnostics?.poll("runtime-poll");
         await runtime.poll({ allowBackgroundWakeup: false });
+        diagnostics?.poll("sync-input");
         this.syncDelegatedInputState(session);
         // The bridge had clients drive this on a timer; the daemon pump owns it now.
+        diagnostics?.poll("timeout-check");
         runtime.handleStreamStallTimeout();
+        diagnostics?.poll("drain");
         const drainedEvents = runtime.drainEvents();
         this.broadcastNativeSubagentEvents(session, drainedEvents);
 
+        diagnostics?.poll("advance");
         if (!session.cancellingBackgroundWork) await session.turns.advanceAfterPoll();
         this.backgroundSessions.afterPoll(session.info.sessionId);
       },
@@ -2437,6 +2541,7 @@ export class SessionManager {
         );
       })
       .finally(() => {
+        diagnostics?.poll("idle");
         session.polling = false;
         if (session.closing || this.sessions.get(session.info.sessionId) !== session) {
           this.stopPump(session);
@@ -2524,7 +2629,7 @@ export class SessionManager {
    * Rewinds a session to the state before one of its user messages: files changed since are
    * restored, then history, subagents, timeline, and todos return to the checkpoint.
    */
-  async rewind(sessionId: string, messageId: number): Promise<SessionRewindResult> {
+  async rewind(sessionId: string, messageId: number, conversation = false) {
     const session = this.requireSession(sessionId);
     return this.serializeSession(session, async () => {
       const { runtime } = session.runtimeResult;
@@ -2547,7 +2652,9 @@ export class SessionManager {
       );
       this.titleService.cancel(sessionId);
       session.predictions.invalidate();
+      session.processTitles?.stop();
       const restored = await this.store.rewindToCheckpoint(sessionId, checkpoint.id);
+      session.processTitles?.reload();
       session.runtimeResult.clearAgentRequest();
       session.runtimeResult.requestSource = this.store.getSession(sessionId)?.requestSource;
       runtime.replaceFromArchive(restored.archive);
@@ -2555,25 +2662,35 @@ export class SessionManager {
       await session.runtimeResult.restoreTaskNotifications();
       await session.runtimeResult.persist({ initialized: true });
       this.syncPump(session);
-      this.callbacks.broadcastDesktopTimelineUpdated?.(sessionId, restored.timeline.revision);
+      delete session.timelineChange;
+      this.callbacks.broadcastDesktopTimelineUpdated?.(sessionId, restored.timeline.revision, true);
       this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
-      return {
-        archive: restored.archive,
-        desktopMessageTimeline: restored.timeline.turns,
+      const common = {
         desktopMessageTimelineRevision: restored.timeline.revision,
-        projectedMessages: projectConversationMessagesFromSession({
-          timeline: restored.timeline.turns,
-          llmHistory: restored.archive.llmHistory,
-          taskNotifications: restored.archive.backgroundTaskNotifications,
-          resolveSender: (senderId) => this.historySender(senderId, sessionId),
-          threadTitle: (threadId) => this.threadTitle(threadId),
-        }),
+        presentationSequence: session.runtimeResult.presentation.sequence,
         todos: restored.todos,
         rewindableMessageIds: restored.checkpoints.map((entry) => entry.messageId),
         restored: files.restored,
         skipped: files.skipped,
         warnings: files.warnings,
       };
+      if (conversation) {
+        return {
+          ...common,
+          turnCount: restored.timeline.turns.length,
+          projectedMessages: projectConversationMessagesFromSession({
+            timeline: restored.timeline.turns,
+            llmHistory: restored.archive.llmHistory,
+            taskNotifications: restored.archive.backgroundTaskNotifications,
+            resolveSender: (senderId) => this.historySender(senderId, sessionId),
+            threadTitle: (threadId) => this.threadTitle(threadId),
+          }),
+        };
+      }
+      return {
+        ...common,
+        desktopMessageTimeline: restored.timeline.turns,
+      } satisfies SessionRewindResult;
     });
   }
 
@@ -2745,6 +2862,9 @@ export class SessionManager {
       session.predictions.invalidate();
       session.runtimeResult.clearAgentRequest();
       session.runtimeResult.requestSource = undefined;
+      session.processTitles?.stop();
+      this.store.clearProcessGroupTitles(sessionId);
+      session.processTitles?.reload();
       runtime.replaceFromArchive(archive);
       session.runtimeResult.presentation.clear();
       // Import the matching UI baseline before any new journal events can arrive.
@@ -2757,8 +2877,131 @@ export class SessionManager {
       }
       await session.runtimeResult.restoreTaskNotifications();
       await session.runtimeResult.persist({ initialized: true });
+      delete session.timelineChange;
+      this.callbacks.broadcastDesktopTimelineUpdated?.(
+        sessionId,
+        this.store.readTimelineRevision(sessionId),
+        true,
+      );
+      this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
       this.syncPump(session);
     });
+  }
+
+  /** ACP replays text and tool identities. Never expose provider state or inline media. */
+  readReplay(sessionId: string) {
+    const { runtime } = this.requireSession(sessionId).runtimeResult;
+    return {
+      llmHistory: runtime.history().map(({ role, content, toolCallId, toolCalls }) => ({
+        role,
+        content: createLlmMessageContentFromText(llmMessageTextContent(content)),
+        ...(toolCallId !== undefined ? { toolCallId } : {}),
+        ...(toolCalls
+          ? {
+              toolCalls: toolCalls.map(({ id, name, argumentsJson }) => ({
+                id,
+                name,
+                argumentsJson,
+              })),
+            }
+          : {}),
+      })),
+    };
+  }
+
+  /** A Workbench already holding the stored revision needs just the unacknowledged journal. */
+  readPresentation(sessionId: string, revision?: unknown) {
+    const { runtime, presentation } = this.requireSession(sessionId).runtimeResult;
+    const state = presentation.truncated ? undefined : this.store.readTimelineState(sessionId);
+    const journal = presentation.snapshotForPersistence();
+    const backgroundTaskNotifications = runtime.backgroundTaskNotifications();
+    const baseline = state && state.revision === revision;
+    const turns = baseline ? undefined : state ? this.store.readTimelineSuffix(sessionId, 0) : [];
+    const desktopMessageTimelineRevision =
+      state?.revision ?? this.store.readTimelineRevision(sessionId);
+    const rewindableMessageIds = this.store
+      .listRewindCheckpoints(sessionId)
+      .map((entry) => entry.messageId);
+    const history = runtime.history();
+    const rebuild =
+      presentation.truncated ||
+      (!baseline &&
+        !turns?.length &&
+        history.length &&
+        !journal.entries.some((entry) => entry.kind === "user" && entry.startsConversation));
+    if (rebuild) {
+      return {
+        presentation: {
+          sequence: journal.sequence,
+          entries: structuredClone(uncommittedResponseEntries(journal.entries, history)),
+        },
+        desktopMessageTimelineRevision,
+        rewindableMessageIds,
+        projectedMessages: projectConversationMessagesFromSession({
+          llmHistory: [...history],
+          taskNotifications: backgroundTaskNotifications,
+          resolveSender: (senderId) => this.historySender(senderId, sessionId),
+          threadTitle: (threadId) => this.threadTitle(threadId),
+        }),
+        backgroundTaskNotifications,
+      };
+    }
+    return {
+      presentation: presentation.snapshot(),
+      rewindableMessageIds,
+      ...(turns ? { desktopMessageTimeline: turns } : {}),
+      desktopPresentationSequence: state?.presentationSequence ?? 0,
+      desktopMessageTimelineRevision,
+      backgroundTaskNotifications,
+    };
+  }
+
+  /** The TUI renders a single projection, including events newer than the stored timeline. */
+  readConversation(sessionId: string, sinceRevision?: unknown) {
+    const session = this.requireSession(sessionId);
+    const { runtime, presentation } = session.runtimeResult;
+    const change = session.timelineChange;
+    const { entries } = presentation.snapshotForPersistence();
+    if (
+      change &&
+      change.start > 0 &&
+      sinceRevision === change.revision - 1 &&
+      !presentation.truncated &&
+      entries.length === 0 &&
+      this.store.readTimelineState(sessionId)?.revision === change.revision
+    ) {
+      const [anchor, ...suffix] = this.store.readTimelineSuffix(sessionId, change.start - 1);
+      const retainThrough = projectConversationMessagesFromSession({ timeline: [anchor] }).at(
+        -1,
+      )?.id;
+      if (retainThrough !== undefined) {
+        return {
+          revision: change.revision,
+          retainThrough,
+          turnCount: change.start + suffix.length,
+          presentationSequence: presentation.sequence,
+          hasHistory: runtime.history().length > 0,
+          projectedMessages: projectConversationMessagesFromSession({ timeline: suffix }),
+        };
+      }
+    }
+    const stored = presentation.truncated ? undefined : this.store.readTimeline(sessionId);
+    const { projectedMessages, storedMessageCount } = projectSessionConversation({
+      timeline: stored?.turns,
+      presentationEntries: entries,
+      llmHistory: [...runtime.history()],
+      taskNotifications: runtime.backgroundTaskNotifications(),
+      resolveSender: (senderId) => this.historySender(senderId, sessionId),
+      threadTitle: (threadId) => this.threadTitle(threadId),
+    });
+    return {
+      revision: stored?.revision ?? this.store.readTimelineRevision(sessionId),
+      turnCount: stored?.turns.length ?? 0,
+      presentationSequence: presentation.sequence,
+      hasHistory: runtime.history().length > 0,
+      projectedMessages,
+      ...(entries.length ? { storedMessageCount } : {}),
+    };
   }
 
   exportArchive(
@@ -2767,9 +3010,6 @@ export class SessionManager {
     assistantAux: AssistantAuxArchiveEntry[] = [],
   ): unknown {
     const session = this.requireSession(sessionId);
-    // RemoteDesktopRuntime.refreshArchive() overwrites subagentSessions when exportArchive returns,
-    // so re-announce active child archives on the next drain after exportArchive completes.
-    this.announcedSubagentArchives.delete(sessionId);
     const presentationTruncated = session.runtimeResult.presentation.truncated;
     const presentation = presentationTruncated
       ? { sequence: session.runtimeResult.presentation.sequence, entries: [] }
@@ -2839,6 +3079,11 @@ export class SessionManager {
         throw new Error("The timeline is older than the saved presentation cursor.");
       }
       session.runtimeResult.presentation.acknowledge(presentationSequence);
+      const pump = session.runtimeResult.streamDiagnostics?.pump;
+      if (pump) {
+        pump.lastAckAt = Date.now();
+        pump.ackSequence = presentationSequence;
+      }
       const revision = this.store.transaction(() => {
         for (const subagentTimeline of subagentTimelines) {
           this.store.applyTimeline(sessionId, subagentTimeline);
@@ -2853,6 +3098,13 @@ export class SessionManager {
       });
       // A session that shows a conversation is no longer a draft, even without a model turn.
       await session.runtimeResult.persist(timeline.turnCount > 0 ? { initialized: true } : {});
+      session.timelineChange = {
+        revision,
+        start: timeline.turns.reduce(
+          (start, { position }) => Math.min(start, position),
+          timeline.turnCount,
+        ),
+      };
       this.callbacks.broadcastDesktopTimelineUpdated?.(sessionId, revision);
       return { ok: true, revision };
     });
@@ -2941,6 +3193,7 @@ export class SessionManager {
   }
 
   async attachMcpResource(sessionId: string, server: string, uri: string): Promise<string> {
+    this.assertManualMcpAccess(sessionId, server);
     return this.requireSession(sessionId).runtimeResult.runtime.attachMcpResource(server, uri);
   }
 
@@ -2958,6 +3211,7 @@ export class SessionManager {
     argsJson?: string,
     userMessage?: string,
   ): Promise<string> {
+    this.assertManualMcpAccess(sessionId, server);
     const session = this.requireSession(sessionId);
     const applied = await this.serializeSession(session, () =>
       session.turns.startForegroundAction(async () => {
@@ -2974,12 +3228,21 @@ export class SessionManager {
     return applied;
   }
 
+  /** Client-provided servers are reachable only through the submitting turn's tool executor. */
+  private assertManualMcpAccess(sessionId: string, server: string): void {
+    if (this.sessions.get(sessionId)?.activeAcpMcp?.servers.has(server.trim())) {
+      throw new Error("Manual access to editor MCP servers is unavailable.");
+    }
+  }
+
   /** MCP management/read pass-throughs to the session's tool executor. */
   async mcpCall(
     sessionId: string,
     action: string,
     params: Record<string, unknown>,
   ): Promise<unknown> {
+    this.assertManualMcpAccess(sessionId, String(params["server"] ?? ""));
+    this.assertManualMcpAccess(sessionId, String(params["name"] ?? ""));
     const { toolExecutor, runtime } = this.requireSession(sessionId).runtimeResult;
     switch (action) {
       case "listMcpServers":
@@ -3041,6 +3304,7 @@ export class SessionManager {
     server: string,
     uri: string,
   ): Promise<import("@spiritagent/agent-core").McpAppResourcePayload> {
+    this.assertManualMcpAccess(sessionId, server);
     const { toolExecutor } = this.requireSession(sessionId).runtimeResult;
     return toolExecutor.readMcpAppResource(server, uri);
   }
@@ -3053,6 +3317,7 @@ export class SessionManager {
     args?: Record<string, unknown>,
     approved?: boolean,
   ): Promise<import("@spiritagent/api/types").McpAppCallToolResponse> {
+    this.assertManualMcpAccess(sessionId, server);
     const { toolExecutor } = this.requireSession(sessionId).runtimeResult;
     try {
       const result = await toolExecutor.callMcpAppTool(
@@ -3426,7 +3691,9 @@ export class SessionManager {
     link: NativeSubagentLink,
   ): RuntimeSubagentSessionArchiveEntry {
     const llmHistory = [...target.runtimeResult.runtime.history()];
+    const backgroundTaskNotifications = target.runtimeResult.runtime.backgroundTaskNotifications();
     return {
+      ...(backgroundTaskNotifications.length ? { backgroundTaskNotifications } : {}),
       summary: this.nativeSubagentSummary(link.stored, link.parentToolCallId),
       llmHistory,
       ...this.externalSenders(llmHistory, target.info.sessionId),
@@ -3469,17 +3736,36 @@ export class SessionManager {
 
   // Config / hooks / mode
 
+  async modelOptions(sessionId: string): Promise<SessionModelOptions> {
+    const session = this.requireSession(sessionId);
+    const catalog = await listSessionModels(this.providerRuntime);
+    return sessionModelOptions(catalog, session.runtimeResult.modelRef);
+  }
+
+  async selectModel(sessionId: string, selection: SessionModelSelection): Promise<void> {
+    await this.refreshSessionConfig(this.requireSession(sessionId), { selection });
+  }
+
   /** Refresh foreground bindings while live tasks retain their original execution environment. */
   async replaceConfig(
     sessionId: string,
     modelRef?: ModelRef,
     preserveThreadModel = false,
   ): Promise<void> {
-    const session = this.requireSession(sessionId);
+    await this.refreshSessionConfig(this.requireSession(sessionId), {
+      modelRef,
+      preserveThreadModel,
+    });
+  }
+
+  private async refreshSessionConfig(
+    session: ServerSession,
+    options: SessionConfigChange,
+  ): Promise<void> {
     // Interest may arrive while a provider is rebinding, including during cold resume.
     session.pendingConfigChanges++;
     try {
-      await this.replaceSessionConfig(session, modelRef, preserveThreadModel);
+      await this.replaceSessionConfig(session, options);
     } finally {
       session.pendingConfigChanges--;
     }
@@ -3488,10 +3774,10 @@ export class SessionManager {
 
   private async replaceSessionConfig(
     session: ServerSession,
-    modelRef: ModelRef | undefined,
-    preserveThreadModel: boolean,
+    options: SessionConfigChange,
   ): Promise<void> {
     const { sessionId } = session.info;
+    const { modelRef, preserveThreadModel, selection } = options;
     const assertAvailable = () => {
       if (this.backgroundSessions.has(sessionId) || session.backgroundParentId) {
         throw new DomainError(
@@ -3510,12 +3796,36 @@ export class SessionManager {
     await this.serializeSession(session, async () => {
       // Another client can submit between the viewer's attach and this serialized change.
       assertAvailable();
-      session.predictions.stop();
       // A catalog refresh or passive viewer cannot opt the recipient out of its
       // selection. Read it under the session lock, after any in-flight switch.
       const selected = session.runtimeResult.modelRef;
       let nextModel: StoredSessionModel | undefined;
-      if (
+      if (selection) {
+        const { model, effort, mode } = selection;
+        const optionsOnly = effort !== undefined || mode !== undefined;
+        if (optionsOnly && (!selected || modelRefKey(selected) !== model)) {
+          throw new Error("The thread model changed. Refresh the model options.");
+        }
+        const previous = mode === null && selected ? structuredClone(selected) : selected;
+        if (mode === null && previous?.options) delete previous.options.mode;
+        const change = await resolveThreadModel(
+          this.providerRuntime,
+          {
+            model,
+            ...(effort !== undefined ? { effort } : {}),
+            ...(mode != null ? { mode } : {}),
+          },
+          previous,
+          session.runtimeResult.lastInputTokens(),
+        );
+        if (!change) throw new Error("No model selected.");
+        // A model key can survive an endpoint change. Only explicit model selection can rebind it.
+        if (optionsOnly && selected?.instanceHash !== change.model.instanceHash) {
+          throw new Error("The selected provider changed. Select the model again.");
+        }
+        nextModel = change.model;
+        assertAvailable();
+      } else if (
         preserveThreadModel &&
         selected &&
         (selected.selectedByThread || !modelRef || modelRefsEqual(selected, modelRef))
@@ -3535,6 +3845,8 @@ export class SessionManager {
             : {}),
         };
       }
+      session.predictions.stop();
+      session.processTitles?.stop();
       const old = session.runtimeResult;
       await old.runSessionEnd("switch");
       old.runtime.abort();
@@ -3545,6 +3857,7 @@ export class SessionManager {
         spiritDataDir: this.spiritDataDir,
         sessionId: old.sessionId,
         ...(nextModel ? { modelRef: nextModel } : {}),
+        ...(selection ? { requireConfiguredModel: true } : {}),
         mcpService: this.sessionMcpService(
           sessionId,
           session.createParams.workspaceRoot,
@@ -3587,6 +3900,7 @@ export class SessionManager {
       await fresh.persist();
       await session.turns.resetAfterReconfigure();
       this.syncPump(session);
+      if (selection) this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
     });
   }
 
@@ -4130,6 +4444,7 @@ export class SessionManager {
     const backgroundParentId = session.backgroundParentId;
     session.closing = true;
     session.predictions.stop();
+    session.processTitles?.stop();
     this.titleService.cancel(sessionId);
     this.attachments.delete(sessionId);
     this.announcedSubagentArchives.delete(sessionId);

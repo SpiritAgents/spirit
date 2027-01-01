@@ -119,6 +119,28 @@ describe("LazyChunkErrorBoundary and createRetryableLazy", () => {
     expect(attempts).toBe(2);
   });
 
+  test("renders a preloaded chunk synchronously without showing the Suspense fallback", async () => {
+    const deferred = Promise.withResolvers<{ default: () => ReturnType<typeof createEl> }>();
+    const createEl = () => <div data-testid="preloaded-chunk">Ready</div>;
+    const handle = createRetryableLazy(() => deferred.promise);
+
+    handle.preload();
+    await act(async () => {
+      deferred.resolve({ default: createEl });
+      await deferred.promise;
+    });
+
+    const LazyComponent = handle.Component;
+    render(
+      <Suspense fallback={<div data-testid="preloaded-fallback">Loading</div>}>
+        <LazyComponent />
+      </Suspense>,
+    );
+
+    expect(screen.queryByTestId("preloaded-fallback")).toBeNull();
+    expect(screen.getByTestId("preloaded-chunk").textContent).toBe("Ready");
+  });
+
   test("LazyMountSentinel fires only after React.lazy unsuspends and commits child DOM", async () => {
     const events: string[] = [];
     const deferred = Promise.withResolvers<{ default: () => React.JSX.Element }>();

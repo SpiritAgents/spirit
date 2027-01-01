@@ -241,28 +241,29 @@ export function ProviderConnectDialog({
     [buildPayloadFromForm],
   );
 
-  const { authStep, authRunning, startHeadlessAuth, cancelRunningAuth } = useProviderHeadlessAuth({
-    extensionId: contribution.extensionId,
-    providerId: contribution.providerId,
-    hasCatalogModels,
-    existingInstanceId,
-    existingLabel,
-    open,
-    phase,
-    autoStartAuth,
-    setPhase,
-    setErrorState,
-    setCheckingModels,
-    connectedInSessionRef,
-    onInvalidateDialogRun: invalidateDialogRun,
-    getInitialAuthConfig,
-    openExternal,
-    completeAfterConnect,
-    onProviderAuthBegin,
-    onProviderAuthPoll,
-    onProviderAuthCancel,
-    onProviderConnect,
-  });
+  const { authStep, authRunning, startHeadlessAuth, submitAuthReply, cancelRunningAuth } =
+    useProviderHeadlessAuth({
+      extensionId: contribution.extensionId,
+      providerId: contribution.providerId,
+      hasCatalogModels,
+      existingInstanceId,
+      existingLabel,
+      open,
+      phase,
+      autoStartAuth,
+      setPhase,
+      setErrorState,
+      setCheckingModels,
+      connectedInSessionRef,
+      onInvalidateDialogRun: invalidateDialogRun,
+      getInitialAuthConfig,
+      openExternal,
+      completeAfterConnect,
+      onProviderAuthBegin,
+      onProviderAuthPoll,
+      onProviderAuthCancel,
+      onProviderConnect,
+    });
 
   const { retrySetupView } = useProviderSetupView({
     extensionId: contribution.extensionId,
@@ -370,6 +371,8 @@ export function ProviderConnectDialog({
               onOpenChange(false);
             }}
             onRetry={handleRetryAuth}
+            onSubmitCode={(authorizationCode) => submitAuthReply({ authorizationCode })}
+            onInstall={(confirmInstall) => submitAuthReply({ confirmInstall })}
           />
         ) : null}
 

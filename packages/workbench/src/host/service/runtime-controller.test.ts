@@ -17,10 +17,9 @@ function projectionHarness() {
   } as unknown as WorkbenchServiceContext);
   vi.spyOn(controller, "requestThrottledLiveSnapshotEmit").mockImplementation(() => {});
   let notify!: ServerNotificationListener;
-  const archive = { llmHistory: [], messages: [], assistantAux: [] };
   const runtime = new RemoteDesktopRuntime(
     {
-      call: async <T>() => archive as T,
+      call: async <T>() => ({}) as T,
       onNotification(listener) {
         notify = listener;
         return () => {};
@@ -29,7 +28,7 @@ function projectionHarness() {
       close: () => {},
     },
     bundle.id,
-    archive,
+    {},
     undefined,
     undefined,
     undefined,
@@ -42,7 +41,7 @@ function projectionHarness() {
     resetStreamingPlacementState: () => controller.resetStreamingPlacementState(false, bundle),
     allocateMessageId: () => controller.allocateMessageId(bundle),
     dispatchUserMessageExtensionEvent: async () => {},
-    refreshArchiveFromRuntime: () => controller.refreshArchiveFromRuntime(bundle),
+    syncChildArchives: () => controller.syncChildArchives(bundle),
     refreshTodoSnapshotForBundle: async () => {},
     buildSnapshot: () => ({}),
     orchestrationFor: () => controller.orchestrationFor(bundle),

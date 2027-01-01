@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import {
   createLlmMessageContentFromText,
@@ -212,9 +212,15 @@ test("todos are part of the stored session: a restart keeps them and a rewind re
   assert.equal(reopened.restoredFromDisk, true);
   const result = (await executeStoredSessionCommand(
     "session.rewind",
-    { sessionId, messageId: 3 },
+    { sessionId, messageId: 3, view: "conversation" },
     { spiritDataDir: dataDir, sessions: restarted },
-  )) as { todos: { title: string; status: string }[] };
+  )) as {
+    todos: { title: string; status: string }[];
+    turnCount: number;
+    projectedMessages: unknown[];
+  };
+  assert.ok(Array.isArray(result.projectedMessages));
+  assert.ok(Number.isInteger(result.turnCount));
   assert.deepEqual(
     result.todos.map((todo) => [todo.title, todo.status]),
     [["Before the second turn", "pending"]],
@@ -262,7 +268,9 @@ test("rewinds a session to the state before a message and restores changed files
     desktopMessageTimeline: unknown[];
     rewindableMessageIds: number[];
     restored: number;
+    presentationSequence: number;
   }>("session.rewind", { sessionId, messageId: 3 });
+  assert.ok(Number.isInteger(result.presentationSequence));
 
   assert.equal(result.restored, 1);
   assert.equal(await readFile(filePath, "utf8"), "before");
@@ -342,6 +350,53 @@ test("session forks keep complete provider history, approval level and cache lin
       /invalid fork anchor/i,
     );
   }
+});
+
+test("forking a manual summary restores its own compacted history and side state", async () => {
+  const { call, dataDir, workspaceRoot, manager, turn } = await fixture();
+  const { sessionId } = await manager.createSession({ workspaceRoot, hostKind: "cli" });
+  const store = openSessionStore(dataDir);
+  const host = new HostService(dataDir, manager);
+  await turn(sessionId, { text: "Inspect" });
+  let summarizing = false;
+  setLlmFetchTransportOverrideForTests(async (_url, init) =>
+    isTitleRequest(JSON.parse(String(init?.body)))
+      ? titleResponse()
+      : response(summarizing ? JSON.stringify({ summary: "Reply." }) : "Reply."),
+  );
+  const compact = async () => {
+    summarizing = true;
+    await manager.compactHistory(sessionId);
+    await vi.waitFor(() => assert.equal(manager.snapshot(sessionId).isBusy, false));
+    summarizing = false;
+  };
+  await compact();
+  const history = store.readArchive(sessionId).llmHistory;
+  await host.handle("host.replaceSessionTodos", {
+    sessionId,
+    records: [{ id: "later", title: "Later", status: "pending" }],
+  });
+  await turn(sessionId, { text: "Review" });
+  await compact();
+  await turn(sessionId, { text: "Continue" });
+  await manager.closeSession(sessionId);
+  const document = await call<StoredSessionDocument>("session.loadStored", { sessionId });
+  const rows = document.projectedMessages!;
+  const card = { compaction: "Reply.", manualCompaction: true };
+  assert.deepEqual(
+    rows.map((row) => row.aux ?? row.content),
+    ["Inspect", "Reply.", card, "Review", "Reply.", card, "Continue", "Reply."],
+  );
+  const branch = await call<StoredSessionListItem>("session.fork", {
+    sessionId,
+    anchor: { messageId: rows[2]!.id },
+  });
+  assert.deepEqual(store.readArchive(branch.sessionId).llmHistory, history);
+  assert.deepEqual(store.readTodos(branch.sessionId), []);
+  const copy = await call<StoredSessionDocument>("session.loadStored", {
+    sessionId: branch.sessionId,
+  });
+  assert.deepEqual(copy.projectedMessages!.at(-1)?.aux, card);
 });
 
 test("historical forks retain the source turn's history and todos across compaction and repeated answers", async () => {

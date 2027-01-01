@@ -67,7 +67,6 @@ function createStableHarness() {
     busyAction: "",
     continueAssistantCompletion: vi.fn(),
     abortShell: vi.fn(),
-    moveToBackground: vi.fn(),
     reorderQueuedUserTurn: vi.fn(),
     sendQueuedUserTurnNow: vi.fn(),
     removeQueuedUserTurn: vi.fn(),
@@ -76,8 +75,6 @@ function createStableHarness() {
     setModelMode: vi.fn(),
     setModelThinkingEnabled: vi.fn(),
     setModelServiceTier: vi.fn(),
-    readManagedImagePreviewDataUrl: vi.fn(),
-    readManagedVideoPreviewUrl: vi.fn(),
     readLocalImagePreviewDataUrl: vi.fn(),
     readLocalVideoPreviewUrl: vi.fn(),
     saveLocalImageAs: vi.fn(),
@@ -85,7 +82,6 @@ function createStableHarness() {
     readHostTextFile: vi.fn(),
   } as unknown as ConversationListProps["runtime"];
 
-  const executeChildTools = new Map();
   const pinScrollToTail = vi.fn();
   const processGroupManualOpen = {};
   const processGroupManualOpenKey = (groupId: string) => groupId;
@@ -112,7 +108,6 @@ function createStableHarness() {
         kind: "message" as const,
         messageIndex,
       })),
-      executeChildTools,
       pinScrollToTail,
       subagentViewActive: false,
       sessionId: "session-1",

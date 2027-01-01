@@ -100,6 +100,7 @@ export const nativeTheme = {
   off: noop,
 };
 export const protocol = { registerSchemesAsPrivileged: noop, handle: noop };
+export const session = { defaultSession: { webRequest: { onBeforeRequest: noop } } };
 export const shell = { openExternal: async () => {} };
 export const dialog = {};
 export const clipboard = {

@@ -98,7 +98,6 @@ export class BackgroundCompaction {
         .then((prepared) => {
           if (
             !prepared.record.summary?.trim() ||
-            !prepared.record.droppedMessages ||
             controller.signal.aborted ||
             !coversPrefix(job, runtime.historyStore)
           )

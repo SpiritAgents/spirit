@@ -17,6 +17,7 @@ export type ServerTurnResult =
       kind: "completed";
       finishReason?: import("@spiritagent/provider").ProviderFinishReason;
       assistantText: string;
+      suggestion?: string | null;
       toolExecutions: unknown[];
     }
   | {
@@ -37,6 +38,7 @@ export interface TurnRewindTarget {
 export interface QueuedUserTurn {
   threadMessage?: ThreadMessage;
   text: string;
+  acpMcp?: import("./acp-mcp.js").AcpMcpBinding;
   /** Daemon-local presentation override for a turn with an expanded model prompt. */
   displayText?: string;
   clientTurnId?: string;
@@ -51,6 +53,7 @@ export type UserTurnBroadcast = QueuedUserTurn & { inTurn?: true };
 
 export interface SubmitUserTurnParams {
   text: string;
+  acpMcp?: import("./acp-mcp.js").AcpMcpBinding;
   /** Daemon-local presentation override for a turn with an expanded model prompt. */
   displayText?: string;
   clientTurnId?: string;
@@ -73,10 +76,11 @@ export interface SessionTurnSchedulerHost {
   getRuntimeResult(): ServerRuntimeResult;
   serialize<T>(action: () => Promise<T>, allowClosing?: boolean): Promise<T>;
   rebindModel?(isStillCurrent: () => boolean, change?: ThreadModelChange): Promise<void>;
-  onClientTurnStarting?(): void | Promise<void>;
+  onTurnStarting?(turn: QueuedUserTurn): void | Promise<void>;
   prepareUserTurnStart(
     turn: QueuedUserTurn,
     isStillCurrent: () => boolean,
+    signal: AbortSignal,
   ): Promise<{
     activeSkills: ToolAgentActiveSkill[];
   } | null>;
@@ -91,6 +95,7 @@ export interface SessionTurnSchedulerHost {
     stopReason: TurnStopReason,
     result?: ServerTurnResult,
     clientTurnId?: string,
+    manualSummary?: string,
   ): void;
   onQueuedTurnFinished(
     stopReason: TurnStopReason,
@@ -112,6 +117,7 @@ export class SessionTurnScheduler {
   /** Incremented per turn; stale completions drop their broadcast. */
   private generation = 0;
   /** A turn/compaction is in flight (set by the initiator, cleared on finish). */
+  private activeController = new AbortController();
   private turnActive = false;
   /** Caller-supplied turn id for the active foreground turn, echoed on `session.turnFinished`. */
   private activeClientTurnIdValue: string | undefined;
@@ -315,6 +321,7 @@ export class SessionTurnScheduler {
 
     const turn: QueuedUserTurn = {
       text: params.text,
+      ...(params.acpMcp ? { acpMcp: params.acpMcp } : {}),
       ...(params.displayText ? { displayText: params.displayText } : {}),
       ...(clientTurnId ? { clientTurnId } : {}),
       ...(params.rewind ? { rewind: params.rewind } : {}),
@@ -372,8 +379,8 @@ export class SessionTurnScheduler {
         }
         if (!isStillCurrent()) return;
       }
-      if (!turn.threadMessage) {
-        const takeover = this.host.onClientTurnStarting?.();
+      {
+        const takeover = this.host.onTurnStarting?.(turn);
         if (takeover) {
           await takeover;
           if (!isStillCurrent()) return;
@@ -396,6 +403,9 @@ export class SessionTurnScheduler {
       const prepared = await this.host.prepareUserTurnStart(
         turn,
         () => !signal?.aborted && isStillCurrent(),
+        signal
+          ? AbortSignal.any([signal, this.activeController.signal])
+          : this.activeController.signal,
       );
       signal?.throwIfAborted();
       if (!prepared || !isStillCurrent()) {
@@ -509,6 +519,7 @@ export class SessionTurnScheduler {
               kind: "completed",
               assistantText: turnResult.assistantText,
               ...(turnResult.finishReason ? { finishReason: turnResult.finishReason } : {}),
+              ...(turnResult.suggestion !== undefined ? { suggestion: turnResult.suggestion } : {}),
               toolExecutions: turnResult.toolExecutions,
             },
       );
@@ -524,7 +535,12 @@ export class SessionTurnScheduler {
           toolExecutions: [],
         });
       } else {
-        await this.finishTurn(this.generation, "completed");
+        await this.finishTurn(
+          this.generation,
+          "completed",
+          undefined,
+          compactionResult.result.summary,
+        );
       }
       return;
     }
@@ -588,6 +604,7 @@ export class SessionTurnScheduler {
     generation: number,
     stopReason: TurnStopReason,
     result?: ServerTurnResult,
+    manualSummary?: string,
   ): Promise<void> {
     if (this.generation !== generation || !this.turnActive) {
       return;
@@ -595,7 +612,7 @@ export class SessionTurnScheduler {
     const clientTurnId = this.activeClientTurnIdValue;
     this.clearActiveTurn();
     await this.host.getRuntimeResult().persist();
-    this.host.onActiveTurnFinished(stopReason, result, clientTurnId);
+    this.host.onActiveTurnFinished(stopReason, result, clientTurnId, manualSummary);
     await this.drainQueue();
   }
 
@@ -636,18 +653,24 @@ export class SessionTurnScheduler {
   ): Promise<SessionAbortResponse> {
     const targetClientTurnId = options.clientTurnId?.trim() || undefined;
     if (targetClientTurnId === undefined) {
-      return Promise.resolve(this.abortWholeSession(options.onActiveAborted));
+      return this.abortWholeSession(options.onActiveAborted);
     }
     return this.cancelTurnById(targetClientTurnId, options.onActiveAborted);
   }
 
-  private abortWholeSession(onActiveAborted?: () => void): SessionAbortResponse {
+  private async abortWholeSession(onActiveAborted?: () => void): Promise<SessionAbortResponse> {
     const runtimeResult = this.host.getRuntimeResult();
     const wasBusy = this.isBusy();
     const clientTurnId = this.activeClientTurnIdValue;
-    this.generation += 1;
+    const generation = ++this.generation;
     onActiveAborted?.();
     runtimeResult.runtime.abort();
+    // Keep the scheduler occupied while a downstream agent acknowledges cancellation.
+    const stopping = runtimeResult.runtime.waitForHarnessStop?.();
+    if (stopping) {
+      await stopping;
+      if (generation !== this.generation) return { ok: true, outcome: "no-op" };
+    }
     this.clearActiveTurn();
     if (wasBusy) {
       this.host.onActiveTurnFinished("cancelled", undefined, clientTurnId);
@@ -699,20 +722,9 @@ export class SessionTurnScheduler {
   private tryCancelTurnByIdNow(
     targetClientTurnId: string,
     onActiveAborted?: () => void,
-  ): SessionAbortResponse | undefined {
+  ): Promise<SessionAbortResponse> | SessionAbortResponse | undefined {
     if (this.turnActive && this.activeClientTurnIdValue === targetClientTurnId) {
-      const runtimeResult = this.host.getRuntimeResult();
-      this.generation += 1;
-      onActiveAborted?.();
-      runtimeResult.runtime.abort();
-      this.clearActiveTurn();
-      this.host.onActiveTurnFinished("cancelled", undefined, targetClientTurnId);
-      this.schedulePersistAndDrain();
-      return {
-        ok: true,
-        outcome: "aborted-active",
-        clientTurnId: targetClientTurnId,
-      };
+      return this.abortWholeSession(onActiveAborted);
     }
 
     const queuedIndex = this.queue.findIndex(
@@ -749,6 +761,7 @@ export class SessionTurnScheduler {
   }
 
   private beginActiveTurn(clientTurnId: string | undefined): number {
+    this.activeController = new AbortController();
     this.turnActive = true;
     this.activeClientTurnIdValue = clientTurnId;
     this.idleTicksWhileActive = 0;
@@ -758,6 +771,7 @@ export class SessionTurnScheduler {
   }
 
   private clearActiveTurn(): void {
+    this.activeController.abort();
     this.activeClientTurnIdValue = undefined;
     this.turnActive = false;
     this.idleTicksWhileActive = 0;

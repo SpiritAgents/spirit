@@ -105,25 +105,32 @@ export function historicalForkSnapshot(
     row.role === "assistant" && !row.tool && Boolean(row.content.trim());
   const nextIndex = next ? suffix.indexOf(next) : suffix.length;
   const reply = selected.tool ? suffix.slice(0, nextIndex).find(isAnswer) : selected;
+  const summary = selected.aux?.manualCompaction ? selected.aux.compaction?.trim() : undefined;
   const answer = reply?.content.trim() ?? "";
   const countReplies = (rows: ConversationMessageSnapshot[]) =>
-    rows.filter((row) => row !== reply && isAnswer(row) && row.content.trim() === answer).length;
+    rows.filter((row) =>
+      summary
+        ? row.aux?.manualCompaction && row.aux.compaction?.trim() === summary
+        : row !== reply && isAnswer(row) && row.content.trim() === answer,
+    ).length;
   const newerOccurrences = countReplies(
     before === Number.MAX_SAFE_INTEGER ? suffix : suffix.slice(0, nextIndex),
   );
   const point = store.readForkPoint(sessionId, {
-    answer,
+    answer: summary ? { compaction: summary } : answer,
     newerOccurrences,
     after,
     before,
   });
+  if (summary && !point) throw new Error("No saved model history matches this compaction.");
   const archive = point?.archive ?? current;
   let skipReplies = 0;
   if (!selected.tool) {
     if (!point) skipReplies = countReplies(suffix);
     else if (point.sequence === before) skipReplies = newerOccurrences;
   }
-  const history = historyThrough(archive, selected, skipReplies);
+  // The pinned compaction ends in a harness message, with no assistant text to search for.
+  const history = summary ? archive.llmHistory : historyThrough(archive, selected, skipReplies);
   const partial = history.length !== archive.llmHistory.length;
   const branch: ChatArchive = { ...archive, llmHistory: history };
   if (partial) {

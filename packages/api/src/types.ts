@@ -1768,6 +1768,7 @@ export interface ComposerPrediction {
 
 export interface ConversationSnapshot {
   threadModel?: ModelRef & { options?: import("@spiritagent/provider").ModelKnobSelection };
+  processGroupTitles?: import("@spiritagent/agent-core/host-bridge").BridgeRuntimeSnapshot["processGroupTitles"];
   composerPrediction?: ComposerPrediction;
   /** Monotonic per session bundle; bumps on rewind restore so stale poll snapshots are ignored. */
   revision: number;
@@ -1912,6 +1913,8 @@ export interface TurnErrorDetailSnapshot {
 export interface MessageAuxSnapshot {
   thinking?: string;
   compaction?: string;
+  /** Standalone /compact turn, separate from the previous assistant reply. */
+  manualCompaction?: true;
   /** Turn-level LLM/transport failure: show the error copy as a card instead of normal Agent body text */
   turnError?: boolean;
   /** Structured upstream error metadata for localized error cards and recovery actions */
@@ -1930,8 +1933,10 @@ export interface PendingToolApprovalSnapshot {
   prompt: string;
   /** Shell approvals render the command as a syntax-highlighted block instead of the plain prompt. */
   shellCommand?: string;
-  /** MCP tool_call approvals render the arguments as a Shiki JSON block instead of the plain prompt. */
-  mcpToolCallArgumentsJson?: string;
+  /** Structured arguments render as a JSON block instead of the plain prompt. */
+  toolCallArgumentsJson?: string;
+  /** The requesting agent only accepts an explicit allow-once or deny decision. */
+  oneTimeOnly?: boolean;
   /** File-change approvals render diff preview frames instead of the plain prompt. */
   fileDiffPreviews?: FileDiffPreviewPayload[];
   /** Out-of-workspace read approvals render a line-numbered content frame instead of the plain prompt. */
@@ -1999,6 +2004,7 @@ export interface AskQuestionsQuestionSpec {
   id: string;
   title: string;
   allowMultiple: boolean;
+  allowCustomText?: boolean;
   options: AskQuestionsOptionSpec[];
 }
 

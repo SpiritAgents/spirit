@@ -1,3 +1,4 @@
+import type { AskQuestionsRequest } from "@spiritagent/provider";
 import type { ToolDefinition } from "./tool-definition.js";
 
 export type { ToolDefinition } from "./tool-definition.js";
@@ -27,21 +28,25 @@ export interface LlmTextContentPart extends JsonObject {
 }
 
 export interface LlmImageContentPart extends JsonObject {
+  originalPath?: string;
   type: "image";
   path: string;
 }
 
 export interface LlmVideoContentPart extends JsonObject {
+  originalPath?: string;
   type: "video";
   path: string;
 }
 
 export interface LlmAudioContentPart extends JsonObject {
+  originalPath?: string;
   type: "audio";
   path: string;
 }
 
 export interface LlmDocumentContentPart extends JsonObject {
+  originalPath?: string;
   type: "document";
   path: string;
 }
@@ -134,6 +139,8 @@ export interface ToolExecutionOutput {
 }
 
 export interface ToolExecutionHostUi {
+  /** Replacement snapshot while a native tool is running. Never persisted as a result. */
+  nativeProgress?: { title?: string; output?: string };
   backgroundTask?: import("./background-tasks.js").BackgroundTaskRecord;
   backgroundTaskOutput?: import("./background-tasks.js").BackgroundTaskOutputPreview;
   delay?: {
@@ -163,6 +170,7 @@ export interface ToolExecutionHostUi {
    */
   providerTool?: {
     headlines?: import("@spiritagent/provider").LocalizedToolCardHeadlines;
+    detail?: string;
     suppressExpand?: boolean;
   };
 }
@@ -266,19 +274,11 @@ export function cloneLlmMessageContent(content: readonly LlmContentPart[]): LlmM
       return cloneLlmProviderState(part) as LlmProviderToolContentPart;
     }
 
-    if (part.type === "video") {
-      return { type: "video", path: part.path };
-    }
-
-    if (part.type === "audio") {
-      return { type: "audio", path: part.path };
-    }
-
-    if (part.type === "document") {
-      return { type: "document", path: part.path };
-    }
-
-    return { type: "image", path: part.path };
+    return {
+      type: part.type,
+      path: part.path,
+      ...(part.originalPath ? { originalPath: part.originalPath } : {}),
+    };
   });
 }
 
@@ -445,6 +445,8 @@ export type ToolAgentStep =
     };
 
 export interface LlmTokenUsage {
+  /** Live context occupancy, independent of billable input and cache hits. */
+  contextWindow?: { used: number; size: number };
   inputTokens: number;
   outputTokens: number;
   totalTokens: number;
@@ -515,33 +517,13 @@ export interface StartedToolAgentRound<State = JsonValue> {
   cancel?: () => void;
 }
 
-export interface AskQuestionsOption {
-  id: string;
-  label: string;
-  summary?: string;
-}
-
-export interface AskQuestionsQuestion {
-  id: string;
-  title: string;
-  allowMultiple?: boolean;
-  options?: AskQuestionsOption[];
-}
-
-export interface AskQuestionsRequest {
-  title?: string;
-  questions: AskQuestionsQuestion[];
-}
-
-export interface AskQuestionsAnswer {
-  questionId: string;
-  selectedOptionIds: string[];
-  customText?: string;
-}
-
-export type AskQuestionsResult =
-  | { status: "skipped" }
-  | { status: "answered"; answers: AskQuestionsAnswer[] };
+export type {
+  AskQuestionsOption,
+  AskQuestionsQuestion,
+  AskQuestionsRequest,
+  AskQuestionsAnswer,
+  AskQuestionsResult,
+} from "@spiritagent/provider";
 
 export interface SubagentSessionOrigin {
   parentSessionId: string;
@@ -720,6 +702,15 @@ export interface ToolExecutor<
   getMcpPrompt(name: string, prompt: string, argsJson?: string): Promise<JsonValue>;
 }
 
+export interface CompactionResult {
+  beforeLength: number;
+  afterLength: number;
+  /** Net reduction in message count. A summary can replace a single reply. */
+  droppedMessages: number;
+  /** The generated text, separate from model-only recovery instructions. */
+  summary?: string;
+}
+
 export interface CompactionContext {
   overflow?: boolean;
   transcriptDirPath?: string;
@@ -742,9 +733,5 @@ export interface LlmTransport<Config, State = JsonValue> {
     history: LlmMessage[],
     onProgress?: (message: string) => void,
     context?: CompactionContext,
-  ): Promise<{
-    droppedMessages: number;
-    beforeLength: number;
-    afterLength: number;
-  }>;
+  ): Promise<CompactionResult>;
 }

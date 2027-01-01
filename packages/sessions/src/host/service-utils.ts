@@ -1,10 +1,7 @@
 import type {
   AskQuestionsResult as RuntimeAskQuestionsResult,
-  ChatArchive,
   RuntimePendingQuestions,
 } from "@spiritagent/agent-core";
-import { cloneLlmMessageContent, cloneLlmProviderState } from "@spiritagent/agent-core";
-
 import i18n from "@spiritagent/i18n/host";
 import type {
   AskQuestionsResult,
@@ -132,36 +129,6 @@ export function buildWebHostSnapshot(config: DesktopWebHostConfigFile): DesktopW
   };
 }
 
-export function cloneArchiveHistory(history: ChatArchive["llmHistory"]): ChatArchive["llmHistory"] {
-  return history.map((message) => ({
-    role: message.role,
-    content: cloneLlmMessageContent(message.content),
-    ...(typeof message.toolCallId === "string" ? { toolCallId: message.toolCallId } : {}),
-    ...(Array.isArray(message.toolCalls)
-      ? {
-          toolCalls: message.toolCalls.map((toolCall) => ({
-            id: toolCall.id,
-            name: toolCall.name,
-            argumentsJson: toolCall.argumentsJson,
-          })),
-        }
-      : {}),
-    ...(typeof message.providerState === "object" && message.providerState !== null
-      ? { providerState: cloneLlmProviderState(message.providerState) }
-      : {}),
-  }));
-}
-
-export function cloneArchiveSubagentSessions(
-  sessions: NonNullable<ChatArchive["subagentSessions"]>,
-): NonNullable<ChatArchive["subagentSessions"]> {
-  return sessions.map((entry) => ({
-    summary: { ...entry.summary },
-    ...(entry.externalSenders ? { externalSenders: entry.externalSenders } : {}),
-    llmHistory: cloneArchiveHistory(entry.llmHistory),
-  }));
-}
-
 export function toRuntimeAskQuestionsResult(result: AskQuestionsResult): RuntimeAskQuestionsResult {
   if (result.status === "skipped") {
     return { status: "skipped" };
@@ -186,6 +153,7 @@ export function mapPendingQuestions(
         id: question.id,
         title: question.title,
         allowMultiple: question.allowMultiple === true,
+        ...(question.allowCustomText === false ? { allowCustomText: false } : {}),
         options: (question.options ?? []).map((option) => ({
           id: option.id,
           label: option.label,

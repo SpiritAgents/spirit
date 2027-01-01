@@ -1,5 +1,6 @@
 import type { SessionTranscriptMessage } from "../transcript.js";
 import type {
+  CompactionResult,
   AskQuestionsRequest,
   JsonObject,
   JsonValue,
@@ -106,11 +107,7 @@ export interface EarlyStreamApprovalQueueItem<State, ToolRequest> {
 
 export type PendingApprovalSource = "early-stream" | "formal" | "code-mode";
 
-export interface RuntimeCompactionRecord {
-  droppedMessages: number;
-  beforeLength: number;
-  afterLength: number;
-  summary?: string;
+export interface RuntimeCompactionRecord extends CompactionResult {
   transcriptDirPath?: string;
 }
 
@@ -158,6 +155,8 @@ export type RuntimeEvent<ToolRequest> =
     }
   | {
       kind: "begin-assistant-response";
+      /** First history entry owned by this response, including continuations without a new user turn. */
+      harnessHistoryStart?: number;
       auxKind?: AssistantAuxKind;
       /** Only the first segment of these operations changes the prior response on replay. */
       origin?: "continuation" | "manual-compaction";
@@ -184,6 +183,8 @@ export type RuntimeEvent<ToolRequest> =
       kind: "update-pending-assistant-compaction";
       text: string;
       finalized?: true;
+      /** Manual compaction ends its own turn without a text response. */
+      manualCompletedAt?: string;
     }
   | {
       kind: "assistant-chunk";
@@ -218,6 +219,7 @@ export type RuntimeEvent<ToolRequest> =
     }
   | {
       kind: "tool-call-started";
+      hostUi?: ToolExecutionHostUi;
       toolCallId: string;
       toolName: string;
       request: ToolRequest;
@@ -278,6 +280,10 @@ export type RuntimeEvent<ToolRequest> =
       chunk: string;
     }
   | {
+      kind: "plan-updated";
+      entries: { title: string; status: "pending" | "in_progress" | "completed" }[];
+    }
+  | {
       kind: "context-usage-updated";
       usage: LlmTokenUsage;
     }
@@ -292,6 +298,7 @@ export type RuntimeEvent<ToolRequest> =
     };
 
 export interface RuntimePendingApproval<ToolRequest> {
+  hostUi?: ToolExecutionHostUi;
   requestId?: string;
   prompt: ToolApprovalPrompt;
   request: ToolRequest;
@@ -402,6 +409,7 @@ export type RuntimeTurnResult<State, ToolRequest> =
       kind: "completed";
       finishReason?: import("@spiritagent/provider").ProviderFinishReason;
       assistantText: string;
+      suggestion?: string | null;
       state: State;
       requestTrace: JsonValue[];
       toolExecutions: RuntimeToolExecution<ToolRequest>[];
@@ -508,9 +516,30 @@ export interface DirectToolTurn<ToolRequest> {
   execute(signal: AbortSignal): Promise<ToolExecutionOutput>;
 }
 
+export interface StreamObserver {
+  run(action: () => void): void;
+  enqueue(event: LlmStreamEvent): void;
+  consume(event: LlmStreamEvent, next: LlmStreamEvent | undefined): void;
+  check(
+    reason:
+      | "ended"
+      | "awaiting-first-event"
+      | "pending-raw-events"
+      | "no-clock"
+      | "within-limit"
+      | "expired",
+    limit: number,
+    idle?: number,
+  ): void;
+  close(outcome: "failed" | "completed" | "cancelled"): void;
+}
+
 export interface AgentRuntimeOptions<Config, State, ToolRequest> {
+  observeStream?: (turn: object) => StreamObserver;
+  harnessTurn?: import("./harness-turn.js").HarnessDriver<ToolRequest>;
   /** Run a single model operation as the whole turn, outside the language-model loop. */
   directToolTurn?: (submission: {
+    content: LlmMessageContent;
     input: string;
     images: readonly string[];
     files: readonly PendingWorkspaceFile[];
@@ -567,6 +596,10 @@ export interface AgentRuntimeOptions<Config, State, ToolRequest> {
    * undefined when the bytes are not an image that models accept.
    */
   persistToolOutputImage?: (base64: string) => Promise<string | undefined>;
+  persistUserMedia?: (
+    path: string,
+    kind: "image" | "video" | "audio" | "document",
+  ) => Promise<string>;
   resolveWorkspaceFilesFromInput?: (
     userInput: string,
   ) => Promise<PendingWorkspaceFile[]> | PendingWorkspaceFile[];
@@ -656,6 +689,7 @@ export interface PendingStreamingRound<State, ToolRequest> {
   /** Round state at stream start; early approval / execute uses resolveTurnToolState when available. */
   streamState: State;
   turn: RuntimeTurnContext<ToolRequest>;
+  observer?: StreamObserver;
   rawEvents: LlmStreamEvent[];
   completedProviderTools: Map<string, LlmProviderToolContentPart>;
   earlyToolExecutions: Map<string, PendingEarlyToolExecution<ToolRequest>>;

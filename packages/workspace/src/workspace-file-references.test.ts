@@ -2,7 +2,7 @@ import { test } from "vitest";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 
 import { CONTEXT_INJECTION_MAX_BYTES } from "@spiritagent/agent-core";
 
@@ -257,6 +257,26 @@ test("workspaceFileReferenceAttachmentFromPath resolves absolute external image 
     await rm(workspaceRoot, { recursive: true, force: true });
     await rm(externalRoot, { recursive: true, force: true });
   }
+});
+
+test("absolute attachment paths preserve POSIX backslashes and use portable Windows separators", async ({
+  onTestFinished,
+}) => {
+  const root = await mkdtemp(join(tmpdir(), "spirit-attachment-path-"));
+  onTestFinished(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, "media\\clip.mp4");
+  await mkdir(join(root, "media"));
+  await writeFile(file, MINIMAL_MP4_HEADER);
+  const reference = file.replaceAll(sep, "/");
+  const local = await localFileAttachmentFromPath(file);
+  assert.equal(local.path, reference);
+  const attached = await workspaceFileReferenceAttachmentFromPath(root, reference);
+  assert.equal(attached.kind, "video");
+  assert.equal(attached.path, reference);
+  await assert.rejects(
+    workspaceFileReferenceAttachmentFromPath(root, "media\\..\\clip.mp4"),
+    /outside the workspace/u,
+  );
 });
 
 test("classifyLocalFileComposerRoute routes validated media and reference files", async () => {

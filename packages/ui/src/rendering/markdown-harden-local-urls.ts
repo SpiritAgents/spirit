@@ -1,8 +1,12 @@
 import type { Root } from "hast";
 import type { Plugin } from "unified";
 
-import { classifyMarkdownImageSrc } from "./markdown-local-image-src.js";
-import { isMarkdownLocalPathUrl, prefixBareRelativeMarkdownUrl } from "./markdown-local-url.js";
+import { decodeMarkdownMediaPath } from "./markdown-local-image-src.js";
+import {
+  localMarkdownFileHref,
+  isMarkdownLocalPathUrl,
+  prefixBareRelativeMarkdownUrl,
+} from "./markdown-local-url.js";
 
 type HastElement = {
   type?: string;
@@ -28,6 +32,22 @@ function walkHastElements(node: unknown, visit: (element: HastElement) => void):
   }
 }
 
+/** Normalize local URLs without adding protocols to the sanitizer. */
+export const normalizeMarkdownLocalUrls: Plugin<[], Root> = () => (tree) => {
+  walkHastElements(tree, ({ tagName, properties }) => {
+    // Encode the drive separator before sanitization, not a protocol exception for every letter.
+    if ((tagName === "img" || tagName === "video") && typeof properties?.src === "string") {
+      properties.src = properties.src
+        .trim()
+        .replace(/^([A-Za-z]):(?=(?:[\\/]|%5c)(?![\\/]|%5c))/iu, "$1%3A");
+      return;
+    }
+    if (tagName !== "a" || typeof properties?.href !== "string") return;
+    const local = localMarkdownFileHref(properties.href);
+    if (local) properties.href = local;
+  });
+};
+
 function stashProperty(element: HastElement, key: "href" | "src"): void {
   const value = element.properties?.[key];
   if (typeof value !== "string" || !isMarkdownLocalPathUrl(value)) {
@@ -48,9 +68,9 @@ export const preserveLocalMarkdownUrlsBeforeHarden: Plugin<[], Root> = () => {
       if (element.tagName === "a") {
         stashProperty(element, "href");
       }
-      if (element.tagName === "img") {
+      if (element.tagName === "img" || element.tagName === "video") {
         const src = element.properties?.src;
-        if (typeof src !== "string" || classifyMarkdownImageSrc(src) === "invalid") {
+        if (typeof src !== "string" || !decodeMarkdownMediaPath(src)) {
           // Harden replaces missing sources with text and rewrites network paths as local.
           // Keep the image and its alt text for the unavailable card, discarding the URL.
           preservedLocalUrls.set(element, { src: "" });

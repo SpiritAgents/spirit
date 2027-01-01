@@ -2,7 +2,7 @@ import { product } from "@spiritagent/product";
 
 const SESSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** Internal Electron custom protocol hosts that must never be treated as external deep-link commands. */
-const INTERNAL_PROTOCOL_HOSTS = new Set(["extension-ui", "generated", "mcp-app"]);
+const INTERNAL_PROTOCOL_HOSTS = new Set(["extension-ui", "local-video", "mcp-app"]);
 
 export type WindowsLaunchAction =
   | { kind: "new-session" }

@@ -107,9 +107,18 @@ pub enum SessionTurnStopReason {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SessionTurnResult {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SessionTurnFinishedNotification {
     pub session_id: String,
     pub stop_reason: SessionTurnStopReason,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<SessionTurnResult>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_turn_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -155,41 +164,14 @@ pub(crate) struct BridgeExportState {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct BridgeChatArchive {
-    #[serde(default)]
-    pub(crate) presentation: Option<Value>,
-    #[serde(default)]
-    pub(crate) background_task_notifications: Vec<Value>,
-    pub(crate) messages: Vec<BridgeChatMessage>,
-    pub(crate) assistant_aux: Vec<BridgeAssistantAuxEntry>,
-    pub(crate) llm_history: Vec<ArchivedLlmMessage>,
-    #[serde(default, deserialize_with = "deserialize_approval_level_or_default")]
-    pub(crate) approval_level: ApprovalLevel,
-    #[serde(default)]
-    pub(crate) subagent_sessions: Vec<BridgeSubagentSessionArchiveEntry>,
-    /// Daemon-stored timeline of the session; absent when no client has pushed
-    /// one for it.
-    #[serde(default)]
-    pub(crate) desktop_message_timeline: Option<Vec<crate::thread_timeline::PersistedTimelineTurn>>,
-    #[serde(default)]
-    pub(crate) desktop_message_timeline_revision: Option<u64>,
-    /// Presentation sequence the stored timeline reflects.
-    #[serde(default)]
-    pub(crate) desktop_presentation_sequence: Option<u64>,
-    /// Canonical conversation messages projected by the daemon.
-    #[serde(default)]
-    pub(crate) projected_messages: Option<Vec<crate::rewind::ConversationMessageSnapshot>>,
-}
-
-/// `session.getDesktopTimeline` result (null when the session has none).
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct BridgeDesktopTimelineResult {
+pub(crate) struct BridgeConversation {
     pub(crate) revision: u64,
-    pub(crate) timeline: Vec<crate::thread_timeline::PersistedTimelineTurn>,
-    /// Canonical conversation messages projected by the daemon from `timeline`.
-    #[serde(default)]
-    pub(crate) projected_messages: Option<Vec<crate::rewind::ConversationMessageSnapshot>>,
+    pub(crate) turn_count: usize,
+    pub(crate) stored_message_count: Option<usize>,
+    pub(crate) presentation_sequence: u64,
+    pub(crate) has_history: bool,
+    pub(crate) retain_through: Option<usize>,
+    pub(crate) projected_messages: Vec<crate::rewind::ConversationMessageSnapshot>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -215,21 +197,6 @@ pub(crate) struct BridgeSubagentSessionArchiveEntry {
     pub(crate) llm_history: Vec<ArchivedLlmMessage>,
     #[serde(default)]
     pub(crate) external_senders: std::collections::HashMap<String, crate::view::SenderThread>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct BridgeChatMessage {
-    pub(crate) role: String,
-    pub(crate) content: String,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct BridgeAssistantAuxEntry {
-    pub(crate) message_index: usize,
-    pub(crate) thinking: Option<String>,
-    pub(crate) compaction: Option<String>,
 }
 
 /// Target the user can remember when approving a tool call (wire field
@@ -360,6 +327,7 @@ pub(crate) enum BridgeToolApprovalPrompt {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BridgePendingApproval {
+    pub(crate) host_ui: Option<Value>,
     pub(crate) request_id: Option<String>,
     pub(crate) prompt: BridgeToolApprovalPrompt,
     pub(crate) request: Value,
@@ -464,6 +432,8 @@ pub(crate) enum BridgeManualToolCommandStartResult {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BridgeLlmTokenUsage {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) context_window: Option<crate::view::ContextWindow>,
     pub(crate) input_tokens: u64,
     pub(crate) output_tokens: u64,
     pub(crate) total_tokens: u64,
@@ -505,6 +475,8 @@ pub(crate) enum BridgeRuntimeEvent {
     QuestionsRequested { questions: BridgePendingQuestions },
     #[serde(rename = "tool-call-started")]
     ToolCallStarted {
+        #[serde(default, alias = "hostUi")]
+        host_ui: Option<Value>,
         #[serde(alias = "toolCallId")]
         tool_call_id: String,
         #[serde(alias = "toolName")]
@@ -567,8 +539,19 @@ pub(crate) enum BridgeRuntimeEvent {
     BackgroundTaskError { error: String },
     #[serde(rename = "tool-execution-finished")]
     ToolExecutionFinished { execution: BridgeToolExecution },
+    #[serde(rename = "plan-updated")]
+    PlanUpdated {},
     #[serde(rename = "tool-execution-ui-updated")]
-    ToolExecutionUiUpdated {},
+    ToolExecutionUiUpdated {
+        #[serde(rename = "toolCallId")]
+        tool_call_id: String,
+        #[serde(rename = "toolName")]
+        tool_name: String,
+        #[serde(rename = "argumentsJson")]
+        arguments_json: String,
+        #[serde(rename = "hostUi")]
+        host_ui: Value,
+    },
     /// Incremental shell stdout/stderr while `shell` runs.
     #[serde(rename = "tool-execution-output-chunk")]
     ToolExecutionOutputChunk {

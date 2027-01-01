@@ -216,6 +216,140 @@ test("submits the visible form fields for the selected auth mode", async () => {
   expect(screen.queryByText("Model Alpha")).toBeNull();
 });
 
+test("requires a fresh install action after failure and resumes authorization on success", async () => {
+  const session = { sessionId: "install", instanceId: "test-provider", status: "running" };
+  const request = {
+    type: "install-required",
+    name: "Model CLI",
+    command: "model",
+    requestId: "first",
+  };
+  const installing = { ...session, step: { type: "installing", name: request.name } };
+  const poll = vi
+    .fn()
+    .mockResolvedValueOnce(installing)
+    .mockResolvedValueOnce({
+      ...session,
+      step: { ...request, error: "Download failed", requestId: "second" },
+    })
+    .mockResolvedValueOnce(installing)
+    .mockResolvedValueOnce({
+      ...session,
+      status: "completed",
+      step: { type: "completed", credentialSlots: [] },
+    });
+  const props = renderDialog(
+    makeContribution({ connectForm: { fields: [] }, authorization: "oauth" }),
+    {
+      onProviderAuthBegin: vi.fn().mockResolvedValue({ ...session, step: request }),
+      onProviderAuthPoll: poll,
+    },
+  );
+  const install = await screen.findByRole("button", { name: "Install" });
+  expect(poll).not.toHaveBeenCalled();
+  fireEvent.click(install);
+  expect((await screen.findByRole("alert")).textContent).toBe("Download failed");
+  expect(poll).toHaveBeenCalledTimes(2);
+  expect(props.onProviderConnect).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Reinstall" }));
+  await waitFor(() => expect(props.onProviderConnect).toHaveBeenCalledTimes(1));
+  const advance = { sessionId: session.sessionId, advance: true };
+  expect(poll.mock.calls).toEqual([
+    [{ ...advance, confirmInstall: "first" }],
+    [advance],
+    [{ ...advance, confirmInstall: "second" }],
+    [advance],
+  ]);
+});
+
+test.each([false, true])(
+  "cancels installation before or during progress (started=%s)",
+  async (started) => {
+    const sessionId = "install-session";
+    const props = renderDialog(
+      makeContribution({ connectForm: { fields: [] }, authorization: "oauth" }),
+      {
+        onProviderAuthBegin: vi.fn().mockResolvedValue({
+          sessionId,
+          status: "running",
+          step: {
+            type: "install-required",
+            name: "Model CLI",
+            command: "model",
+            requestId: "only",
+          },
+        }),
+        onProviderAuthPoll: vi.fn().mockReturnValue(new Promise(() => {})),
+      },
+    );
+    const button = await screen.findByRole("button", { name: "Install" });
+    if (started) {
+      fireEvent.click(button);
+      const progress = await screen.findByRole("progressbar", { name: /Model CLI/ });
+      expect(progress.hasAttribute("aria-valuenow")).toBe(false);
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(props.onProviderAuthCancel).toHaveBeenCalledExactlyOnceWith({ sessionId });
+    expect(props.onProviderAuthPoll).toHaveBeenCalledTimes(started ? 1 : 0);
+    expect(props.onProviderConnect).not.toHaveBeenCalled();
+  },
+);
+
+test("waits for a masked single-use code without forwarding it to provider configuration", async () => {
+  const session = { sessionId: "auth-code", instanceId: "test-provider", status: "running" };
+  const onProviderAuthBegin = vi.fn().mockResolvedValue({ ...session, step: { type: "waiting" } });
+  const onProviderAuthPoll = vi
+    .fn()
+    .mockResolvedValueOnce({
+      ...session,
+      step: { type: "authorization-code", url: "https://auth.example/code" },
+    })
+    .mockResolvedValueOnce({
+      ...session,
+      status: "completed",
+      step: { type: "completed", credentialSlots: [] },
+    });
+  const props = renderDialog(
+    makeContribution({ connectForm: { fields: [] }, authorization: "oauth" }),
+    {
+      onProviderAuthBegin,
+      onProviderAuthPoll,
+    },
+  );
+  const field = await screen.findByLabelText<HTMLInputElement>("Authorization Code");
+  expect(field.type).toBe("password");
+  expect(onProviderAuthPoll).toHaveBeenCalledTimes(1);
+  expect(props.onOpenExternalUrl).toHaveBeenCalledExactlyOnceWith("https://auth.example/code");
+  fireEvent.change(field, { target: { value: " test-code " } });
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+  await waitFor(() => expect(props.onProviderConnect).toHaveBeenCalledTimes(1));
+  expect(onProviderAuthPoll).toHaveBeenLastCalledWith({
+    sessionId: "auth-code",
+    advance: true,
+    authorizationCode: "test-code",
+  });
+  expect(onProviderAuthPoll).toHaveBeenCalledTimes(2);
+  expect(JSON.stringify(vi.mocked(props.onProviderConnect).mock.calls)).not.toContain("test-code");
+});
+
+test("closing an authorization-code prompt cancels the session without advancing", async () => {
+  const props = renderDialog(
+    makeContribution({ connectForm: { fields: [] }, authorization: "oauth" }),
+    {
+      onProviderAuthBegin: vi.fn().mockResolvedValue({
+        sessionId: "auth-code",
+        instanceId: "test-provider",
+        status: "running",
+        step: { type: "authorization-code", url: "https://auth.example/code" },
+      }),
+    },
+  );
+  await screen.findByLabelText("Authorization Code");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(props.onProviderAuthCancel).toHaveBeenCalledExactlyOnceWith({ sessionId: "auth-code" });
+  expect(props.onProviderAuthPoll).not.toHaveBeenCalled();
+});
+
 test("auto-launches headless provider-instance auth and handles open-url, device-code, and completed", async () => {
   let resolvePoll1: (val: unknown) => void = () => {};
   let resolvePoll2: (val: unknown) => void = () => {};
@@ -378,62 +512,66 @@ test("setupView opens extension view host and persists returned config and crede
   expect(props.onProviderManualModelsAdd).not.toHaveBeenCalled();
 });
 
-test("manual-only provider supports entering a model with optional context length", async () => {
-  const contribution = makeContribution({
-    displayName: "Manual Endpoint",
-    connectForm: {
-      fields: [
+test.each(["chat", "harness"] as const)(
+  "manual-only %s provider supports entering a model with optional context length",
+  async (capability) => {
+    const contribution = makeContribution({
+      capabilities: [capability],
+      displayName: "Manual Endpoint",
+      connectForm: {
+        fields: [
+          {
+            key: "apiBase",
+            kind: "url",
+            target: "config",
+            label: "Endpoint URL",
+            required: true,
+          },
+        ],
+      },
+      models: {
+        catalog: false,
+        manual: true,
+      },
+    });
+
+    const props = renderDialog(contribution);
+    fireEvent.change(screen.getByLabelText("Endpoint URL"), {
+      target: { value: "http://127.0.0.1:8080/v1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Connect Provider" }));
+
+    await waitFor(() => expect(props.onProviderConnect).toHaveBeenCalledTimes(1));
+    expect(props.onProviderModelsRefresh).not.toHaveBeenCalled();
+
+    expect(screen.queryByLabelText("Max Output Tokens")).toBeNull();
+    const name = screen.getByLabelText("Name");
+    const title = screen.getByLabelText<HTMLInputElement>("Display Name");
+    fireEvent.change(name, { target: { value: "local-7" } });
+    expect(title.value).toBe("Local 7");
+    fireEvent.change(name, { target: { value: "local-7b" } });
+    expect(title.value).toBe("Local 7b");
+    fireEvent.change(screen.getByLabelText("Context Length"), { target: { value: "32768" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(props.onProviderManualModelsAdd).toHaveBeenCalledTimes(1));
+    expect(props.onProviderManualModelsAdd).toHaveBeenCalledWith({
+      instanceId: "test-provider",
+      models: [
         {
-          key: "apiBase",
-          kind: "url",
-          target: "config",
-          label: "Endpoint URL",
-          required: true,
+          name: "local-7b",
+          profile: {
+            displayName: "Local 7b",
+            effort: { values: [] },
+            capabilities: ["languageModel"],
+            contextLength: 32768,
+          },
         },
       ],
-    },
-    models: {
-      catalog: false,
-      manual: true,
-    },
-  });
-
-  const props = renderDialog(contribution);
-  fireEvent.change(screen.getByLabelText("Endpoint URL"), {
-    target: { value: "http://127.0.0.1:8080/v1" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Connect Provider" }));
-
-  await waitFor(() => expect(props.onProviderConnect).toHaveBeenCalledTimes(1));
-  expect(props.onProviderModelsRefresh).not.toHaveBeenCalled();
-
-  expect(screen.queryByLabelText("Max Output Tokens")).toBeNull();
-  const name = screen.getByLabelText("Name");
-  const title = screen.getByLabelText<HTMLInputElement>("Display Name");
-  fireEvent.change(name, { target: { value: "local-7" } });
-  expect(title.value).toBe("Local 7");
-  fireEvent.change(name, { target: { value: "local-7b" } });
-  expect(title.value).toBe("Local 7b");
-  fireEvent.change(screen.getByLabelText("Context Length"), { target: { value: "32768" } });
-  fireEvent.click(screen.getByRole("button", { name: "Save" }));
-
-  await waitFor(() => expect(props.onProviderManualModelsAdd).toHaveBeenCalledTimes(1));
-  expect(props.onProviderManualModelsAdd).toHaveBeenCalledWith({
-    instanceId: "test-provider",
-    models: [
-      {
-        name: "local-7b",
-        profile: {
-          displayName: "Local 7b",
-          effort: { values: [] },
-          capabilities: ["languageModel"],
-          contextLength: 32768,
-        },
-      },
-    ],
-    setActiveModel: true,
-  });
-});
+      setActiveModel: true,
+    });
+  },
+);
 
 test("suggested titles follow ID edits until overridden and resume after clearing", async () => {
   const metadata = { object: "model", createdAtUnixSeconds: 123, ownedBy: "team" };

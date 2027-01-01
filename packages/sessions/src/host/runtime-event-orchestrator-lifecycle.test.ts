@@ -46,7 +46,7 @@ function createHarness(
     messageTimeline: () => timeline,
     clearCurrentTurnSkills: () => {},
     setLastRuntimeError: () => {},
-    refreshArchiveFromRuntime: () => {},
+    syncChildArchives: () => {},
     dispatchExtensionEvent: () => {},
     ...options.orchestrator,
   });
@@ -179,10 +179,7 @@ test("a remote continuation journal reopens the stopped baseline without a local
   baseline.abortActiveAssistantSegment();
   baseline.markActiveTurnCompleted("2026-04-01T10:00:00.000Z", "stopped");
   baseline.markRowContinuable(partial.id);
-  const archive = {
-    messages: [],
-    llmHistory: [],
-    assistantAux: [],
+  const snapshot = {
     desktopMessageTimeline: normalizeTimelineSnapshotForPersistence(baseline.snapshot()),
     presentation: {
       sequence: 2,
@@ -198,13 +195,13 @@ test("a remote continuation journal reopens the stopped baseline without a local
   };
   const runtime = new RemoteDesktopRuntime(
     {
-      call: async <Result>() => structuredClone(archive) as Result,
+      call: async <Result>() => structuredClone(snapshot) as Result,
       onNotification: () => () => {},
       onDisconnect: () => () => {},
       close: () => {},
     },
     "session",
-    archive,
+    {},
   );
   await runtime.initializeFromSnapshot(
     {
@@ -297,6 +294,39 @@ test.each(["stopped", "failed"] as const)(
     assert.equal(rows.at(-1)?.turnOutcome, outcome);
   },
 );
+
+test("manual compaction persists one completed summary card after the previous reply", () => {
+  const { timeline, orchestrator } = createHarness();
+  timeline.beginUserTurn("Inspect");
+  timeline.beginAssistantSegment();
+  timeline.appendAssistantTextChunk("Final report");
+  timeline.completeActiveAssistantSegment();
+  const end = new Date(3000).toISOString();
+  timeline.markActiveTurnCompleted(end, "completed");
+  const manualCompletedAt = new Date(4000).toISOString();
+  orchestrator.applyRuntimeHostEvents([
+    { kind: "begin-assistant-response", auxKind: "compacting", origin: "manual-compaction" },
+    { kind: "update-pending-assistant-compaction", text: "Partial" },
+    {
+      kind: "update-pending-assistant-compaction",
+      text: "Summary",
+      finalized: true,
+      manualCompletedAt,
+    },
+    { kind: "assistant-response-completed" },
+  ]);
+  const rows = timelinePersistedSnapshotToMessages(
+    normalizeTimelineSnapshotForPersistence(timeline.snapshot()),
+  );
+  assert.equal(rows.length, 3);
+  assert.equal(rows[1]?.turnCompletedAt, end);
+  const card = rows[2]!;
+  assert.equal(card.content, "");
+  assert.deepEqual(card.aux, { compaction: "Summary", manualCompaction: true });
+  assert.equal(card.turnCompletedAt, manualCompletedAt);
+  assert.equal(card.turnOutcome, "completed");
+  assert.ok(!card.pending);
+});
 
 test("automatic compaction keeps prior work in the active response", () => {
   const { timeline, orchestrator } = createHarness();
@@ -645,6 +675,54 @@ test("places deferred thinking before the first and subsequent tool previews", (
     "tool:diag-1",
   ]);
 });
+
+test.each(["start", "result"] as const)(
+  "a tool %s without a preview settles opening reasoning before narration",
+  (firstEvent) => {
+    const { timeline, orchestrator } = createHarness();
+    timeline.beginUserTurn("Check the file");
+    const call = {
+      toolCallId: "read",
+      toolName: "read_file",
+      request: { name: "read_file", path: "README.md" } as const,
+    };
+    orchestrator.applyRuntimeHostEvents([
+      { kind: "begin-assistant-response" },
+      { kind: "update-pending-assistant-thinking", text: "Plan" },
+      { kind: "assistant-thinking-segment-finalized", text: "Plan", placement: "after-stream" },
+      { kind: "assistant-chunk", text: "Checking." },
+    ]);
+    if (firstEvent === "start")
+      orchestrator.applyRuntimeHostEvents([{ kind: "tool-call-started", ...call }]);
+    const execution = { ...call, output: "ok", failed: false };
+    orchestrator.applyRuntimeHostEvents([{ kind: "tool-execution-finished", execution }]);
+    const opening = ["user", "thinking:Plan", "assistant:Checking.", "tool:read"];
+    assert.deepEqual(visibleRowTokens(timeline.toMessages()).slice(0, 4), opening);
+
+    orchestrator.applyRuntimeHostEvents([
+      { kind: "update-pending-assistant-thinking", text: "Review" },
+      { kind: "assistant-thinking-segment-finalized", text: "Review", placement: "after-stream" },
+      { kind: "assistant-chunk", text: "Done." },
+      { kind: "assistant-response-completed" },
+    ]);
+    orchestrator.applyCompletedTurnResult({
+      kind: "completed",
+      assistantText: "Checking.Done.",
+      toolExecutions: [execution],
+      requestTrace: [],
+      compactions: [],
+      state: {},
+    });
+    const stored = normalizeTimelineSnapshotForPersistence(timeline.snapshot());
+    for (const messages of [timeline.toMessages(), timelinePersistedSnapshotToMessages(stored)]) {
+      assert.deepEqual(visibleRowTokens(messages), [
+        ...opening,
+        "thinking:Review",
+        "assistant:Done.",
+      ]);
+    }
+  },
+);
 
 test("keeps thinking on the streaming body and splits it once at completion", () => {
   const harness = createHarness();
@@ -1072,6 +1150,109 @@ test("a hook preserves the MCP preview and requested run level on the card and t
     "Summarize recent changes.",
     i18n.t("composer.approvalBypass"),
   ]);
+});
+
+test("hook approval keeps the host execution scope ahead of the tool summary", () => {
+  const reason = "Outside sandbox · /workspace";
+  const view = mapPendingToolApproval({
+    toolName: "shell",
+    request: { name: "shell", command: "ls", reason: "List files" },
+    prompt: {
+      kind: "hook",
+      message: "Review access.",
+      request: { kind: "shell", command: "ls", terminal: "Shell", reason },
+    },
+  });
+  assert.equal(view.toolName, reason);
+  assert.equal(view.hookMessage, "Review access.");
+  assert.equal(view.shellCommand, "ls");
+});
+
+test("an unclassified operation retains its input and cannot inherit a native permission grant", () => {
+  const approval = mapPendingToolApproval({
+    requestId: "pending",
+    toolName: "external",
+    request: {
+      name: "external",
+      title: "Inspect project",
+      hookMessage: "Review access to private files.",
+      method: "execute",
+      input: { scope: "project" },
+    },
+    prompt: { kind: "hook", message: "Inspect project" },
+    rememberTarget: { kind: "shell", command: "inspect" },
+  });
+  assert.deepEqual(approval, {
+    requestId: "pending",
+    toolName: "Inspect project",
+    oneTimeOnly: true,
+    hookMessage: "Review access to private files.",
+    prompt: "",
+    toolCallArgumentsJson: JSON.stringify({ scope: "project" }, null, 2),
+  });
+});
+
+test("a native card keeps its localized presentation through approval without changing the prompt", () => {
+  const request = {
+    name: "external",
+    title: "Inspect project",
+    method: "inspect",
+    input: { scope: "project" },
+  };
+  const call = {
+    toolCallId: "inspect",
+    toolName: "external",
+    request: request as unknown as DesktopToolRequest,
+  };
+  const headlines = { "en-US": { default: "Inspect", running: "Inspecting" } };
+  let pendingApproval: RuntimePendingApproval<DesktopToolRequest> | undefined;
+  const { timeline, orchestrator, tool } = createHarness({
+    runtime: {
+      currentPendingApproval: () => pendingApproval,
+      currentPendingQuestions: () => undefined,
+    },
+  });
+  timeline.beginUserTurn("Inspect the project");
+  orchestrator.applyRuntimeHostEvents([
+    {
+      kind: "tool-call-started",
+      ...call,
+      hostUi: { providerTool: { headlines, detail: "docs" } },
+    },
+  ]);
+  pendingApproval = {
+    requestId: "req",
+    ...call,
+    prompt: { kind: "hook", message: request.title },
+  };
+  orchestrator.syncPendingToolStates();
+  const pending = tool(call.toolCallId);
+  assert.equal(pending?.phase, "pending-approval");
+  assert.equal(pending?.headline, "Inspect");
+  assert.equal(pending?.headlineDetail, "docs");
+  assert.deepEqual(pending?.toolCardHeadlines, headlines);
+  assert.deepEqual(pending?.detailLines, [request.title]);
+  assert.deepEqual(JSON.parse(pending!.argsExcerpt!), request.input);
+  assert.equal(mapPendingToolApproval(pendingApproval).toolName, request.title);
+  const localized = mapPendingToolApproval({
+    ...pendingApproval,
+    hostUi: { providerTool: { headlines } },
+  });
+  assert.equal(localized.toolName, "Inspect");
+  assert.equal(localized.primaryText, request.title);
+  assert.equal(localized.oneTimeOnly, true);
+  assert.deepEqual(JSON.parse(localized.toolCallArgumentsJson!), request.input);
+
+  pendingApproval = undefined;
+  orchestrator.applyRuntimeHostEvents([
+    { kind: "approval-resolved", ...call, decisionKind: "allow" },
+  ]);
+  const running = tool(call.toolCallId);
+  assert.equal(running?.phase, "running");
+  assert.equal(running?.headline, "Inspecting");
+  assert.equal(running?.headlineDetail, "docs");
+  assert.deepEqual(running?.toolCardHeadlines, headlines);
+  assert.deepEqual(running?.detailLines, []);
 });
 
 test("Code Mode inner calls keep their execute parent link through approval and completion", () => {

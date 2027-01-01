@@ -56,6 +56,18 @@ export function useConversationSessionScrollTail({
     let rafId = 0;
 
     const finishSettle = (viewport: HTMLElement) => {
+      // When all content fits inside the viewport at scrollTop 0 (e.g. the first turn of a newly
+      // created thread), there is no scroll offset to jump from; reveal synchronously before paint.
+      if (
+        viewport.clientHeight > 0 &&
+        viewport.scrollHeight <= viewport.clientHeight + 1 &&
+        viewport.scrollTop <= 1
+      ) {
+        previousContentKeyRef.current = contentKey;
+        setSettling(false);
+        return;
+      }
+
       setSettling(true);
       scrollAreaToBottom(viewport);
 

@@ -535,6 +535,10 @@ fn provider_catalog_instances_models_and_auth_contract() {
     let auth_poll_req: ProviderAuthPollRequest =
         parse_section(&root, "provider", "authPollRequest");
     assert_eq!(auth_poll_req.advance, Some(true));
+    assert_eq!(
+        auth_poll_req.authorization_code.as_deref(),
+        Some("temporary-code")
+    );
 
     let auth_poll_res: ProviderAuthPollResponse =
         parse_section(&root, "provider", "authPollResponse");
@@ -552,7 +556,20 @@ fn provider_catalog_instances_models_and_auth_contract() {
 
     let steps: Vec<ProviderAuthorizationStep> =
         parse_section(&root, "provider", "authorizationSteps");
-    assert_eq!(steps.len(), 4);
+    assert_eq!(steps.len(), 8);
+    assert!(
+        matches!(&steps[6], ProviderAuthorizationStep::InstallRequired { request_id, .. } if request_id == "request-1")
+    );
+    assert!(
+        matches!(&steps[7], ProviderAuthorizationStep::Installing { name } if name == "Model CLI")
+    );
+    assert!(matches!(
+        steps[4],
+        ProviderAuthorizationStep::Waiting { .. }
+    ));
+    assert!(
+        matches!(&steps[5], ProviderAuthorizationStep::AuthorizationCode { url, .. } if url == "https://auth.example.invalid/code")
+    );
     assert!(matches!(
         steps[0],
         ProviderAuthorizationStep::OpenUrl { .. }

@@ -151,6 +151,10 @@ export function useDesktopRuntime(): DesktopRuntime {
   const [pendingWorkspaceSwitches, setPendingWorkspaceSwitches] =
     useState<PendingWorkspaceSwitches>(() => new Map());
   const [paneSendBusySessionId, setPaneSendBusySessionId] = useState<string | null>(null);
+  const [pendingInitialSendKeys, setPendingInitialSendKeys] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const initialSendCountsRef = useRef(new Map<string, number>());
   const [sessions, setSessionsState] = useState<SessionListItem[]>([]);
   const [sessionsLoadError, setSessionsLoadError] = useState(false);
   const sessionsRef = useRef<SessionListItem[]>(sessions);
@@ -191,6 +195,43 @@ export function useDesktopRuntime(): DesktopRuntime {
       mountedRef.current = false;
     };
   }, []);
+
+  const beginInitialSend = useCallback((sessionId?: string) => {
+    const key = sessionId?.trim() || "__active__";
+    const nextCount = (initialSendCountsRef.current.get(key) ?? 0) + 1;
+    initialSendCountsRef.current.set(key, nextCount);
+    if (nextCount === 1) {
+      setPendingInitialSendKeys((current) => {
+        if (current.has(key)) return current;
+        const next = new Set(current);
+        next.add(key);
+        return next;
+      });
+    }
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const remaining = (initialSendCountsRef.current.get(key) ?? 0) - 1;
+      if (remaining > 0) {
+        initialSendCountsRef.current.set(key, remaining);
+        return;
+      }
+      initialSendCountsRef.current.delete(key);
+      if (!mountedRef.current) return;
+      setPendingInitialSendKeys((current) => {
+        if (!current.has(key)) return current;
+        const next = new Set(current);
+        next.delete(key);
+        return next;
+      });
+    };
+  }, []);
+
+  const isInitialSendPending = useCallback(
+    (sessionId?: string) => pendingInitialSendKeys.has(sessionId?.trim() || "__active__"),
+    [pendingInitialSendKeys],
+  );
 
   const setRuntimeError = useCallback((message: string) => {
     setRuntimeErrorState(message);
@@ -1212,6 +1253,8 @@ export function useDesktopRuntime(): DesktopRuntime {
     busyAction,
     pendingWorkspaceSwitches,
     paneSendBusySessionId,
+    beginInitialSend,
+    isInitialSendPending,
     layoutNavigationPending: session.layoutNavigationPending,
     setLayoutNavigationPending: session.setLayoutNavigationPending,
     composerDraftStore,
@@ -1272,9 +1315,7 @@ export function useDesktopRuntime(): DesktopRuntime {
     classifyLocalFileComposerRoute: media.classifyLocalFileComposerRoute,
     ingestClipboardImage: media.ingestClipboardImage,
     readLocalImagePreviewDataUrl: media.readLocalImagePreviewDataUrl,
-    readManagedImagePreviewDataUrl: media.readManagedImagePreviewDataUrl,
     readLocalVideoPreviewUrl: media.readLocalVideoPreviewUrl,
-    readManagedVideoPreviewUrl: media.readManagedVideoPreviewUrl,
     saveLocalImageAs: media.saveLocalImageAs,
     commitChanges: git.commitChanges,
     submitGitChip: git.submitGitChip,
@@ -1313,7 +1354,6 @@ export function useDesktopRuntime(): DesktopRuntime {
     mcpAppUpdateModelContext: extensions.mcpAppUpdateModelContext,
     abortConversation: session.abortConversation,
     abortShell: session.abortShell,
-    moveToBackground: session.moveToBackground,
     setSubagentViewerTarget: session.setSubagentViewerTarget,
     setApprovalLevel: session.setApprovalLevel,
     setPendingGitBranch: git.setPendingGitBranch,

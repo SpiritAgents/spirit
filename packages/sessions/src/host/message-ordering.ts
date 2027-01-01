@@ -216,6 +216,15 @@ export function toolCallSummaryCopyForRequest(
   const tOpts = ctx ? { context: ctx } : {};
 
   switch (toolName) {
+    case "external": {
+      const title = typeof record.title === "string" ? record.title.trim() : "";
+      return title
+        ? {
+            headline: title,
+            ...(record.input != null ? { argsExcerpt: JSON.stringify(record.input, null, 2) } : {}),
+          }
+        : undefined;
+    }
     case "shell": {
       const reason = reasonForShellTool(toolName, request);
       const command = typeof record.command === "string" ? record.command.trim() : "";
@@ -223,7 +232,7 @@ export function toolCallSummaryCopyForRequest(
         return undefined;
       }
       return {
-        headline: reason ?? i18n.t("tool.runCommand", tOpts),
+        headline: reason ?? i18n.t("tool.run", tOpts),
         ...(command ? { headlineDetail: truncateSummaryDetail(command) } : {}),
       };
     }
@@ -368,7 +377,7 @@ export function toolCallSummaryCopyForRequest(
             ? record.task.trim()
             : "";
       return {
-        headline: i18n.t("tool.subagent", tOpts),
+        headline: i18n.t("tool.subagent"),
         headlineDetail: task
           ? truncateSummaryDetail(task, SUBAGENT_TASK_PREVIEW_MAX)
           : i18n.t("tool.unspecifiedTask"),
@@ -983,6 +992,7 @@ export function normalizeMessageAuxSnapshot(
   return {
     ...(thinking ? { thinking } : {}),
     ...(compaction ? { compaction } : {}),
+    ...(compaction && aux.manualCompaction === true ? { manualCompaction: true } : {}),
     ...(turnError ? { turnError: true } : {}),
     ...(turnErrorDetail ? { turnErrorDetail } : {}),
     ...(turnErrorRetry ? { turnErrorRetry } : {}),
@@ -1149,7 +1159,10 @@ function readFileSummaryCopy(
 
   const record = request as Record<string, unknown>;
   const rawPath = parseReadFilePathFromRequest(request);
-  const lineRange = lineRangeForReadFile(record.offset, record.limit);
+  const lineRange =
+    typeof record.rangeLabel === "string"
+      ? " · " + record.rangeLabel
+      : lineRangeForReadFile(record.offset, record.limit);
   const isSkillPath = isSkillMarkdownPath(rawPath);
   const skillMarkdownContent =
     isSkillPath && typeof options?.executionOutput === "string"

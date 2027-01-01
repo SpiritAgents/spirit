@@ -1,10 +1,7 @@
-import { product } from "@spiritagent/product";
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import {
-  classifyMarkdownImageSrc,
-  isBlockedRemoteMarkdownMediaSrc,
   parseMarkdownImageSrcSet,
   resolveMarkdownLocalImageFilePath,
 } from "@spiritagent/ui/rendering/markdown-local-image-src";
@@ -37,38 +34,6 @@ test("parseMarkdownImageSrcSet skips invalid descriptors and handles HTML whites
   assert.deepEqual(parseMarkdownImageSrcSet(""), []);
 });
 
-test("isBlockedRemoteMarkdownMediaSrc detects network URLs and UNC paths", () => {
-  assert.equal(isBlockedRemoteMarkdownMediaSrc("  hTtPs://example.com/a.png "), true);
-  assert.equal(isBlockedRemoteMarkdownMediaSrc("http://example.com/a.png"), true);
-  assert.equal(isBlockedRemoteMarkdownMediaSrc("//cdn.example.com/a.png"), true);
-  assert.equal(isBlockedRemoteMarkdownMediaSrc(String.raw`\\server\share\a.png`), true);
-  assert.equal(isBlockedRemoteMarkdownMediaSrc("./docs/a.png"), false);
-  assert.equal(
-    isBlockedRemoteMarkdownMediaSrc(`${product.urlProtocol}://generated/image/a.png`),
-    false,
-  );
-});
-
-test("classifyMarkdownImageSrc classifies managed, local and invalid sources", () => {
-  assert.equal(
-    classifyMarkdownImageSrc(`${product.urlProtocol}://generated/image/abc.png`),
-    "managed",
-  );
-  assert.equal(
-    classifyMarkdownImageSrc(`${product.urlProtocol}://generated/video/abc.mp4`),
-    "managed",
-  );
-  assert.equal(classifyMarkdownImageSrc("https://example.com/a.png"), "invalid");
-  assert.equal(classifyMarkdownImageSrc("http://example.com/a.png"), "invalid");
-  assert.equal(classifyMarkdownImageSrc("//cdn.example.com/a.png"), "invalid");
-  assert.equal(classifyMarkdownImageSrc("./docs/a.png"), "local");
-  assert.equal(classifyMarkdownImageSrc("/Users/demo/a.png"), "local");
-  assert.equal(classifyMarkdownImageSrc("C:\\Users\\demo\\a.png"), "local");
-  assert.equal(classifyMarkdownImageSrc("file:///tmp/a.png"), "invalid");
-  assert.equal(classifyMarkdownImageSrc("data:image/png;base64,xx"), "invalid");
-  assert.equal(classifyMarkdownImageSrc(""), "invalid");
-});
-
 test("resolveMarkdownLocalImageFilePath joins relative paths and folds parent segments", () => {
   assert.equal(
     resolveMarkdownLocalImageFilePath("./docs/a.png", "/Users/demo/project"),
@@ -88,33 +53,47 @@ test("resolveMarkdownLocalImageFilePath joins relative paths and folds parent se
   );
 });
 
-test("resolveMarkdownLocalImageFilePath rejects remote and requires base for relative", () => {
-  assert.equal(resolveMarkdownLocalImageFilePath("https://example.com/a.png", "/tmp"), null);
-  assert.equal(resolveMarkdownLocalImageFilePath("//cdn.example.com/a.png", "/tmp"), null);
+test("media paths may leave their document directory and are decoded once", () => {
   assert.equal(
-    resolveMarkdownLocalImageFilePath(`${product.urlProtocol}://generated/image/a.png`, "/tmp"),
-    null,
+    resolveMarkdownLocalImageFilePath("../../media/a%20%28copy%29%23%25.png", "/repo/docs"),
+    "/media/a (copy)#%.png",
   );
-  assert.equal(resolveMarkdownLocalImageFilePath("./docs/a.png"), null);
-  assert.equal(resolveMarkdownLocalImageFilePath("./docs/a.png", "  "), null);
+  assert.equal(
+    resolveMarkdownLocalImageFilePath("/data/clip%2520final.mp4"),
+    "/data/clip%20final.mp4",
+  );
+  assert.equal(
+    resolveMarkdownLocalImageFilePath("..\\..\\photo.png", "C:\\repo\\docs"),
+    "C:\\photo.png",
+  );
+  assert.equal(
+    resolveMarkdownLocalImageFilePath("D:/clips/a%20b.mp4", "C:\\repo"),
+    "D:/clips/a b.mp4",
+  );
 });
 
-test("resolveMarkdownLocalImageFilePath enforces allowedRootDir containment", () => {
-  const root = "/Users/demo/project";
-  assert.equal(
-    resolveMarkdownLocalImageFilePath("../assets/a.png", `${root}/docs`, root),
-    `${root}/assets/a.png`,
-  );
-  assert.equal(
-    resolveMarkdownLocalImageFilePath("../../outside/a.png", `${root}/docs`, root),
-    null,
-  );
-  assert.equal(
-    resolveMarkdownLocalImageFilePath("/Users/demo/outside/secret.png", root, root),
-    null,
-  );
-  assert.equal(
-    resolveMarkdownLocalImageFilePath(`${root}/docs/a.png`, root, root),
-    `${root}/docs/a.png`,
-  );
+test("media requires local paths before and after decoding and an absolute base for relatives", () => {
+  for (const src of [
+    "https://example.com/a.png",
+    "//host/a.png",
+    "\\\\host\\share\\a.png",
+    "/\\host/a.png",
+    "%2f%2fhost/a.png",
+    "%5C%5Chost/a.png",
+    "x://host/a.png",
+    "custom:asset.png",
+    "http%3A%2F%2Fhost/a.png",
+    "file:///tmp/a.png",
+    "data:image/png;base64,AA",
+    "blob:demo",
+    "java%0ascript:alert(1)",
+    "a%00.png",
+    "%2.png",
+    "",
+  ]) {
+    assert.equal(resolveMarkdownLocalImageFilePath(src, "/workspace"), null, src);
+  }
+  for (const base of [undefined, " ", "relative", "https://example.com", "//host/share"]) {
+    assert.equal(resolveMarkdownLocalImageFilePath("./docs/a.png", base), null);
+  }
 });

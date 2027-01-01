@@ -1,3 +1,4 @@
+import { isToolPrefixFork } from "../contract.js";
 import { createOpenAI } from "@ai-sdk/openai";
 import type { LanguageModel, ToolSet } from "ai";
 
@@ -17,6 +18,11 @@ import {
   serializePresetHeadersKey,
   streamAiSdkTurn,
 } from "./shared/stream-bridge.js";
+
+/** Read-only prefix forks carry the agent tool prefix with selection disabled. */
+export function includeResponsesToolDefinitions(purpose: ProviderTurnRequest["purpose"]): boolean {
+  return purpose === "agent" || isToolPrefixFork(purpose);
+}
 
 export interface ResponsesPresetOptions {
   baseUrl?: string;
@@ -324,6 +330,7 @@ export function createResponsesPreset(
       const extraTools = options.buildExtraTools?.(request);
 
       yield* streamAiSdkTurn({
+        ...(isToolPrefixFork(request.purpose) ? { toolChoice: "none" } : {}),
         ctx,
         request,
         model,

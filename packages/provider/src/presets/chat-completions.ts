@@ -1,3 +1,4 @@
+import { isToolPrefixFork } from "../contract.js";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { LanguageModel, ToolSet } from "ai";
 
@@ -212,6 +213,7 @@ export function createChatCompletionsPreset(
       const extraTools = options.buildExtraTools?.(request);
 
       yield* streamAiSdkTurn({
+        ...(isToolPrefixFork(request.purpose) ? { toolChoice: "none" } : {}),
         ctx,
         request,
         model,

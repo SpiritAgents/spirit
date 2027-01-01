@@ -71,6 +71,7 @@ function cloneAux(aux: MessageAuxSnapshot | undefined): MessageAuxSnapshot | und
   return {
     ...(aux.thinking ? { thinking: aux.thinking } : {}),
     ...(aux.compaction ? { compaction: aux.compaction } : {}),
+    ...(aux.manualCompaction ? { manualCompaction: true } : {}),
     ...(aux.turnError ? { turnError: true } : {}),
     ...(aux.turnErrorDetail ? { turnErrorDetail: { ...aux.turnErrorDetail } } : {}),
   };
@@ -149,7 +150,10 @@ function cloneRowForPersistence(
     }
     return {
       ...base,
-      aux: { compaction: aux.compaction },
+      aux: {
+        compaction: aux.compaction,
+        ...(aux.manualCompaction ? { manualCompaction: true } : {}),
+      },
     };
   }
 

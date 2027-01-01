@@ -1,9 +1,15 @@
 import type { ModelCapabilityDefinition } from "./contract.js";
 
-/** Embed a host-issued generated media reference in a tool result. */
+/** Escape the local path for both Markdown destinations and quoted HTML attributes. */
 export function generatedMediaMarkdown(
   kind: ModelCapabilityDefinition["output"],
-  ref: string,
+  path: string,
 ): string {
-  return kind === "video" ? `<video src="${ref}" controls></video>` : `![Generated image](${ref})`;
+  const normalized = /^[a-z]:[\\/]/iu.test(path) ? path.replaceAll("\\", "/") : path;
+  const src = encodeURIComponent(normalized)
+    .replaceAll("%2F", "/")
+    .replace(/^([a-z])%3A\//iu, "$1:/")
+    .replaceAll("(", "%28")
+    .replaceAll(")", "%29");
+  return kind === "video" ? `<video src="${src}" controls></video>` : `![Generated image](${src})`;
 }

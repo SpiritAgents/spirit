@@ -1,3 +1,4 @@
+import { isMarkdownLocalPathUrl } from "./markdown-local-url.js";
 import {
   createContext,
   useContext,
@@ -10,13 +11,8 @@ import {
   type MouseEvent,
 } from "react";
 
-import {
-  MarkdownImage,
-  MarkdownImageSource,
-  MarkdownPictureContext,
-  type ReadManagedImagePreviewDataUrl,
-} from "./markdown-image.js";
-import { MarkdownVideo, type ReadManagedVideoPreviewUrl } from "./markdown-video.js";
+import { MarkdownImage, MarkdownImageSource, MarkdownPictureContext } from "./markdown-image.js";
+import { MarkdownVideo } from "./markdown-video.js";
 import type { ReadLocalImagePreview, ReadLocalVideoPreview } from "./media-types.js";
 import { TextLink } from "../link.js";
 import { ScrollArea } from "../scroll-area.js";
@@ -60,15 +56,12 @@ export const MarkdownCompletedUrlsContext = createContext<ReadonlySet<string> | 
 export const MarkdownBlockDirectionContext = createContext<"ltr" | "rtl" | undefined>(undefined);
 
 export function createMarkdownMessageComponents(
-  readManagedImagePreviewDataUrl?: ReadManagedImagePreviewDataUrl,
   tone: MarkdownTone = "default",
-  readManagedVideoPreviewUrl?: ReadManagedVideoPreviewUrl,
   onLinkClick?: WorkspaceMarkdownLinkClickHandler,
   size: MarkdownSize = "default",
   allowHtml = false,
   readLocalImagePreviewDataUrl?: ReadLocalImagePreview,
   localImageBaseDir?: string,
-  localImageAllowedRootDir?: string,
   readLocalVideoPreviewUrl?: ReadLocalVideoPreview,
   linkComponent?: MarkdownLinkComponent,
   linkStreaming = false,
@@ -112,17 +105,20 @@ export function createMarkdownMessageComponents(
     const rawStreaming = contextStreaming ?? linkStreaming;
     const effectiveStreaming = rawStreaming && !isCompletedMarkdownUrl(completedUrls, hrefValue);
     const isFragmentLink = isMarkdownFragmentHref(hrefValue);
+    // Middle clicks and context menus must never dispatch a local path to the browser.
+    const local = isMarkdownLocalPathUrl(hrefValue);
     const LinkComponent = linkComponent ?? TextLink;
     return (
       <LinkComponent
         className={cn("break-words", className)}
         muted={muted}
         {...(linkComponent ? { streaming: effectiveStreaming } : {})}
-        href={href}
-        target={isFragmentLink ? undefined : "_blank"}
+        href={local ? "#" : href}
+        target={local || isFragmentLink ? undefined : "_blank"}
         rel={isFragmentLink ? undefined : "noopener noreferrer"}
         onClick={(event: MouseEvent<HTMLAnchorElement>) => {
           onClick?.(event);
+          if (local) event.preventDefault();
           if (isFragmentLink) {
             event.preventDefault();
             scrollMarkdownFragmentIntoView(hrefValue, event.currentTarget);
@@ -442,29 +438,23 @@ export function createMarkdownMessageComponents(
     img: ({ className, ...props }: ImgHTMLAttributes<HTMLImageElement>) => (
       <MarkdownImage
         className={className}
-        readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
         readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
         localImageBaseDir={localImageBaseDir}
-        localImageAllowedRootDir={localImageAllowedRootDir}
         {...props}
       />
     ),
     video: ({ className, ...props }: ComponentPropsWithoutRef<"video">) => (
       <MarkdownVideo
         className={className}
-        readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
         readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
         localImageBaseDir={localImageBaseDir}
-        localImageAllowedRootDir={localImageAllowedRootDir}
         {...props}
       />
     ),
     source: (props: ComponentPropsWithoutRef<"source">) => (
       <MarkdownImageSource
-        readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
         readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
         localImageBaseDir={localImageBaseDir}
-        localImageAllowedRootDir={localImageAllowedRootDir}
         {...props}
       />
     ),

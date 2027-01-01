@@ -179,6 +179,9 @@ export interface DesktopRuntime {
   busyAction: BusyAction;
   pendingWorkspaceSwitches: PendingWorkspaceSwitches;
   paneSendBusySessionId: string | null;
+  /** Hold an empty session in its pre-send layout until its first submit finishes and clears the composer. */
+  beginInitialSend: (sessionId?: string) => () => void;
+  isInitialSendPending: (sessionId?: string) => boolean;
   layoutNavigationPending: boolean;
   setLayoutNavigationPending: (pending: boolean) => void;
   composerDraftStore: ComposerDraftStore;
@@ -241,9 +244,7 @@ export interface DesktopRuntime {
   classifyLocalFileComposerRoute: (absolutePath: string) => Promise<LocalFileComposerRoute>;
   ingestClipboardImage: () => Promise<string | null>;
   readLocalImagePreviewDataUrl: (filePath: string) => Promise<string | null>;
-  readManagedImagePreviewDataUrl: (reference: string) => Promise<string | null>;
   readLocalVideoPreviewUrl: (filePath: string) => Promise<string | null>;
-  readManagedVideoPreviewUrl: (reference: string) => Promise<string | null>;
   saveLocalImageAs: (filePath: string) => Promise<boolean>;
   commitChanges: (request: CommitChangesRequest) => Promise<boolean>;
   submitGitChip: (request: SubmitGitChipRequest) => Promise<boolean>;
@@ -291,7 +292,6 @@ export interface DesktopRuntime {
   mcpAppUpdateModelContext: (request: McpAppUpdateModelContextRequest) => Promise<{ ok: true }>;
   abortConversation: (request?: AbortConversationRequest) => Promise<boolean>;
   abortShell: (toolCallId: string) => Promise<boolean>;
-  moveToBackground: (toolCallId: string) => Promise<boolean>;
   setSubagentViewerTarget: (
     parentToolCallId: string | null,
     signal?: AbortSignal,

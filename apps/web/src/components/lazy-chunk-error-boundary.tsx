@@ -15,6 +15,7 @@ import { Button } from "@spiritagent/ui/button";
 
 export interface RetryableLazyHandle<TProps> {
   Component: ComponentType<TProps>;
+  preload: () => void;
   reset: () => void;
 }
 
@@ -28,36 +29,61 @@ export function createRetryableLazy<TComponent extends ComponentType<any>>(
   loader: () => Promise<{ default: TComponent }>,
 ): RetryableLazyHandle<ComponentProps<TComponent>> {
   let status: "idle" | "pending" | "loaded" | "rejected" = "idle";
+  let loadedComponent: TComponent | null = null;
+  let pendingPromise: Promise<{ default: TComponent }> | null = null;
   let currentLazy: LazyExoticComponent<TComponent> | null = null;
 
-  const makeLazy = (): LazyExoticComponent<TComponent> => {
+  const loadOnce = (): Promise<{ default: TComponent }> => {
+    if (pendingPromise) {
+      return pendingPromise;
+    }
     status = "pending";
-    return lazy(() =>
-      loader().then(
-        (mod) => {
-          status = "loaded";
-          return mod;
-        },
-        (error: unknown) => {
-          status = "rejected";
-          throw error;
-        },
-      ),
+    const promise = loader().then(
+      (mod) => {
+        loadedComponent = mod.default;
+        status = "loaded";
+        return mod;
+      },
+      (error: unknown) => {
+        status = "rejected";
+        pendingPromise = null;
+        throw error;
+      },
     );
+    pendingPromise = promise;
+    return promise;
   };
 
+  const makeLazy = (): LazyExoticComponent<TComponent> => lazy(() => loadOnce());
+
   function RetryableLazyComponent(props: ComponentProps<TComponent>) {
+    // Once preloaded or previously loaded, bypass React.lazy's initial suspension throw so the
+    // component commits synchronously on the first frame.
+    if (loadedComponent) {
+      return createElement(loadedComponent, props);
+    }
     currentLazy ??= makeLazy();
     return createElement(currentLazy, props);
   }
 
   return {
     Component: RetryableLazyComponent,
+    preload() {
+      if (status !== "idle") {
+        return;
+      }
+      currentLazy ??= makeLazy();
+      void loadOnce().catch(() => {
+        // Rejection is surfaced by React.lazy / LazyChunkErrorBoundary when mounted.
+      });
+    },
     reset() {
       if (status !== "rejected") {
         return;
       }
+      loadedComponent = null;
       currentLazy = null;
+      pendingPromise = null;
       status = "idle";
     },
   };

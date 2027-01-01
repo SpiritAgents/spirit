@@ -1,6 +1,5 @@
 import type { HostApi } from "../host-api";
 import { samePageView, WebPage, type PageMove } from "./web-page";
-import { MANAGED_GENERATED_ASSET_PROTOCOL_PREFIX } from "@spiritagent/ui/rendering/managed-generated-asset";
 import {
   PAGE_STATE_HEADER,
   PAGE_VIEW_HEADER,
@@ -894,23 +893,33 @@ export function createWebHostApi(): HostApi {
       });
     },
     async readLocalImagePreviewDataUrl(filePath) {
-      return readGeneratedImage(baseUrl, filePath);
-    },
-    async readManagedImagePreviewDataUrl(reference) {
-      return readGeneratedImage(baseUrl, reference);
+      const image = await fetchLocalImage(baseUrl, filePath, "image");
+      if (!image) return null;
+      return new Promise<string | null>((resolve) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(typeof reader.result === "string" ? reader.result : null);
+        reader.readAsDataURL(image);
+      });
     },
     async readLocalVideoPreviewUrl(filePath) {
-      return (await fetchGeneratedMedia(baseUrl, "video", filePath))?.blob ?? null;
-    },
-    async readManagedVideoPreviewUrl(reference) {
-      return (await fetchGeneratedMedia(baseUrl, "video", reference))?.blob ?? null;
+      const response = await requestLocalMedia(baseUrl, "video", filePath);
+      if (!response) return null;
+      const result: unknown = await response.json();
+      if (
+        !isPlainRecord(result) ||
+        typeof result.grant !== "string" ||
+        !/^[A-Za-z0-9_-]{32}$/u.test(result.grant)
+      )
+        return null;
+      return new URL(baseUrl + "/api/host/media/video/" + result.grant, window.location.href).href;
     },
     async saveLocalImageAs(filePath) {
-      const media = await fetchGeneratedMedia(baseUrl, "image", filePath);
-      if (!media) return false;
+      const image = await fetchLocalImage(baseUrl, filePath, "image/download");
+      if (!image) return false;
       const download = document.createElement("a");
-      download.download = media.basename;
-      const url = URL.createObjectURL(media.blob);
+      download.download = filePath.split(/[\\/]/u).at(-1) || "image";
+      // Never create a navigable same-origin SVG document, even if download is ignored.
+      const url = URL.createObjectURL(image.slice(0, image.size, "application/octet-stream"));
       try {
         download.href = url;
         download.click();
@@ -922,33 +931,30 @@ export function createWebHostApi(): HostApi {
   } satisfies HostApi;
 }
 
-async function fetchGeneratedMedia(baseUrl: string, kind: "image" | "video", reference: string) {
-  const prefix = `${MANAGED_GENERATED_ASSET_PROTOCOL_PREFIX}${kind}/`;
-  const path = reference.trim().replaceAll("\\", "/");
-  const segments = path.split("/");
-  const basename = path.toLowerCase().startsWith(prefix)
-    ? path.slice(prefix.length)
-    : /^(?:[a-z]:)?\//iu.test(path) && segments.at(-2) === `generated-${kind}s`
-      ? segments.at(-1)
-      : undefined;
-  if (!basename || !/^[a-z0-9_-]+\.[a-z0-9]+$/iu.test(basename)) return null;
-  const params = new URLSearchParams({ kind, basename });
-  const response = await fetch(`${baseUrl}/api/generated-media?${params}`, {
-    headers: authHeaders(),
+async function requestLocalMedia(
+  baseUrl: string,
+  kind: "image" | "video" | "image/download",
+  filePath: string,
+) {
+  const response = await fetch(baseUrl + "/api/host/media/" + kind, {
+    method: "POST",
+    mode: "same-origin",
     redirect: "error",
+    referrerPolicy: "strict-origin",
+    headers: { ...authHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify({ filePath }),
   });
-  if (!response.ok || !response.headers.get("content-type")?.startsWith(`${kind}/`)) return null;
-  return { basename, blob: await response.blob() };
+  return response.ok && !response.redirected ? response : null;
 }
 
-async function readGeneratedImage(baseUrl: string, reference: string): Promise<string | null> {
-  const media = await fetchGeneratedMedia(baseUrl, "image", reference);
-  if (!media) return null;
-  return new Promise((resolve) => {
-    const reader = new FileReader();
-    reader.onloadend = () => resolve(typeof reader.result === "string" ? reader.result : null);
-    reader.readAsDataURL(media.blob);
-  });
+async function fetchLocalImage(
+  baseUrl: string,
+  filePath: string,
+  kind: "image" | "image/download",
+) {
+  const response = await requestLocalMedia(baseUrl, kind, filePath);
+  if (!response?.headers.get("content-type")?.startsWith("image/")) return null;
+  return response.blob();
 }
 
 async function get<T>(baseUrl: string, path: string): Promise<T> {

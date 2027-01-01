@@ -1,3 +1,4 @@
+import { channel } from "node:diagnostics_channel";
 import {
   generateText,
   jsonSchema,
@@ -270,6 +271,7 @@ export interface StreamAiSdkTurnOptions {
   model: LanguageModel;
   messages?: ModelMessage[];
   extraTools?: ToolSet;
+  toolChoice?: "none";
   lastToolProviderOptions?: Record<string, Record<string, unknown>>;
   providerOptions?: Record<string, Record<string, unknown>>;
   headers?: Record<string, string>;
@@ -773,8 +775,11 @@ export async function* streamAiSdkTurn(
     const streamResult = streamText({
       model: options.model,
       messages,
+      // fullStream carries errors for classification. The SDK's default logger can expose
+      // request data, including prompt cache keys, and raw response headers and bodies.
+      onError() {},
       allowSystemInMessages: true,
-      ...(tools ? { tools } : {}),
+      ...(tools ? { tools, toolChoice: options.toolChoice } : {}),
       ...(request.maxOutputTokens !== undefined
         ? { maxOutputTokens: request.maxOutputTokens }
         : {}),
@@ -789,7 +794,11 @@ export async function* streamAiSdkTurn(
       abortSignal: request.signal,
     });
 
+    // Presets may run inside separately bundled extensions. Only publish the
+    // part category, never the SDK object (which can include credentials).
+    const parts = channel("spirit.provider.sdk-part");
     for await (const rawPart of streamResult.fullStream) {
+      if (parts.hasSubscribers) parts.publish(rawPart.type);
       const outcome = processStreamPart(rawPart, state, partCtx);
       if (outcome.event !== undefined) {
         yield outcome.event;

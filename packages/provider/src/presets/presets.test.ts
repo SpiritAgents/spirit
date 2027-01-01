@@ -2,7 +2,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import type { LanguageModel } from "ai";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { ProviderInstanceContext, ProviderStreamEvent } from "../index.js";
 import { createChatCompletionsPreset } from "./chat-completions.js";
@@ -84,6 +84,40 @@ describe("@spiritagent/provider presets against local loopback mock", () => {
 
   afterAll(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  it("retains Chat Completions definitions but disables selection for predictions", async () => {
+    const ctx = createTestContext();
+    const bodies: Record<string, unknown>[] = [];
+    ctx.fetch = async (url, init) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return fetch(url, init);
+    };
+    const preset = createChatCompletionsPreset(ctx, { baseUrl, apiKey: "test-key" });
+    for (const purpose of ["agent", "composer-prediction", "process-group-title"] as const) {
+      for await (const event of preset.chat.streamTurn({
+        purpose,
+        model: { name: "demo-1", profile: undefined },
+        knobs: {},
+        system: [],
+        messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
+        tools: [
+          {
+            name: "inspect",
+            description: "Inspect a file",
+            inputSchema: { type: "object", properties: {} },
+          },
+        ],
+        signal: new AbortController().signal,
+      }))
+        expect(event.type).not.toBe("error");
+    }
+    expect(bodies[0]?.tools).toHaveLength(1);
+    expect(bodies[1]?.tools).toEqual(bodies[0]?.tools);
+    expect(bodies[0]?.tool_choice).not.toBe("none");
+    expect(bodies[1]?.tool_choice).toBe("none");
+    expect(bodies[2]?.tools).toEqual(bodies[0]?.tools);
+    expect(bodies[2]?.tool_choice).toBe("none");
   });
 
   it("streams text-delta, usage, and finish through chat-completions preset", async () => {
@@ -688,6 +722,41 @@ describe("preset options, reasoning replay, caching, and abort handling", () => 
     expect(markedIndices).toEqual([1, 4, 7]);
     expect((marked[3] as { providerOptions?: unknown }).providerOptions).toBeUndefined();
     expect((marked[5] as { providerOptions?: unknown }).providerOptions).toBeUndefined();
+  });
+
+  it("classifies HTTP failures without logging raw SDK errors", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => consoleError.mockRestore());
+    const preset = createResponsesPreset(createTestContext(), {
+      baseUrl: "http://127.0.0.1:9/v1",
+      apiKey: "k",
+      fetch: async () =>
+        Response.json(
+          { error: { message: "Invalid request", type: "invalid_request_error" } },
+          { status: 400, headers: { "x-private": "private-header" } },
+        ),
+    });
+
+    const events = await drainEvents(
+      preset.chat.streamTurn({
+        purpose: "agent",
+        model: { name: "demo-1", profile: undefined },
+        knobs: {},
+        system: [],
+        messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+        tools: [],
+        promptCacheKey: "spirit:private-session",
+        signal: new AbortController().signal,
+      }),
+    );
+
+    expect(events).toMatchObject([
+      {
+        type: "error",
+        error: { kind: "invalid-request", retryable: false, detail: { status: 400 } },
+      },
+    ]);
+    expect(consoleError).not.toHaveBeenCalled();
   });
 
   it("streamAiSdkTurn emits error(aborted) instead of finish when stream is cancelled mid-turn", async () => {

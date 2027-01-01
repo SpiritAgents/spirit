@@ -19,10 +19,7 @@ import type {
   ToolBlockSnapshot,
   MessageSender,
 } from "@spiritagent/api/types";
-import {
-  normalizeLocalizedToolCardHeadlines,
-  type LocalizedToolCardHeadlines,
-} from "@spiritagent/api/lib/tool-card-headlines";
+import { normalizeLocalizedToolCardHeadlines } from "@spiritagent/api/lib/tool-card-headlines";
 import {
   timelinePersistedSnapshotToMessages,
   type PersistedDesktopTimelineTurnSnapshot,
@@ -33,6 +30,7 @@ import {
   normalizeMessageAuxSnapshot,
   normalizeToolBlockSnapshot,
   toolCallSummaryForPhase,
+  toolCardSummaryCopy,
 } from "./message-ordering.js";
 
 export interface ProjectSessionConversationInput {
@@ -256,7 +254,16 @@ function providerStateToAux(providerState: unknown): MessageAuxSnapshot | undefi
   };
 }
 
-function formatToolHeadline(toolName: string, argsJson: string, request?: unknown): string {
+function parseToolArguments(argsJson: string): unknown {
+  try {
+    return JSON.parse(argsJson);
+  } catch {
+    // Streaming arguments can be incomplete.
+    return undefined;
+  }
+}
+
+function formatToolHeadline(toolName: string, request: unknown): string {
   const fromRecord = (record: Record<string, unknown>): string | undefined => {
     const command = readNonEmptyString(record["command"]);
     if (command) {
@@ -272,18 +279,7 @@ function formatToolHeadline(toolName: string, argsJson: string, request?: unknow
     }
     return undefined;
   };
-  if (request !== undefined) {
-    return (isRecord(request) ? fromRecord(request) : undefined) ?? toolName;
-  }
-  try {
-    const parsed = JSON.parse(argsJson) as unknown;
-    if (isRecord(parsed)) {
-      return fromRecord(parsed) ?? toolName;
-    }
-  } catch {
-    // Non-JSON or truncated streaming arguments fall back to tool name.
-  }
-  return toolName;
+  return (isRecord(request) ? fromRecord(request) : undefined) ?? toolName;
 }
 
 function buildToolSnapshotFromCall(input: {
@@ -296,10 +292,13 @@ function buildToolSnapshotFromCall(input: {
   outputText?: string;
   artifacts?: unknown;
   failed?: boolean;
-  toolCardHeadlines?: LocalizedToolCardHeadlines;
+  providerTool?: unknown;
   suppressExpand?: boolean;
 }): ToolBlockSnapshot {
+  const providerTool = isRecord(input.providerTool) ? input.providerTool : undefined;
+  const headlines = normalizeLocalizedToolCardHeadlines(providerTool?.["headlines"]);
   const argsExcerpt = input.argumentsJson.trim() || undefined;
+  const request = input.request ?? parseToolArguments(input.argumentsJson);
   const preview = input.outputText === undefined;
   let outputExcerpt = input.outputText?.trim() || undefined;
   let failed = Boolean(input.failed);
@@ -314,9 +313,8 @@ function buildToolSnapshotFromCall(input: {
     ...(input.toolCallId ? { toolCallId: input.toolCallId } : {}),
     ...(input.parentToolCallId ? { parentToolCallId: input.parentToolCallId } : {}),
     toolName: input.toolName,
-    ...(input.toolCardHeadlines ? { toolCardHeadlines: input.toolCardHeadlines } : {}),
     phase: preview ? "preview" : failed ? "failed" : "succeeded",
-    headline: formatToolHeadline(input.toolName, input.argumentsJson, input.request),
+    headline: formatToolHeadline(input.toolName, request),
     detailLines: [],
     ...(argsExcerpt ? { argsExcerpt } : {}),
     ...(outputExcerpt ? { outputExcerpt } : {}),
@@ -324,14 +322,27 @@ function buildToolSnapshotFromCall(input: {
       ? { suppressExpand: input.suppressExpand }
       : {}),
   };
-  if (input.toolName === "tool_call" && input.request !== undefined) {
+  // Harness history serializes the complete, normalized request. Reuse the same
+  // localized labels and details as the live turn, including tool-specific UI.
+  if (headlines) {
+    return applyToolCallSummaryCopy(
+      snapshot,
+      toolCardSummaryCopy(
+        headlines,
+        input.toolName,
+        preview ? "running" : snapshot.phase,
+        readString(providerTool?.["detail"]),
+      ),
+    );
+  }
+  if (isRecord(request) && request.name === input.toolName) {
     const summary = toolCallSummaryForPhase(
       preview ? "running" : snapshot.phase,
       input.toolName,
-      input.request,
+      request,
+      { executionOutput: input.outputText },
     );
-    if (summary.mcpToolAction || summary.toolCardHeadlines)
-      return applyToolCallSummaryCopy(snapshot, summary, input.mcpToolResultDetail);
+    return applyToolCallSummaryCopy(snapshot, summary, input.mcpToolResultDetail);
   }
   return snapshot;
 }
@@ -563,6 +574,13 @@ function projectFromLlmHistory(
               toolName: call.name,
               argumentsJson: call.argumentsJson ?? "",
               outputText,
+              providerTool:
+                toolOut?.providerState?.harnessActivity === true
+                  ? toolOut.providerState.providerTool
+                  : undefined,
+              failed:
+                toolOut?.providerState?.harnessActivity === true &&
+                toolOut.providerState.failed === true,
             }),
             pending: false,
           });
@@ -691,12 +709,24 @@ function replayPresentationEntries(
       }
       case "assistant-chunk": {
         const text = readString(event["text"]) ?? "";
+        if (
+          activeAssistantIndex !== undefined &&
+          messages.slice(activeAssistantIndex + 1).some((entry) => Boolean(entry.tool))
+        ) {
+          activeAssistantIndex = undefined;
+        }
         const idx = ensureActiveAssistant();
         messages[idx]!.content += text;
         break;
       }
       case "replace-pending-assistant": {
         const text = readString(event["text"]) ?? "";
+        if (
+          activeAssistantIndex !== undefined &&
+          messages.slice(activeAssistantIndex + 1).some((entry) => Boolean(entry.tool))
+        ) {
+          activeAssistantIndex = undefined;
+        }
         const idx = ensureActiveAssistant();
         messages[idx]!.content = text;
         break;
@@ -704,12 +734,36 @@ function replayPresentationEntries(
       case "update-pending-assistant-thinking":
       case "assistant-thinking-segment-finalized": {
         const text = readNonEmptyString(event["text"]);
-        if (text && activeAssistantIndex !== undefined && messages[activeAssistantIndex]) {
-          const current = messages[activeAssistantIndex]!;
-          messages[activeAssistantIndex] = {
+        if (!text) {
+          break;
+        }
+        if (
+          activeAssistantIndex !== undefined &&
+          messages.slice(activeAssistantIndex + 1).some((entry) => Boolean(entry.tool))
+        ) {
+          activeAssistantIndex = undefined;
+        }
+        const current =
+          activeAssistantIndex !== undefined ? messages[activeAssistantIndex] : undefined;
+        if (current && !current.content.trim()) {
+          messages[activeAssistantIndex!] = {
             ...current,
             aux: { ...current.aux, thinking: text },
           };
+          if (eventKind === "assistant-thinking-segment-finalized") {
+            activeAssistantIndex = undefined;
+          }
+        } else {
+          const idx = messages.length;
+          messages.push({
+            id: nextId++,
+            role: "assistant",
+            content: "",
+            aux: { thinking: text },
+            pending: false,
+          });
+          activeAssistantIndex =
+            eventKind === "assistant-thinking-segment-finalized" ? undefined : idx;
         }
         break;
       }
@@ -727,11 +781,23 @@ function replayPresentationEntries(
       }
       case "update-pending-assistant-compaction": {
         const text = readNonEmptyString(event["text"]);
+        if (
+          activeAssistantIndex !== undefined &&
+          messages.slice(activeAssistantIndex + 1).some((entry) => Boolean(entry.tool))
+        ) {
+          activeAssistantIndex = undefined;
+        }
         if (text && activeAssistantIndex !== undefined && messages[activeAssistantIndex]) {
           const current = messages[activeAssistantIndex]!;
+          const completedAt = readNonEmptyString(event["manualCompletedAt"]);
           messages[activeAssistantIndex] = {
             ...current,
-            aux: { ...current.aux, compaction: text },
+            ...(completedAt ? { turnCompletedAt: completedAt, turnOutcome: "completed" } : {}),
+            aux: {
+              ...current.aux,
+              compaction: text,
+              ...(completedAt ? { manualCompaction: true } : {}),
+            },
           };
         }
         break;
@@ -767,6 +833,7 @@ function replayPresentationEntries(
             toolName,
             argumentsJson: reqJson,
             request: event["request"],
+            providerTool: isRecord(event["hostUi"]) ? event["hostUi"]["providerTool"] : undefined,
           }),
           phase: "running",
         });
@@ -802,7 +869,7 @@ function replayPresentationEntries(
             mcpToolResultDetail: readNonEmptyString(hostUi?.["mcpToolResultDetail"]),
             outputText,
             failed,
-            toolCardHeadlines: normalizeLocalizedToolCardHeadlines(providerTool?.["headlines"]),
+            providerTool,
             suppressExpand: !failed && providerTool?.["suppressExpand"] === true ? true : undefined,
           }),
         );
@@ -828,6 +895,72 @@ function replayPresentationEntries(
   });
 }
 
+/** History already contains the user turn and completed rounds. Only the open response
+ * needs to be replayed when there is no timeline and the journal starts mid-conversation. */
+export function uncommittedResponseEntries<T>(
+  entries: T[],
+  history: readonly ArchivedLlmEntry[],
+): T[] {
+  for (let index = entries.length - 1; index >= 0; index--) {
+    const entry = entries[index];
+    if (!isRecord(entry)) continue;
+    if (entry.kind === "user") break;
+    if (entry.kind !== "runtime" || !isRecord(entry.event)) continue;
+    switch (entry.event.kind) {
+      case "begin-assistant-response":
+        return replayableResponseSuffix(
+          entries.slice(index),
+          history,
+          entry.event.harnessHistoryStart,
+        );
+      case "assistant-response-completed":
+      case "remove-pending-assistant":
+        return [];
+    }
+  }
+  return [];
+}
+
+function replayableResponseSuffix<T>(
+  entries: T[],
+  history: readonly ArchivedLlmEntry[],
+  start: unknown,
+): T[] {
+  if (
+    typeof start !== "number" ||
+    !Number.isSafeInteger(start) ||
+    start < 0 ||
+    start >= history.length
+  )
+    return entries;
+  // A native call can be announced late or finish after the next text has streamed.
+  // Count the text actually committed, independent of the order of tool events.
+  const committed = new Set<string>();
+  let textLength = 0;
+  for (let i = start; i < history.length; i++) {
+    const message = history[i]!;
+    if (message.role === "tool" && message.toolCallId) committed.add(message.toolCallId);
+    if (message.role === "assistant") textLength += extractMessageText(message.content).length;
+  }
+  return entries.filter((entry) => {
+    if (!isRecord(entry) || !isRecord(entry.event)) return true;
+    const event = entry.event;
+    if (
+      event.kind === "assistant-chunk" &&
+      typeof event.text === "string" &&
+      textLength >= event.text.length
+    ) {
+      textLength -= event.text.length;
+      return false;
+    }
+    const id =
+      event.kind === "tool-execution-finished" && isRecord(event.execution)
+        ? event.execution.toolCallId
+        : event.toolCallId;
+    return typeof id !== "string" || !committed.has(id);
+  });
+}
+
 /**
  * Canonical daemon-side conversation projection shared by CLI, Desktop, Web, and ACP.
  * Hydrates stored timeline turns, replays unacknowledged presentation entries, and
@@ -836,18 +969,26 @@ function replayPresentationEntries(
 export function projectConversationMessagesFromSession(
   input: ProjectSessionConversationInput,
 ): ConversationMessageSnapshot[] {
-  const messages = projectConversationMessages(input);
-  for (const { sender } of messages) {
+  return projectSessionConversation(input).projectedMessages;
+}
+
+/** The stored prefix and the live journal must be distinguished when checkpointing a projection. */
+export function projectSessionConversation(input: ProjectSessionConversationInput): {
+  projectedMessages: ConversationMessageSnapshot[];
+  storedMessageCount: number;
+} {
+  const projection = projectWithStoredTitles(input);
+  for (const { sender } of projection.projectedMessages) {
     if (sender?.kind !== "thread") continue;
     const title = input.threadTitle?.(sender.threadId);
     if (title) sender.title = title;
   }
-  return messages;
+  return projection;
 }
 
-function projectConversationMessages(
+function projectWithStoredTitles(
   input: ProjectSessionConversationInput,
-): ConversationMessageSnapshot[] {
+): ReturnType<typeof projectSessionConversation> {
   const timeline = Array.isArray(input.timeline) ? input.timeline : [];
   const presentationEntries = Array.isArray(input.presentationEntries)
     ? input.presentationEntries
@@ -868,10 +1009,16 @@ function projectConversationMessages(
     ) {
       const combined = replayPresentationEntries(hydrated, presentationEntries);
       if (combined.length > 0) {
-        return combined;
+        return { projectedMessages: combined, storedMessageCount: hydrated.length };
       }
     }
   }
 
-  return projectFromLlmHistory(llmHistory, taskNotifications, input.resolveSender);
+  return {
+    projectedMessages: replayPresentationEntries(
+      projectFromLlmHistory(llmHistory, taskNotifications, input.resolveSender),
+      uncommittedResponseEntries(presentationEntries, llmHistory),
+    ),
+    storedMessageCount: 0,
+  };
 }

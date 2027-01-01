@@ -1,0 +1,96 @@
+{
+  "metadata": {
+    "displayName": "Antigravity",
+    "description": "Nutze Gemini und weitere Modelle mit Google AI-Abos.",
+    "keywords": {
+      "oauth": "oauth",
+      "provider": "anbieter",
+      "gemini": "Gemini"
+    }
+  },
+  "auth": {
+    "oauth": {
+      "displayName": "Mit Google Anmelden"
+    }
+  },
+  "provider": {
+    "displayName": "Antigravity",
+    "builtinTools": {
+      "call_mcp_tool": {
+        "default": "Aufrufen",
+        "running": "Ruft auf",
+        "succeeded": "Aufgerufen"
+      },
+      "list_resources": {
+        "default": "MCP-Ressourcen auflisten",
+        "running": "Liste MCP-Ressourcen auf",
+        "succeeded": "MCP-Ressourcen aufgelistet"
+      },
+      "read_resource": {
+        "default": "MCP-Ressource lesen",
+        "running": "Lese MCP-Ressource",
+        "succeeded": "MCP-Ressource gelesen"
+      },
+      "search_web": {
+        "default": "Suchen",
+        "running": "Suche",
+        "succeeded": "Durchsucht"
+      },
+      "ask_question": {
+        "default": "Frage stellen",
+        "running": "Stelle Frage",
+        "succeeded": "Frage gestellt"
+      },
+      "update_steps": {
+        "default": "Plan aktualisieren",
+        "running": "Aktualisiere Plan",
+        "succeeded": "Plan aktualisiert"
+      },
+      "manage_task": {
+        "default": "Aufgabe verwalten",
+        "running": "Verwalte Aufgabe",
+        "succeeded": "Aufgabe verwaltet"
+      },
+      "schedule": {
+        "default": "Aufgabe planen",
+        "running": "Plane Aufgabe",
+        "succeeded": "Aufgabe geplant"
+      },
+      "define_subagent": {
+        "default": "Unteragenten definieren",
+        "running": "Definiere Unteragenten",
+        "succeeded": "Unteragent definiert"
+      },
+      "invoke_subagent": {
+        "default": "Unteragenten ausführen",
+        "running": "Führe Unteragenten aus",
+        "succeeded": "Unteragent ausgeführt"
+      },
+      "manage_subagents": {
+        "default": "Unteragenten verwalten",
+        "running": "Verwalte Unteragenten",
+        "succeeded": "Unteragenten verwaltet"
+      },
+      "send_message": {
+        "default": "Nachricht senden",
+        "running": "Sende Nachricht",
+        "succeeded": "Nachricht gesendet"
+      },
+      "run_workflow": {
+        "default": "Workflow ausführen",
+        "running": "Führe Workflow aus",
+        "succeeded": "Workflow ausgeführt"
+      },
+      "swarm": {
+        "default": "Schwarm verwalten",
+        "running": "Verwalte Schwarm",
+        "succeeded": "Schwarm verwaltet"
+      },
+      "move": {
+        "default": "Verschieben",
+        "running": "Verschiebe",
+        "succeeded": "Verschoben"
+      }
+    }
+  }
+}

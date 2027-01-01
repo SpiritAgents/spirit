@@ -83,7 +83,6 @@ function useHarnessShortcuts({
     disabled,
     runtime: {
       abortConversation: vi.fn(),
-      moveToBackground: vi.fn(),
     } as unknown as DesktopRuntime,
     activeSurfaceRef,
     conversationAbortShortcutEligibleRef: abortEligibleRef,
@@ -350,6 +349,70 @@ describe("useDesktopKeyboardShortcuts", () => {
     expect(nextProps.onZoomOut).toHaveBeenCalledTimes(1);
 
     addListenerSpy.mockRestore();
+  });
+
+  it("routes Cmd+digits back to threads when focus leaves the open panel without a click", () => {
+    let newSession: (() => void) | undefined;
+    Object.defineProperty(window, "spiritDesktop", {
+      configurable: true,
+      value: {
+        platform: "darwin",
+        subscribeNewSession(callback: () => void) {
+          newSession = callback;
+          return () => {};
+        },
+        subscribeOpenSettings: () => () => {},
+        subscribeUiLayoutZoom: () => () => {},
+      },
+    });
+    registerThreadSidebarDigitShortcut({
+      resolveVisibleSessions: () => [{ sessionId: "first" }, { sessionId: "second" }],
+    });
+    const props = createHarnessProps({
+      workspaceToolTabs: [{ id: "tab-1", kind: "built-in", builtInKind: "terminal" }],
+      onNewThread: () => editor.focus(),
+    });
+    const { getByRole } = render(
+      <WorkspaceToolsChromeProvider>
+        <Harness {...props} />
+        <aside data-spirit-surface="workspace-panel" tabIndex={-1} />
+        <button type="button">Control</button>
+        <div data-spirit-surface="composer-surface">
+          <div role="textbox" contentEditable />
+        </div>
+      </WorkspaceToolsChromeProvider>,
+    );
+    const panel = getByRole("complementary");
+    const control = getByRole("button");
+    const editor = getByRole("textbox");
+    const cmd1 = { key: "1", code: "Digit1", metaKey: true };
+    const cmd2 = { key: "2", code: "Digit2", metaKey: true };
+    fireEvent.keyDown(document.body, { key: "b", code: "KeyB", metaKey: true, altKey: true });
+
+    // File tree clicks can leave the keyboard target on the document body.
+    fireEvent.pointerDown(panel);
+    fireEvent.keyDown(document.body, cmd1);
+    expect(props.onFocusWorkspaceToolTab).toHaveBeenCalledExactlyOnceWith("tab-1");
+    panel.focus();
+    fireEvent.keyDown(panel, cmd2);
+    expect(props.onSelectSession).not.toHaveBeenCalled();
+
+    control.focus();
+    fireEvent.keyDown(control, cmd2);
+    expect(props.onSelectSession).toHaveBeenCalledExactlyOnceWith("second");
+
+    fireEvent.pointerDown(panel);
+    panel.focus();
+    newSession?.();
+    expect(document.activeElement).toBe(editor);
+    fireEvent.keyDown(editor, cmd1);
+    expect(props.onSelectSession).toHaveBeenLastCalledWith("first");
+    expect(props.onFocusWorkspaceToolTab).toHaveBeenCalledOnce();
+
+    // Losing focus must not resurrect the earlier panel click.
+    editor.blur();
+    fireEvent.keyDown(document.body, cmd2);
+    expect(props.onSelectSession).toHaveBeenLastCalledWith("second");
   });
 
   it("resets workspace panel region state on cleanup when disabled toggles", () => {

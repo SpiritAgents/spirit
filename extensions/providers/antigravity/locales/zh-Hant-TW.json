@@ -1,0 +1,96 @@
+{
+  "metadata": {
+    "displayName": "Antigravity",
+    "description": "透過 Google AI 方案使用 Gemini 等模型。",
+    "keywords": {
+      "oauth": "oauth",
+      "provider": "供應商",
+      "gemini": "Gemini"
+    }
+  },
+  "auth": {
+    "oauth": {
+      "displayName": "使用 Google 登入"
+    }
+  },
+  "provider": {
+    "displayName": "Antigravity",
+    "builtinTools": {
+      "call_mcp_tool": {
+        "default": "呼叫",
+        "running": "呼叫",
+        "succeeded": "呼叫"
+      },
+      "list_resources": {
+        "default": "列出 MCP 資源",
+        "running": "列出 MCP 資源",
+        "succeeded": "列出 MCP 資源"
+      },
+      "read_resource": {
+        "default": "讀取 MCP 資源",
+        "running": "讀取 MCP 資源",
+        "succeeded": "讀取 MCP 資源"
+      },
+      "search_web": {
+        "default": "搜尋",
+        "running": "搜尋",
+        "succeeded": "搜尋"
+      },
+      "ask_question": {
+        "default": "提問",
+        "running": "提問",
+        "succeeded": "提問"
+      },
+      "update_steps": {
+        "default": "更新計畫",
+        "running": "更新計畫",
+        "succeeded": "更新計畫"
+      },
+      "manage_task": {
+        "default": "管理背景工作",
+        "running": "管理背景工作",
+        "succeeded": "管理背景工作"
+      },
+      "schedule": {
+        "default": "設定排程工作",
+        "running": "設定排程工作",
+        "succeeded": "設定排程工作"
+      },
+      "define_subagent": {
+        "default": "定義子智慧體",
+        "running": "定義子智慧體",
+        "succeeded": "定義子智慧體"
+      },
+      "invoke_subagent": {
+        "default": "子智慧體",
+        "running": "子智慧體",
+        "succeeded": "子智慧體"
+      },
+      "manage_subagents": {
+        "default": "管理子智慧體",
+        "running": "管理子智慧體",
+        "succeeded": "管理子智慧體"
+      },
+      "send_message": {
+        "default": "傳送訊息",
+        "running": "傳送訊息",
+        "succeeded": "傳送訊息"
+      },
+      "run_workflow": {
+        "default": "執行工作流程",
+        "running": "執行工作流程",
+        "succeeded": "執行工作流程"
+      },
+      "swarm": {
+        "default": "管理智慧體集群",
+        "running": "管理智慧體集群",
+        "succeeded": "管理智慧體集群"
+      },
+      "move": {
+        "default": "移動",
+        "running": "移動",
+        "succeeded": "移動"
+      }
+    }
+  }
+}

@@ -58,9 +58,6 @@ type EffectivePaneModelState = Parameters<typeof resolveEffectivePaneActiveModel
 type ConversationSnapshotView = Parameters<
   typeof buildPaneSessionSlice
 >[0]["conversationSnapshotView"];
-type PendingApprovalRequest = NonNullable<
-  Parameters<typeof buildPaneSessionSlice>[0]["pendingApproval"]
->["request"];
 
 export interface BuildPaneSessionsSnapshotInput {
   visiblePaneSessionIds: readonly string[];
@@ -214,6 +211,7 @@ export function buildPaneSessionsSnapshot(
       cached.pendingApproval === pendingApproval &&
       cached.pendingQuestions === pendingQuestions &&
       cached.slice.conversation.threadModel === bundleRuntime?.threadModel &&
+      cached.slice.conversation.processGroupTitles === bundleRuntime?.processGroupTitles &&
       cached.slice.conversation.composerPrediction === bundleRuntime?.composerPrediction &&
       cached.cachedTodoSnapshot === bundle.cachedTodoSnapshot &&
       cached.archiveSubagentSessions === bundle.archiveSubagentSessions &&
@@ -240,18 +238,7 @@ export function buildPaneSessionsSnapshot(
       isForegroundActive: false,
       ...(paneWorkspace ? { paneWorkspace } : {}),
       paneModel: { activeModel, activeApiKeyConfigured },
-      ...(pendingApproval
-        ? {
-            pendingApproval: {
-              requestId: pendingApproval.requestId,
-              toolName: pendingApproval.toolName,
-              request: pendingApproval.request as PendingApprovalRequest,
-              prompt: pendingApproval.prompt,
-              rememberTarget: pendingApproval.rememberTarget,
-              subagentSessionId: pendingApproval.subagentSessionId,
-            },
-          }
-        : {}),
+      ...(pendingApproval ? { pendingApproval } : {}),
       ...(pendingQuestions ? { pendingQuestions } : {}),
       pendingImagePaths: [...(pendingImagePaths ?? [])],
       pendingMcpResources: [...(pendingMcpResources ?? [])],

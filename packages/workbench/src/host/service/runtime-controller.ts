@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 
 import type {
-  ChatArchive,
   PendingWorkspaceFile,
   RuntimeEvent,
   SessionEndHookInput,
@@ -48,7 +47,7 @@ import {
   logToolSnapshotState as logToolSnapshotStateFromService,
   markAssistantMessageContinuable as markAssistantMessageContinuableFromService,
   markLatestRenderableAssistantMessageContinuableInCurrentTurn as markLatestRenderableAssistantMessageContinuableInCurrentTurnFromService,
-  refreshArchiveFromRuntime as refreshArchiveFromRuntimeFromService,
+  syncChildArchives as syncChildArchivesFromService,
   syncSubagentToolStreamingOutput as syncSubagentToolStreamingOutputFromService,
   type ConversationContinuationContext,
 } from "@spiritagent/sessions/host/conversation-continuation";
@@ -79,8 +78,6 @@ import {
   emptyMcpStatusSnapshot,
 } from "@spiritagent/sessions/host/service-mcp";
 import {
-  cloneArchiveHistory,
-  cloneArchiveSubagentSessions,
   mapPendingQuestions,
   normalizeWorkspaceRootKey,
 } from "@spiritagent/sessions/host/service-utils";
@@ -111,11 +108,7 @@ import {
   pumpSessionsCommand,
   tickSessionCommand,
 } from "@spiritagent/sessions/host/session-turn-orchestrator";
-import {
-  buildArchiveAssistantAuxFromConversation,
-  buildArchiveMessagesFromConversation,
-  nextMessageIdFromMessages,
-} from "@spiritagent/sessions/host/sessions";
+import { nextMessageIdFromMessages } from "@spiritagent/sessions/host/sessions";
 import {
   mapPendingAuxState,
   mapPendingMcpResources,
@@ -289,11 +282,12 @@ export class RuntimeController {
         bundle.runtimeError = error || undefined;
         this.ctx.setLastRuntimeError(error);
       },
-      refreshArchiveFromRuntime: () => this.refreshArchiveFromRuntime(bundle),
+      syncChildArchives: () => this.syncChildArchives(bundle),
       dispatchExtensionEvent: (event) => {
         void this.ctx.extensions.dispatchExtensionEvent(event);
       },
       onTodoStoreMutated: () => {
+        cancelTodoClearingFromService(this.sessionTodosContext(), bundle.id);
         void this.ctx.runSerialized(async () => {
           await this.refreshTodoSnapshotForBundle(bundle);
           this.requestThrottledLiveSnapshotEmit();
@@ -574,17 +568,6 @@ export class RuntimeController {
     ]);
   }
 
-  private buildRuntimeArchive(bundle: SessionBundle): ChatArchive {
-    const desktopMessages = bundle.messageTimeline.toMessages();
-    return {
-      messages: buildArchiveMessagesFromConversation(desktopMessages),
-      assistantAux: buildArchiveAssistantAuxFromConversation(desktopMessages),
-      llmHistory: bundle.archiveHistory,
-      subagentSessions: bundle.archiveSubagentSessions ?? [],
-      approvalLevel: bundle.approvalLevel,
-    };
-  }
-
   private adoptThreadModel(bundle: SessionBundle): boolean {
     const model = bundle.runtime?.threadModel;
     if (!model || bundle.deferredRuntimeRefreshWhileBusy?.refreshDaemonConfig) return false;
@@ -610,7 +593,6 @@ export class RuntimeController {
     bundle: SessionBundle,
     state: HostState,
     effectiveActiveModel: ModelRef,
-    archive: ChatArchive,
     options: { resetThreadOptions: boolean; refreshDaemonConfig: boolean },
   ) {
     return {
@@ -620,7 +602,32 @@ export class RuntimeController {
       ...(bundle.sessionKind === "side-chat" ? { sessionKind: "side-chat" as const } : {}),
       workspaceRoot: bundle.workspaceRoot || state.workspaceRoot,
       modelRef: effectiveActiveModel,
-      archive,
+      ...(bundle.initialTimelineRevision === undefined
+        ? {}
+        : { initialRevision: bundle.initialTimelineRevision }),
+      onReattachRequired: (runtime: RemoteDesktopRuntime, revision?: number) => {
+        void this.ctx
+          .runSerialized(async () => {
+            if (bundle.runtime !== runtime || this.ctx.sessionRegistry.get(bundle.id) !== bundle)
+              return;
+            if (revision !== undefined && runtime.appliedRewindRevision === revision) return;
+            try {
+              await runtime.dispose();
+            } catch (error) {
+              // A disconnect can reject an in-flight mutation before dispose drains timeline pushes.
+              console.warn("[desktop-host] runtime cleanup before reattach failed", error);
+              await runtime.timelinePushesSettled();
+            }
+            bundle.runtime = undefined;
+            if (revision !== undefined) {
+              bundle.archiveSubagentSessions = [];
+              bundle.subagentDesktopMessagesBySessionId.clear();
+            }
+            await this.refreshRuntimeForBundle(bundle, { skipMetadataRefresh: true });
+            this.emitLiveSnapshotUpdate();
+          }, "reattach disconnected session")
+          .catch((error) => console.error("[desktop-host] reattach failed", error));
+      },
       approvalLevel: normalizeApprovalLevel(bundle.approvalLevel),
       workLocation: bundle.workLocation,
       ...(bundle.worktreePath ? { worktreePath: bundle.worktreePath } : {}),
@@ -682,6 +689,8 @@ export class RuntimeController {
     bundle: SessionBundle,
     restoredPresentation: NonNullable<ReturnType<RemoteDesktopRuntime["takeRestoredPresentation"]>>,
   ): void {
+    if (restoredPresentation.rewindableMessageIds)
+      bundle.rewindableMessageIds = new Set(restoredPresentation.rewindableMessageIds);
     if (restoredPresentation.timeline) {
       validateTimelineSnapshot(restoredPresentation.timeline);
       const hydratedTimeline = hydrateTimelineSnapshotFromPersistence(
@@ -695,8 +704,15 @@ export class RuntimeController {
       bundle.messageIdCounter = nextMessageIdFromMessages(bundle.messages);
       this.bundleOrchestrations.delete(bundle);
       markTimelinesPersisted(bundle, restoredPresentation.timelineSequence);
-    } else {
+    } else if (restoredPresentation.projectedMessages) {
+      bundle.messages = restoredPresentation.projectedMessages;
+      bundle.messageTimeline = this.createMessageTimelineFromMessages(bundle.messages);
+      bundle.messageIdCounter = nextMessageIdFromMessages(bundle.messages);
+      this.bundleOrchestrations.delete(bundle);
       bundle.persisted.timeline = undefined;
+    } else {
+      // A matching revision reuses the loaded timeline. Replay may advance beyond this cursor.
+      bundle.persisted.presentationSequence = restoredPresentation.timelineSequence;
     }
     const projection = this.orchestrationFor(bundle).runtimeEvents;
     bundle.messageTimeline.replay(() => {
@@ -771,18 +787,11 @@ export class RuntimeController {
     const effectiveActiveModel =
       options.selectedModel ?? resolveEffectivePaneActiveModel(bundle, state);
 
-    const archive = this.buildRuntimeArchive(bundle);
     const previousRuntime = bundle.runtime;
-    const remoteRuntimeInput = this.buildRemoteRuntimeInput(
-      bundle,
-      state,
-      effectiveActiveModel,
-      archive,
-      {
-        refreshDaemonConfig,
-        resetThreadOptions: modelRefsEqual(preferenceModel, effectiveActiveModel),
-      },
-    );
+    const remoteRuntimeInput = this.buildRemoteRuntimeInput(bundle, state, effectiveActiveModel, {
+      refreshDaemonConfig,
+      resetThreadOptions: modelRefsEqual(preferenceModel, effectiveActiveModel),
+    });
 
     try {
       const [runtime, apiKeyConfigured] = await Promise.all([
@@ -800,6 +809,7 @@ export class RuntimeController {
       ]);
       bundle.runtime = runtime;
       bundle.runtimeError = undefined;
+      delete bundle.initialTimelineRevision;
       bundle.storedInDaemon = true;
       if (bundle.deferredRuntimeRefreshWhileBusy === deferred) {
         bundle.deferredRuntimeRefreshWhileBusy = undefined;
@@ -1021,8 +1031,8 @@ export class RuntimeController {
   async prepareSubagentViewer(bundle: SessionBundle, parentToolCallId: string): Promise<void> {
     // A session opened in the background has no runtime to read the subagent from yet.
     await this.attachRuntime(bundle);
-    await bundle.runtime?.ensureChildSessionArchivesFresh();
-    this.refreshArchiveFromRuntime(bundle);
+    await bundle.runtime?.ensureChildSessionArchivesFresh(parentToolCallId);
+    this.syncChildArchives(bundle);
     if (!bundle.runtime && !resolveSubagentSessionByToolCallId(bundle, parentToolCallId)) {
       throw new Error(bundle.runtimeError || i18n.t("error.runtimeNotReady"));
     }
@@ -1197,18 +1207,12 @@ export class RuntimeController {
       ...(pendingAux ? { pendingAuxState: mapPendingAuxState(pendingAux)! } : {}),
       ...(pendingApproval
         ? {
-            pendingToolApproval: mapPendingToolApproval({
-              requestId: pendingApproval.requestId,
-              toolName: pendingApproval.toolName,
-              request: pendingApproval.request as DesktopToolRequest,
-              prompt: pendingApproval.prompt,
-              rememberTarget: pendingApproval.rememberTarget,
-              subagentSessionId: pendingApproval.subagentSessionId,
-            }),
+            pendingToolApproval: mapPendingToolApproval(pendingApproval),
           }
         : {}),
       ...(pendingQuestions ? { pendingQuestions: mapPendingQuestions(pendingQuestions) } : {}),
       ...(runtime?.threadModel ? { threadModel: runtime.threadModel } : {}),
+      ...(runtime?.processGroupTitles ? { processGroupTitles: runtime.processGroupTitles } : {}),
       ...(runtime?.composerPrediction ? { composerPrediction: runtime.composerPrediction } : {}),
       isBusy,
       ...(bundle.rewindWarnings.length > 0
@@ -1441,8 +1445,8 @@ export class RuntimeController {
     syncSubagentToolStreamingOutputFromService(this.conversationContinuationContext(), bundle);
   }
 
-  refreshArchiveFromRuntime(bundle: SessionBundle = this.ctx.activeBundle()): void {
-    refreshArchiveFromRuntimeFromService(this.conversationContinuationContext(), bundle);
+  syncChildArchives(bundle: SessionBundle = this.ctx.activeBundle()): void {
+    syncChildArchivesFromService(this.conversationContinuationContext(), bundle);
   }
 
   applyRewindResult(bundle: SessionBundle, result: SessionRewindResult): void {
@@ -1453,10 +1457,12 @@ export class RuntimeController {
       bundle.messages,
       hydratedTimeline,
     );
-    bundle.archiveHistory = cloneArchiveHistory(result.archive.llmHistory);
-    bundle.archiveSubagentSessions = cloneArchiveSubagentSessions(
-      result.archive.subagentSessions ?? [],
+    bundle.runtime?.acceptRewind(
+      result.desktopMessageTimelineRevision,
+      result.presentationSequence,
     );
+    bundle.archiveSubagentSessions = [];
+    bundle.subagentDesktopMessagesBySessionId.clear();
     bundle.rewindableMessageIds = new Set(result.rewindableMessageIds);
     bundle.rewindWarnings = result.warnings.map((warning) => ({ ...warning }));
     bundle.messageIdCounter = nextMessageIdFromMessages(bundle.messages);

@@ -42,7 +42,7 @@ import {
   type McpToolUiMeta,
 } from "./apps.js";
 import { buildMcpToolCatalogSnapshot, findResourceIndexEntry } from "./catalog-snapshot.js";
-import type { SdkMcpConnection } from "./client.js";
+import type { McpGetPromptResult, McpReadResourceResult, SdkMcpConnection } from "./client.js";
 import { mergeMcpConfigFiles, mcpServerScopesFromFiles, type McpConfigScope } from "./config.js";
 import { McpConnectionPool } from "./connection-pool.js";
 import { McpAppToolApprovalRequiredError, McpConfigError } from "./errors.js";
@@ -125,6 +125,7 @@ interface ServerTooling {
 }
 
 interface ToolingDiscoveryPlan {
+  grant: McpConfigFile | undefined;
   startVersion: number;
   digest: string | undefined;
   userServers: ResolvedMcpServerConfig[];
@@ -132,6 +133,7 @@ interface ToolingDiscoveryPlan {
 }
 
 interface ToolingRefresh {
+  startedAt: number;
   registered: Promise<ToolingDiscoveryPlan | undefined>;
   complete: Promise<void>;
 }
@@ -163,13 +165,18 @@ interface SessionCall {
   signal?: AbortSignal;
 }
 
+interface ModelReferenceBinding {
+  extensionId: string;
+  argument: string;
+}
+
 export interface McpCallToolOptions {
   /** Only the host can attach validated local artifacts, never the tool response body. */
   attachAssets?: AttachAssets;
   signal?: AbortSignal;
   uiOpener?: McpUiOpener;
   /** Grants and authorized paths for tools that declare `spirit/access`. */
-  access?: McpAccessCallContext;
+  access?: McpAccessCallContext & { modelReference?: ModelReferenceBinding };
   /** Active session provider context for `spirit/provider` isolation and `instanceId` forwarding. */
   activeProvider?: ActiveMcpProviderContext;
   /** Rejects calls whose `spirit/provider` scope does not match `activeProvider`. */
@@ -210,6 +217,8 @@ export class McpService {
   private readonly envResolver = new McpEnvResolver();
   private readonly logger: ResolvedMcpLogger;
   private readonly pool: McpConnectionPool;
+  private turnServers: (McpConfigFile & { signal: AbortSignal }) | undefined;
+  private readonly turnSignals = new WeakMap<ResolvedMcpServerConfig, AbortSignal>();
   private loadedConfigStore: LoadedMcpConfig = {
     raw: { servers: {} },
     resolved: {},
@@ -263,6 +272,8 @@ export class McpService {
       enableMcpApps: serviceOptions.enableMcpApps === true,
       idleTimeoutMs: serviceOptions.idleTimeoutMs,
       extensionTransports: serviceOptions.extensionTransports,
+      // Revocation must interrupt an unfinished handshake and reject late transport retries.
+      connectionSignal: (server) => this.turnSignals.get(server),
       getExtensionOwnership: (serverName) => this.extensionServerOwnershipStore[serverName],
       onServerCatalogInvalidated: (serverName) => this.invalidateToolingCacheForServer(serverName),
     });
@@ -329,6 +340,24 @@ export class McpService {
     );
   }
 
+  /** A tool can override its server's scope. Prompts always inherit the server scope. */
+  modelPromptCatalog(
+    filter: McpProviderFilter,
+  ): ReadonlyMap<string, readonly McpPromptCatalogEntry[]> {
+    const visible = new Map<string, readonly McpPromptCatalogEntry[]>();
+    for (const [name, prompts] of this.promptCatalogStore) {
+      const server = this.loadedConfigStore.resolved[name];
+      if (
+        prompts.length &&
+        server?.enabled &&
+        server.capabilities.prompts &&
+        matchesMcpProviderScope(this.serverProviderScopeStore.get(name), filter.activeProvider)
+      )
+        visible.set(name, prompts);
+    }
+    return visible;
+  }
+
   isToolAllowedForProvider(
     serverName: string,
     toolName: string,
@@ -389,6 +418,30 @@ export class McpService {
 
   lookupToolAccess(serverName: string, toolName: string): McpToolAccess | undefined {
     return findToolIndexEntry(this.toolIndexStore, serverName, toolName)?.access;
+  }
+
+  /** Tool metadata alone cannot opt a path into the host's generated media exemption. */
+  lookupModelReference(serverName: string, toolName: string): ModelReferenceBinding | undefined {
+    const owner = this.extensionServerOwnershipStore[serverName];
+    const transport = this.loadedConfigStore.resolved[serverName]?.transport;
+    const operation = owner?.modelTools?.[toolName];
+    const argument = operation?.referenceImagesArgument;
+    if (
+      !argument ||
+      !owner?.sessionContext ||
+      transport?.type !== "extension" ||
+      owner.extensionId !== transport.extensionId
+    ) {
+      return undefined;
+    }
+    const access = this.lookupToolAccess(serverName, toolName);
+    if (
+      access?.grant?.kind !== "per-call" ||
+      !access.paths.some((path) => path.argument === argument)
+    ) {
+      return undefined;
+    }
+    return { extensionId: owner.extensionId, argument };
   }
 
   /** Asks the server whether an access-scoped call should skip approval or prompt with localized copy. */
@@ -553,35 +606,32 @@ export class McpService {
    * Subsequent disk or secret-driven re-refreshes run asynchronously in the background
    * so live session refreshes and turns never block behind them.
    */
-  async waitForInitialToolingCache(timeoutMs = 15_000): Promise<void> {
+  async waitForInitialToolingCache(timeoutMs = 15_000, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) return;
     this.ensureToolingCacheInBackground();
-    if (this.initialDiscoverySettled) {
-      return;
-    }
+    const refresh = this.toolingRefresh;
+    if (this.initialDiscoverySettled || !refresh) return;
 
-    const pending = this.toolingRefresh?.complete;
-    if (!pending) {
-      return;
-    }
-
-    if (timeoutMs <= 0) {
-      await pending.catch(() => {});
-      return;
-    }
+    // Turn preparation and dispatch may await the same discovery. Budget it once,
+    // and let each waiter cancel without aborting another session's discovery.
+    const remaining = timeoutMs - (performance.now() - refresh.startedAt);
+    if (timeoutMs > 0 && remaining <= 0) return;
 
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let cancel!: () => void;
+    const interrupted = new Promise<void>((resolve) => {
+      cancel = resolve;
+      signal?.addEventListener("abort", cancel, { once: true });
+    });
     try {
-      await Promise.race([
-        pending.catch(() => {}),
-        new Promise<void>((resolve) => {
-          timer = setTimeout(resolve, timeoutMs);
-          timer.unref?.();
-        }),
-      ]);
-    } finally {
-      if (timer) {
-        clearTimeout(timer);
+      if (timeoutMs > 0) {
+        timer = setTimeout(cancel, Math.ceil(remaining));
+        timer.unref?.();
       }
+      await Promise.race([refresh.complete.catch(() => {}), interrupted]);
+    } finally {
+      if (timer) clearTimeout(timer);
+      signal?.removeEventListener("abort", cancel);
     }
   }
 
@@ -589,7 +639,52 @@ export class McpService {
     this.launchBackgroundRefresh(false);
   }
 
+  /** Only call on a session-private service. Temporary servers have no management or shared-cache scope. */
+  bindTurnServers(config: McpConfigFile): () => void {
+    if (this.turnServers || this.disposed)
+      throw new McpConfigError("Cannot bind turn MCP servers.");
+    const controller = new AbortController();
+    const grant = { servers: { ...config.servers }, signal: controller.signal };
+    this.turnServers = grant;
+    this.invalidateTurnTooling();
+    return () => {
+      if (this.turnServers !== grant) return;
+      this.turnServers = undefined;
+      controller.abort();
+      this.invalidateTurnTooling();
+      const { resolved, raw } = this.loadedConfigStore;
+      for (const name of Object.keys(grant.servers)) {
+        const server = resolved[name];
+        if (!server || this.turnSignals.get(server) !== grant.signal) continue;
+        delete resolved[name];
+        delete raw.servers[name];
+        this.promptCatalogStore.delete(name);
+        this.serverProviderScopeStore.delete(name);
+        void this.pool.evictServer(name, "turn ended");
+      }
+      this.statusStore.replaceConfig(raw);
+      this.configDigestStore = mcpConfigDigest(raw);
+      this.toolIndexStore = this.toolIndexStore.filter(
+        (entry) => !Object.hasOwn(grant.servers, entry.server),
+      );
+      this.resourceIndexStore = this.resourceIndexStore.filter(
+        (entry) => !Object.hasOwn(grant.servers, entry.server),
+      );
+      this.catalogRevisionStore += 1;
+    };
+  }
+
+  private invalidateTurnTooling(): void {
+    this.toolingInvalidationVersion += 1;
+    this.initialExtensions.clear();
+    this.initialDiscoverySettled = false;
+    this.toolingCacheInitialized = false;
+    this.toolingRefresh = undefined;
+    this.resolvedConfigDigestStore = undefined;
+  }
+
   async refreshConfig(): Promise<boolean> {
+    const grant = this.turnServers;
     try {
       const extra = await this.loadExtraConfig();
       const {
@@ -599,7 +694,11 @@ export class McpService {
         digest: nextDiskDigest,
       } = this.loadMergedConfig();
       const hasExtra = extra !== EMPTY_EXTRA_CONFIG;
-      const raw = hasExtra ? mergeMcpConfigFiles(extra, merged) : merged;
+      const base = hasExtra ? mergeMcpConfigFiles(extra, merged) : merged;
+      if (grant && Object.keys(grant.servers).some((name) => Object.hasOwn(base.servers, name))) {
+        throw new McpConfigError("A turn MCP server conflicts with a configured server.");
+      }
+      const raw = grant ? mergeMcpConfigFiles(base, grant) : base;
       const nextOwnership = hasExtra
         ? retainUnoverlaidExtensionOwnership(
             extra.extensionServerOwnership,
@@ -607,7 +706,7 @@ export class McpService {
             merged.servers,
           )
         : {};
-      const nextDigest = hasExtra ? mcpConfigDigest(raw) : nextDiskDigest;
+      const nextDigest = hasExtra || grant ? mcpConfigDigest(raw) : nextDiskDigest;
       const nextOwnershipJson = hasExtra ? JSON.stringify(nextOwnership) : "{}";
       const { lookup, version: envVersion } = await this.envResolver.getEnvSnapshot();
 
@@ -632,9 +731,6 @@ export class McpService {
       const previousOwnership = this.extensionServerOwnershipStore;
       const previousResolved = this.loadedConfigStore.resolved;
       const configChanged = nextDigest !== this.configDigestStore;
-      if (configChanged) {
-        this.statusStore.replaceConfig(raw);
-      }
       const resolvedEntries = await Promise.all(
         Object.entries(raw.servers).map(async ([name, server]) => {
           const resolved = await resolveRuntimeServerConfig(
@@ -643,10 +739,18 @@ export class McpService {
             this.workspaceRootStore,
             lookup,
             this.logger,
-          );
+          ).catch((error: unknown) => {
+            if (grant && Object.hasOwn(grant.servers, name))
+              throw new McpConfigError("Failed to configure a temporary MCP server.");
+            throw error;
+          });
+          if (grant && Object.hasOwn(grant.servers, name))
+            this.turnSignals.set(resolved, grant.signal);
           return [name, resolved] as const;
         }),
       );
+      if (this.turnServers !== grant) return false;
+      if (configChanged) this.statusStore.replaceConfig(raw);
       const nextResolvedDigest = createHash("sha256")
         .update(JSON.stringify([resolvedEntries, nextOwnership]))
         .digest("hex");
@@ -680,6 +784,7 @@ export class McpService {
       this.serverScopesJsonStore = nextServerScopesJson;
       this.resolvedEnvVersionStore = envVersion;
       await this.pool.evictStale(this.loadedConfigStore.resolved);
+      if (this.turnServers !== grant) return false;
       if (effectiveChanged) {
         this.configDigestStore = nextDigest;
         this.toolingCacheInitialized = false;
@@ -687,6 +792,7 @@ export class McpService {
       this.loadErrorStore = undefined;
       return effectiveChanged;
     } catch (error) {
+      if (this.turnServers !== grant) return false;
       this.loadErrorStore = describeError(error);
       this.diskConfigDigestStore = undefined;
       this.resolvedConfigDigestStore = undefined;
@@ -737,7 +843,9 @@ export class McpService {
     const entry = findToolIndexEntry(this.toolIndexStore, target.server, target.tool);
     const presentation =
       this.extensionServerOwnershipStore[target.server]?.modelTools?.[target.tool];
-    if (entry && presentation && Object.hasOwn(presentation, "artifact")) return presentation;
+    if (entry && presentation && Object.hasOwn(presentation, "artifact")) {
+      return { artifact: presentation.artifact, headlines: presentation.headlines };
+    }
     return entry?.card ? resolveMcpToolCard(entry.card, target.arguments) : undefined;
   }
 
@@ -1186,6 +1294,19 @@ export class McpService {
           providerMeta || sessionMeta || accessMeta
             ? { ...providerMeta, ...sessionMeta, ...accessMeta }
             : undefined;
+        // Configuration and tool discovery can change while approval is pending.
+        const reference = options?.access?.modelReference;
+        if (reference) {
+          const current = this.lookupModelReference(server.name, request.toolName);
+          if (
+            !callToken ||
+            !sessionMeta ||
+            current?.extensionId !== reference.extensionId ||
+            current.argument !== reference.argument
+          ) {
+            throw new McpConfigError("The MCP tool changed. Request approval again.");
+          }
+        }
         const needsExtendedTimeout = Boolean(options?.uiOpener || sessionMeta);
         if (callToken && session?.toolCallId && ownership) {
           this.sessionCalls.set(callToken, {
@@ -1403,8 +1524,9 @@ export class McpService {
       allowMcpAppUi?: boolean;
       activeProvider?: ActiveMcpProviderContext | undefined;
       enforceProviderScope?: boolean;
+      signal?: AbortSignal;
     },
-  ): Promise<JsonValue> {
+  ): Promise<JsonValue & McpReadResourceResult> {
     const server = await this.requireConnectableServer(name);
 
     if (options?.enforceProviderScope) {
@@ -1430,16 +1552,15 @@ export class McpService {
         if (options?.enforceProviderScope) {
           const ownerExtensionId = this.extensionServerOwnershipStore[server.name]?.extensionId;
           const liveServerScope = parseMcpServerProviderScope(capabilities, ownerExtensionId);
-          const indexed = findResourceIndexEntry(this.resourceIndexStore, server.name, uri);
-          const effectiveScope = indexed?.providerScope ?? liveServerScope;
-          if (!matchesMcpProviderScope(effectiveScope, options.activeProvider)) {
+          if (!matchesMcpProviderScope(liveServerScope, options.activeProvider)) {
             throw new McpConfigError(
               `MCP resource ${server.name}/${uri} is not available for the active provider`,
             );
           }
         }
         assertResourceCapability(server, capabilities);
-        const result = await connection.readResource(uri);
+        options?.signal?.throwIfAborted();
+        const result = await connection.readResource(uri, options?.signal);
         if (
           options?.allowMcpAppUi !== true &&
           Array.isArray(result.contents) &&
@@ -1458,7 +1579,7 @@ export class McpService {
         }
         this.statusStore.clearServerError(server.name);
         this.statusStore.setServerState(server.name, "ready");
-        return result as JsonValue;
+        return result as JsonValue & McpReadResourceResult;
       },
       { retryOnTransportFailure: true },
     );
@@ -1517,18 +1638,39 @@ export class McpService {
     }));
   }
 
-  async getPrompt(name: string, prompt: string, argsJson?: string): Promise<JsonValue> {
+  async getPrompt(
+    name: string,
+    prompt: string,
+    argsJson?: string,
+    filter?: McpProviderFilter & { signal?: AbortSignal },
+  ): Promise<JsonValue & McpGetPromptResult> {
     const server = await this.requireConnectableServer(name);
     const args = parsePromptArguments(argsJson);
+    if (
+      filter &&
+      !this.modelPromptCatalog(filter)
+        .get(name)
+        ?.some((entry) => entry.name === prompt)
+    ) {
+      throw new McpConfigError("Unknown or unavailable MCP prompt.");
+    }
 
     return this.pool.withConnection(
       server,
       async (connection) => {
         const capabilities = connection.serverCapabilities;
         assertPromptCapability(server, capabilities);
-        const result = await connection.getPrompt(prompt, args);
+        if (filter) {
+          const owner = this.extensionServerOwnershipStore[name]?.extensionId;
+          const scope = parseMcpServerProviderScope(capabilities, owner);
+          if (!matchesMcpProviderScope(scope, filter.activeProvider)) {
+            throw new McpConfigError("MCP prompt is not available for the active provider.");
+          }
+          filter.signal?.throwIfAborted();
+        }
+        const result = await connection.getPrompt(prompt, args, filter?.signal);
         this.statusStore.setServerState(server.name, "ready");
-        return result as JsonValue;
+        return result as JsonValue & McpGetPromptResult;
       },
       { retryOnTransportFailure: true },
     );
@@ -1583,6 +1725,7 @@ export class McpService {
           this.pool.resolvedServerPoolDigest(prev) !== this.pool.resolvedServerPoolDigest(next))
       ) {
         this.serverProviderScopeStore.delete(serverName);
+        this.promptCatalogStore.delete(serverName);
       }
     }
   }
@@ -1673,12 +1816,13 @@ export class McpService {
   }
 
   private async registerToolingServers(force: boolean): Promise<ToolingDiscoveryPlan | undefined> {
+    const grant = this.turnServers;
     const startVersion = this.toolingInvalidationVersion;
     if (force) {
       invalidateSharedUserMcpToolingCache();
     }
     await this.refreshConfig();
-    if (this.disposed) return;
+    if (this.disposed || grant !== this.turnServers) return;
     const digest = this.resolvedConfigDigestStore;
     const userServers: ResolvedMcpServerConfig[] = [];
     const workspaceServers: ResolvedMcpServerConfig[] = [];
@@ -1701,7 +1845,7 @@ export class McpService {
       }
     }
 
-    return { startVersion, digest, userServers, workspaceServers };
+    return { grant, startVersion, digest, userServers, workspaceServers };
   }
 
   private async refreshToolingCaches(plan: ToolingDiscoveryPlan, force: boolean): Promise<void> {
@@ -1759,9 +1903,11 @@ export class McpService {
 
     // An extension may refresh its schema while the other servers load. Only
     // merge the latest generation, never overwrite it with the initial list.
+    if (plan.grant !== this.turnServers) return;
     while (this.initialExtensions.size) {
       const pending = [...this.initialExtensions.values()];
       const results = await Promise.all(pending);
+      if (plan.grant !== this.turnServers) return;
       if (
         results.every(
           (item, index) => this.initialExtensions.get(item.serverName) === pending[index],
@@ -1891,7 +2037,9 @@ export class McpService {
       if (!handshakeSucceeded && previousProviderScope) {
         result.localProviderScopes.set(server.name, previousProviderScope);
       }
-      const lastError = describeError(error);
+      const lastError = this.turnSignals.has(server)
+        ? "Temporary MCP server discovery failed."
+        : describeError(error);
       this.statusStore.setServerState(server.name, "error", {
         cachedTools: 0,
         lastError,
@@ -1924,12 +2072,11 @@ export class McpService {
     const complete = registered.then((plan) => {
       if (plan) return this.refreshToolingCaches(plan, force);
     });
-    const refresh = { registered, complete };
+    const refresh = { registered, complete, startedAt: performance.now() };
     this.toolingRefresh = refresh;
     const settledPromise = complete.finally(() => {
-      if (this.toolingRefresh === refresh) {
-        this.toolingRefresh = undefined;
-      }
+      if (this.toolingRefresh !== refresh) return;
+      this.toolingRefresh = undefined;
       if (!this.disposed && this.pendingInvalidationRefresh) {
         const nextForce = this.pendingInvalidationForce;
         this.pendingInvalidationRefresh = false;

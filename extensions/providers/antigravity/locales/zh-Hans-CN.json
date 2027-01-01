@@ -1,0 +1,96 @@
+{
+  "metadata": {
+    "displayName": "Antigravity",
+    "description": "通过 Google AI 方案使用 Gemini 等模型。",
+    "keywords": {
+      "oauth": "oauth",
+      "provider": "提供商",
+      "gemini": "Gemini"
+    }
+  },
+  "auth": {
+    "oauth": {
+      "displayName": "使用 Google 登录"
+    }
+  },
+  "provider": {
+    "displayName": "Antigravity",
+    "builtinTools": {
+      "call_mcp_tool": {
+        "default": "调用",
+        "running": "调用",
+        "succeeded": "调用"
+      },
+      "list_resources": {
+        "default": "列出 MCP 资源",
+        "running": "列出 MCP 资源",
+        "succeeded": "列出 MCP 资源"
+      },
+      "read_resource": {
+        "default": "读取 MCP 资源",
+        "running": "读取 MCP 资源",
+        "succeeded": "读取 MCP 资源"
+      },
+      "search_web": {
+        "default": "搜索",
+        "running": "搜索",
+        "succeeded": "搜索"
+      },
+      "ask_question": {
+        "default": "询问",
+        "running": "询问",
+        "succeeded": "询问"
+      },
+      "update_steps": {
+        "default": "更新计划",
+        "running": "更新计划",
+        "succeeded": "更新计划"
+      },
+      "manage_task": {
+        "default": "管理后台任务",
+        "running": "管理后台任务",
+        "succeeded": "管理后台任务"
+      },
+      "schedule": {
+        "default": "设置定时任务",
+        "running": "设置定时任务",
+        "succeeded": "设置定时任务"
+      },
+      "define_subagent": {
+        "default": "定义子智能体",
+        "running": "定义子智能体",
+        "succeeded": "定义子智能体"
+      },
+      "invoke_subagent": {
+        "default": "子智能体",
+        "running": "子智能体",
+        "succeeded": "子智能体"
+      },
+      "manage_subagents": {
+        "default": "管理子智能体",
+        "running": "管理子智能体",
+        "succeeded": "管理子智能体"
+      },
+      "send_message": {
+        "default": "发送消息",
+        "running": "发送消息",
+        "succeeded": "发送消息"
+      },
+      "run_workflow": {
+        "default": "运行工作流",
+        "running": "运行工作流",
+        "succeeded": "运行工作流"
+      },
+      "swarm": {
+        "default": "管理智能体集群",
+        "running": "管理智能体集群",
+        "succeeded": "管理智能体集群"
+      },
+      "move": {
+        "default": "移动",
+        "running": "移动",
+        "succeeded": "移动"
+      }
+    }
+  }
+}

@@ -1,3 +1,4 @@
+import { reconcileConversationHistory } from "@/lib/conversation-history";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import type { TFunction } from "i18next";
@@ -6,11 +7,6 @@ import { resolveDoodle, resolveDoodleVariantForSession } from "@/lib/doodle";
 import { resolveWorkspaceDisplayLabel } from "@spiritagent/ui/chrome/workspace-display-label";
 import { resolveConversationListScopeKey } from "@/lib/conversation-list-scope";
 import { buildConversationRenderItems } from "@/lib/conversation-process-groups";
-import {
-  EMPTY_EXECUTE_CHILD_TOOLS,
-  stabilizeExecuteChildTools,
-} from "@/components/tool-call/execute-child-tools-context";
-import { collectExecuteChildTools } from "@/lib/execute-tool-group";
 import { resolveTurnContinuePresentation } from "@/lib/conversation-continue-ui";
 import { useProcessSealAnimationGate } from "@/lib/process-seal-animation";
 import { resolveEffectiveEmptySession } from "@/lib/conversation-empty-session";
@@ -35,7 +31,6 @@ import type {
   ConversationMessageSnapshot,
   DesktopSnapshot,
   PendingAssistantAux,
-  ToolBlockSnapshot,
 } from "@spiritagent/api/types";
 import {
   countVisiblePaneSessions,
@@ -71,18 +66,6 @@ function createPendingAuxStabilizer() {
       return committed && next && jsonLikeEquals(committed, next) ? committed : next;
     },
     commit(next: PendingAssistantAux | undefined) {
-      committed = next;
-    },
-  };
-}
-
-function createExecuteChildToolsStabilizer() {
-  let committed: ReadonlyMap<string, readonly ToolBlockSnapshot[]> = EMPTY_EXECUTE_CHILD_TOOLS;
-  return {
-    stabilize(next: ReadonlyMap<string, readonly ToolBlockSnapshot[]>) {
-      return stabilizeExecuteChildTools(committed, next);
-    },
-    commit(next: ReadonlyMap<string, readonly ToolBlockSnapshot[]>) {
       committed = next;
     },
   };
@@ -262,7 +245,7 @@ export function useConversationViewState({
   // snapshot keeps unchanged rows and arrays reference-stable without setState during render.
   const [messagesStabilizer] = useState(createConversationMessagesStabilizer);
   const messages = useMemo(
-    () => messagesStabilizer.stabilize(rawMessages),
+    () => messagesStabilizer.stabilize(reconcileConversationHistory(rawMessages)),
     [messagesStabilizer, rawMessages],
   );
   useLayoutEffect(() => {
@@ -276,14 +259,6 @@ export function useConversationViewState({
     approvalPreviewDemoActive: effectiveApprovalPreviewDemoActive,
     toolCardPreviewDemoActive: effectiveToolCardPreviewDemoActive,
   });
-  const [executeChildToolsStabilizer] = useState(createExecuteChildToolsStabilizer);
-  const executeChildTools = useMemo(
-    () => executeChildToolsStabilizer.stabilize(collectExecuteChildTools(messages)),
-    [executeChildToolsStabilizer, messages],
-  );
-  useLayoutEffect(() => {
-    executeChildToolsStabilizer.commit(executeChildTools);
-  }, [executeChildTools, executeChildToolsStabilizer]);
   const conversationViewKey = `${sessionId.trim() || "__no-session__"}:${conversationListScopeKey}`;
   const processGroupManualOpenKey = useCallback(
     (groupId: string) => `${conversationViewKey}:${groupId}`,
@@ -309,14 +284,16 @@ export function useConversationViewState({
       !effectiveLongConversationListDemoActive &&
       snapshot?.conversation.isBusy === true;
   const pendingAuxKind = conversationPendingAuxState?.kind;
+  const titles =
+    rawMessages === sessionMessages ? snapshot?.conversation.processGroupTitles : undefined;
   const conversationRenderItems = useMemo(
     () =>
       buildConversationRenderItems(messages, conversationListScopeKey, {
-        executeChildTools,
         isBusy: isTurnBusy,
+        titles,
         pendingAuxKind,
       }),
-    [conversationListScopeKey, executeChildTools, isTurnBusy, messages, pendingAuxKind],
+    [conversationListScopeKey, isTurnBusy, messages, pendingAuxKind, titles],
   );
 
   const historyLength = historyLengthForRemount(sessionMessages);
@@ -344,6 +321,7 @@ export function useConversationViewState({
     planResetKey: conversationListRemountEpoch,
   });
 
+  const continueSource = messages.length === rawMessages.length ? messages : rawMessages;
   const turnContinue = useMemo(
     () =>
       effectiveCompactionDemoActive ||
@@ -352,9 +330,10 @@ export function useConversationViewState({
       effectiveToolCardPreviewDemoActive ||
       subagentViewActive
         ? undefined
-        : resolveTurnContinuePresentation(messages, conversationRenderItems),
+        : resolveTurnContinuePresentation(messages, conversationRenderItems, continueSource),
     [
       effectiveCompactionDemoActive,
+      continueSource,
       conversationRenderItems,
       effectiveLongConversationListDemoActive,
       effectiveApprovalPreviewDemoActive,
@@ -373,8 +352,10 @@ export function useConversationViewState({
   );
 
   // Re-measure pre-paint on hero ↔ bottom dock layout switches; a demo injecting messages while the session is still empty also counts as non-hero.
+  const initialSendPending =
+    runtime.isInitialSendPending?.(useIsolatedPane ? sessionId : undefined) === true;
   const composerLayoutHero = resolveEffectiveEmptySession({
-    sessionMessageCount: sessionMessages.length,
+    sessionMessageCount: initialSendPending ? 0 : sessionMessages.length,
     subagentViewActive,
     compactionDemoActive: effectiveCompactionDemoActive,
     longConversationListDemoActive: effectiveLongConversationListDemoActive,
@@ -415,7 +396,7 @@ export function useConversationViewState({
   const paneSendBusy =
     useIsolatedPane && Boolean(sessionId) && runtime.paneSendBusySessionId === sessionId;
   const conversationInterruptible = useIsolatedPane
-    ? resolvePaneCanInterrupt(snapshot)
+    ? resolvePaneCanInterrupt(snapshot) && !paneSendBusy
     : runtime.summary.canInterrupt && !busyActionBlocksConversationAbort(runtime.busyAction);
   const continueBusy = useIsolatedPane
     ? resolvePaneComposerBusy(snapshot, paneSendBusy)
@@ -497,7 +478,6 @@ export function useConversationViewState({
     messages,
     conversationListScopeKey,
     conversationRenderItems,
-    executeChildTools,
     conversationViewKey,
     processGroupManualOpenKey,
     conversationPendingAuxState,

@@ -318,7 +318,7 @@ test("openExtensionTab with reuse vacant stays strictly window-scoped and never 
   }
 });
 
-test("stale renderer snapshots yield to host mutations but queued renderer writes continue", async () => {
+test("renderer writes must build on the current revision across host and renderer changes", async () => {
   const { directory, filePath } = await fixture();
   try {
     const store = new WorkspaceToolTabsStore(filePath);
@@ -337,7 +337,7 @@ test("stale renderer snapshots yield to host mutations but queued renderer write
     });
     const queued = await store.setSnapshot({
       windowId: "main",
-      expectedRevision: initial.revision,
+      expectedRevision: first.revision,
       tabs: [{ ...files, filesWorkspacePath: "src/queued.ts" }],
       activeTabId: files.id,
     });
@@ -377,6 +377,27 @@ test("stale renderer snapshots yield to host mutations but queued renderer write
       persisted.windows.main.tabs.some((tab) => tab.id === opened.instanceId),
       true,
     );
+
+    const closed = await store.closeExtensionTab({
+      windowId: "main",
+      extensionId: opened.extensionId,
+      instanceId: opened.instanceId,
+    });
+    const edited = await store.setSnapshot({
+      windowId: "main",
+      expectedRevision: closed.revision,
+      tabs: [{ ...files, filesWorkspacePath: "src/edited.ts" }],
+      activeTabId: files.id,
+    });
+    const delayed = await store.setSnapshot({
+      windowId: "main",
+      expectedRevision: stale.revision,
+      tabs: stale.tabs,
+      activeTabId: stale.activeTabId,
+    });
+    assert.deepEqual(delayed, edited);
+    const restored = await new WorkspaceToolTabsStore(filePath).getSnapshot("main");
+    assert.deepEqual(restored.tabs, edited.tabs);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

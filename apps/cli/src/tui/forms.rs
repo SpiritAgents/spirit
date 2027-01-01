@@ -73,10 +73,13 @@ fn workspace_hooks_scope_available(
         || workspace_root.join(".git").exists()
 }
 
+type ProviderAuthReceiver =
+    mpsc::Receiver<Result<crate::host_protocol::ProviderAuthPollResponse, String>>;
+
 pub(crate) struct PendingProviderAuthState {
     pub(crate) session_id: String,
     pub(crate) parsed: bottom_form::ParsedModelAddForm,
-    pub(crate) rx: mpsc::Receiver<Result<crate::host_protocol::ProviderAuthPollResponse, String>>,
+    pub(crate) rx: Option<ProviderAuthReceiver>,
 }
 
 #[derive(Default)]
@@ -85,6 +88,8 @@ pub(crate) struct BottomFormUiState {
     /// Previous bottom form temporarily hidden while a workspace trust prompt is active.
     pub(crate) suspended: Option<BottomFormView>,
     pub(crate) pending_provider_auth: Option<PendingProviderAuthState>,
+    // On Linux the clipboard owner must stay alive until another app pastes the URL.
+    authorization_clipboard: Option<arboard::Clipboard>,
 }
 
 impl BottomFormUiState {
@@ -104,6 +109,30 @@ impl BottomFormUiState {
 }
 
 impl TuiShell {
+    pub fn copy_provider_auth_url(&mut self) {
+        let Some(form) = self.forms.active.as_mut() else {
+            return;
+        };
+        let BottomFormKind::ProviderAuth { url: Some(url), .. } = &form.kind else {
+            return;
+        };
+        let result = arboard::Clipboard::new().and_then(|mut clipboard| {
+            clipboard.set_text(url.clone())?;
+            Ok(clipboard)
+        });
+        match result {
+            Ok(clipboard) => {
+                self.forms.authorization_clipboard = Some(clipboard);
+                let copied = t!("form.model.auth.copied");
+                if !form.footer_hint.ends_with(copied.as_ref()) {
+                    form.footer_hint.push_str(&format!("  {copied}"));
+                }
+                form.error_message = None;
+            }
+            Err(_) => form.error_message = Some(t!("form.model.auth.copy_failed").into_owned()),
+        }
+    }
+
     pub fn is_bottom_form_active(&self) -> bool {
         self.forms.active.is_some()
     }
@@ -135,7 +164,10 @@ impl TuiShell {
         }
         if matches!(
             form.kind,
-            BottomFormKind::Rules | BottomFormKind::Skills | BottomFormKind::Extensions
+            BottomFormKind::Rules
+                | BottomFormKind::Skills
+                | BottomFormKind::Extensions
+                | BottomFormKind::ProviderAuth { .. }
         ) {
             form.scroll_offset = form.scroll_offset.saturating_sub(lines);
             return true;
@@ -159,7 +191,10 @@ impl TuiShell {
         }
         if matches!(
             form.kind,
-            BottomFormKind::Rules | BottomFormKind::Skills | BottomFormKind::Extensions
+            BottomFormKind::Rules
+                | BottomFormKind::Skills
+                | BottomFormKind::Extensions
+                | BottomFormKind::ProviderAuth { .. }
         ) {
             form.scroll_offset = form.scroll_offset.saturating_add(lines);
             return true;
@@ -204,6 +239,10 @@ impl TuiShell {
         let Some(form) = self.forms.active.as_mut() else {
             return;
         };
+        if matches!(form.kind, BottomFormKind::ProviderAuth { .. }) {
+            form.scroll_offset = form.scroll_offset.saturating_add(1);
+            return;
+        }
         if matches!(form.kind, BottomFormKind::AskQuestions { .. }) {
             ask_questions::select_next_row(form);
             return;
@@ -219,6 +258,10 @@ impl TuiShell {
         let Some(form) = self.forms.active.as_mut() else {
             return;
         };
+        if matches!(form.kind, BottomFormKind::ProviderAuth { .. }) {
+            form.scroll_offset = form.scroll_offset.saturating_sub(1);
+            return;
+        }
         if matches!(form.kind, BottomFormKind::AskQuestions { .. }) {
             ask_questions::select_prev_row(form);
             return;
@@ -422,7 +465,7 @@ impl TuiShell {
                     self.save_bottom_form();
                 }
             }
-            BottomFormKind::ProviderAuth { .. } => {}
+            BottomFormKind::ProviderAuth { .. } => self.submit_provider_auth_reply(),
             BottomFormKind::HookAdd => {
                 let should_toggle = self
                     .forms
@@ -773,16 +816,95 @@ impl TuiShell {
         }
     }
 
+    fn submit_provider_auth_reply(&mut self) {
+        let (Some(pending), Some(form)) = (
+            self.forms.pending_provider_auth.as_mut(),
+            self.forms.active.as_mut(),
+        ) else {
+            return;
+        };
+        if pending.rx.is_some() {
+            return;
+        }
+        let BottomFormKind::ProviderAuth {
+            install_request, ..
+        } = &mut form.kind
+        else {
+            return;
+        };
+        let confirm_install = install_request.take();
+        let authorization_code = if confirm_install.is_some() {
+            None
+        } else {
+            let Some(crate::view::BottomFormFieldEditorView::Text { value, .. }) =
+                form.fields.last().map(|field| &field.editor)
+            else {
+                return;
+            };
+            let code = value.trim();
+            if code.is_empty() {
+                form.error_message = Some(
+                    t!(
+                        "form.model.validation.field_required",
+                        label = t!("form.model.auth.code")
+                    )
+                    .into_owned(),
+                );
+                return;
+            }
+            Some(code.to_owned())
+        };
+        pending.rx = Some(Self::spawn_provider_auth_poll(
+            self.app_paths.workspace_root(),
+            pending.session_id.clone(),
+            authorization_code,
+            confirm_install,
+        ));
+        bottom_form::provider_auth_form_apply_step(
+            form,
+            &ProviderAuthorizationStep::Waiting { message: None },
+        );
+    }
+
+    fn auto_poll_provider_auth(
+        &self,
+        session_id: &str,
+        step: Option<&ProviderAuthorizationStep>,
+    ) -> Option<ProviderAuthReceiver> {
+        if matches!(
+            step,
+            Some(
+                ProviderAuthorizationStep::AuthorizationCode { .. }
+                    | ProviderAuthorizationStep::InstallRequired { .. }
+            )
+        ) {
+            return None;
+        }
+        Some(Self::spawn_provider_auth_poll(
+            self.app_paths.workspace_root(),
+            session_id.to_owned(),
+            None,
+            None,
+        ))
+    }
+
     fn spawn_provider_auth_poll(
         workspace_root: std::path::PathBuf,
         session_id: String,
-    ) -> mpsc::Receiver<Result<crate::host_protocol::ProviderAuthPollResponse, String>> {
+        authorization_code: Option<String>,
+        confirm_install: Option<String>,
+    ) -> ProviderAuthReceiver {
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let result = crate::daemon::config::call_config_rpc(
                 &workspace_root,
                 "provider.auth.poll",
-                serde_json::json!({ "sessionId": session_id, "advance": true }),
+                serde_json::json!(crate::host_protocol::ProviderAuthPollRequest {
+                    session_id,
+                    advance: Some(true),
+                    authorization_code,
+                    confirm_install
+                }),
             )
             .and_then(|value| Ok(serde_json::from_value(value)?))
             .map_err(|err| err.to_string());
@@ -792,7 +914,9 @@ impl TuiShell {
     }
 
     fn handle_provider_auth_step_side_effects(&self, step: &ProviderAuthorizationStep) {
-        if let ProviderAuthorizationStep::OpenUrl { url, .. } = step {
+        if let ProviderAuthorizationStep::OpenUrl { url, .. }
+        | ProviderAuthorizationStep::AuthorizationCode { url, .. } = step
+        {
             let _ = crate::os_open::open_url_in_os(url);
         }
     }
@@ -837,10 +961,7 @@ impl TuiShell {
                     parsed.display_name.clone(),
                     begun.step.as_ref(),
                 ));
-                let rx = Self::spawn_provider_auth_poll(
-                    self.app_paths.workspace_root(),
-                    begun.session_id.clone(),
-                );
+                let rx = self.auto_poll_provider_auth(&begun.session_id, begun.step.as_ref());
                 self.forms.pending_provider_auth = Some(PendingProviderAuthState {
                     session_id: begun.session_id,
                     parsed,
@@ -851,12 +972,20 @@ impl TuiShell {
     }
 
     pub(crate) fn has_pending_provider_auth(&self) -> bool {
-        self.forms.pending_provider_auth.is_some()
+        self.forms
+            .pending_provider_auth
+            .as_ref()
+            .is_some_and(|pending| pending.rx.is_some())
     }
 
     pub(crate) fn poll_pending_provider_auth(&mut self) -> bool {
-        let result = match self.forms.pending_provider_auth.as_ref() {
-            Some(pending) => match pending.rx.try_recv() {
+        let result = match self
+            .forms
+            .pending_provider_auth
+            .as_ref()
+            .and_then(|pending| pending.rx.as_ref())
+        {
+            Some(rx) => match rx.try_recv() {
                 Ok(res) => res,
                 Err(mpsc::TryRecvError::Empty) => return false,
                 Err(mpsc::TryRecvError::Disconnected) => {
@@ -904,15 +1033,14 @@ impl TuiShell {
                         {
                             bottom_form::provider_auth_form_apply_step(form, step);
                         }
-                        pending.rx = Self::spawn_provider_auth_poll(
-                            self.app_paths.workspace_root(),
-                            pending.session_id.clone(),
-                        );
+                        pending.rx =
+                            self.auto_poll_provider_auth(&pending.session_id, polled.step.as_ref());
                         self.forms.pending_provider_auth = Some(pending);
                     }
                 }
             }
             Err(err) => {
+                let _ = self.runtime.provider_auth_cancel(&pending.session_id);
                 self.forms.active = None;
                 self.push_agent_message(t!("tui.model_add.auth_failed", err = err).into_owned());
             }

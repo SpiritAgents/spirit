@@ -55,8 +55,15 @@ pub enum AssistantAuxKind {
     Compacting,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextWindow {
+    pub used: u64,
+    pub size: u64,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ContextUsageView {
+    pub context_window: Option<ContextWindow>,
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub total_tokens: u64,
@@ -113,6 +120,8 @@ pub enum BottomFormKind {
     },
     ProviderAuth {
         session_id: String,
+        install_request: Option<String>,
+        url: Option<String>,
     },
     AskQuestions {
         request_id: Option<String>,
@@ -181,6 +190,7 @@ pub struct AskQuestionsInputFieldView {
 pub struct AskQuestionsQuestionView {
     pub id: String,
     pub allow_multiple: bool,
+    pub allow_custom_text: bool,
     pub options: Vec<AskQuestionsOptionView>,
     pub selected_row: usize,
     pub custom_input: AskQuestionsInputFieldView,
@@ -513,6 +523,8 @@ pub struct TuiViewModel<'a> {
     pub messages: Cow<'a, [ThreadMessage]>,
     pub assistant_aux_by_message: Cow<'a, HashMap<usize, AssistantAuxData>>,
     pub config: Cow<'a, AppConfig>,
+    pub workspace_root: Option<&'a std::path::Path>,
+    pub model_effort: Option<&'a str>,
     pub show_aux_details: bool,
     pub input_suggestion_kind: Option<InputSuggestionKind>,
     pub input_suggestion_loading: bool,

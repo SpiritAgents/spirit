@@ -65,8 +65,13 @@ function buildToolCallTitleFromArgs(
   }
 
   switch (toolName) {
+    case "external":
+      return typeof args["title"] === "string" ? args["title"] : toolName;
     case "read_file":
-      return `Reading ${formatPath(args["path"])}`;
+      return (
+        `Reading ${formatPath(args["path"])}` +
+        (typeof args.rangeLabel === "string" ? " · " + args.rangeLabel : "")
+      );
     case "ls":
       return `Listing ${formatPath(args["path"])}`;
     case "create_file":

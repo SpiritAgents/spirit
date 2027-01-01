@@ -543,8 +543,13 @@ export function useAppSurfaceNavigation({
   const preserveConversationSurface =
     activeSurface === "conversation" || (settingsMode && lastNonSettingsSurface === "conversation");
 
+  const snapshotActiveSessionId = snapshot?.activeSession?.sessionId;
+  const effectiveActiveSessionId = activeSessionId ?? snapshotActiveSessionId ?? null;
+  const initialSendPending =
+    runtime.isInitialSendPending?.(effectiveActiveSessionId ?? undefined) === true;
+
   const isEmptySession = resolveEffectiveEmptySession({
-    sessionMessageCount: sessionMessages.length,
+    sessionMessageCount: initialSendPending ? 0 : sessionMessages.length,
     subagentViewActive,
     compactionDemoActive,
     longConversationListDemoActive,
@@ -556,8 +561,6 @@ export function useAppSurfaceNavigation({
   const runtimeResetSession = runtime.resetSession;
   const runtimeSwitchWorkspaceRoot = runtime.switchWorkspaceRoot;
   const runtimeOpenSession = runtime.openSession;
-  const snapshotActiveSessionId = snapshot?.activeSession?.sessionId;
-  const effectiveActiveSessionId = activeSessionId ?? snapshotActiveSessionId ?? null;
   const currentConversationSessionId = isEmptySession ? null : effectiveActiveSessionId;
   const currentConversationSessionIdRef = useRef(currentConversationSessionId);
   useLayoutEffect(() => {

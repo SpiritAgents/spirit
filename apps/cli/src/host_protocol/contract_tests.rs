@@ -3,10 +3,9 @@ use serde_json::json;
 use crate::{
     adapters::stored_session_document,
     host_protocol::{
-        BridgeChatArchive, BridgeDesktopTimelineResult, BridgeManualToolCommandStartResult,
-        BridgeRuntimeEvent, BridgeRuntimeSnapshot, BridgeToolApprovalPrompt,
-        BridgeToolApprovalRequest, ProviderChangedNotification, ProviderListCatalogResponse,
-        ProviderListInstancesResponse,
+        BridgeConversation, BridgeManualToolCommandStartResult, BridgeRuntimeEvent,
+        BridgeRuntimeSnapshot, BridgeToolApprovalPrompt, BridgeToolApprovalRequest,
+        ProviderChangedNotification, ProviderListCatalogResponse, ProviderListInstancesResponse,
     },
     ports::ApprovalLevel,
     runtime_sync::RuntimeSyncState,
@@ -86,7 +85,17 @@ fn runtime_event_fixtures_deserialize_canonical_daemon_shapes() {
                 "failed": false
             }
         }),
-        json!({ "kind": "tool-execution-ui-updated" }),
+        json!({
+            "kind": "plan-updated",
+            "entries": [{ "title": "Run tests", "status": "in_progress" }]
+        }),
+        json!({
+            "kind": "tool-execution-ui-updated",
+            "toolCallId": "tc-3",
+            "toolName": "shell",
+            "argumentsJson": r#"{"name":"shell","command":"cargo test","cwd":"/workspace"}"#,
+            "hostUi": { "nativeProgress": { "output": "Running tests\n" } }
+        }),
         json!({
             "kind": "tool-execution-output-chunk",
             "toolCallId": "tc-1",
@@ -175,31 +184,15 @@ fn snapshot_archive_timeline_and_provider_dtos_match_wire_contract() {
     assert_eq!(snapshot.approval_level, ApprovalLevel::BypassApproval);
     assert!(snapshot.is_busy);
 
-    let archive: BridgeChatArchive = serde_json::from_value(json!({
-        "messages": [{ "role": "user", "content": "hi" }],
-        "assistantAux": [],
-        "llmHistory": [
-            { "role": "user", "content": [{ "type": "text", "text": "hi" }] }
-        ],
-        "approvalLevel": "default",
+    let view: BridgeConversation = serde_json::from_value(json!({
+        "revision": 5, "turnCount":2,"presentationSequence":9,"hasHistory":true,"retainThrough":4,
         "projectedMessages": [
-            { "id": 1, "role": "user", "content": "hi", "pending": false }
+            { "id": 5, "role": "user", "content": "hello", "pending": false }
         ]
     }))
-    .expect("archive deserializes");
-    assert_eq!(archive.approval_level, ApprovalLevel::Default);
-    assert_eq!(archive.projected_messages.as_ref().map(Vec::len), Some(1));
-
-    let timeline: BridgeDesktopTimelineResult = serde_json::from_value(json!({
-        "revision": 5,
-        "timeline": [],
-        "projectedMessages": [
-            { "id": 1, "role": "user", "content": "hello", "pending": false }
-        ]
-    }))
-    .expect("desktop timeline result deserializes");
-    assert_eq!(timeline.revision, 5);
-    assert_eq!(timeline.projected_messages.as_ref().map(Vec::len), Some(1));
+    .unwrap();
+    assert_eq!(view.retain_through, Some(4));
+    assert_eq!(view.projected_messages[0].id, 5);
 
     let manual: BridgeManualToolCommandStartResult = serde_json::from_value(json!({
         "kind": "completed",

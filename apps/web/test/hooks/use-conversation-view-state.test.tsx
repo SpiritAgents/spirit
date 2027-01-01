@@ -297,3 +297,31 @@ test("conversationListRemountEpoch increments synchronously on the rewind commit
   // Child layout effects must never see the shrunk message list paired with the stale epoch 0.
   expect(childObservations).toEqual([{ count: 1, epoch: 1 }]);
 });
+
+test("isolated pane stays non-interruptible while its own submit is still in flight", () => {
+  const { noopDemo, subagentViewer, runtime, t } = createHarness();
+  const busySnapshot = makeSnapshot([{ id: 1, role: "user", content: "Hello", pending: false }]);
+  runtime.paneSendBusySessionId = "session-1";
+
+  const { result, rerender } = renderHook(() =>
+    useConversationViewState({
+      runtime,
+      snapshot: busySnapshot,
+      useIsolatedPane: true,
+      subagentViewActive: false,
+      subagentViewer: subagentViewer as never,
+      compactionDemo: noopDemo as never,
+      longConversationListDemo: noopDemo as never,
+      approvalPreviewDemo: noopDemo as never,
+      toolCardPreviewDemo: noopDemo as never,
+      t,
+      language: "en-US",
+    }),
+  );
+
+  expect(result.current.conversationInterruptible).toBe(false);
+
+  runtime.paneSendBusySessionId = null;
+  rerender();
+  expect(result.current.conversationInterruptible).toBe(true);
+});

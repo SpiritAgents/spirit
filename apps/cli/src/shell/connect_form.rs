@@ -779,7 +779,11 @@ pub(crate) fn new_provider_auth_form(
     step: Option<&ProviderAuthorizationStep>,
 ) -> BottomFormView {
     let mut form = BottomFormView {
-        kind: BottomFormKind::ProviderAuth { session_id },
+        kind: BottomFormKind::ProviderAuth {
+            session_id,
+            install_request: None,
+            url: None,
+        },
         title: format!(
             "{} · {}",
             t!("form.model.auth.title"),
@@ -807,11 +811,81 @@ pub(crate) fn provider_auth_form_apply_step(
     form: &mut BottomFormView,
     step: &ProviderAuthorizationStep,
 ) {
-    if !matches!(form.kind, BottomFormKind::ProviderAuth { .. }) {
+    let BottomFormKind::ProviderAuth {
+        url,
+        install_request,
+        ..
+    } = &mut form.kind
+    else {
         return;
+    };
+    *install_request = None;
+    *url = match step {
+        ProviderAuthorizationStep::AuthorizationCode { url, .. }
+        | ProviderAuthorizationStep::OpenUrl { url, .. } => Some(url.clone()),
+        ProviderAuthorizationStep::DeviceCode {
+            verification_url, ..
+        } => Some(verification_url.clone()),
+        _ => None,
+    };
+    form.footer_hint = t!("form.model.auth.footer").into_owned();
+    if url.is_some() {
+        let submit = if matches!(step, ProviderAuthorizationStep::AuthorizationCode { .. }) {
+            format!("  Enter {}", t!("form.ask_questions.submit_tab"))
+        } else {
+            String::new()
+        };
+        form.footer_hint = format!(
+            "{}{submit}  {}",
+            t!("form.model.auth.url_hint"),
+            form.footer_hint
+        );
     }
+    form.selected_field = 0;
+    form.scroll_offset = 0;
+    form.error_message = None;
     let mut sections = Vec::new();
     match step {
+        ProviderAuthorizationStep::InstallRequired {
+            request_id,
+            name,
+            command,
+            error,
+        } => {
+            *install_request = Some(request_id.clone());
+            if let Some(reason) = error {
+                sections.push(reason.clone());
+            }
+            sections.push(
+                t!(
+                    "form.model.auth.install_prompt",
+                    name = name,
+                    command = command
+                )
+                .into_owned(),
+            );
+            form.footer_hint = format!(
+                "Enter {}  {}",
+                t!("form.model.auth.install"),
+                form.footer_hint
+            );
+        }
+        ProviderAuthorizationStep::Installing { name } => {
+            sections.push(t!("form.model.auth.installing", name = name).into_owned());
+        }
+        ProviderAuthorizationStep::Waiting { message } => {
+            sections.push(
+                message
+                    .clone()
+                    .unwrap_or_else(|| t!("form.model.auth.waiting").into_owned()),
+            );
+        }
+        ProviderAuthorizationStep::AuthorizationCode { url, message } => {
+            if let Some(message) = message {
+                sections.push(message.clone());
+            }
+            sections.push(t!("form.model.auth.open_url", url = url).into_owned());
+        }
         ProviderAuthorizationStep::OpenUrl { url, message, .. } => {
             if let Some(msg) = message.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
                 sections.push(msg.to_string());
@@ -848,6 +922,16 @@ pub(crate) fn provider_auth_form_apply_step(
                 text: sections.join("\n\n"),
             },
         }];
+        if matches!(step, ProviderAuthorizationStep::AuthorizationCode { .. }) {
+            form.fields.push(build_text_field(
+                t!("form.model.auth.code").into_owned(),
+                String::new(),
+                String::new(),
+                String::new(),
+                true,
+            ));
+            form.selected_field = 1;
+        }
     }
 }
 
@@ -860,6 +944,62 @@ mod tests {
     };
     use crate::shell::bottom_form::{activate, insert_text, move_right};
     use serde_json::json;
+
+    #[test]
+    fn install_confirmation_belongs_to_the_current_prompt_only() {
+        let mut form = new_provider_auth_form(
+            "session".into(),
+            "Studio".into(),
+            Some(&ProviderAuthorizationStep::InstallRequired {
+                request_id: "one".into(),
+                name: "Model CLI".into(),
+                command: "model".into(),
+                error: None,
+            }),
+        );
+        assert!(
+            matches!(&form.kind, BottomFormKind::ProviderAuth { install_request: Some(id), .. } if id == "one")
+        );
+        provider_auth_form_apply_step(
+            &mut form,
+            &ProviderAuthorizationStep::Installing {
+                name: "Model CLI".into(),
+            },
+        );
+        assert!(matches!(
+            &form.kind,
+            BottomFormKind::ProviderAuth {
+                install_request: None,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn code_challenge_selects_a_masked_field_and_drops_it_while_waiting() {
+        let mut form = new_provider_auth_form(
+            "session".into(),
+            "Studio".into(),
+            Some(&ProviderAuthorizationStep::AuthorizationCode {
+                url: "https://studio.invalid/sign-in".into(),
+                message: None,
+            }),
+        );
+        insert_text(&mut form, "masked-code");
+        assert!(matches!(&form.fields[form.selected_field].editor,
+            BottomFormFieldEditorView::Text { value, secret: true, .. } if value == "masked-code"
+        ));
+        provider_auth_form_apply_step(
+            &mut form,
+            &ProviderAuthorizationStep::Waiting { message: None },
+        );
+        assert!(
+            form.fields
+                .iter()
+                .all(|field| !matches!(field.editor, BottomFormFieldEditorView::Text { .. }))
+        );
+        assert!(form.fields.get(form.selected_field).is_some());
+    }
 
     fn sample_catalog() -> Vec<ProviderContributionSummary> {
         vec![

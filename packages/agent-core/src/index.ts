@@ -41,6 +41,7 @@ export {
   type ChatArchive,
   type ChatRole,
   type CompactionContext,
+  type CompactionResult,
   type JsonObject,
   type JsonPrimitive,
   type JsonValue,
@@ -153,6 +154,7 @@ export {
   buildRulesSystemMessage,
   buildSkillsCatalogSystemMessage,
   buildSpiritCoreHostPrompt,
+  buildHarnessHostPrompt,
   buildToolAgentHostPrompt,
   extractLastAssistantText,
   finalAssistantHistoryMessageFromState,
@@ -194,7 +196,7 @@ export { runInLlmRetryObservationContext } from "./llm-retry.js";
 export {
   exportNeutralHistory,
   filterProviderStateForInstance,
-  findCompactSummaryTextInHistory,
+  findCompactContextTextInHistory,
   isProducerScopedProviderState,
   llmMessagesToProviderMessages,
   stateMessagesToNeutral,
@@ -208,7 +210,6 @@ export {
   buildDreamCollectorSystemMessage,
   buildDreamHostToolDefinitions,
   buildTodoHostToolDefinitions,
-  SET_THREAD_TITLE_TOOL,
   type BuiltinHostToolDefinitionEnvironment,
   type DreamHostToolName,
 } from "./host-tools.js";
@@ -323,6 +324,7 @@ export {
   isPreHookEvent,
   mergePreEventHookPermission,
   parseHooksConfigFile,
+  resolveDescribedApprovalGate,
   resolveHookCommandPath,
   resolveMergedHookDefinitions,
   runSessionEndHook,
@@ -344,9 +346,12 @@ export {
   type SessionStartHookInput,
 } from "./hooks/index.js";
 
+export { sampleProcessGroupTitle, type ProcessGroupTitleInput } from "./process-group-title.js";
 export { sampleComposerPrediction, type ComposerPredictionResult } from "./composer-predictions.js";
 export {
   sampleSessionTitle,
   sampleWorktreeNames,
   type ForkRequestContext,
 } from "./request-fork.js";
+
+export type { HarnessContext, HarnessDriver } from "./runtime/harness-turn.js";

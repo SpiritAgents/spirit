@@ -1,4 +1,5 @@
 import type { ConversationMessageSnapshot as Message } from "@spiritagent/api/types";
+import { emptyProcessToolCounts } from "@spiritagent/sessions/lib/process-tool-category";
 import type {
   ConversationProcessItem,
   ConversationRenderItem,
@@ -39,13 +40,28 @@ function workRanges(messages: readonly Message[]) {
       !next.queued &&
       afterNext?.role === "assistant" &&
       afterNext.turnCompletedAt === completedAt;
+    let crossingInternalTurn = false;
     let until = end;
     let hasTool = false;
     let final = end;
     for (let i = end - 1; i >= -1; i--) {
       const row = messages[i];
-      const anchor = row?.role === "user" || row?.tool?.taskNotification;
-      const boundary = !row || anchor || row.turnCompletedAt !== completedAt;
+      // Internal deliveries start a timeline turn without ending the runtime response.
+      if (row?.sender?.kind === "internal") {
+        crossingInternalTurn = true;
+        continue;
+      }
+      const previous = messages[i - 1];
+      const startsResponse =
+        row?.tool?.taskNotification &&
+        (!previous ||
+          (previous.turnCompletedAt && previous.turnCompletedAt !== row.turnCompletedAt));
+      const anchor = row?.role === "user" || startsResponse;
+      const boundary =
+        !row ||
+        anchor ||
+        (row.turnCompletedAt !== completedAt && !(crossingInternalTurn && !row.turnCompletedAt));
+      if (!boundary && row.tool?.taskNotification) continue;
       if (!boundary && !row.tool?.mcpApp) {
         if (row.tool) hasTool = true;
         else if (!hasTool && row.content.trim()) final = i;
@@ -107,7 +123,20 @@ export function groupCompletedWork(
       groupId: `${scopeKey}:worked:${messages[start - 1]!.id}:${messages[start]!.turnCompletedAt}`,
       durationMs,
       messageIndices,
-      children,
+      // Narration can separate an opening thought from its tool batch. Keep
+      // that thought in its own progress group without moving it past the body.
+      children: children.map((child) => {
+        if (child.kind !== "message") return child;
+        const message = messages[child.messageIndex]!;
+        if (message.tool || message.content.trim() || !message.aux?.thinking?.trim()) return child;
+        return {
+          kind: "process-group",
+          groupId: `${scopeKey}:process:${child.messageIndex}`,
+          messageIndices: [child.messageIndex],
+          sealed: true,
+          toolCounts: emptyProcessToolCounts(),
+        };
+      }),
     });
   }
   while (cursor < items.length) result.push(items[cursor++]!);

@@ -1,7 +1,10 @@
 import type { ProviderBuiltinToolDeclaration, ProviderStreamEvent } from "@spiritagent/provider";
 import { describe, expect, it } from "vitest";
 
-import { decorateProviderBuiltinToolStream } from "./builtin-tool-presentation.js";
+import {
+  decorateProviderBuiltinToolStream,
+  harnessToolPresentation,
+} from "./builtin-tool-presentation.js";
 
 async function* fromEvents(
   events: readonly ProviderStreamEvent[],
@@ -22,6 +25,35 @@ describe("decorateProviderBuiltinToolStream", () => {
       matchPrefix: true,
     },
   };
+
+  it("uses explicit presentation keys only and bounds native tool details", () => {
+    const tool = {
+      id: "a",
+      name: "web_search",
+      operation: { kind: "external" as const, title: "web_search" },
+      input: { query: "docs", prompt: "private" },
+    };
+    expect(harnessToolPresentation(tool, builtinTools)).toBeUndefined();
+    expect(
+      harnessToolPresentation(
+        { ...tool, operation: { ...tool.operation, builtinTool: "web_search" } },
+        builtinTools,
+      ),
+    ).toEqual({
+      headlines: builtinTools.web_search!.headlines,
+      detail: "docs",
+    });
+    const operation = { ...tool.operation, builtinTool: "web_search" };
+    const detail = `query\n  ${"x".repeat(160)}`;
+    expect(
+      harnessToolPresentation({ ...tool, operation: { ...operation, detail } }, builtinTools)
+        ?.detail,
+    ).toBe(`query ${"x".repeat(154)}…`);
+    expect(
+      harnessToolPresentation({ ...tool, operation: { ...operation, detail: " " } }, builtinTools)
+        ?.detail,
+    ).toBe("docs");
+  });
 
   it("attaches declared headlines and streams live detail from partial argumentsJson across phases", async () => {
     const input: ProviderStreamEvent[] = [

@@ -29,10 +29,7 @@ import {
 } from "../lib/file-tool-diff-source.js";
 import i18n from "@spiritagent/i18n/host";
 import { buildApprovalPromptView } from "@spiritagent/api/lib/approval-prompt";
-import {
-  normalizeLocalizedToolCardHeadlines,
-  type LocalizedToolCardHeadlines,
-} from "@spiritagent/api/lib/tool-card-headlines";
+import { normalizeLocalizedToolCardHeadlines } from "@spiritagent/api/lib/tool-card-headlines";
 import {
   diagnosticsPathsHeadlineDetail,
   parseDiagnosticsPathsFromRequest,
@@ -79,7 +76,7 @@ export interface DesktopRuntimeEventOrchestratorOptions {
   takeNextAssistantSegmentKind?: () => DesktopTimelineSegmentKind;
   clearCurrentTurnSkills: () => void;
   setLastRuntimeError: (error: string) => void;
-  refreshArchiveFromRuntime: () => void;
+  syncChildArchives: () => void;
   dispatchExtensionEvent: (event: HostExtensionEvent) => void;
   onTodoStoreMutated?: () => void;
   /** Incremental copy for the todo_write tool card: returns the session TODOs from before execution. */
@@ -107,17 +104,12 @@ export interface DesktopRuntimeEventOrchestratorOptions {
   mcpToolDisplayTitles?: ToolCallSummaryOptions["mcpToolDisplayTitles"];
 }
 
-type ProviderToolHostUi = {
-  headlines?: LocalizedToolCardHeadlines;
-  suppressExpand?: boolean;
-};
+type ProviderToolHostUi = NonNullable<ToolExecutionHostUi["providerTool"]>;
 
 function providerToolFromHostUi(
   hostUi: ToolExecutionHostUi | undefined,
 ): ProviderToolHostUi | undefined {
-  const providerTool = (
-    hostUi as (ToolExecutionHostUi & { providerTool?: ProviderToolHostUi }) | undefined
-  )?.providerTool;
+  const providerTool = hostUi?.providerTool;
   if (!providerTool || typeof providerTool !== "object") {
     return undefined;
   }
@@ -128,6 +120,7 @@ function providerToolFromHostUi(
   }
   return {
     ...(headlines ? { headlines } : {}),
+    ...(typeof providerTool.detail === "string" ? { detail: providerTool.detail } : {}),
     ...(suppressExpand ? { suppressExpand } : {}),
   };
 }
@@ -316,7 +309,7 @@ export class DesktopRuntimeEventOrchestrator {
         break;
     }
 
-    this.options.refreshArchiveFromRuntime();
+    this.options.syncChildArchives();
   }
 
   syncTurnTailState(): void {
@@ -330,6 +323,21 @@ export class DesktopRuntimeEventOrchestrator {
     const batchId =
       events.length > 0 ? (this.lastApplyEventBatchId += 1) : this.lastApplyEventBatchId;
     for (const event of events) {
+      // A native tool can arrive without a preview or even a start event. Detach
+      // opening reasoning from the streamed body before inserting the first card.
+      if (
+        event.kind === "streaming-tool-preview" ||
+        event.kind === "provider-tool" ||
+        event.kind === "tool-call-started" ||
+        event.kind === "tool-execution-ui-updated" ||
+        event.kind === "tool-execution-finished"
+      ) {
+        this.flushDeferredAfterStreamThinking("before-next-tool");
+      }
+      if (event.kind === "plan-updated") {
+        this.options.onTodoStoreMutated?.();
+        continue;
+      }
       if (event.kind === "tool-execution-ui-updated") {
         const existing = this.findExistingToolSnapshot(event.toolCallId);
         const providerTool = providerToolFromHostUi(event.hostUi);
@@ -342,16 +350,21 @@ export class DesktopRuntimeEventOrchestrator {
                 toolCardHeadlines,
                 event.toolName,
                 phase,
-                existing?.headlineDetail,
+                providerTool?.detail ?? existing?.headlineDetail,
               )
             : undefined;
+        const progress = event.hostUi.nativeProgress;
         const tool: ToolBlockSnapshot = applyToolCallSummaryCopy(
           {
             ...existing,
             toolCallId: event.toolCallId,
             toolName: event.toolName,
             phase,
-            headline: providerSummary?.headline ?? existing?.headline ?? event.toolName,
+            headline:
+              providerSummary?.headline ?? progress?.title ?? existing?.headline ?? event.toolName,
+            ...(progress?.output !== undefined
+              ? { outputExcerpt: boundToolOutputExcerpt(progress.output) }
+              : {}),
             detailLines: existing?.detailLines ?? [],
             argsExcerpt: event.argumentsJson,
             ...(event.hostUi.delay ? { delay: event.hostUi.delay } : {}),
@@ -359,7 +372,7 @@ export class DesktopRuntimeEventOrchestrator {
             ...(suppressExpand ? { suppressExpand: true } : {}),
           },
           providerSummary ?? {
-            headline: existing?.headline ?? event.toolName,
+            headline: progress?.title ?? existing?.headline ?? event.toolName,
             ...(existing?.headlineDetail ? { headlineDetail: existing.headlineDetail } : {}),
           },
         );
@@ -373,6 +386,7 @@ export class DesktopRuntimeEventOrchestrator {
       if (event.kind === "background-task-notification") {
         const runtime = this.options.runtime();
         const tool = backgroundTaskNotificationTool(event, (key, options) => i18n.t(key, options));
+        timeline.updateBackgroundTask(event.task, event.output ? () => event.output : undefined);
         timeline.upsertToolMessage(tool.toolCallId!, tool);
         if (runtime?.isBusy()) {
           // Task notices precede begin-assistant-response, so the notified turn needs the same
@@ -385,16 +399,12 @@ export class DesktopRuntimeEventOrchestrator {
         continue;
       }
       if (event.kind === "background-task-changed" || event.kind === "background-task-output") {
-        const existing = this.findExistingToolSnapshot(event.task.toolCallId);
-        if (!existing?.backgroundTask || existing.backgroundTask.id !== event.task.id) continue;
-        const tool: ToolBlockSnapshot = {
-          ...existing,
-          backgroundTask: event.task,
-          ...(event.kind === "background-task-output"
-            ? { backgroundTaskOutput: appendBackgroundTaskOutput(existing, event.chunk) }
-            : {}),
-        };
-        timeline.upsertToolMessage(event.task.toolCallId, tool);
+        timeline.updateBackgroundTask(
+          event.task,
+          event.kind === "background-task-output"
+            ? (existing) => appendBackgroundTaskOutput(existing, event.chunk)
+            : undefined,
+        );
         continue;
       }
       if (event.kind === "begin-assistant-response") {
@@ -407,12 +417,12 @@ export class DesktopRuntimeEventOrchestrator {
         continue;
       }
       if (event.kind === "context-usage-updated") {
-        this.options.setLastInputTokens?.(event.usage.inputTokens);
+        const inputTokens = event.usage.contextWindow?.used ?? event.usage.inputTokens;
+        this.options.setLastInputTokens?.(inputTokens);
         const activeModel = this.options.resolveActiveModel?.();
-        const contextLength = resolveModelContextLength(
-          activeModel,
-          this.options.resolveCatalogHints?.(),
-        );
+        const contextLength =
+          event.usage.contextWindow?.size ??
+          resolveModelContextLength(activeModel, this.options.resolveCatalogHints?.());
         // A missing context length triggers one catalog re-fetch when the provider entry has a
         // catalog descriptor; the fetch itself no-ops without resolvable credentials.
         const shouldRefreshCatalog =
@@ -431,9 +441,9 @@ export class DesktopRuntimeEventOrchestrator {
           this.options.setContextUsage?.(undefined);
         } else {
           this.options.setContextUsage?.({
-            inputTokens: event.usage.inputTokens,
+            inputTokens,
             contextLength,
-            percent: buildContextUsagePercent(event.usage.inputTokens, contextLength),
+            percent: buildContextUsagePercent(inputTokens, contextLength),
           });
         }
         continue;
@@ -462,7 +472,8 @@ export class DesktopRuntimeEventOrchestrator {
       }
       if (event.kind === "update-pending-assistant-compaction") {
         timeline.updatePendingAssistantAux("compacting", event.text);
-        if (event.finalized) timeline.finalizeCompactionSegment(event.text);
+        if (event.finalized)
+          timeline.finalizeCompactionSegment(event.text, event.manualCompletedAt);
         continue;
       }
       if (event.kind === "assistant-chunk") {
@@ -513,8 +524,15 @@ export class DesktopRuntimeEventOrchestrator {
         continue;
       }
       if (event.kind === "tool-call-started") {
-        const runningSummary =
-          event.toolName === "get_diagnostics"
+        const presentation = providerToolFromHostUi(event.hostUi);
+        const runningSummary = presentation?.headlines
+          ? toolCardSummaryCopy(
+              presentation.headlines,
+              event.toolName,
+              "running",
+              presentation.detail,
+            )
+          : event.toolName === "get_diagnostics"
             ? diagnosticsCheckingSummary(event.request)
             : toolCallSummaryForPhase(
                 "running",
@@ -598,7 +616,6 @@ export class DesktopRuntimeEventOrchestrator {
         continue;
       }
       if (event.kind === "provider-tool") {
-        this.flushDeferredAfterStreamThinking("before-next-tool");
         const toolPhase: ToolBlockSnapshot["phase"] =
           event.phase === "start" ? "running" : event.phase === "done" ? "succeeded" : "failed";
         const existing = timeline.findToolSnapshot(event.id);
@@ -649,8 +666,6 @@ export class DesktopRuntimeEventOrchestrator {
       if (event.kind !== "streaming-tool-preview") {
         continue;
       }
-      // Before the tool preview, materialize the thinking deferred on the body aux into its own row (before-tools), so inserting the tool does not strip it away.
-      this.flushDeferredAfterStreamThinking("before-next-tool");
       const previewRequest = previewRequestFromStreamingArguments(
         event.toolName,
         event.argumentsJson,
@@ -762,6 +777,31 @@ export class DesktopRuntimeEventOrchestrator {
     }
   }
 
+  private approvalToolSummary(
+    phase: "pending-approval" | "running",
+    call: Pick<
+      RuntimePendingApproval<DesktopToolRequest>,
+      "toolCallId" | "toolName" | "request" | "hostUi"
+    >,
+  ): ToolCallSummaryCopy {
+    const { toolCallId, toolName, request } = call;
+    const summary = toolCallSummaryForPhase(phase, toolName, request, this.toolSummaryOptions());
+    if (toolName !== "external" || !toolCallId) return summary;
+    const declared = providerToolFromHostUi(call.hostUi);
+    if (declared?.headlines)
+      return {
+        ...summary,
+        ...toolCardSummaryCopy(declared.headlines, toolName, phase, declared.detail),
+      };
+    const existing = this.findExistingToolSnapshot(toolCallId);
+    if (existing?.toolName !== toolName || !existing.toolCardHeadlines) return summary;
+    // Resolution events can reuse the localized card from the matching start.
+    return {
+      ...summary,
+      ...toolCardSummaryCopy(existing.toolCardHeadlines, toolName, phase, existing.headlineDetail),
+    };
+  }
+
   syncPendingToolStates(): void {
     const runtime = this.options.runtime();
     const timeline = this.options.messageTimeline();
@@ -778,12 +818,7 @@ export class DesktopRuntimeEventOrchestrator {
         this.lastSyncedPendingApproval.language === language &&
         timeline.toolPhase(toolCallId) === "pending-approval";
       if (!approvalAlreadySynced) {
-        const approvalSummary = toolCallSummaryForPhase(
-          "pending-approval",
-          approval.toolName,
-          approval.request,
-          this.toolSummaryOptions(),
-        );
+        const approvalSummary = this.approvalToolSummary("pending-approval", approval);
         const fileToolDiffArgumentsJson = FILE_DIFF_TOOL_NAMES.has(approval.toolName)
           ? serializeFileToolDiffArgumentsJson(approval.request)
           : undefined;
@@ -873,11 +908,16 @@ export class DesktopRuntimeEventOrchestrator {
     source: "event" | "turn-result",
   ): void {
     const timeline = this.options.messageTimeline();
+    const delivered =
+      source === "turn-result" && executions.length
+        ? timeline.completedToolIdsBeforeInternalDeliveries()
+        : undefined;
     for (const execution of executions) {
       this.activeArtifactTools.delete(execution.toolCallId);
       const callId = execution.toolCallId || `tool:${execution.toolName}`;
       const existingSnapshot = this.findExistingToolSnapshot(callId);
       if (source === "turn-result") {
+        if (!existingSnapshot && delivered?.has(callId)) continue;
         if (existingSnapshot?.phase === "succeeded" || existingSnapshot?.phase === "failed") {
           continue;
         }
@@ -895,7 +935,7 @@ export class DesktopRuntimeEventOrchestrator {
               toolCardHeadlines,
               execution.toolName,
               execution.failed ? "failed" : "succeeded",
-              existingSnapshot?.headlineDetail,
+              hostUiProviderTool?.detail ?? existingSnapshot?.headlineDetail,
             )
           : toolCallSummaryForPhase(
               execution.failed ? "failed" : "succeeded",
@@ -1037,12 +1077,7 @@ export class DesktopRuntimeEventOrchestrator {
       return;
     }
 
-    const runningSummary = toolCallSummaryForPhase(
-      "running",
-      event.toolName,
-      event.request,
-      this.toolSummaryOptions(),
-    );
+    const runningSummary = this.approvalToolSummary("running", event);
     const runningTool: ToolBlockSnapshot = this.attachLineDelta(
       applyToolCallSummaryCopy(
         {

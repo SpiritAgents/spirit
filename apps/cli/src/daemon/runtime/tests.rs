@@ -38,6 +38,58 @@ fn minimal_snapshot_json() -> Value {
 }
 
 #[test]
+fn interrupted_browser_poll_allows_cancellation_before_the_poll_returns() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    let interrupted = Arc::new(AtomicBool::new(false));
+    let flag = interrupted.clone();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        accept_ws_handshake(&mut socket).unwrap();
+        let mut read = || -> Value {
+            let frame = read_client_frame(&mut socket).unwrap();
+            serde_json::from_slice(&frame.payload).unwrap()
+        };
+        let poll = read();
+        assert_eq!(poll["method"], "provider.auth.poll");
+        flag.store(true, Ordering::SeqCst);
+        let cancel = read();
+        assert_eq!(cancel["method"], "provider.auth.cancel");
+        assert_eq!(cancel["params"]["sessionId"], "auth-1");
+        for id in [&poll["id"], &cancel["id"]] {
+            let response = json!({"jsonrpc":"2.0", "id":id, "result":{"ok":true}});
+            write_server_frame(
+                &mut socket,
+                SERVER_OPCODE_TEXT,
+                response.to_string().as_bytes(),
+                true,
+            )
+            .unwrap();
+        }
+    });
+    let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+    let mut runtime = test_runtime_over_client(client, "chat-session");
+    let request = crate::host_protocol::ProviderAuthPollRequest {
+        session_id: "auth-1".into(),
+        authorization_code: None,
+        confirm_install: None,
+        advance: Some(true),
+    };
+    assert!(runtime.provider_auth_poll(&request, &interrupted).is_err());
+    assert!(
+        runtime
+            .provider_auth_cancel(&request.session_id)
+            .unwrap()
+            .ok
+    );
+    server.join().unwrap();
+}
+
+#[test]
 fn interactive_session_start_queues_trust_request_and_completes_after_reply() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -697,17 +749,8 @@ fn save_config_and_load_stored_session_reuse_active_daemon_connection() {
             let result = match method.as_str() {
                 "host.replaceConfig" => json!({ "ok": true }),
                 "session.loadStored" => json!({
-                    "sessionId": "stored-1",
-                    "displayName": "Saved Thread",
-                    "titleSource": "manual",
-                    "workspaceRoot": "/workspace",
-                    "modifiedAtUnixMs": 1_700_000_000_000u64,
-                    "llmHistory": [],
-                    "projectedMessages": [
-                        { "id": 1, "role": "user", "content": "hi", "pending": false }
-                    ],
-                    "desktopMessageTimeline": [],
-                    "desktopMessageTimelineRevision": 2
+                    "session":{"sessionId":"stored-1","displayName":"Saved Thread","workspaceRoot":"/workspace","modifiedAtUnixMs":1_700_000_000_000u64},
+                    "sessionTitleSource":"manual","rewindableMessageIds":[]
                 }),
                 other => panic!("unexpected RPC method: {other}"),
             };
@@ -725,16 +768,7 @@ fn save_config_and_load_stored_session_reuse_active_daemon_connection() {
     let loaded = runtime.load_stored_session("stored-1").unwrap();
     assert_eq!(loaded.session.session_id, "stored-1");
     assert_eq!(loaded.session.display_name, "Saved Thread");
-    assert_eq!(loaded.archive.messages.len(), 1);
-    assert_eq!(loaded.archive.messages[0].1, "hi");
-    assert_eq!(
-        loaded
-            .archive
-            .desktop_messages
-            .as_ref()
-            .map(|m| m[0].content.as_str()),
-        Some("hi")
-    );
+    assert_eq!(loaded.session_title_source.as_deref(), Some("manual"));
     runtime.client.close();
 
     assert_eq!(
@@ -896,6 +930,7 @@ fn continue_pending_manual_tool_approval_clears_pending_and_emits_result() {
 
     runtime.sync.pending_approval_kind = Some(crate::runtime_sync::PendingApprovalKind::Manual);
     runtime.sync.current_pending_approval = Some(crate::host_protocol::BridgePendingApproval {
+        host_ui: None,
         request_id: Some("req-manual-1".to_string()),
         prompt: crate::host_protocol::BridgeToolApprovalPrompt::Hook {
             message: Some("Run echo hi?".to_string()),

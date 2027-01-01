@@ -108,7 +108,7 @@ describe("conversation split focus", () => {
     expect(ref.current!.layout).toBe(before);
   });
 
-  test("keeps moveBackgroundShortcutTarget and sidebar drag context stable across streaming deltas", async () => {
+  test("keeps split and sidebar drag context stable across streaming deltas", async () => {
     const ref: { current: Split | null } = { current: null };
     const runtime = mockRuntime();
     let splitConsumerCommits = 0;
@@ -158,7 +158,6 @@ describe("conversation split focus", () => {
 
     const view = render(tree(snapshotFor("session-a")));
     await waitFor(() => expect(ref.current?.layout).not.toBeNull());
-    const initialTarget = ref.current!.moveBackgroundShortcutTarget;
 
     splitConsumerCommits = 0;
     sidebarDragConsumerCommits = 0;
@@ -174,11 +173,9 @@ describe("conversation split focus", () => {
         } as unknown as DesktopSnapshot),
       );
     }
-    expect(ref.current!.moveBackgroundShortcutTarget).toBe(initialTarget);
     expect(splitConsumerCommits).toBe(0);
     expect(sidebarDragConsumerCommits).toBe(0);
 
-    // When a running execute tool appears, moveBackgroundShortcutTarget updates without churning sidebar drag consumers.
     view.rerender(
       tree({
         activeSession: { sessionId: "session-a" },
@@ -193,12 +190,7 @@ describe("conversation split focus", () => {
         },
       } as unknown as DesktopSnapshot),
     );
-    expect(ref.current!.moveBackgroundShortcutTarget).toEqual({
-      eligible: true,
-      sessionId: "session-a",
-      toolCallId: "exec-1",
-    });
-    expect(splitConsumerCommits).toBe(1);
+    expect(splitConsumerCommits).toBe(0);
     expect(sidebarDragConsumerCommits).toBe(0);
   });
 

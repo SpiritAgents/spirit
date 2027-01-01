@@ -25,7 +25,7 @@ describe("google-vertex-ai provider extension", () => {
     clearVertexGoogleAuthCache();
   });
 
-  it("streams Gemini in Express mode with thinkingConfig and rejects catalog listing", async () => {
+  it("streams Gemini in Express mode and disables tool selection only for predictions", async () => {
     const capturedRequests: Array<{
       url: string;
       headers: Record<string, unknown>;
@@ -67,35 +67,43 @@ describe("google-vertex-ai provider extension", () => {
       ),
     );
 
-    const events: ProviderStreamEvent[] = [];
-    for await (const event of instance.chat!.streamTurn({
-      purpose: "agent",
-      model: { name: "gemini-2.5-pro", profile: undefined },
-      knobs: { effort: "high" },
-      system: ["Be brief."],
-      messages: [{ role: "user", content: [{ type: "text", text: "Hello" }] }],
-      tools: [],
-      signal: new AbortController().signal,
-    })) {
-      events.push(event);
+    for (const purpose of ["agent", "composer-prediction"] as const) {
+      let text = "";
+      for await (const event of instance.chat!.streamTurn({
+        purpose,
+        model: { name: "gemini-2.5-pro", profile: undefined },
+        knobs: { effort: "high" },
+        system: ["Be brief."],
+        messages: [{ role: "user", content: [{ type: "text", text: "Hello" }] }],
+        tools: [
+          {
+            name: "inspect",
+            description: "Inspect a file",
+            inputSchema: { type: "object", properties: {} },
+          },
+        ],
+        signal: new AbortController().signal,
+      })) {
+        if (event.type === "text-delta") text += event.delta;
+      }
+      assert.equal(text, "Vertex express reply.");
     }
 
-    const text = events
-      .filter(
-        (e): e is Extract<ProviderStreamEvent, { type: "text-delta" }> => e.type === "text-delta",
-      )
-      .map((e) => e.delta)
-      .join("");
-    assert.equal(text, "Vertex express reply.");
     assert.equal(capturedRequests[0]?.headers["x-goog-api-key"], "vertex-express-key");
 
-    const sentBody = capturedRequests[0]?.body as {
+    const [agent, prediction] = capturedRequests.map(({ body }) => body) as Array<{
       generationConfig?: {
         thinkingConfig?: { thinkingBudget?: number; includeThoughts?: boolean };
       };
-    };
-    assert.equal(sentBody.generationConfig?.thinkingConfig?.thinkingBudget, 8192);
-    assert.equal(sentBody.generationConfig?.thinkingConfig?.includeThoughts, true);
+      tools?: { functionDeclarations?: { name: string }[] }[];
+      toolConfig?: { functionCallingConfig?: { mode?: string } };
+    }>;
+    assert.equal(agent.generationConfig?.thinkingConfig?.thinkingBudget, 8192);
+    assert.equal(agent.generationConfig?.thinkingConfig?.includeThoughts, true);
+    assert.equal(agent.tools?.[0]?.functionDeclarations?.[0]?.name, "inspect");
+    assert.deepEqual(prediction.tools, agent.tools);
+    assert.equal(agent.toolConfig?.functionCallingConfig?.mode, "AUTO");
+    assert.equal(prediction.toolConfig?.functionCallingConfig?.mode, "NONE");
 
     await instance.testConnection!(new AbortController().signal);
 

@@ -858,6 +858,7 @@ const canonicalFixtures = {
     authPollRequest: {
       sessionId: "auth-sess-01",
       advance: true,
+      authorizationCode: "temporary-code",
     } satisfies ProviderAuthPollRequest,
     authPollResponse: {
       sessionId: "auth-sess-01",
@@ -907,6 +908,10 @@ const canonicalFixtures = {
         message: "Authorization timed out.",
         code: "auth_timeout",
       },
+      { type: "waiting" },
+      { type: "authorization-code", url: "https://auth.example.invalid/code" },
+      { type: "install-required", requestId: "request-1", name: "Model CLI", command: "model" },
+      { type: "installing", name: "Model CLI" },
     ] satisfies ProviderAuthorizationStepDto[],
   },
   interaction: {

@@ -38,7 +38,6 @@ export type WorkspaceFilesDocumentPaneProps = {
   imagePreviewDataUrl: string | null;
   editorRevealLocation: EditorFileRevealLocation | null;
   monacoSearchMatchRanges: WorkspaceMonacoSearchMatchRange[];
-  readManagedImagePreviewDataUrl?: (reference: string) => Promise<string | null>;
   readLocalImagePreviewDataUrl?: ReadLocalImagePreview;
   readLocalVideoPreviewUrl?: ReadLocalVideoPreview;
   onEditorSave: (text: string) => Promise<void>;
@@ -74,7 +73,6 @@ export function WorkspaceFilesDocumentPane({
   imagePreviewDataUrl,
   editorRevealLocation,
   monacoSearchMatchRanges,
-  readManagedImagePreviewDataUrl,
   readLocalImagePreviewDataUrl,
   readLocalVideoPreviewUrl,
   onEditorSave,
@@ -128,7 +126,6 @@ export function WorkspaceFilesDocumentPane({
             selectedPath={selectedPath}
             useTranslucency={useTranslucency}
             selectionEnabled={selectionEnabled}
-            readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
             readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
             readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
             onOpenWorkspaceFile={onOpenWorkspaceFile}

@@ -1,0 +1,300 @@
+{
+  "schemaVersion": 1,
+  "sourceId": "built-in",
+  "name": "antigravity",
+  "version": "1.0.0",
+  "defaultLocale": "en-US",
+  "displayName": {
+    "message": "metadata.displayName"
+  },
+  "description": {
+    "message": "metadata.description"
+  },
+  "icon": "icon.svg",
+  "author": {
+    "name": "Spirit",
+    "email": "hi@spirit.dev",
+    "url": "https://spirit.dev"
+  },
+  "homepage": "https://spirit.dev",
+  "category": "providers",
+  "keywords": [
+    {
+      "message": "metadata.keywords.gemini"
+    },
+    {
+      "message": "metadata.keywords.oauth"
+    },
+    {
+      "message": "metadata.keywords.provider"
+    }
+  ],
+  "manifest": {
+    "supportedHosts": ["desktop", "cli"],
+    "activationEvents": [],
+    "requestedCapabilities": ["provider"],
+    "contributes": {
+      "authorizations": [
+        {
+          "id": "oauth",
+          "displayName": {
+            "message": "auth.oauth.displayName"
+          },
+          "action": "authorize",
+          "scope": "provider-instance",
+          "secretSlots": []
+        }
+      ],
+      "providers": [
+        {
+          "id": "antigravity",
+          "displayName": {
+            "message": "provider.displayName"
+          },
+          "icon": {
+            "type": "file",
+            "path": "provider-icon.svg",
+            "monochrome": false
+          },
+          "capabilities": ["harness", "catalog"],
+          "models": {
+            "catalog": true,
+            "manual": false
+          },
+          "authorization": "oauth",
+          "credentialSlots": [],
+          "configSchema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "connectForm": {
+            "fields": []
+          },
+          "builtinTools": {
+            "call_mcp_tool": {
+              "headline": {
+                "default": {
+                  "message": "provider.builtinTools.call_mcp_tool.default"
+                },
+                "running": {
+                  "message": "provider.builtinTools.call_mcp_tool.running"
+                },
+                "succeeded": {
+                  "message": "provider.builtinTools.call_mcp_tool.succeeded"
+                }
+              }
+            },
+            "list_resources": {
+              "headline": {
+                "default": {
+                  "message": "provider.builtinTools.list_resources.default"
+                },
+                "running": {
+                  "message": "provider.builtinTools.list_resources.running"
+                },
+                "succeeded": {
+                  "message": "provider.builtinTools.list_resources.succeeded"
+                }
+              }
+            },
+            "read_resource": {
+              "headline": {
+                "default": {
+                  "message": "provider.builtinTools.read_resource.default"
+                },
+                "running": {
+                  "message": "provider.builtinTools.read_resource.running"
+                },
+                "succeeded": {
+                  "message": "provider.builtinTools.read_resource.succeeded"
+                }
+              }
+            },
+            "search_web": {
+              "headline": {
+                "default": {
+                  "message": "provider.builtinTools.search_web.default"
+                },
+                "running": {
+                  "message": "provider.builtinTools.search_web.running"
+                },
+                "succeeded": {
+                  "message": "provider.builtinTools.search_web.succeeded"
+                }
+              },
+              "detailArguments": ["query"]
+            },
+            "ask_question": {
+              "headline": {
+                "default": {
+                  "message": "provider.builtinTools.ask_question.default"
+                },
+                "running": {
+                  "message": "provider.builtinTools.ask_question.running"
+                },
+                "succeeded": {
+                  "message": "provider.builtinTools.ask_question.succeeded"
+                }
+              },
+              "detailArguments": ["questions.0.question"]
+            },
+            "update_steps": {
+              "headline": {
+                "default": {
+                  "message": "provider.builtinTools.update_steps.default"
+                },
+                "running": {
+                  "message": "provider.builtinTools.update_steps.running"
+                },
+                "succeeded": {
+                  "message": "provider.builtinTools.update_steps.succeeded"
+                }
+              },
+              "detailArguments": ["steps.0.title"]
+            },
+            "manage_task": {
+              "headline": {
+                "default": {
+                  "message": "provider.builtinTools.manage_task.default"
+                },
+                "running": {
+                  "message": "provider.builtinTools.manage_task.running"
+                },
+                "succeeded": {
+                  "message": "provider.builtinTools.manage_task.succeeded"
+                }
+              },
+              "detailArguments": ["TaskId", "Action"]
+            },
+            "schedule": {
+              "headline": {
+                "default": {
+                  "message": "provider.builtinTools.schedule.default"
+                },
+                "running": {
+                  "message": "provider.builtinTools.schedule.running"
+                },
+                "succeeded": {
+                  "message": "provider.builtinTools.schedule.succeeded"
+                }
+              }
+            },
+            "define_subagent": {
+              "headline": {
+                "default": {
+                  "message": "provider.builtinTools.define_subagent.default"
+                },
+                "running": {
+                  "message": "provider.builtinTools.define_subagent.running"
+                },
+                "succeeded": {
+                  "message": "provider.builtinTools.define_subagent.succeeded"
+                }
+              },
+              "detailArguments": ["Name"]
+            },
+            "invoke_subagent": {
+              "headline": {
+                "default": {
+                  "message": "provider.builtinTools.invoke_subagent.default"
+                },
+                "running": {
+                  "message": "provider.builtinTools.invoke_subagent.running"
+                },
+                "succeeded": {
+                  "message": "provider.builtinTools.invoke_subagent.succeeded"
+                }
+              },
+              "detailArguments": ["Role", "TypeName", "Prompt"]
+            },
+            "manage_subagents": {
+              "headline": {
+                "default": {
+                  "message": "provider.builtinTools.manage_subagents.default"
+                },
+                "running": {
+                  "message": "provider.builtinTools.manage_subagents.running"
+                },
+                "succeeded": {
+                  "message": "provider.builtinTools.manage_subagents.succeeded"
+                }
+              },
+              "detailArguments": ["Action"]
+            },
+            "send_message": {
+              "headline": {
+                "default": {
+                  "message": "provider.builtinTools.send_message.default"
+                },
+                "running": {
+                  "message": "provider.builtinTools.send_message.running"
+                },
+                "succeeded": {
+                  "message": "provider.builtinTools.send_message.succeeded"
+                }
+              },
+              "detailArguments": ["Recipient"]
+            },
+            "run_workflow": {
+              "headline": {
+                "default": {
+                  "message": "provider.builtinTools.run_workflow.default"
+                },
+                "running": {
+                  "message": "provider.builtinTools.run_workflow.running"
+                },
+                "succeeded": {
+                  "message": "provider.builtinTools.run_workflow.succeeded"
+                }
+              },
+              "detailArguments": ["Description", "ScriptPath"]
+            },
+            "swarm": {
+              "headline": {
+                "default": {
+                  "message": "provider.builtinTools.swarm.default"
+                },
+                "running": {
+                  "message": "provider.builtinTools.swarm.running"
+                },
+                "succeeded": {
+                  "message": "provider.builtinTools.swarm.succeeded"
+                }
+              },
+              "detailArguments": ["title", "name", "action"]
+            },
+            "move": {
+              "headline": {
+                "default": {
+                  "message": "provider.builtinTools.move.default"
+                },
+                "running": {
+                  "message": "provider.builtinTools.move.running"
+                },
+                "succeeded": {
+                  "message": "provider.builtinTools.move.succeeded"
+                }
+              },
+              "detailArguments": ["Path", "DestinationPath"]
+            },
+            "search": {
+              "headline": {
+                "default": {
+                  "message": "provider.builtinTools.search_web.default"
+                },
+                "running": {
+                  "message": "provider.builtinTools.search_web.running"
+                },
+                "succeeded": {
+                  "message": "provider.builtinTools.search_web.succeeded"
+                }
+              },
+              "detailArguments": ["Query", "query", "Pattern", "DirectoryPath"]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

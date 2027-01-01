@@ -1,3 +1,4 @@
+import { isToolPrefixFork } from "@spiritagent/provider";
 import { bindImageGeneration } from "@spiritagent/image-generate/provider";
 import { bindVideoGeneration } from "@spiritagent/video-generate/provider";
 import { createXai } from "@ai-sdk/xai";
@@ -16,7 +17,10 @@ import {
   readBoolean,
   requireCredential,
 } from "@spiritagent/provider/helpers";
-import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
+import {
+  createResponsesPreset,
+  includeResponsesToolDefinitions,
+} from "@spiritagent/provider/presets/responses";
 
 import { describeXaiModel, parseXaiCatalogPayload } from "./catalog.js";
 import { createXaiImageGeneration } from "./image-generation.js";
@@ -53,7 +57,7 @@ export function xaiResponsesRejectsLocalFunctionTools(input: {
   if (input.localFunctionToolCount === 0) {
     return false;
   }
-  return !input.webSearchEnabled || input.purpose !== "agent";
+  return !input.webSearchEnabled || !includeResponsesToolDefinitions(input.purpose);
 }
 
 export function xaiResponsesLocalToolsUnsupportedMessage(): string {
@@ -102,7 +106,7 @@ function createXaiInstance(ctx: ProviderInstanceContext): ProviderInstance {
       return { xai: xaiOpts };
     },
     buildExtraTools: (request): ToolSet | undefined => {
-      if (!parsed.webSearchEnabled || request.purpose !== "agent") {
+      if (!parsed.webSearchEnabled || !includeResponsesToolDefinitions(request.purpose)) {
         return undefined;
       }
       return {
@@ -132,11 +136,11 @@ function createXaiInstance(ctx: ProviderInstanceContext): ProviderInstance {
   return {
     chat: {
       async *streamTurn(request) {
-        // These samples consume text only. Keeping local tool definitions
-        // would require enabling a provider-side search in the fork.
+        // This SDK requires the search definition alongside local functions.
+        // Read-only prefix forks can keep both with selection disabled.
         if (
           request.purpose === "compaction-summary" ||
-          request.purpose === "composer-prediction" ||
+          (isToolPrefixFork(request.purpose) && !parsed.webSearchEnabled) ||
           request.purpose === "session-title" ||
           request.purpose === "worktree-naming"
         ) {

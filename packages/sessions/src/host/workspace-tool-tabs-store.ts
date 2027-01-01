@@ -22,7 +22,6 @@ type WindowRecord = {
   tabs: DesktopWorkspaceToolTab[];
   activeTabId: string;
   revision: number;
-  rendererRevision: number;
   /** Set once the tabs differ from what a new window starts with. */
   stored: boolean;
 };
@@ -73,12 +72,9 @@ export class WorkspaceToolTabsStore {
       await this.ensureLoaded();
       assertValidTabs(input.tabs);
       const previous = this.ensureWindow(input.windowId);
-      if (
-        previous.revision !== input.expectedRevision &&
-        previous.rendererRevision !== previous.revision
-      ) {
-        // Queued renderer writes may continue only while every newer revision is their own.
-        // A host-side open/update must win over an older full-renderer snapshot.
+      // A full replacement must include every intervening change, even when the
+      // latest write came from the renderer after a host-side close.
+      if (previous.revision !== input.expectedRevision) {
         const snapshot = this.snapshot(input.windowId, previous);
         this.emit(input.windowId, snapshot);
         return snapshot;
@@ -93,7 +89,6 @@ export class WorkspaceToolTabsStore {
         tabs: structuredClone(input.tabs),
         activeTabId: input.activeTabId,
         revision: previous.revision + 1,
-        rendererRevision: previous.revision + 1,
         stored: true,
       };
       this.windows.set(input.windowId, next);
@@ -420,7 +415,6 @@ export class WorkspaceToolTabsStore {
         tabs: restoredTabs,
         activeTabId,
         revision: 0,
-        rendererRevision: 0,
         stored: true,
       });
     }
@@ -437,7 +431,6 @@ export class WorkspaceToolTabsStore {
       tabs: initial.tabs,
       activeTabId: initial.activeTabId,
       revision: 0,
-      rendererRevision: 0,
       stored: false,
     };
     this.windows.set(windowId, record);

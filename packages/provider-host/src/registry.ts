@@ -13,6 +13,8 @@ import type {
   HostInstalledExtension,
 } from "@spiritagent/extensions";
 import {
+  type HarnessEvent,
+  type HarnessTurnRequest,
   isProviderContractError,
   ProviderContractError,
   resolveEffectiveKnobs,
@@ -47,7 +49,10 @@ import {
   type ResolvedModelProfile,
 } from "@spiritagent/provider";
 
-import { decorateProviderBuiltinToolStream } from "./builtin-tool-presentation.js";
+import {
+  decorateProviderBuiltinToolStream,
+  harnessToolPresentation,
+} from "./builtin-tool-presentation.js";
 import {
   buildProviderContributionSummary,
   resolveProviderModelCapability,
@@ -283,6 +288,9 @@ function findMissingDeclaredCapabilities(
   }
   for (const capability of contribution.capabilities) {
     switch (capability) {
+      case "harness":
+        if (typeof instance.harness?.runTurn !== "function") missing.push(capability);
+        break;
       case "chat":
         if (typeof instance.chat?.streamTurn !== "function") missing.push(capability);
         break;
@@ -521,6 +529,7 @@ export class ProviderHostRegistry {
       ...(archiveRecord !== undefined ? { archiveRecord } : {}),
       ...(describeModel !== undefined ? { describeModel } : {}),
       supportsCatalog,
+      harness: contribution?.capabilities.includes("harness") === true,
     });
 
     const modelCapabilities = contributionSummary?.modelCapabilities;
@@ -533,7 +542,9 @@ export class ProviderHostRegistry {
           ...model.profile,
           capabilities: model.profile.capabilities.filter((id) =>
             isCoreModelCapability(id)
-              ? id !== "languageModel" || contribution?.capabilities.includes("chat")
+              ? id !== "languageModel" ||
+                contribution?.capabilities.includes("chat") ||
+                contribution?.capabilities.includes("harness")
               : available.has(id),
           ),
         };
@@ -1149,6 +1160,7 @@ export class ProviderHostRegistry {
     let effective = resolveEffectiveProviderModel(
       {
         entry: handle.entry,
+        harness: handle.contribution.capabilities.includes("harness"),
         ...(archiveRecord !== undefined ? { archiveRecord } : {}),
         ...(describeModel !== undefined ? { describeModel } : {}),
         supportsCatalog,
@@ -1164,6 +1176,7 @@ export class ProviderHostRegistry {
       effective = resolveEffectiveProviderModel(
         {
           entry: handle.entry,
+          harness: handle.contribution.capabilities.includes("harness"),
           ...(archiveRecord !== undefined ? { archiveRecord } : {}),
           ...(describeModel !== undefined ? { describeModel } : {}),
           supportsCatalog,
@@ -1207,6 +1220,48 @@ export class ProviderHostRegistry {
     });
 
     return { profile: effective.profile, knobs };
+  }
+
+  async runHarnessTurn(
+    config: ExtensionSpiritConfigCore,
+    instanceId: string,
+    request: Omit<HarnessTurnRequest, "emit" | "requestPermission"> & {
+      requestPermission(
+        tool: import("@spiritagent/provider").HarnessTool,
+        presentation?: ReturnType<typeof harnessToolPresentation>,
+      ): ReturnType<HarnessTurnRequest["requestPermission"]>;
+      emit(event: HarnessEvent, presentation?: ReturnType<typeof harnessToolPresentation>): void;
+    },
+  ): Promise<import("@spiritagent/provider").HarnessTurnResult> {
+    const handle = await this.getInstance(config, instanceId);
+    if (!handle.instance.harness)
+      throw new ProviderCapabilityUnsupportedError(instanceId, "harness");
+    const release = this.acquireOperation(handle.instance);
+    try {
+      const signal = combineSignals(handle.signal, request.signal);
+      signal.throwIfAborted();
+      return await handle.instance.harness.runTurn({
+        ...request,
+        signal,
+        lifetime: combineSignals(handle.signal, request.lifetime),
+        requestPermission(tool) {
+          return request.requestPermission(
+            tool,
+            harnessToolPresentation(tool, handle.contribution.builtinTools),
+          );
+        },
+        emit(event) {
+          request.emit(
+            event,
+            event.type === "tool"
+              ? harnessToolPresentation(event.tool, handle.contribution.builtinTools)
+              : undefined,
+          );
+        },
+      });
+    } finally {
+      release();
+    }
   }
 
   async *streamChatTurn(

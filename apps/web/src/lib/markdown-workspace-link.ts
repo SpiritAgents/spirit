@@ -1,8 +1,14 @@
-import { isMarkdownPath } from "@spiritagent/ui/rendering/file-picker-path";
-import { isMarkdownLocalPathUrl } from "@spiritagent/ui/rendering/markdown-local-url";
-import { resolveMarkdownLocalImageFilePath } from "@spiritagent/ui/rendering/markdown-local-image-src";
+import { isMarkdownPath, looksLikeAbsolutePath } from "@spiritagent/ui/rendering/file-picker-path";
+import {
+  localMarkdownFileHref,
+  isMarkdownLocalPathUrl,
+} from "@spiritagent/ui/rendering/markdown-local-url";
+import { resolveLocalFilePath } from "@spiritagent/ui/rendering/markdown-local-image-src";
 import { tryResolveWorkspaceRelativePath } from "@/lib/read-file-tool-navigation";
-import type { WorkspaceEditorViewMode } from "@/lib/workspace-editor-navigation";
+import type {
+  EditorFileRevealLocation,
+  WorkspaceEditorViewMode,
+} from "@/lib/workspace-editor-navigation";
 
 export type MarkdownWorkspaceLinkKind = "file" | "directory";
 
@@ -10,39 +16,55 @@ export type MarkdownWorkspaceLinkTarget = {
   absolutePath: string;
   relativePath: string;
   trailingSlash: boolean;
+  reveal?: EditorFileRevealLocation;
 };
 
 export type MarkdownWorkspaceLinkHandlers = {
   openWorkspaceFileInNewTab: (
     relativePath: string,
-    options?: { viewMode?: WorkspaceEditorViewMode },
+    options?: { viewMode?: WorkspaceEditorViewMode; reveal?: EditorFileRevealLocation },
   ) => void;
   revealWorkspaceDirectory: (relativePath: string) => void;
   statHostTextFile?: (absolutePath: string) => Promise<{ exists: boolean; isFile: boolean }>;
 };
 
-function stripHrefToPath(href: string): string {
-  const withoutHash = href.split("#")[0] ?? href;
-  return withoutHash.split("?")[0] ?? withoutHash;
+function lineSelection(fragment: string | undefined): EditorFileRevealLocation | undefined {
+  const match = fragment && /^L([1-9]\d*)(?:-L?([1-9]\d*))?$/iu.exec(fragment);
+  if (!match) return undefined;
+  const line = Number(match[1]);
+  const endLine = Number(match[2] ?? match[1]);
+  return Number.isSafeInteger(endLine) && line <= endLine ? { line, endLine } : undefined;
+}
+
+function decodeLocalPath(path: string): string | null {
+  if (/%(?:2f|5c)/iu.test(path)) return null;
+  try {
+    const decoded = decodeURIComponent(path).replace(/^\/(?=[a-z]:\/)/iu, "");
+    if (!isMarkdownLocalPathUrl(decoded) || /^\s*[\\/]{2}|\p{Cc}/u.test(decoded)) return null;
+    // Relative links are normalized against the document's directory below.
+    if (!looksLikeAbsolutePath(decoded)) return decoded;
+    const [root, ...segments] = decoded.trim().split(/[\\/]/u);
+    if (segments.includes("..")) return null;
+    const pathSegments = segments.filter((segment) => segment && segment !== ".");
+    const suffix = pathSegments.length && /[\\/]$/u.test(decoded) ? "/" : "";
+    return `${root}/${pathSegments.join("/")}${suffix}`;
+  } catch {
+    return null;
+  }
 }
 
 export function resolveMarkdownWorkspaceLink(
   href: string,
   options: { baseDir: string; workspaceRoot: string },
 ): MarkdownWorkspaceLinkTarget | null {
-  if (!isMarkdownLocalPathUrl(href)) {
-    return null;
-  }
-  const pathPart = stripHrefToPath(href.trim());
-  if (!pathPart) {
-    return null;
-  }
+  const local = localMarkdownFileHref(href) ?? href.trim();
+  if (!isMarkdownLocalPathUrl(local)) return null;
+  const [pathAndQuery, ...fragments] = local.split("#");
+  const pathPart = decodeLocalPath(pathAndQuery?.split("?")[0] ?? "");
+  if (!pathPart) return null;
+  const reveal = fragments.length === 1 ? lineSelection(fragments[0]) : undefined;
   const trailingSlash = pathPart.endsWith("/");
-  const absolutePath = resolveMarkdownLocalImageFilePath(
-    pathPart,
-    options.baseDir,
-    options.workspaceRoot,
-  );
+  const absolutePath = resolveLocalFilePath(pathPart, options.baseDir);
   if (!absolutePath) {
     return null;
   }
@@ -54,6 +76,7 @@ export function resolveMarkdownWorkspaceLink(
     absolutePath,
     relativePath: relative === "." ? "" : relative,
     trailingSlash,
+    ...(reveal ? { reveal } : {}),
   };
 }
 
@@ -89,7 +112,8 @@ async function navigateMarkdownWorkspaceLink(
     return;
   }
   handlers.openWorkspaceFileInNewTab(target.relativePath, {
-    viewMode: isMarkdownPath(target.relativePath) ? "preview" : "edit",
+    viewMode: !target.reveal && isMarkdownPath(target.relativePath) ? "preview" : "edit",
+    ...(target.reveal ? { reveal: target.reveal } : {}),
   });
 }
 

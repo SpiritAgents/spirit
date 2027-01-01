@@ -25,7 +25,7 @@ const inputSchema = options.extend({
     .min(1)
     .max(7)
     .optional()
-    .describe("Local paths or generated images for models supporting visual references."),
+    .describe("Local image paths for models supporting visual references."),
 });
 
 export function createServer({ host }: SpiritExtensionMcpServerContext) {
@@ -51,9 +51,8 @@ export function createServer({ host }: SpiritExtensionMcpServerContext) {
       if (!session || !token) throw new Error("Missing authorized video generation call.");
       const result = await host.models.invoke(session.sessionId, token);
       const videos = result.assets.map((asset) => ({
-        video_ref: asset.ref,
-        read_file_path: asset.ref,
-        embed_markdown: generatedMediaMarkdown("video", asset.ref),
+        path: asset.path,
+        embed_markdown: generatedMediaMarkdown("video", asset.path),
         mime_type: asset.mimeType,
         revised_prompt: asset.revisedPrompt,
       }));

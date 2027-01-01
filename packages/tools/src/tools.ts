@@ -39,7 +39,6 @@ import {
   executeDeleteFile,
   executeEditFile,
   executeReadFile,
-  resolveReadFileTarget,
 } from "./fs-tools.js";
 import { parseFunctionCallRequest, parseToolCommand } from "./parse-requests.js";
 import { executeGlob, executeLs, executeSearchFiles } from "./search-tools.js";
@@ -56,12 +55,12 @@ export type { WebFetchDnsLookup };
 export interface NodeHostToolServiceOptions {
   /** The user-visible thread that shell commands run for. */
   threadId?: string;
+  persistMedia?: ToolServiceContext["persistMedia"];
   mcp?: HostMcpAdapter;
   fileChangeObserver?: HostFileChangeObserver;
   dreamScope?: HostDreamScope;
   dreamSourceSession?: HostDreamSourceSessionRef;
   todoScope?: HostTodoScope;
-  setThreadTitle?: (title: string) => Promise<void>;
   stores?: HostToolStorePorts;
   getModelCompatibilityProfile?: () => HostToolModelCompatibilityProfile | undefined;
   getApprovalLevel?: () => ApprovalLevel;
@@ -126,7 +125,6 @@ export class NodeHostToolService<
   private readonly mcp: HostMcpAdapter;
   private readonly dreamStore: HostDreamStore | undefined;
   private readonly dreamSourceSession: HostDreamSourceSessionRef | undefined;
-  private readonly setThreadTitle: NodeHostToolServiceOptions["setThreadTitle"];
   private todoStore: HostTodoToolStore | undefined;
   private readonly createTodoStore: HostToolStorePorts["createTodoStore"] | undefined;
   private readonly requestMetadata = new WeakMap<object, HostToolRequestMetadata>();
@@ -141,6 +139,7 @@ export class NodeHostToolService<
       workspaceRoot,
       spiritDataDir,
       threadId: options.threadId,
+      persistMedia: options.persistMedia,
       restrictFilesystemToWorkspace: options.restrictFilesystemToWorkspace === true,
       fileChangeObserver: options.fileChangeObserver,
       getModelCompatibilityProfile: options.getModelCompatibilityProfile,
@@ -161,7 +160,6 @@ export class NodeHostToolService<
       ? createHostDreamStore({ spiritDataDir, scope: options.dreamScope })
       : undefined;
     this.dreamSourceSession = options.dreamSourceSession;
-    this.setThreadTitle = options.setThreadTitle;
     this.createTodoStore = options.stores?.createTodoStore;
     this.todoStore = options.todoScope ? this.createTodoStore?.(options.todoScope) : undefined;
     this.availableToolDefinitions = options.availableToolDefinitions;
@@ -239,7 +237,12 @@ export class NodeHostToolService<
           this.approvalController.createReadFileExclusionPredicate(options),
         );
       case "read_file":
-        return executeReadFile(this.serviceContext, request.path, request.offset, request.limit);
+        return executeReadFile(
+          this.serviceContext,
+          this.approvalController.readTargetFor(request) ?? request.path,
+          request.offset,
+          request.limit,
+        );
       case "grep":
         return executeSearchFiles(
           this.serviceContext,
@@ -272,12 +275,6 @@ export class NodeHostToolService<
         );
       case "create_file":
         return executeCreateFile(this.serviceContext, request);
-      case "set_thread_title":
-        if (!this.setThreadTitle) {
-          throw new Error("Thread renaming is unavailable in this session.");
-        }
-        await this.setThreadTitle(request.title);
-        return JSON.stringify({ title: request.title });
       case "edit_file":
         return executeEditFile(this.serviceContext, request);
       case "delete_file":
@@ -336,9 +333,9 @@ export class NodeHostToolService<
     }
   }
 
-  /** Canonical absolute path `read_file` would read for `input`. */
-  async resolveReadFilePath(input: string): Promise<string> {
-    return (await resolveReadFileTarget(this.serviceContext, input)).canonicalPath;
+  /** MCP must use the exact canonical path evaluated for read approval. */
+  authorizeReadFilePath(path: string, allowGeneratedMedia = false) {
+    return this.approvalController.authorizeReadFile({ path }, allowGeneratedMedia);
   }
 
   attachRequestMetadata(

@@ -3,7 +3,12 @@ import type {
   SubagentSessionArchiveEntry,
   SubagentSessionStatus,
 } from "@spiritagent/agent-core";
-import { buildSubagentConversationSnapshots } from "../subagent-viewer.js";
+import {
+  buildSubagentConversationSnapshots,
+  matchesSubagentNotices,
+  projectedTaskNoticeMatcher,
+  subagentPromptMatcher,
+} from "../subagent-viewer.js";
 
 import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 import type { DesktopToolRequest } from "@spiritagent/api/commands";
@@ -31,10 +36,13 @@ function nextMessageIdFromMessages(messages: ConversationMessageSnapshot[]): num
   return maxId + 1;
 }
 
-function countUserMessages(messages: ReadonlyArray<{ role: string }>): number {
+function countUserMessages(
+  messages: readonly ConversationMessageSnapshot[],
+  isNotice: ReturnType<typeof projectedTaskNoticeMatcher>,
+): number {
   let count = 0;
-  for (const message of messages) {
-    if (message.role === "user") count += 1;
+  for (const [index, message] of messages.entries()) {
+    if (message.role === "user" && !isNotice(message, index)) count += 1;
   }
   return count;
 }
@@ -43,13 +51,21 @@ function recoverMissingTurns(
   session: SubagentSessionArchiveEntry,
   stored: ConversationMessageSnapshot[],
 ): ConversationMessageSnapshot[] {
-  const turns = countUserMessages(stored);
-  if (countUserMessages(session.llmHistory) <= turns) return stored;
+  const turns = countUserMessages(
+    stored,
+    projectedTaskNoticeMatcher(session.backgroundTaskNotifications),
+  );
+  if (
+    session.llmHistory.filter(subagentPromptMatcher(session.backgroundTaskNotifications)).length <=
+    turns
+  )
+    return stored;
 
   // Replay missed turns up to the latest prompt. Its reply comes from the live event stream.
   const history = buildSubagentConversationSnapshots(session.llmHistory, {
     sessionStatus: session.summary.status,
     externalSenders: session.externalSenders,
+    backgroundTaskNotifications: session.backgroundTaskNotifications,
   });
   const prompts = history.filter((message) => message.role === "user");
   const first = prompts[turns];
@@ -78,6 +94,8 @@ export class SubagentConversationProjection {
   private lastHistoryLength = -1;
   private lastHistoryTail: SubagentSessionArchiveEntry["llmHistory"][number] | undefined;
   private lastHistoryUserTurns = 0;
+  private noticeContents: string[] = [];
+  private isNotice = projectedTaskNoticeMatcher(undefined);
   private cachedSanitizedRevision = -1;
   private cachedSanitizedMessages: ConversationMessageSnapshot[] = [];
   private lastPublishedRevision = -1;
@@ -105,7 +123,7 @@ export class SubagentConversationProjection {
       takeNextAssistantSegmentKind: () => this.nextTimelineAssistantSegmentKind,
       clearCurrentTurnSkills: () => {},
       setLastRuntimeError: () => {},
-      refreshArchiveFromRuntime: () => {},
+      syncChildArchives: () => {},
       dispatchExtensionEvent: () => {},
       ...(mcpToolDisplayTitles ? { mcpToolDisplayTitles } : {}),
     });
@@ -121,6 +139,7 @@ export class SubagentConversationProjection {
       messages,
       mcpToolDisplayTitles,
     );
+    projection.syncNotices(session.backgroundTaskNotifications);
     if (isWorktreeSubagentSession(session.summary)) {
       projection.syncWorktreeBootstrapCard(session.summary.status);
     }
@@ -137,7 +156,21 @@ export class SubagentConversationProjection {
     this.deferredRuntimeHostEvents = deferredEvents;
   }
 
-  hasAllHistoryUserTurns(llmHistory: SubagentSessionArchiveEntry["llmHistory"]): boolean {
+  private syncNotices(
+    notifications: SubagentSessionArchiveEntry["backgroundTaskNotifications"],
+  ): void {
+    if (matchesSubagentNotices(this.noticeContents, notifications)) return;
+    this.noticeContents = notifications?.map(({ content }) => content) ?? [];
+    this.isNotice = projectedTaskNoticeMatcher(notifications);
+    this.cachedUserTurnCountRevision = -1;
+    this.lastHistoryRef = undefined;
+  }
+
+  hasAllHistoryUserTurns({
+    llmHistory,
+    backgroundTaskNotifications,
+  }: SubagentSessionArchiveEntry): boolean {
+    this.syncNotices(backgroundTaskNotifications);
     const timelineTurns = this.timelineUserTurnCount();
     if (llmHistory.length <= timelineTurns) {
       return true;
@@ -151,7 +184,7 @@ export class SubagentConversationProjection {
     ) {
       historyTurns = this.lastHistoryUserTurns;
     } else {
-      historyTurns = countUserMessages(llmHistory);
+      historyTurns = llmHistory.filter(subagentPromptMatcher(backgroundTaskNotifications)).length;
       this.lastHistoryRef = llmHistory;
       this.lastHistoryLength = llmHistory.length;
       this.lastHistoryTail = tail;
@@ -199,8 +232,8 @@ export class SubagentConversationProjection {
     const rawMessages = this.messageTimeline.toMessages();
     const sanitized: ConversationMessageSnapshot[] = [];
     let userTurns = 0;
-    for (const raw of rawMessages) {
-      if (raw.role === "user") userTurns += 1;
+    for (const [index, raw] of rawMessages.entries()) {
+      if (raw.role === "user" && !this.isNotice(raw, index)) userTurns += 1;
       let cached = this.sanitizedByRawMessage.get(raw);
       if (cached === undefined) {
         const [normalized] = sanitizeConversationMessagesForPersistence([raw]);
@@ -221,7 +254,10 @@ export class SubagentConversationProjection {
   private timelineUserTurnCount(): number {
     const revision = this.messageTimeline.revision();
     if (this.cachedUserTurnCountRevision !== revision) {
-      this.cachedUserTurnCount = countUserMessages(this.messageTimeline.toMessages());
+      this.cachedUserTurnCount = countUserMessages(
+        this.messageTimeline.toMessages(),
+        this.isNotice,
+      );
       this.cachedUserTurnCountRevision = revision;
     }
     return this.cachedUserTurnCount;
@@ -254,7 +290,7 @@ export function ensureSubagentConversationProjection(
   session: SubagentSessionArchiveEntry,
 ): SubagentConversationProjection {
   const existing = bundle.subagentConversationProjections.get(session.summary.sessionId);
-  if (existing && existing.hasAllHistoryUserTurns(session.llmHistory)) {
+  if (existing && existing.hasAllHistoryUserTurns(session)) {
     return existing;
   }
   const stored =

@@ -35,8 +35,6 @@ function RewindHarness({
     hostKind: "web",
     readLocalImagePreviewDataUrl: vi.fn(async () => null),
     readLocalVideoPreviewUrl: vi.fn(async () => null),
-    readManagedImagePreviewDataUrl: vi.fn(async () => null),
-    readManagedVideoPreviewUrl: vi.fn(async () => null),
     saveLocalImageAs: vi.fn(async () => {}),
     rewindAndSubmitMessage: vi.fn(async () => true),
     classifyLocalFileComposerRoute: vi.fn(async () => "file"),
@@ -116,8 +114,6 @@ function RewindHarness({
             onRewindDrop={rewind.handleRewindComposerDrop}
             onModelSelect={() => {}}
             onModelEffortSelect={() => {}}
-            readManagedImagePreviewDataUrl={runtime.readManagedImagePreviewDataUrl}
-            readManagedVideoPreviewUrl={runtime.readManagedVideoPreviewUrl}
             readLocalImagePreviewDataUrl={runtime.readLocalImagePreviewDataUrl}
             readLocalVideoPreviewUrl={runtime.readLocalVideoPreviewUrl}
             saveLocalImageAs={runtime.saveLocalImageAs}

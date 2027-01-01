@@ -16,6 +16,7 @@ import {
 } from "@/components/workspace-markdown-link-context";
 import type { HostApi } from "@/host-api";
 import { installContainedSelectAll } from "@spiritagent/ui/rendering/contained-text-selection";
+import { isMarkdownLocalPathUrl } from "@spiritagent/ui/rendering/markdown-local-url";
 import { desktopTranslucencyFileDetailSurfaceClass } from "@/lib/desktop-translucency-surface";
 import { tryHandleMarkdownWorkspaceLink } from "@/lib/markdown-workspace-link";
 import { cn } from "@spiritagent/ui/cn";
@@ -23,11 +24,7 @@ import type {
   EditorFileRevealLocation,
   WorkspaceEditorViewMode,
 } from "@/lib/workspace-editor-navigation";
-import {
-  resolveMarkdownPreviewImageAllowedRootDir,
-  resolveMarkdownPreviewImageBaseDir,
-  scrollAreaViewport,
-} from "./helpers";
+import { resolveMarkdownPreviewImageBaseDir, scrollAreaViewport } from "./helpers";
 import type { SelectedEntry } from "./types";
 
 export type WorkspaceFilesMarkdownPreviewProps = {
@@ -38,7 +35,6 @@ export type WorkspaceFilesMarkdownPreviewProps = {
   selectedPath: string;
   useTranslucency: boolean;
   selectionEnabled: boolean;
-  readManagedImagePreviewDataUrl?: (reference: string) => Promise<string | null>;
   readLocalImagePreviewDataUrl?: ReadLocalImagePreview;
   readLocalVideoPreviewUrl?: ReadLocalVideoPreview;
   onOpenWorkspaceFile?: (
@@ -61,7 +57,6 @@ export function WorkspaceFilesMarkdownPreview({
   selectedPath,
   useTranslucency,
   selectionEnabled,
-  readManagedImagePreviewDataUrl,
   readLocalImagePreviewDataUrl,
   readLocalVideoPreviewUrl,
   onOpenWorkspaceFile,
@@ -77,15 +72,6 @@ export function WorkspaceFilesMarkdownPreview({
   const markdownPreviewImageBaseDir = useMemo(
     () => resolveMarkdownPreviewImageBaseDir(selectedEntry, workspaceRoot),
     [selectedEntry, workspaceRoot],
-  );
-  const markdownPreviewImageAllowedRootDir = useMemo(
-    () =>
-      resolveMarkdownPreviewImageAllowedRootDir(
-        selectedEntry,
-        workspaceRoot,
-        markdownPreviewImageBaseDir,
-      ),
-    [markdownPreviewImageBaseDir, selectedEntry, workspaceRoot],
   );
 
   useLayoutEffect(() => {
@@ -103,40 +89,38 @@ export function WorkspaceFilesMarkdownPreview({
 
   const onMarkdownPreviewLinkClick: WorkspaceMarkdownLinkClickHandler = useCallback(
     (href, event) => {
-      if (
-        tryHandleMarkdownWorkspaceLink(
-          href,
-          {
-            openWorkspaceFileInNewTab: (relativePath, options) => {
-              if (onOpenWorkspaceFileInNewTab) {
-                onOpenWorkspaceFileInNewTab(relativePath, options);
-                return;
-              }
-              onOpenWorkspaceFile?.(relativePath, options);
-            },
-            revealWorkspaceDirectory: onRevealDirectory,
-            statHostTextFile: api
-              ? (absolutePath) => api.statHostTextFile(absolutePath)
-              : undefined,
-          },
-          {
-            baseDir: markdownPreviewImageBaseDir,
-            workspaceRoot: markdownPreviewImageAllowedRootDir,
-          },
-        )
-      ) {
-        return true;
+      // A rejected relative path must not be retried against the parent's workspace base.
+      if (!isMarkdownLocalPathUrl(href) && !/^file:/iu.test(href.trim())) {
+        return parentMarkdownLinkClick?.(href, event) ?? false;
       }
-      return parentMarkdownLinkClick?.(href, event) ?? false;
+      tryHandleMarkdownWorkspaceLink(
+        href,
+        {
+          openWorkspaceFileInNewTab: (relativePath, options) => {
+            if (onOpenWorkspaceFileInNewTab) {
+              onOpenWorkspaceFileInNewTab(relativePath, options);
+              return;
+            }
+            onOpenWorkspaceFile?.(relativePath, options);
+          },
+          revealWorkspaceDirectory: onRevealDirectory,
+          statHostTextFile: api ? (absolutePath) => api.statHostTextFile(absolutePath) : undefined,
+        },
+        {
+          baseDir: markdownPreviewImageBaseDir,
+          workspaceRoot,
+        },
+      );
+      return true;
     },
     [
       api,
-      markdownPreviewImageAllowedRootDir,
       markdownPreviewImageBaseDir,
       onOpenWorkspaceFile,
       onOpenWorkspaceFileInNewTab,
       onRevealDirectory,
       parentMarkdownLinkClick,
+      workspaceRoot,
     ],
   );
 
@@ -158,11 +142,9 @@ export function WorkspaceFilesMarkdownPreview({
                 className="text-sm"
                 allowHtml
                 singleLineBreaks={false}
-                readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
                 readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
                 readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
                 localImageBaseDir={markdownPreviewImageBaseDir}
-                localImageAllowedRootDir={markdownPreviewImageAllowedRootDir}
               />
             </WorkspaceMarkdownLinkProvider>
           ) : (

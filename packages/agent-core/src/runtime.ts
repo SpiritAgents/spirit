@@ -1,3 +1,4 @@
+import { HarnessTurn } from "./runtime/harness-turn.js";
 import { randomUUID } from "node:crypto";
 import { formatBackgroundTaskNotification } from "./background-tasks.js";
 import { isExecuteToolRequest, type ExecuteToolRequest } from "./code-mode.js";
@@ -205,6 +206,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
   private readonly taskNotificationWrites = new Set<Promise<boolean>>();
   private foregroundGeneration = 0;
   private foregroundAbortController = new AbortController();
+  private harness?: HarnessTurn<ToolRequest>;
   private directTurn?: { controller: AbortController; cancel: () => void };
   private readonly managedSessionTaskCalls = new WeakMap<object, ManagedCall>();
   private shuttingDown = false;
@@ -440,6 +442,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
     this.shuttingDown = true;
     this.backgroundCompaction.cancel();
     this.abort();
+    await this.waitForHarnessStop();
     const stopping =
       this.options.backgroundTasks && !this.options.backgroundTasks.scope.parentTaskId
         ? this.options.backgroundTasks.manager.shutdown()
@@ -744,6 +747,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
 
   hasPendingApproval(): boolean {
     return (
+      this.harness?.pending !== undefined ||
       this.approvals.pendingApproval !== undefined ||
       this.approvals.pendingManualApproval !== undefined
     );
@@ -754,6 +758,8 @@ export class AgentRuntime<Config, State, ToolRequest> {
   }
 
   currentPendingApproval(requestId?: string): RuntimePendingApproval<ToolRequest> | undefined {
+    const external = this.harness?.pending;
+    if (external && (requestId === undefined || requestId === external.requestId)) return external;
     const pendingApproval = this.approvals.pendingApproval;
     if (pendingApproval && (requestId === undefined || pendingApproval.requestId === requestId)) {
       return {
@@ -808,6 +814,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
     deferredBgCount: number;
   } {
     const hasFormalPendingApproval =
+      this.harness?.pending !== undefined ||
       this.approvals.pendingManualApproval !== undefined ||
       (this.approvals.pendingApproval !== undefined &&
         this.approvals.pendingApproval.source !== "code-mode") ||
@@ -840,6 +847,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
 
   isBusy(): boolean {
     return (
+      this.harness !== undefined ||
       this.directTurn !== undefined ||
       this.inFlightSynchronousToolExecutionsStore > 0 ||
       this.inFlightApprovalContinuations.size > 0 ||
@@ -863,6 +871,11 @@ export class AgentRuntime<Config, State, ToolRequest> {
       return;
     }
 
+    if (this.harness) {
+      this.harness.controller.abort();
+      this.harness.finish();
+      return;
+    }
     this.directTurn?.cancel();
     this.options.toolExecutor.abortRunningShell?.();
     if (this.options.backgroundTasks) {
@@ -1170,7 +1183,15 @@ export class AgentRuntime<Config, State, ToolRequest> {
     result: RuntimeTurnResult<State, ToolRequest>;
   }> {
     const started = await this.prepareMcpPromptTurn(server, prompt, argsJson, userMessage);
-    this.startToolAgentRoundAsync(started.state, started.userTurn, started.turn);
+    if (this.options.harnessTurn) {
+      this.startHarnessTurn(
+        started.state,
+        this.options.harnessTurn,
+        this.historyStore.at(-1)?.role !== "user",
+      );
+    } else {
+      this.startToolAgentRoundAsync(started.state, started.userTurn, started.turn);
+    }
     const result = await this.waitForCompletedTurnResult();
     return {
       notice: started.notice,
@@ -1185,7 +1206,15 @@ export class AgentRuntime<Config, State, ToolRequest> {
     userMessage?: string,
   ): Promise<string> {
     const started = await this.prepareMcpPromptTurn(server, prompt, argsJson, userMessage);
-    await this.startStreamingRound(started.state, started.userTurn, started.turn, true);
+    if (this.options.harnessTurn) {
+      this.startHarnessTurn(
+        started.state,
+        this.options.harnessTurn,
+        this.historyStore.at(-1)?.role !== "user",
+      );
+    } else {
+      await this.startStreamingRound(started.state, started.userTurn, started.turn, true);
+    }
     return started.notice;
   }
 
@@ -1200,6 +1229,8 @@ export class AgentRuntime<Config, State, ToolRequest> {
   }
 
   async startManualForegroundCompaction(): Promise<void> {
+    if (this.options.harnessTurn)
+      throw new Error("This agent manages its own context and does not support manual compaction.");
     if (this.isBusy()) {
       throw new Error("Wait for the current operation to finish before compacting.");
     }
@@ -1250,21 +1281,29 @@ export class AgentRuntime<Config, State, ToolRequest> {
     if (this.isBusy()) {
       throw new Error("A response or approval is already being processed; please wait.");
     }
-    this.lastSubmittedUserInputStore = userInput;
 
     this.completedTurnResultStore = undefined;
     try {
-      const images = explicitImages.length ? explicitImages : this.pendingImagePathsStore;
+      const images = [...(explicitImages.length ? explicitImages : this.pendingImagePathsStore)];
       const state = await this.prepareSubmittedUserTurn(
         userInput,
         explicitImages,
         explicitWorkspaceFiles,
         activeSkillsForTurn,
       );
+      if (this.options.harnessTurn) {
+        this.startHarnessTurn(state, this.options.harnessTurn);
+        return;
+      }
       if (this.options.directToolTurn) {
         this.startDirectToolTurn(
           state,
-          this.options.directToolTurn({ input: userInput, images, files: explicitWorkspaceFiles }),
+          this.options.directToolTurn({
+            content: this.historyStore.at(-1)!.content,
+            input: userInput,
+            images,
+            files: explicitWorkspaceFiles,
+          }),
         );
         return;
       }
@@ -1288,11 +1327,10 @@ export class AgentRuntime<Config, State, ToolRequest> {
     if (this.isBusy()) {
       throw new Error("A response or approval is already being processed; please wait.");
     }
-    this.lastSubmittedUserInputStore = userInput;
 
     this.completedTurnResultStore = undefined;
     try {
-      const images = explicitImages.length ? explicitImages : this.pendingImagePathsStore;
+      const images = [...(explicitImages.length ? explicitImages : this.pendingImagePathsStore)];
       const state = await this.prepareSubmittedUserTurn(
         userInput,
         explicitImages,
@@ -1300,10 +1338,15 @@ export class AgentRuntime<Config, State, ToolRequest> {
         activeSkillsForTurn,
         threadMessage,
       );
+      if (this.options.harnessTurn) {
+        this.startHarnessTurn(state, this.options.harnessTurn);
+        return;
+      }
       if (this.options.directToolTurn) {
         this.startDirectToolTurn(
           state,
           this.options.directToolTurn({
+            content: this.historyStore.at(-1)!.content,
             input: userInput,
             images: threadMessage ? [] : images,
             files: threadMessage ? [] : explicitWorkspaceFiles,
@@ -1359,6 +1402,10 @@ export class AgentRuntime<Config, State, ToolRequest> {
     const state = this.options.createContinuationState
       ? this.options.createContinuationState(history)
       : this.options.createToolAgentState(history, "");
+    if (this.options.harnessTurn) {
+      this.startHarnessTurn(state, this.options.harnessTurn, true);
+      return;
+    }
     await this.startStreamingRound(
       state,
       pendingUserText,
@@ -1385,7 +1432,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
       !this.hasPendingBackgroundTaskNotifications()
     )
       return false;
-    if (options.deliverOnly || this.options.directToolTurn) {
+    if (options.deliverOnly || this.options.directToolTurn || this.options.harnessTurn) {
       // A task can outlive its chat binding. Keep its notice durable without a model call.
       await this.deliverTaskNotifications();
       return false;
@@ -1435,6 +1482,10 @@ export class AgentRuntime<Config, State, ToolRequest> {
     decision: RuntimeApprovalDecision,
     requestId?: string,
   ): Promise<void> {
+    if (this.harness?.pending && (!requestId || this.harness.pending.requestId === requestId)) {
+      this.harness.reply(decision, requestId);
+      return;
+    }
     if (
       this.approvals.pendingManualApproval &&
       (requestId === undefined || this.approvals.pendingManualApproval.requestId === requestId)
@@ -2028,9 +2079,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
       set pendingUserTurnStore(value) {
         runtime.pendingUserTurnStore = value;
       },
-      takePendingImages: () => runtime.takePendingImages(),
-      takePendingMcpResources: () => runtime.takePendingMcpResources(),
-      takePendingMcpAppModelContexts: () => runtime.takePendingMcpAppModelContexts(),
+      stagePendingDraft: (explicitImages) => runtime.stagePendingDraft(explicitImages),
       recordContextMessage: (role, content) => runtime.recordContextMessage(role, content),
     };
   }
@@ -2205,6 +2254,86 @@ export class AgentRuntime<Config, State, ToolRequest> {
     return waitForCompletedTurnResultInternal(this.createTurnMachineContext());
   }
 
+  waitForHarnessStop(): Promise<void> | undefined {
+    return this.harness?.settled.promise;
+  }
+
+  private startHarnessTurn(
+    state: State,
+    driver: NonNullable<AgentRuntimeOptions<Config, State, ToolRequest>["harnessTurn"]>,
+    continuation = false,
+  ) {
+    const turn: HarnessTurn<ToolRequest> = new HarnessTurn<ToolRequest>(
+      this.historyStore,
+      (event) => {
+        if (this.harness !== turn) return;
+        if (event.kind === "assistant-chunk") this.streaming.pendingAssistantText += event.text;
+        if (event.kind === "update-pending-assistant-thinking")
+          this.streaming.thinkingText = event.text;
+        if (event.kind === "assistant-thinking-segment-finalized") this.streaming.thinkingText = "";
+        this.emitEvent(event);
+      },
+      {
+        options: this.options,
+      },
+      (input) =>
+        this.createCodeModeRuntimeHost().requestInteractiveQuestions({
+          ...input,
+          argumentsJson: JSON.stringify(input.request),
+          signal: turn.controller.signal,
+        }),
+    );
+    this.harness = turn;
+    this.emitEvent({
+      kind: "begin-assistant-response",
+      harnessHistoryStart: this.historyStore.length,
+      ...(continuation ? { origin: "continuation" } : {}),
+    });
+    const finish = (
+      result?: { checkpoint?: import("./ports.js").JsonObject; suggestion?: string | null },
+      error?: string,
+    ) => {
+      try {
+        if (this.harness !== turn) return;
+        const cancelled = turn.controller.signal.aborted;
+        this.approvals.clearCodeModeQuestions();
+        turn.finish(cancelled ? undefined : result?.checkpoint);
+        delete this.harness;
+        this.pendingUserTurnStore = undefined;
+        this.streaming.pendingAssistantText = "";
+        this.streaming.thinkingText = "";
+        this.emitEvent({
+          kind:
+            turn.text || turn.executions.length
+              ? "assistant-response-completed"
+              : "remove-pending-assistant",
+        });
+        if (cancelled) {
+          this.notifyStateChange();
+          void this.syncSessionTranscriptFromHistory();
+          return;
+        }
+        const base = { state, toolExecutions: turn.executions, requestTrace: [], compactions: [] };
+        this.storeCompletedTurnResult(
+          error !== undefined
+            ? { kind: "failed", error, ...base }
+            : {
+                kind: "completed",
+                assistantText: turn.text,
+                suggestion: result?.suggestion ?? null,
+                ...base,
+              },
+        );
+      } finally {
+        turn.settled.resolve();
+      }
+    };
+    void turn.run(driver, continuation).then(
+      (result) => finish(result),
+      (error) => finish(undefined, renderError(error)),
+    );
+  }
+
   /** Keep long operations outside the session lock. Cancellation closes the tool pair
    * immediately, and a late response cannot complete a later turn. */
   private startDirectToolTurn(state: State, operation: DirectToolTurn<ToolRequest>): void {
@@ -2259,16 +2388,20 @@ export class AgentRuntime<Config, State, ToolRequest> {
     explicitWorkspaceFiles: PendingWorkspaceFile[] = [],
     activeSkillsForTurn: ToolAgentActiveSkill[] = [],
     threadMessage?: ThreadMessage,
+    commitMcpPrompt?: () => void,
   ): Promise<State> {
     this.codeMode.clearPerTurnCaches();
-    return prepareSubmittedUserTurnInternal(
+    const state = await prepareSubmittedUserTurnInternal(
       this.createContextRuntime(),
       userInput,
       explicitImages,
       explicitWorkspaceFiles,
       activeSkillsForTurn,
       threadMessage,
+      commitMcpPrompt,
     );
+    this.lastSubmittedUserInputStore = userInput;
+    return state;
   }
 
   private completeSubmitPromptDenied(error: SubmitPromptHookDeniedError): void {
@@ -2316,18 +2449,21 @@ export class AgentRuntime<Config, State, ToolRequest> {
       throw new Error("The MCP prompt did not return usable messages");
     }
 
-    this.historyStore = repairMissingToolResultsInHistory(this.historyStore);
     const turn = createTurnContext<ToolRequest>();
-    turn.pendingMcpPromptStart = this.historyStore.length;
-    this.historyStore.push(...promptMessages);
+    const commitMcpPrompt = () => {
+      this.historyStore = repairMissingToolResultsInHistory(this.historyStore);
+      turn.pendingMcpPromptStart = this.historyStore.length;
+      this.historyStore.push(...promptMessages);
+    };
 
     const trimmedUserMessage = userMessage?.trim();
     let userTurn: string;
     let state: State;
     if (trimmedUserMessage) {
       userTurn = trimmedUserMessage;
-      state = await this.prepareSubmittedUserTurn(userTurn, []);
+      state = await this.prepareSubmittedUserTurn(userTurn, [], [], [], undefined, commitMcpPrompt);
     } else {
+      commitMcpPrompt();
       const promptUserMessage = [...promptMessages]
         .reverse()
         .find(
@@ -2338,7 +2474,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
         : `Continue based on the applied MCP prompt ${prompt}.`;
       this.pendingUserTurnStore = userTurn;
       // Keep the same trailing user message when rebuilding the request after compaction.
-      if (promptMessages.at(-1)?.role !== "user") {
+      if (!this.options.harnessTurn && promptMessages.at(-1)?.role !== "user") {
         this.historyStore.push({
           role: "user",
           content: [{ type: "text", text: userTurn, source: "harness" }],
@@ -2671,21 +2807,32 @@ export class AgentRuntime<Config, State, ToolRequest> {
     };
   }
 
-  private takePendingImages(): string[] {
-    const images = [...this.pendingImagePathsStore];
-    this.pendingImagePathsStore = [];
-    return images;
-  }
-
-  private takePendingMcpResources(): PendingMcpResource[] {
-    const resources = [...this.pendingMcpResourcesStore];
-    this.pendingMcpResourcesStore = [];
-    return resources;
-  }
-
-  private takePendingMcpAppModelContexts(): import("./tool-agent.js").ToolAgentMcpAppContext[] {
-    const contexts = [...this.pendingMcpAppContextsStore.values()];
-    this.pendingMcpAppContextsStore.clear();
-    return contexts;
+  private stagePendingDraft(explicitImages: string[]) {
+    const pendingImages = explicitImages.length ? undefined : this.pendingImagePathsStore;
+    const pendingResources = this.pendingMcpResourcesStore;
+    const images = [...(pendingImages ?? explicitImages)];
+    const resources = [...pendingResources];
+    const appContexts = [...this.pendingMcpAppContextsStore.values()];
+    return {
+      images,
+      resources,
+      appContexts,
+      // New attachments or app updates can arrive while the host snapshots media.
+      consumeAttachments: () => {
+        if (this.pendingImagePathsStore === pendingImages) {
+          this.pendingImagePathsStore = pendingImages.slice(images.length);
+        }
+        if (this.pendingMcpResourcesStore === pendingResources) {
+          this.pendingMcpResourcesStore = pendingResources.slice(resources.length);
+        }
+      },
+      consumeAppContexts: () => {
+        for (const context of appContexts) {
+          if (this.pendingMcpAppContextsStore.get(context.appId) === context) {
+            this.pendingMcpAppContextsStore.delete(context.appId);
+          }
+        }
+      },
+    };
   }
 }

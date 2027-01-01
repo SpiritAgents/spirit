@@ -191,11 +191,8 @@ export function resolveModBackslashSplitShortcutAction(
 
 const WORKSPACE_PANEL_SURFACE_SELECTOR = '[data-spirit-surface="workspace-panel"]';
 
-/** Last pointerdown was inside the open workspace panel (file tree clicks often leave focus on body). */
-let workspacePanelRegionActive = false;
-
-export function setWorkspacePanelRegionActive(active: boolean): void {
-  workspacePanelRegionActive = active;
+export function isWorkspacePanelTarget(target: EventTarget | null): boolean {
+  return target instanceof Element && Boolean(target.closest(WORKSPACE_PANEL_SURFACE_SELECTOR));
 }
 
 export type ModDigitIndex = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
@@ -219,23 +216,11 @@ export function parseModDigitIndex(event: ModDigitShortcutEvent): ModDigitIndex 
   return Number(match[1]) as ModDigitIndex;
 }
 
-export function isFocusInOpenWorkspaceToolsPanel(
-  target: EventTarget | null,
-  workspaceToolsOpen: boolean,
-): boolean {
-  if (!workspaceToolsOpen) {
-    return false;
-  }
-  const element = target as { closest?: (selector: string) => unknown } | null;
-  return (
-    Boolean(element?.closest?.(WORKSPACE_PANEL_SURFACE_SELECTOR)) || workspacePanelRegionActive
-  );
-}
-
 export type ModDigitShortcutAction = "session" | "tab";
 
 export type ModDigitShortcutContext = {
   workspaceToolsOpen: boolean;
+  workspacePanelRegionActive: boolean;
 };
 
 /** Route Mod+1..9: open workspace panel focus → tab strip; otherwise sidebar sessions. */
@@ -246,10 +231,15 @@ export function resolveModDigitShortcutAction(
   if (parseModDigitIndex(event) == null) {
     return null;
   }
-  if (isFocusInOpenWorkspaceToolsPanel(event.target, context.workspaceToolsOpen)) {
-    return "tab";
-  }
-  return "session";
+  if (!context.workspaceToolsOpen) return "session";
+  // File tree clicks can leave focus on body. Only use the last interaction
+  // when there is no focused control to identify the shortcut's owner.
+  const target = event.target;
+  const inPanel =
+    target instanceof Element && target !== document.body && target !== document.documentElement
+      ? isWorkspacePanelTarget(target)
+      : context.workspacePanelRegionActive;
+  return inPanel ? "tab" : "session";
 }
 
 export function shouldTriggerEscapeShortcut(event: KeyboardEventLike): boolean {

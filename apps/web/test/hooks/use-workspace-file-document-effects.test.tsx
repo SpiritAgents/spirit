@@ -83,6 +83,46 @@ describe("useWorkspaceFileDocument effect regressions", () => {
     expect(latest.current!.draftText).toBe("unsaved-edit");
   });
 
+  test.each([
+    { nextPath: "b.png", expectedMime: "image/webp" },
+    { nextPath: "a.png", expectedMime: "image/jpeg" },
+  ])(
+    "a pending image refresh is superseded only by a matching invalidation: $nextPath",
+    async ({ nextPath, expectedMime }) => {
+      const first = Promise.withResolvers<WorkspaceReadTextFileResult>();
+      const second = Promise.withResolvers<WorkspaceReadTextFileResult>();
+      const readWorkspaceTextFile = vi
+        .fn<UseWorkspaceFileDocumentOptions["readWorkspaceTextFile"]>()
+        .mockResolvedValueOnce({ text: "", image: { mimeType: "image/png" } })
+        .mockReturnValueOnce(first.promise)
+        .mockReturnValueOnce(second.promise);
+      const { Harness, latest } = makeDocHarness();
+      const view = (revision: number, path: string) => (
+        <Harness
+          workspaceRoot="/ws"
+          selectedEntry={{ kind: "workspace", relativePath: "a.png" }}
+          selectedPath="a.png"
+          readWorkspaceTextFile={readWorkspaceTextFile}
+          writeWorkspaceTextFile={vi.fn()}
+          readHostTextFile={vi.fn()}
+          writeHostTextFile={vi.fn()}
+          onClearEditorRevealLocation={vi.fn()}
+          workspaceContentInvalidation={{ revision, paths: [path], reason: "agent-file-change" }}
+        />
+      );
+      const { rerender } = render(view(0, "a.png"));
+      await act(async () => Promise.resolve());
+      expect(latest.current!.doc).toMatchObject({ status: "image", mimeType: "image/png" });
+
+      rerender(view(1, "a.png"));
+      rerender(view(2, nextPath));
+      expect(readWorkspaceTextFile).toHaveBeenCalledTimes(nextPath === "a.png" ? 3 : 2);
+      await act(async () => second.resolve({ text: "", image: { mimeType: "image/jpeg" } }));
+      await act(async () => first.resolve({ text: "", image: { mimeType: "image/webp" } }));
+      expect(latest.current!.doc).toMatchObject({ status: "image", mimeType: expectedMime });
+    },
+  );
+
   test("background invalidation reload does not overwrite a newly selected file or in-flight user typing", async () => {
     const reloadAForSwitch = Promise.withResolvers<WorkspaceReadTextFileResult>();
     const reloadAForTyping = Promise.withResolvers<WorkspaceReadTextFileResult>();
@@ -287,8 +327,7 @@ describe("useWorkspaceFilesTabCallbacks & useFileTreeResize regressions", () => 
       fileRevealScope: "workspace",
       fileRevealViewMode: "edit",
       fileRevealDirectoryOnly: false,
-      fileRevealLine: null,
-      fileRevealColumn: null,
+      fileRevealLocation: null,
     };
 
     const { rerender } = render(

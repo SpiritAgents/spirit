@@ -5,16 +5,16 @@ import "./setup";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import { ExecuteChildToolsProvider } from "@/components/tool-call/execute-child-tools-context";
-import { ExecuteToolGroup } from "@/components/tool-call/execute-tool-group";
+import { ProcessCardCollapsible } from "@/components/process-card-collapsible";
+import { buildProcessItems } from "@spiritagent/sessions/lib/process-groups";
 import { ToolCallCollapsible } from "@/components/tool-call/tool-call-collapsible";
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import {
   executeToolHasExpandableOutput,
   isElidedForegroundExecuteMessage,
-} from "@/lib/execute-tool-group";
+} from "@spiritagent/sessions/lib/execute-tool-group";
 import i18n from "@/lib/i18n";
-import { toolHasExpandableContent } from "@/lib/tool-call-display";
+import { formatToolCallSummaryPlainText, toolHasExpandableContent } from "@/lib/tool-call-display";
 import type { ConversationMessageSnapshot, ToolBlockSnapshot } from "@spiritagent/api/types";
 
 vi.mock("@/components/shell-tool-xterm-output", () => ({
@@ -58,26 +58,46 @@ function child(
   };
 }
 
-function renderGroup(children: readonly ToolBlockSnapshot[]) {
-  const view = (items: readonly ToolBlockSnapshot[]) => (
-    <TooltipProvider>
-      <ExecuteChildToolsProvider value={new Map([["exec-1", items]])}>
-        <ExecuteToolGroup tool={executeTool} renderChildTool={(tool) => <p>{tool.headline}</p>} />
-      </ExecuteChildToolsProvider>
-    </TooltipProvider>
+function renderTool(tool: ToolBlockSnapshot) {
+  return (
+    <ToolCallCollapsible
+      tool={tool}
+      readLocalImagePreviewDataUrl={noopMedia}
+      readLocalVideoPreviewUrl={noopMedia}
+      saveLocalImageAs={noopSave}
+    />
   );
+}
+
+function renderGroup(children: readonly ToolBlockSnapshot[]) {
+  const messageIds = new Map<string, number>();
+  const view = (items: readonly ToolBlockSnapshot[]) => {
+    const messages: ConversationMessageSnapshot[] = [backgroundExecute("running"), ...items].map(
+      (tool) => {
+        if (!tool.toolCallId) throw new Error("Expected a tool call ID");
+        const id = messageIds.get(tool.toolCallId) ?? messageIds.size;
+        messageIds.set(tool.toolCallId, id);
+        return { id, role: "assistant", content: "", pending: false, tool };
+      },
+    );
+    const [group] = buildProcessItems(messages, "thread");
+    if (group?.kind !== "process-group") throw new Error("Expected a process group");
+    return (
+      <TooltipProvider>
+        <ProcessCardCollapsible
+          {...group}
+          messages={messages}
+          renderToolBlock={(message) => renderTool(message.tool!)}
+        />
+      </TooltipProvider>
+    );
+  };
   const result = render(view(children));
   return { rerender: (items: readonly ToolBlockSnapshot[]) => result.rerender(view(items)) };
 }
 
 test("an execute without inner calls never displays raw script code and expands only when output exists", () => {
-  const { rerender } = render(
-    <TooltipProvider>
-      <ExecuteChildToolsProvider value={new Map([["exec-1", []]])}>
-        <ExecuteToolGroup tool={executeTool} renderChildTool={(tool) => <p>{tool.headline}</p>} />
-      </ExecuteChildToolsProvider>
-    </TooltipProvider>,
-  );
+  const { rerender } = render(<TooltipProvider>{renderTool(executeTool)}</TooltipProvider>);
 
   expect(screen.queryByRole("button", { name: "View Code" })).toBeNull();
   expect(screen.queryByText(CODE)).toBeNull();
@@ -88,13 +108,7 @@ test("an execute without inner calls never displays raw script code and expands 
     phase: "succeeded",
     outputExcerpt: "computed 42",
   };
-  rerender(
-    <TooltipProvider>
-      <ExecuteChildToolsProvider value={new Map([["exec-1", []]])}>
-        <ExecuteToolGroup tool={withOutput} renderChildTool={(tool) => <p>{tool.headline}</p>} />
-      </ExecuteChildToolsProvider>
-    </TooltipProvider>,
-  );
+  rerender(<TooltipProvider>{renderTool(withOutput)}</TooltipProvider>);
 
   fireEvent.click(screen.getByRole("button", { expanded: false }));
   expect(screen.getByText("computed 42")).toBeTruthy();
@@ -107,18 +121,46 @@ test("expands an aggregate summary into the individual tool calls", () => {
   expect(screen.getByText("1 Explored, 1 Edited")).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { expanded: false }));
-  expect(screen.getByText("read_file card")).toBeTruthy();
+  expect(screen.getByText(i18n.t("tool.execute", { context: "running" }))).toBeTruthy();
+  expect(screen.getByText("Read")).toBeTruthy();
   expect(screen.queryByText(CODE)).toBeNull();
 });
 
-test("an inner call waiting on the user opens the group and closes it once answered", () => {
-  const { rerender } = renderGroup([child(1, "read_file", "succeeded")]);
+test("inserting a late background child keeps the following tool's output expanded", () => {
+  const following = {
+    ...executeTool,
+    toolCallId: "exec-2",
+    phase: "succeeded" as const,
+    outputExcerpt: "following output",
+  };
+  const lateChild = {
+    ...child(1, "web_search", "succeeded"),
+    headlineDetail: "late search",
+    outputExcerpt: "late output",
+  };
+  const { rerender } = renderGroup([following]);
+  fireEvent.click(screen.getByRole("button", { expanded: false }));
+  fireEvent.click(screen.getByRole("button", { name: formatToolCallSummaryPlainText(following) }));
+  expect(screen.getByText(following.outputExcerpt)).toBeTruthy();
+
+  rerender([lateChild, following]);
+
+  expect(screen.getByText(following.outputExcerpt)).toBeTruthy();
+  expect(screen.getByRole("button", { name: /late search/, expanded: false })).toBeTruthy();
+  expect(screen.queryByText(lateChild.outputExcerpt)).toBeNull();
+});
+
+test("a background question respects a manual collapse across the answer and next question", () => {
+  const read = child(1, "read_file", "succeeded");
+  const question = child(2, "ask_questions", "pending-approval");
+  const { rerender } = renderGroup([read, question]);
+  fireEvent.click(screen.getByRole("button", { expanded: false }));
+  fireEvent.click(screen.getByRole("button", { expanded: true }));
+
+  const answered = child(2, "ask_questions", "succeeded");
+  rerender([read, answered]);
   expect(screen.getByRole("button", { expanded: false })).toBeTruthy();
-
-  rerender([child(1, "read_file", "succeeded"), child(2, "ask_questions", "pending-approval")]);
-  expect(screen.getByRole("button", { expanded: true })).toBeTruthy();
-
-  rerender([child(1, "read_file", "succeeded"), child(2, "ask_questions", "succeeded")]);
+  rerender([read, answered, child(3, "ask_questions", "pending-approval")]);
   expect(screen.getByRole("button", { expanded: false })).toBeTruthy();
 });
 
@@ -135,31 +177,67 @@ test("a group the user opened stays open after an inner approval resolves", () =
 const noopMedia = async () => null;
 const noopSave = async () => false;
 
-function renderGroupWithRealChildren(
-  children: readonly ToolBlockSnapshot[],
-  onOpenSubagentViewer?: (toolCallId: string) => void,
-) {
-  return render(
-    <TooltipProvider>
-      <ExecuteChildToolsProvider value={new Map([["exec-1", children]])}>
-        <ToolCallCollapsible
-          tool={executeTool}
-          readLocalImagePreviewDataUrl={noopMedia}
-          readLocalVideoPreviewUrl={noopMedia}
-          readManagedVideoPreviewUrl={noopMedia}
-          saveLocalImageAs={noopSave}
-          onOpenSubagentViewer={onOpenSubagentViewer}
-        />
-      </ExecuteChildToolsProvider>
-    </TooltipProvider>,
-  );
+function backgroundExecute(status: "running" | "failed"): ToolBlockSnapshot {
+  return {
+    ...executeTool,
+    phase: "succeeded",
+    backgroundTask: {
+      version: 1,
+      id: "bg-1",
+      runtimeId: "rt-1",
+      toolCallId: "exec-1",
+      kind: "execute",
+      status,
+      ...(status === "failed" ? { endedAtUnixMs: 2 } : {}),
+      input: CODE,
+      argumentsJson: "{}",
+      owner: { id: "owner-1", pid: 1 },
+      ownerSessionId: "session-1",
+      background: true,
+      outputPath: "",
+      startedAtUnixMs: 1,
+      updatedAtUnixMs: 2,
+      elapsedMs: 1,
+    },
+  };
 }
 
+test("a failed background execute keeps its failure on the individual card and in copied text", () => {
+  const failed: ToolBlockSnapshot = {
+    ...backgroundExecute("failed"),
+    backgroundTaskOutput: { text: "saved output", truncated: false },
+  };
+  const succeeded: ToolBlockSnapshot = {
+    ...executeTool,
+    toolCallId: "exec-2",
+    phase: "succeeded",
+    outputExcerpt: "done",
+  };
+  render(
+    <TooltipProvider>
+      {[failed, succeeded].map((tool) => (
+        <ToolCallCollapsible
+          key={tool.toolCallId}
+          tool={tool}
+          readLocalImagePreviewDataUrl={noopMedia}
+          readLocalVideoPreviewUrl={noopMedia}
+          saveLocalImageAs={noopSave}
+        />
+      ))}
+    </TooltipProvider>,
+  );
+  const failure = i18n.t("settings.failed");
+  const copied = formatToolCallSummaryPlainText(failed);
+  expect(copied).toContain(failure);
+  const button = screen.getByRole("button", { name: copied });
+  fireEvent.click(button);
+  expect(screen.getByText("saved output")).toBeTruthy();
+  expect(formatToolCallSummaryPlainText(succeeded)).not.toContain(failure);
+  expect(failed.phase).toBe("succeeded");
+});
+
 test("inner todo_write never renders a card or counts in execute group stats", () => {
-  renderGroupWithRealChildren([
-    child(1, "read_file", "succeeded"),
-    child(2, "todo_write", "succeeded"),
-  ]);
+  renderGroup([child(1, "read_file", "succeeded"), child(2, "todo_write", "succeeded")]);
 
   expect(screen.getByText("1 Explored")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { expanded: false }));
@@ -174,8 +252,17 @@ test("expanding subagent output and opening its viewer are separate actions", ()
     outputExcerpt: "Found two issues",
   };
   const openViewer = vi.fn();
-  renderGroupWithRealChildren([subagent], openViewer);
-  fireEvent.click(screen.getByRole("button", { expanded: false }));
+  render(
+    <TooltipProvider>
+      <ToolCallCollapsible
+        tool={subagent}
+        readLocalImagePreviewDataUrl={noopMedia}
+        readLocalVideoPreviewUrl={noopMedia}
+        saveLocalImageAs={noopSave}
+        onOpenSubagentViewer={openViewer}
+      />
+    </TooltipProvider>,
+  );
 
   fireEvent.click(screen.getByRole("button", { name: /\S/, expanded: false }));
   screen.getByRole("button", { name: i18n.t("tool.collapseDetails"), expanded: true });
@@ -218,7 +305,7 @@ test("inner provider-tool cards render localized headlines, expand Input/Output,
     detailLines: [],
   };
 
-  renderGroupWithRealChildren([expandableProviderTool, compactProviderTool]);
+  renderGroup([expandableProviderTool, compactProviderTool]);
 
   expect(screen.getByText("2 Explored")).toBeTruthy();
 
@@ -290,14 +377,7 @@ test("execute expandability predicates match ExecuteToolExpandedBody across deta
   expect(toolHasExpandableContent(backgroundExcerptOnly)).toBe(false);
 
   const { rerender } = render(
-    <TooltipProvider>
-      <ExecuteChildToolsProvider value={new Map([["exec-bg-excerpt", []]])}>
-        <ExecuteToolGroup
-          tool={backgroundExcerptOnly}
-          renderChildTool={(tool) => <p>{tool.headline}</p>}
-        />
-      </ExecuteChildToolsProvider>
-    </TooltipProvider>,
+    <TooltipProvider>{renderTool(backgroundExcerptOnly)}</TooltipProvider>,
   );
   expect(screen.queryByRole("button", { expanded: false })).toBeNull();
 
@@ -318,16 +398,7 @@ test("execute expandability predicates match ExecuteToolExpandedBody across deta
     }),
   ).toBe(true);
 
-  rerender(
-    <TooltipProvider>
-      <ExecuteChildToolsProvider value={new Map([["exec-bg-excerpt", []]])}>
-        <ExecuteToolGroup
-          tool={backgroundWithSavedOutput}
-          renderChildTool={(tool) => <p>{tool.headline}</p>}
-        />
-      </ExecuteChildToolsProvider>
-    </TooltipProvider>,
-  );
+  rerender(<TooltipProvider>{renderTool(backgroundWithSavedOutput)}</TooltipProvider>);
   fireEvent.click(screen.getByRole("button", { expanded: false }));
   expect(screen.getByText("saved output")).toBeTruthy();
 

@@ -32,6 +32,7 @@ import {
 } from "./protocol/index.js";
 import { DaemonProviderRuntime } from "./provider-runtime.js";
 import { SessionManager } from "./session-manager.js";
+import { streamLog } from "./stream-log.js";
 import type { WebSocketConnection } from "./ws/websocket-server.js";
 
 /** After the last client disconnects, wait this long before exiting (multi-host handoff). */
@@ -182,9 +183,10 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     broadcastFileChange: (sessionId, change) => {
       registry.broadcastToSession(sessionId, SESSION_FILE_CHANGED, { sessionId, change });
     },
-    broadcastDesktopTimelineUpdated: (sessionId, revision) => {
+    broadcastDesktopTimelineUpdated: (sessionId, revision, reset) => {
       registry.broadcastToSession(sessionId, SESSION_DESKTOP_TIMELINE_UPDATED, {
         sessionId,
+        ...(reset ? { reset } : {}),
         revision,
       });
     },
@@ -352,6 +354,18 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
       httpServer.closeAllConnections();
     });
     await unregisterInstance(dataDir, instanceId);
+    // The CLI exits immediately after close. Give pending writes a bounded chance to finish.
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        streamLog(dataDir).flush(),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, 1_000);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
   };
 
   log(

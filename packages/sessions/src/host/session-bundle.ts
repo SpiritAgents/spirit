@@ -112,7 +112,7 @@ export interface SessionBundle {
   activeSession?: ActiveSessionSnapshot;
   messages: ConversationMessageSnapshot[];
   messageTimeline: DesktopMessageTimeline;
-  archiveHistory: ChatArchive["llmHistory"];
+  initialTimelineRevision?: number;
   archiveSubagentSessions: NonNullable<ChatArchive["subagentSessions"]>;
   /** Subagents known when the session was loaded; an attached runtime has the current ones. */
   storedChildSessions: readonly RuntimeSubagentSessionSummary[];
@@ -148,13 +148,6 @@ export interface SessionBundle {
   cachedTodoSnapshot?: import("@spiritagent/api/types").ConversationTodoSnapshot;
   /** Bumped on rewind restore; exposed as `conversation.revision` in snapshots. */
   conversationRevision: number;
-  /** Projection cache for refreshArchiveFromRuntime: skip recomputation while the timeline instance + revision are unchanged. */
-  archiveProjectionCache?: {
-    timeline: DesktopMessageTimeline;
-    revision: number;
-    archiveMessages: ChatArchive["messages"];
-    archiveAssistantAux: ChatArchive["assistantAux"];
-  };
   /** Persistence throttling for busy ticks: last tick persistence time (in-memory only, not persisted). */
   lastTickPersistAtMs?: number;
   /** Unix ms when the session was pinned; drives sidebar Pinned grouping. Absent when unpinned. */
@@ -231,7 +224,6 @@ export function createEmptySessionBundle(
         }
       },
     }),
-    archiveHistory: [],
     archiveSubagentSessions: [],
     storedChildSessions: [],
     approvalLevel: "default",
@@ -285,7 +277,7 @@ export function sessionBundleFromRestored(
 ): SessionBundle {
   const id = restored.activeSession.sessionId;
   // A stored session without a turn is a draft another launch left behind.
-  const draft = restored.messages.length === 0 && restored.archiveHistory.length === 0;
+  const draft = restored.messages.length === 0 && !restored.initialized;
   const messageTimeline = createTimeline(restored.messages, restored.desktopMessageTimeline);
   const messages = messageTimeline.toMessages();
   return {
@@ -304,7 +296,9 @@ export function sessionBundleFromRestored(
     },
     messages,
     messageTimeline,
-    archiveHistory: restored.archiveHistory,
+    ...(restored.initialTimelineRevision !== undefined
+      ? { initialTimelineRevision: restored.initialTimelineRevision }
+      : {}),
     archiveSubagentSessions: restored.archiveSubagentSessions,
     storedChildSessions: restored.childSessions,
     approvalLevel: restored.approvalLevel,

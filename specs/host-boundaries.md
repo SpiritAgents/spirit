@@ -170,6 +170,30 @@ operation as authorized MCP calls. The Daemon validates reference files
 and records managed references in history. Desktop, Web, and the TUI
 render the declared card and artifacts separately from model input.
 
+#### Provider-Managed Agent Turns
+
+A provider can declare `harness` and implement `harness.runTurn` to own a
+whole turn. The same catalog, selection, and thread APIs apply. The provider
+executes its native tools and manages its context window. Agent Core records
+the resulting events and tool evidence without scheduling those calls again.
+The Daemon handles permission requests it receives and grants access to the
+thread's visible MCP tools through turn-scoped loopback endpoints. Unknown
+operations require a one-time decision. Existing permissions in the external
+agent can let it act without sending a request. Permission modes stay out of
+model profiles, including when reading an archived catalog. The host sends
+identity, rules, skills, and workspace information separately from user input
+and history. The native agent owns its tool definitions. Context occupancy
+comes from the live context window when available, independently of token
+billing and cache hits.
+
+The Spirit thread remains authoritative across provider switches. A private
+cursor associates a native session with its workspace, provider instance,
+configuration, and history prefix. After a successful turn, a matching
+resume receives only the missing suffix. Fresh sessions receive the complete
+visible history, including tool inputs and results. Hidden reasoning and
+provider state stay out of this projection. A harness-only model cannot
+fork a tool-free chat request for titles, predictions, or worktree names.
+
 ### Workbench, HTTP, And Web
 
 - `packages/workbench` is the Workbench composition root. It creates and
@@ -225,7 +249,20 @@ CLI, it connects to (or spawns) the single Spirit Server daemon over WebSocket
 JSON-RPC with `clientKind: "acp"`, delegating sessions, turns, tools, hooks,
 LSP, MCP, Skills, approvals, session persistence, and `--setup` Terminal Auth
 to Daemon RPCs without embedding a second runtime, provider host, or session
-store writer.
+store writer. ACP clients can select a model and its supported options on
+the attached thread. Cancellation propagates through the same scheduler.
+Editor-supplied stdio and HTTP MCP servers require explicit trust for the
+editor session and workspace. The Daemon binds those transports only for
+the submitting client’s turn and releases them on completion or disconnect.
+Their configuration stays out of saved settings and conversation history.
+
+`packages/acp-client` provides the outbound stdio transport for extensions.
+It owns ACP negotiation, session lifecycle, permission outcomes and streaming.
+A provider can retain idle transports after a clean session close. Reuse
+requires the same thread, native session, workspace, and launch settings.
+Every turn binds fresh instructions and MCP grants, including on resume.
+The extension maps its own CLI authentication and tool schemas to the shared
+provider contract. Other transports can implement the same contract directly.
 
 ## Configuration, Secrets, And Localization
 

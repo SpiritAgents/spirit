@@ -77,6 +77,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// Inspect local diagnostics without contacting the daemon
+    Debug {
+        #[command(subcommand)]
+        action: stream_debug::DebugCommand,
+    },
     /// Manage workspace, user, and extension skills
     Skill {
         #[command(subcommand)]
@@ -142,13 +147,21 @@ enum Commands {
     },
 }
 
+mod stream_debug;
+
 fn main() -> Result<()> {
-    spirit::logging::init_logging();
     let cli = Cli::parse();
     if cli.version {
         print!("{}", Cli::command().render_version());
         return Ok(());
     }
+    if let Some(Commands::Debug { action }) = &cli.command {
+        if !cli.prompt.is_empty() {
+            return Err(anyhow!("Debug commands do not accept prompts"));
+        }
+        return action.run();
+    }
+    spirit::logging::init_logging();
     let raw_prompt = if cli.prompt.is_empty() {
         None
     } else {
@@ -184,6 +197,7 @@ fn main() -> Result<()> {
     }
 
     match cli.command {
+        Some(Commands::Debug { .. }) => unreachable!("handled before bootstrap"),
         Some(Commands::Skill { action }) => {
             handle_skill_cli(action.unwrap_or(SkillCommand::List { json: false }))?
         }
@@ -1025,6 +1039,11 @@ fn handle_bottom_form_key(
 ) {
     match key.code {
         KeyCode::Esc => shell.dismiss_bottom_form(),
+        KeyCode::Char(ch)
+            if ch.eq_ignore_ascii_case(&'y') && key.modifiers.contains(KeyModifiers::CONTROL) =>
+        {
+            shell.copy_provider_auth_url()
+        }
         KeyCode::Up => shell.select_prev_bottom_form_field(),
         KeyCode::Down => shell.select_next_bottom_form_field(),
         KeyCode::Left => shell.bottom_form_move_left(),

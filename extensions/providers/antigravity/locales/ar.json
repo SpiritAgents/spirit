@@ -1,0 +1,96 @@
+{
+  "metadata": {
+    "displayName": "Antigravity",
+    "description": "استخدم Gemini ونماذج أخرى مع خطط Google AI.",
+    "keywords": {
+      "oauth": "oauth",
+      "provider": "مزوّد",
+      "gemini": "Gemini"
+    }
+  },
+  "auth": {
+    "oauth": {
+      "displayName": "تسجيل الدخول باستخدام Google"
+    }
+  },
+  "provider": {
+    "displayName": "Antigravity",
+    "builtinTools": {
+      "call_mcp_tool": {
+        "default": "استدعاء",
+        "running": "جارٍ الاستدعاء",
+        "succeeded": "تم الاستدعاء"
+      },
+      "list_resources": {
+        "default": "عرض موارد MCP",
+        "running": "جارٍ عرض موارد MCP",
+        "succeeded": "تم عرض موارد MCP"
+      },
+      "read_resource": {
+        "default": "قراءة مورد MCP",
+        "running": "جارٍ قراءة مورد MCP",
+        "succeeded": "تم قراءة مورد MCP"
+      },
+      "search_web": {
+        "default": "بحث",
+        "running": "جارٍ البحث",
+        "succeeded": "تم البحث"
+      },
+      "ask_question": {
+        "default": "طرح سؤال",
+        "running": "جارٍ طرح سؤال",
+        "succeeded": "تم طرح سؤال"
+      },
+      "update_steps": {
+        "default": "تحديث الخطة",
+        "running": "جارٍ تحديث الخطة",
+        "succeeded": "تم تحديث الخطة"
+      },
+      "manage_task": {
+        "default": "إدارة مهمة",
+        "running": "جارٍ إدارة مهمة",
+        "succeeded": "تم إدارة مهمة"
+      },
+      "schedule": {
+        "default": "جدولة مهمة",
+        "running": "جارٍ جدولة مهمة",
+        "succeeded": "تم جدولة مهمة"
+      },
+      "define_subagent": {
+        "default": "تعريف وكيل فرعي",
+        "running": "جارٍ تعريف وكيل فرعي",
+        "succeeded": "تم تعريف وكيل فرعي"
+      },
+      "invoke_subagent": {
+        "default": "تشغيل وكيل فرعي",
+        "running": "جارٍ تشغيل وكيل فرعي",
+        "succeeded": "تم تشغيل وكيل فرعي"
+      },
+      "manage_subagents": {
+        "default": "إدارة الوكلاء الفرعيين",
+        "running": "جارٍ إدارة الوكلاء الفرعيين",
+        "succeeded": "تم إدارة الوكلاء الفرعيين"
+      },
+      "send_message": {
+        "default": "إرسال رسالة",
+        "running": "جارٍ إرسال رسالة",
+        "succeeded": "تم إرسال رسالة"
+      },
+      "run_workflow": {
+        "default": "تشغيل سير العمل",
+        "running": "جارٍ تشغيل سير العمل",
+        "succeeded": "تم تشغيل سير العمل"
+      },
+      "swarm": {
+        "default": "إدارة مجموعة الوكلاء",
+        "running": "جارٍ إدارة مجموعة الوكلاء",
+        "succeeded": "تم إدارة مجموعة الوكلاء"
+      },
+      "move": {
+        "default": "نقل",
+        "running": "جارٍ النقل",
+        "succeeded": "تم النقل"
+      }
+    }
+  }
+}

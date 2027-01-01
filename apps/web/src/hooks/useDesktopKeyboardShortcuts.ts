@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, type MutableRefObject } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, type MutableRefObject } from "react";
 
 import type { ThreadSidebarChromeApi } from "@/contexts/thread-sidebar-chrome-context";
 import {
@@ -16,6 +16,7 @@ import {
 import {
   hasOpenDialogInDocument,
   isNativeMenuShortcutOwnerPlatform,
+  isWorkspacePanelTarget,
   parseModDigitIndex,
   resolveModBackslashSplitShortcutAction,
   resolveModBracketHistoryShortcutAction,
@@ -24,7 +25,6 @@ import {
   resolveModNNewSessionShortcutAction,
   resolveModTNewToolTabShortcutAction,
   resolvePickerShortcutAction,
-  setWorkspacePanelRegionActive,
   shouldTriggerConversationAbortShortcut,
   shouldTriggerSettingsEscapeShortcut,
 } from "@/lib/desktop-keyboard-shortcut-eligibility";
@@ -35,7 +35,6 @@ import { resolveUiLayoutZoomShortcutAction } from "@/lib/ui-layout-scale";
 import type { WorkspaceToolTab } from "@/lib/workspace-tool-tabs";
 import type { AppSurface } from "@/hooks/useAppSurfaceNavigation";
 import type { ConversationAbortShortcutTargetRef } from "@/lib/conversation-abort-shortcut";
-import type { MoveBackgroundShortcutTargetRef } from "@/lib/move-background-shortcut";
 
 export type UiLayoutScaleShortcutApi = {
   zoomIn: () => void;
@@ -64,7 +63,6 @@ export type UseDesktopKeyboardShortcutsOptions = {
   activeSurfaceRef: MutableRefObject<AppSurface>;
   conversationAbortShortcutEligibleRef: MutableRefObject<boolean>;
   conversationAbortShortcutTargetRef?: ConversationAbortShortcutTargetRef;
-  moveBackgroundShortcutTargetRef?: MoveBackgroundShortcutTargetRef;
   threadSidebarChromeApiRef: MutableRefObject<ThreadSidebarChromeApi | null>;
   handleNewThread: () => void;
   handleSelectSession: (sessionId: string) => void;
@@ -84,7 +82,6 @@ export function useDesktopKeyboardShortcuts({
   activeSurfaceRef,
   conversationAbortShortcutEligibleRef,
   conversationAbortShortcutTargetRef,
-  moveBackgroundShortcutTargetRef,
   threadSidebarChromeApiRef,
   handleNewThread,
   handleSelectSession,
@@ -100,6 +97,7 @@ export function useDesktopKeyboardShortcuts({
   const { toggle: toggleWorkspaceTools, toggleFullScreen: toggleWorkspaceToolsFullScreen } =
     useWorkspaceToolsChromeActions();
   const workspaceToolsOpen = useWorkspaceToolsChromeOpen();
+  const workspacePanelRegionActive = useRef(false);
 
   // Only these global actions may cross a page boundary. Never replay a
   // KeyboardEvent from a sandbox into the document or conversation commands.
@@ -160,17 +158,6 @@ export function useDesktopKeyboardShortcuts({
     }
 
     if (!event.altKey && isModShortcutPressed(event) && event.key.toLowerCase() === "b") {
-      const backgroundTarget = moveBackgroundShortcutTargetRef?.current;
-      if (
-        activeSurfaceRef.current === "conversation" &&
-        backgroundTarget?.eligible &&
-        backgroundTarget.toolCallId
-      ) {
-        event.preventDefault();
-        event.stopPropagation();
-        void runtime.moveToBackground(backgroundTarget.toolCallId);
-        return;
-      }
       event.preventDefault();
       event.stopPropagation();
       runGlobalShortcut("toggle-sidebar");
@@ -375,6 +362,7 @@ export function useDesktopKeyboardShortcuts({
     };
     const digitAction = resolveModDigitShortcutAction(digitEventLike, {
       workspaceToolsOpen,
+      workspacePanelRegionActive: workspacePanelRegionActive.current,
     });
     if (!digitAction) {
       return;
@@ -410,23 +398,28 @@ export function useDesktopKeyboardShortcuts({
     if (disabled) {
       return;
     }
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target;
-      setWorkspacePanelRegionActive(
-        target instanceof Element &&
-          Boolean(target.closest('[data-spirit-surface="workspace-panel"]')),
-      );
-    };
     window.addEventListener("keydown", onCaptureKeyDown, { capture: true });
-    window.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("keydown", onBubbleKeyDown);
     return () => {
       window.removeEventListener("keydown", onCaptureKeyDown, { capture: true });
-      window.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("keydown", onBubbleKeyDown);
-      setWorkspacePanelRegionActive(false);
     };
   }, [disabled]);
+
+  // The dock focuses itself in a passive effect when opened by keyboard.
+  useLayoutEffect(() => {
+    if (disabled || !workspaceToolsOpen) return;
+    const trackRegion = (event: PointerEvent | FocusEvent) => {
+      workspacePanelRegionActive.current = isWorkspacePanelTarget(event.target);
+    };
+    window.addEventListener("pointerdown", trackRegion, true);
+    window.addEventListener("focusin", trackRegion, true);
+    return () => {
+      window.removeEventListener("pointerdown", trackRegion, true);
+      window.removeEventListener("focusin", trackRegion, true);
+      workspacePanelRegionActive.current = false;
+    };
+  }, [disabled, workspaceToolsOpen]);
 
   useEffect(() => {
     if (disabled) {

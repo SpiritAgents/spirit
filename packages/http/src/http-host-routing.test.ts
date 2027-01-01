@@ -1,4 +1,3 @@
-import { Readable } from "node:stream";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -24,17 +23,9 @@ it("rejects duplicate static route registrations at router creation time", () =>
 
 describe("HTTP route dispatch and payload validation", () => {
   const dispatched: Array<{ command: string; payload: unknown }> = [];
-  const image = "f870db76-1da8-4b60-8b7d-5ca3dc198ea3.gif";
-  const imageBytes = Buffer.from("GIF89a");
-  const opened: string[] = [];
   const host = createDesktopHttpHost({
     host: "127.0.0.1",
     port: 0,
-    async openGeneratedMedia(kind, basename) {
-      opened.push(basename);
-      if (kind !== "image" || basename !== image) return undefined;
-      return { mimeType: "image/gif", size: imageBytes.length, stream: Readable.from(imageBytes) };
-    },
     auth: {
       async requestAccess(token) {
         if (token !== "test-token") return { code: "TOKEN_REQUIRED" };
@@ -59,7 +50,6 @@ describe("HTTP route dispatch and payload validation", () => {
   });
   beforeEach(() => {
     dispatched.length = 0;
-    opened.length = 0;
   });
   afterAll(async () => {
     await host.stop();
@@ -79,27 +69,13 @@ describe("HTTP route dispatch and payload validation", () => {
       ["health", "POST", "GET"],
       ["bootstrap", "GET", "POST"],
       ["events", "POST", "GET"],
-      ["generated-media", "POST", "GET"],
+      ["host/media/image", "GET", "POST"],
+      ["host/media/video", "GET", "POST"],
     ]) {
       const response = await fetch(`${baseUrl}/api/${path}`, { method, headers });
       expect(response.status, path).toBe(allow ? 405 : 404);
       if (allow) expect(response.headers.get("allow"), path).toBe(allow);
     }
-    expect(dispatched).toEqual([]);
-  });
-
-  it("checks device access before opening a generated asset and serves private uncompressed bytes", async () => {
-    const url = `${baseUrl}/api/generated-media?kind=image&basename=${image}`;
-    expect((await fetch(url)).status).toBe(401);
-    expect((await fetch(url.replace("kind=image", "kind=file"), { headers })).status).toBe(404);
-    expect(opened).toEqual([]);
-    const response = await fetch(url, { headers });
-    expect(response.status).toBe(200);
-    expect(response.headers.get("content-type")).toBe("image/gif");
-    expect(response.headers.get("cache-control")).toContain("no-store");
-    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
-    expect(Buffer.from(await response.arrayBuffer())).toEqual(imageBytes);
-    expect(opened).toEqual([image]);
     expect(dispatched).toEqual([]);
   });
 
@@ -165,6 +141,16 @@ describe("HTTP route dispatch and payload validation", () => {
       { command: "forkSession", payload: { request: fork } },
       { command: "compactHistory", payload: { sessionId } },
     ]);
+  });
+
+  it("forwards explicit installation consent and rejects ambiguous poll input", async () => {
+    const request = { sessionId: "session", advance: true, confirmInstall: "prompt" };
+    const poll = "providers/auth/poll";
+    expect((await post(poll, { ...request, confirmInstall: true })).status).toBe(400);
+    expect((await post(poll, { ...request, authorizationCode: "code" })).status).toBe(400);
+    expect((await post(poll, { ...request, advance: false })).status).toBe(400);
+    expect((await post(poll, request)).status).toBe(200);
+    expect(dispatched).toEqual([{ command: "providerAuthPoll", payload: { request } }]);
   });
 
   it("prevents forwarded requests from claiming loopback OAuth support", async () => {

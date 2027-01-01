@@ -3,12 +3,11 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode
 
 import { useTranslation } from "react-i18next";
 
-import { MoveToBackgroundButton } from "@/components/minimal-tool-call-card";
-import { AssistantThinkingCollapsible } from "@/components/conversation/conversation-thinking-collapsibles";
 import {
-  TOOL_CARD_EXPAND_CHEVRON_CLASS,
-  TOOL_CARD_HOVER_REVEAL_CLASS,
-} from "@/components/tool-call/tool-call-chrome";
+  AssistantThinkingCollapsible,
+  AssistantCompactionCollapsible,
+} from "@/components/conversation/conversation-thinking-collapsibles";
+import { TOOL_CARD_EXPAND_CHEVRON_CLASS } from "@/components/tool-call/tool-call-chrome";
 import type {
   ReadLocalImagePreview,
   ReadLocalVideoPreview,
@@ -18,10 +17,10 @@ import {
   AnimatedCollapseContent,
   AnimatedCollapseTrigger,
 } from "@spiritagent/ui/animated-collapse";
-import { isForegroundExecuteTool } from "@/lib/execute-tool-group";
+import { EXECUTE_TOOL_NAME } from "@spiritagent/sessions/lib/execute-tool-group";
 import { toolCardFileNameDetailClass } from "@/lib/file-tool-lsp-diagnostics-display";
 import { formatProcessGroupSummary } from "@/lib/process-summary-format";
-import type { ProcessToolCounts } from "@/lib/process-tool-category";
+import type { ProcessToolCounts } from "@spiritagent/sessions/lib/process-tool-category";
 import {
   isAssistantReasoningLive,
   shouldCollapseThinkingDuringToolPreview,
@@ -33,11 +32,9 @@ import type { ConversationMessageSnapshot, PendingAssistantAux } from "@spiritag
 /** One frame plus layout buffer so AnimatedCollapse can sync height before collapsing. */
 const SEAL_COLLAPSE_LAYOUT_DELAY_MS = 32;
 
-type ReadManagedImagePreview = (reference: string) => Promise<string | null>;
-type ReadManagedVideoPreview = (reference: string) => Promise<string | null>;
-
 export function ProcessCardCollapsible({
   groupId,
+  title,
   messageIndices,
   elidedMessageIndices,
   messages,
@@ -46,21 +43,15 @@ export function ProcessCardCollapsible({
   running = false,
   awaitingModel = false,
   failed = false,
-  awaitsUser = false,
-  activeExecuteToolCallId,
-  onMoveToBackground,
-  moveBackgroundShortcutEligible,
   manualOpen,
   onManualOpenChange,
   playSealAnimation = false,
   renderToolBlock,
-  readManagedImagePreviewDataUrl,
-  readManagedVideoPreviewUrl,
   readLocalImagePreviewDataUrl,
   readLocalVideoPreviewUrl,
   localImageBaseDir,
-  localImageAllowedRootDir,
 }: {
+  title?: string;
   groupId: string;
   messageIndices: readonly number[];
   elidedMessageIndices?: readonly number[];
@@ -70,20 +61,13 @@ export function ProcessCardCollapsible({
   running?: boolean;
   awaitingModel?: boolean;
   failed?: boolean;
-  awaitsUser?: boolean;
-  activeExecuteToolCallId?: string;
-  onMoveToBackground?: (toolCallId: string) => void;
-  moveBackgroundShortcutEligible?: boolean;
   manualOpen?: boolean;
   onManualOpenChange?(open: boolean): void;
   playSealAnimation?: boolean;
   renderToolBlock: (message: ConversationMessageSnapshot, messageIndex: number) => ReactNode;
-  readManagedImagePreviewDataUrl: ReadManagedImagePreview;
-  readManagedVideoPreviewUrl: ReadManagedVideoPreview;
   readLocalImagePreviewDataUrl?: ReadLocalImagePreview;
   readLocalVideoPreviewUrl?: ReadLocalVideoPreview;
   localImageBaseDir?: string;
-  localImageAllowedRootDir?: string;
 }) {
   const { t } = useTranslation();
   const elidedSet = useMemo(
@@ -99,16 +83,18 @@ export function ProcessCardCollapsible({
   );
   const hasNonElidedExecute = useMemo(
     () =>
-      renderableIndices.some((messageIndex) =>
-        isForegroundExecuteTool(messages[messageIndex]?.tool),
+      renderableIndices.some(
+        (messageIndex) => messages[messageIndex]?.tool?.toolName === EXECUTE_TOOL_NAME,
       ),
     [messages, renderableIndices],
   );
-  const summary = formatProcessGroupSummary(t, toolCounts, messages, messageIndices, {
-    running,
-    failed,
-    hasNonElidedExecute,
-  });
+  const summary =
+    title ??
+    formatProcessGroupSummary(t, toolCounts, messages, messageIndices, {
+      running,
+      failed,
+      hasNonElidedExecute,
+    });
   const [autoExpanded, setAutoExpanded] = useState(playSealAnimation);
   const [localManualOpen, setLocalManualOpen] = useState(false);
   const manualOpenControlled = manualOpen !== undefined;
@@ -135,27 +121,6 @@ export function ProcessCardCollapsible({
     setAutoExpanded(playSealAnimation);
   }
 
-  // An inner approval or question opens the group; it closes again once answered unless the
-  // user took over the expand state in between.
-  const [autoOpenedForApproval, setAutoOpenedForApproval] = useState(awaitsUser);
-  const [previousApprovalState, setPreviousApprovalState] = useState({ groupId, awaitsUser });
-  if (
-    previousApprovalState.groupId !== groupId ||
-    previousApprovalState.awaitsUser !== awaitsUser
-  ) {
-    const groupChanged = previousApprovalState.groupId !== groupId;
-    setPreviousApprovalState({ groupId, awaitsUser });
-    if (groupChanged) {
-      setAutoOpenedForApproval(awaitsUser);
-    } else if (awaitsUser) {
-      if (!manualOpenValue) {
-        setAutoOpenedForApproval(true);
-      }
-    } else if (autoOpenedForApproval) {
-      setAutoOpenedForApproval(false);
-    }
-  }
-
   // Keyed to the seal edge only: the manual-open callback identity churns with every parent
   // render, and depending on it would rewind the collapse and undo user clicks mid-stream.
   useLayoutEffect(() => {
@@ -175,9 +140,7 @@ export function ProcessCardCollapsible({
   }, [groupId, playSealAnimation]);
 
   const interactive = renderableIndices.length > 0;
-  const expanded = interactive && (manualOpenValue || autoExpanded || autoOpenedForApproval);
-  const moveToBackground =
-    onMoveToBackground && activeExecuteToolCallId ? onMoveToBackground : undefined;
+  const expanded = interactive && (manualOpenValue || autoExpanded);
 
   if (!summary) {
     return null;
@@ -208,7 +171,6 @@ export function ProcessCardCollapsible({
           return;
         }
         setAutoExpanded(false);
-        setAutoOpenedForApproval(false);
         setManualOpenValue(open);
       }}
       className="min-w-0 py-0.5"
@@ -220,16 +182,6 @@ export function ProcessCardCollapsible({
         ) : (
           <div className="flex min-w-0 flex-1 items-center gap-1">{headerLabel}</div>
         )}
-        {moveToBackground && activeExecuteToolCallId ? (
-          <div className="flex shrink-0 items-center gap-0.5">
-            <MoveToBackgroundButton
-              toolCallId={activeExecuteToolCallId}
-              onMoveToBackground={moveToBackground}
-              showShortcut={moveBackgroundShortcutEligible === true}
-              className={TOOL_CARD_HOVER_REVEAL_CLASS}
-            />
-          </div>
-        ) : null}
       </div>
       {interactive ? (
         <AnimatedCollapseContent className="min-w-0">
@@ -258,28 +210,35 @@ export function ProcessCardCollapsible({
                       reasoningLive &&
                       shouldCollapseThinkingDuringToolPreview(messages, messageIndex)
                     }
-                    readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
-                    readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
                     readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
                     readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
                     localImageBaseDir={localImageBaseDir}
-                    localImageAllowedRootDir={localImageAllowedRootDir}
                   />
                 ) : null;
 
+              const compactionNode = message.aux?.compaction?.trim() ? (
+                <AssistantCompactionCollapsible
+                  message={message}
+                  pendingAuxState={pendingAuxState}
+                  readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
+                  readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
+                  localImageBaseDir={localImageBaseDir}
+                />
+              ) : null;
               const toolNode = message.tool ? renderToolBlock(message, messageIndex) : null;
 
-              if (!thinkingNode && !toolNode) {
+              if (!thinkingNode && !compactionNode && !toolNode) {
                 return null;
               }
 
               return (
                 <div
-                  key={`${groupId}-${messageIndex}`}
+                  key={`${groupId}-${message.id}`}
                   data-conversation-message-id={String(message.id)}
                   className={thinkingNode && toolNode ? "space-y-3" : undefined}
                 >
                   {thinkingNode}
+                  {compactionNode}
                   {toolNode}
                 </div>
               );

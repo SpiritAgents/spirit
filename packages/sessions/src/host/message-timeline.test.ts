@@ -673,3 +673,114 @@ test.each(["stopped", "failed"] as const)(
     assert.deepEqual(persistedMessages(timeline).slice(0, original.length), original);
   },
 );
+
+test("restoring a displaced pre-tool body recovers its late-finalized opening thought", () => {
+  const timeline = createTimeline();
+  timeline.beginUserTurn("Check the file");
+  timeline.beginAssistantSegment();
+  timeline.appendAssistantTextChunk("Checking.");
+  timeline.upsertToolMessage("read", toolBlock("read", "succeeded"));
+  timeline.appendAssistantTextChunk("Done.");
+  timeline.finalizeThinkingSegment("Plan", "after-stream");
+  timeline.completeActiveAssistantSegment();
+  const stored = normalizeTimelineSnapshotForPersistence(timeline.snapshot());
+  const rows = stored[0]!.segments[0]!.rows;
+  // The tool was inserted in front of an earlier body still carrying deferred reasoning.
+  [rows[0], rows[1]] = [rows[1]!, rows[0]!];
+  assert.deepEqual(visibleRowTokens(timelinePersistedSnapshotToMessages(stored)), [
+    "user:Check the file",
+    "thinking:Plan",
+    "assistant:Checking.",
+    "tool:read:succeeded",
+    "assistant:Done.",
+  ]);
+});
+
+test("multi-round harness turn keeps chronological thinking and text without duplicating earlier segments", () => {
+  const timeline = createTimeline();
+  timeline.beginUserTurn("run build and tests");
+  timeline.beginAssistantSegment("initial");
+  timeline.updatePendingAssistantAux("thinking", "Plan the checks.");
+  timeline.appendAssistantTextChunk("Starting checks.");
+  timeline.finalizeThinkingSegment("Plan the checks.", "before-next-tool");
+
+  // Round 1: tool starts, progress text streams while running, tool completes, then wakeup thinking streams.
+  timeline.upsertToolMessage("bg-1", toolBlock("bg-1", "running", "shell"));
+  timeline.appendAssistantTextChunk("Building in isolated worktree.");
+  timeline.upsertToolMessage("bg-1", toolBlock("bg-1", "succeeded", "shell"));
+  timeline.ensureAfterToolsThinkingPlaceholderRow();
+  timeline.updatePendingAssistantAux("thinking", "Build passed, run full tests next.");
+  // Thinking must stay after the already-emitted progress text, never attached onto it.
+  const midTurnMessages = timeline.toMessages();
+  assert.equal(midTurnMessages[4].content, "Building in isolated worktree.");
+  assert.equal(midTurnMessages[4].aux?.thinking, undefined);
+  assert.equal(midTurnMessages[5].aux?.thinking, "Build passed, run full tests next.");
+
+  // Round 2: thinking finalizes before next tool, tool 2 runs and streams progress text.
+  timeline.finalizeThinkingSegment("Build passed, run full tests next.", "before-next-tool");
+  timeline.upsertToolMessage("bg-2", toolBlock("bg-2", "running", "shell"));
+  timeline.appendAssistantTextChunk("Running full test suite.");
+  timeline.upsertToolMessage("bg-2", toolBlock("bg-2", "succeeded", "shell"));
+  timeline.ensureAfterToolsThinkingPlaceholderRow();
+
+  // Final wakeup: thinking finalizes before final answer (no tool between progress text and final answer).
+  timeline.updatePendingAssistantAux("thinking", "All checks passed, summarize.");
+  timeline.finalizeThinkingSegment("All checks passed, summarize.", "after-stream");
+  timeline.appendAssistantTextChunk("Everything is fixed and verified.");
+  timeline.completeActiveAssistantSegment();
+  timeline.materializeCompletedAssistantText(
+    "Starting checks.Building in isolated worktree.Running full test suite.Everything is fixed and verified.",
+  );
+
+  const expected = [
+    "user:run build and tests",
+    "thinking:Plan the checks.",
+    "assistant:Starting checks.",
+    "tool:bg-1:succeeded",
+    "assistant:Building in isolated worktree.",
+    "thinking:Build passed, run full tests next.",
+    "tool:bg-2:succeeded",
+    "assistant:Running full test suite.",
+    "thinking:All checks passed, summarize.",
+    "assistant:Everything is fixed and verified.",
+  ];
+  assert.deepEqual(visibleRowTokens(timeline.toMessages()), expected);
+
+  const restored = DesktopMessageTimeline.fromSnapshot(timeline.snapshot(), allocator());
+  assert.deepEqual(visibleRowTokens(restored.toMessages()), expected);
+});
+
+test("post-tool text without thinking stays unsplit and non-concatenated final answers are not truncated", () => {
+  const noThinking = createTimeline();
+  noThinking.beginUserTurn("run");
+  noThinking.beginAssistantSegment("initial");
+  noThinking.upsertToolMessage("bg-1", toolBlock("bg-1", "running", "shell"));
+  noThinking.appendAssistantTextChunk("Building.");
+  noThinking.upsertToolMessage("bg-1", toolBlock("bg-1", "succeeded", "shell"));
+  noThinking.ensureAfterToolsThinkingPlaceholderRow();
+  noThinking.appendAssistantTextChunk(" Done.");
+  noThinking.completeActiveAssistantSegment();
+  noThinking.materializeCompletedAssistantText("Building. Done.");
+  assert.deepEqual(visibleRowTokens(noThinking.toMessages()), [
+    "user:run",
+    "tool:bg-1:succeeded",
+    "assistant:Building. Done.",
+  ]);
+
+  const samePrefix = createTimeline();
+  samePrefix.beginUserTurn("check");
+  samePrefix.beginAssistantSegment("initial");
+  samePrefix.upsertToolMessage("t-1", toolBlock("t-1", "succeeded", "shell"));
+  samePrefix.appendAssistantTextChunk("All checks passed.");
+  samePrefix.upsertToolMessage("t-2", toolBlock("t-2", "succeeded", "shell"));
+  samePrefix.appendAssistantTextChunk("All checks passed. Ready.");
+  samePrefix.completeActiveAssistantSegment();
+  samePrefix.materializeCompletedAssistantText("All checks passed. Ready.");
+  assert.deepEqual(visibleRowTokens(samePrefix.toMessages()), [
+    "user:check",
+    "tool:t-1:succeeded",
+    "assistant:All checks passed.",
+    "tool:t-2:succeeded",
+    "assistant:All checks passed. Ready.",
+  ]);
+});

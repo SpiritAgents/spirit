@@ -783,7 +783,8 @@
     },
     "authPollRequest": {
       "sessionId": "auth-sess-01",
-      "advance": true
+      "advance": true,
+      "authorizationCode": "temporary-code"
     },
     "authPollResponse": {
       "sessionId": "auth-sess-01",
@@ -832,6 +833,23 @@
         "type": "failed",
         "message": "Authorization timed out.",
         "code": "auth_timeout"
+      },
+      {
+        "type": "waiting"
+      },
+      {
+        "type": "authorization-code",
+        "url": "https://auth.example.invalid/code"
+      },
+      {
+        "type": "install-required",
+        "requestId": "request-1",
+        "name": "Model CLI",
+        "command": "model"
+      },
+      {
+        "type": "installing",
+        "name": "Model CLI"
       }
     ]
   },

@@ -140,7 +140,8 @@ function orderRowSpan(rows: DesktopTimelineRow[]): DesktopTimelineRow[] {
     if (row.kind === "assistant-text" && row.section === "after-tools" && row.content.trim()) {
       hasPostToolAnswer = true;
     }
-    if (hasPostToolAnswer && row.kind === "tool") return rows;
+    if (hasPostToolAnswer && (row.kind === "tool" || row.kind === "assistant-thinking"))
+      return rows;
   }
   return rows.sort((left, right) => {
     const leftSection = left.section ? ROW_SECTION_ORDER[left.section] : 0;
@@ -428,6 +429,7 @@ export function cloneAux(aux: MessageAuxSnapshot): MessageAuxSnapshot {
   return {
     ...(aux.thinking ? { thinking: aux.thinking } : {}),
     ...(aux.compaction ? { compaction: aux.compaction } : {}),
+    ...(aux.manualCompaction ? { manualCompaction: true } : {}),
     ...(aux.turnError ? { turnError: true } : {}),
     ...(aux.turnErrorDetail ? { turnErrorDetail: { ...aux.turnErrorDetail } } : {}),
     ...(aux.turnErrorRetry ? { turnErrorRetry: { ...aux.turnErrorRetry } } : {}),

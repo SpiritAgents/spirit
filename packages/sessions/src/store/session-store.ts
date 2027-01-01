@@ -9,7 +9,12 @@ import type {
 } from "@spiritagent/agent-core";
 import type { WorkLocationKind } from "@spiritagent/api/work-location";
 import type { ModelRef } from "@spiritagent/config";
-import type { EffectiveModelKnobs, ModelKnobSelection } from "@spiritagent/provider";
+import type {
+  EffectiveModelKnobs,
+  ModelKnobSelection,
+  ProviderTurnPurpose,
+  ProviderUsage,
+} from "@spiritagent/provider";
 import type { HostRecordedFileChange } from "@spiritagent/workspace";
 
 import type {
@@ -24,6 +29,8 @@ import type {
 } from "@spiritagent/api/stored-sessions";
 import type { HostTodoRecord } from "@spiritagent/api/tools";
 
+import { releaseHistoryMedia, saveHistoryMedia } from "./history-media.js";
+export { readHistoryMedia } from "./history-media.js";
 import { SessionDatabase, type SqlRow, type SqlValue } from "./database.js";
 import {
   captureIdentitySnapshot,
@@ -37,6 +44,22 @@ import { sessionBlobsDir, sessionFilesDir, sessionsDatabasePath } from "./paths.
 export type { StoredSessionKind, StoredSessionOrigin } from "@spiritagent/api/stored-sessions";
 
 export type StoredSessionApprovalLevel = "default" | "bypass-approval";
+
+/** One Spirit request or one provider-managed turn, independent of replayable history. */
+export interface SessionUsage {
+  startedAtUnixMs: number;
+  harness: "spirit" | "provider";
+  providerId: string;
+  instanceId: string;
+  model: string;
+  purpose: ProviderTurnPurpose;
+  knobs: EffectiveModelKnobs;
+  usage: ProviderUsage;
+}
+
+export type ProcessGroupTitle = NonNullable<
+  import("@spiritagent/api/types").ConversationSnapshot["processGroupTitles"]
+>[number];
 
 export interface StoredComposerPrediction {
   sourceTurnId: string;
@@ -219,6 +242,14 @@ const SESSION_COLUMNS = `id, kind, workspace_root, title, title_source, git_bran
   worktree_path, worktree_branch, model_ref, approval_level,
   pinned_at, created_at, updated_at, origin, initialized, client_state,
   json_extract(runtime_state, '$.requestSource') AS request_source`;
+
+type ForkPointKey = string | { compaction: string };
+
+function forkPointHash(key: ForkPointKey): string {
+  return typeof key === "string"
+    ? hashText(key.trim())
+    : `compaction:${hashText(key.compaction.trim())}`;
+}
 
 function hashText(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("base64url").slice(0, 22);
@@ -568,6 +599,10 @@ export class SessionStore {
       .map((row) => String(row.id));
   }
 
+  saveHistoryMedia(sessionId: string, bytes: Uint8Array, extension: string): Promise<string> {
+    return saveHistoryMedia(this.database, this.spiritDataDir, sessionId, bytes, extension);
+  }
+
   /** Removes the session's rows and its files. Resolves to false for an unknown session. */
   async deleteSession(sessionId: string): Promise<boolean> {
     assertSessionId(sessionId);
@@ -575,10 +610,15 @@ export class SessionStore {
     if (hooks && hooks.size > 0) {
       await Promise.all([...hooks].map((hook) => hook().catch(() => {})));
     }
-    const deleted = this.database.transaction(() => {
+    const { deleted, files } = this.database.transaction(() => {
+      const files = this.database
+        .all("SELECT path FROM session_media WHERE session_id = ?", sessionId)
+        .map((row) => String(row.path));
       this.database.run("DELETE FROM session_leases WHERE session_id = ?", sessionId);
-      return this.database.run("DELETE FROM sessions WHERE id = ?", sessionId).changes > 0;
+      const deleted = this.database.run("DELETE FROM sessions WHERE id = ?", sessionId).changes > 0;
+      return { deleted, files };
     });
+    releaseHistoryMedia(this.database, this.spiritDataDir, files);
     this.historyChainCache.clear();
     this.backgroundTaskVersion += 1;
     await Promise.all([
@@ -586,6 +626,31 @@ export class SessionStore {
       rm(sessionBlobsDir(this.spiritDataDir, sessionId), { recursive: true, force: true }),
     ]);
     return deleted;
+  }
+
+  /** Preserve the provider's counts. Cache and reasoning details can overlap the totals. */
+  recordUsage(sessionId: string, entry: SessionUsage): void {
+    const { usage, knobs } = entry;
+    this.database.run(
+      `INSERT INTO session_usage (
+        session_id, started_at, harness, provider_id, instance_id, model, purpose, effort, service_tier,
+        input_tokens, output_tokens, reasoning_tokens, cache_read_tokens, cache_write_tokens
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      sessionId,
+      entry.startedAtUnixMs,
+      entry.harness,
+      entry.providerId,
+      entry.instanceId,
+      entry.model,
+      entry.purpose,
+      knobs.effort ?? null,
+      knobs.serviceTier ?? null,
+      usage.inputTokens,
+      usage.outputTokens,
+      usage.reasoningTokens ?? null,
+      usage.cacheReadTokens ?? null,
+      usage.cacheWriteTokens ?? null,
+    );
   }
 
   // History
@@ -904,6 +969,11 @@ export class SessionStore {
       : undefined;
   }
 
+  /** Clearing a timeline removes its snapshot but still advances the session's revision. */
+  readTimelineRevision(sessionId: string): number {
+    return Number(this.sessionRow(sessionId, "timeline_revision").timeline_revision);
+  }
+
   /** Revision and presentation cursor of the session timeline, without its turns. */
   readTimelineState(sessionId: string): Omit<StoredTimeline, "turns"> | undefined {
     const row = this.sessionRow(
@@ -921,12 +991,18 @@ export class SessionStore {
     };
   }
 
-  private readTimelineTurns(sessionId: string, scope: string): unknown[] {
+  /** Only the stable turn preceding a changed suffix and the suffix itself are needed. */
+  readTimelineSuffix(sessionId: string, start: number): unknown[] {
+    return this.readTimelineTurns(sessionId, MAIN_TIMELINE_SCOPE, start);
+  }
+
+  private readTimelineTurns(sessionId: string, scope: string, start = 0): unknown[] {
     return this.database
       .all(
-        "SELECT payload FROM timeline_turns WHERE session_id = ? AND scope = ? ORDER BY position",
+        "SELECT payload FROM timeline_turns WHERE session_id = ? AND scope = ? AND position >= ? ORDER BY position",
         sessionId,
         scope,
+        start,
       )
       .map((turn) => JSON.parse(String(turn.payload)) as unknown);
   }
@@ -1133,6 +1209,46 @@ export class SessionStore {
     }
   }
 
+  readProcessGroupTitles(sessionId: string): ProcessGroupTitle[] {
+    return this.database
+      .all(
+        "SELECT sequence, first_call_id, through_call_id, title FROM process_group_titles WHERE session_id = ? ORDER BY sequence, first_call_id",
+        sessionId,
+      )
+      .map((row) => ({
+        sequence: Number(row.sequence),
+        firstCallId: String(row.first_call_id),
+        throughCallId: String(row.through_call_id),
+        title: String(row.title),
+      }));
+  }
+
+  /** Pin the timeline position before sampling. A later user turn can start during generation. */
+  processGroupSequence(sessionId: string): number {
+    return Number(this.sessionRow(sessionId, "rewind_next_sequence").rewind_next_sequence) - 1;
+  }
+
+  saveProcessGroupTitle(sessionId: string, entry: ProcessGroupTitle): void {
+    this.database.run(
+      `INSERT INTO process_group_titles (session_id, first_call_id, through_call_id, title, sequence)
+       VALUES (?, ?, ?, ?, ?) ON CONFLICT(session_id, sequence, first_call_id) DO UPDATE SET
+       through_call_id = excluded.through_call_id, title = excluded.title`,
+      sessionId,
+      entry.firstCallId,
+      entry.throughCallId,
+      entry.title,
+      entry.sequence,
+    );
+  }
+
+  clearProcessGroupTitles(sessionId: string, fromSequence = 0): void {
+    this.database.run(
+      "DELETE FROM process_group_titles WHERE session_id = ? AND sequence >= ?",
+      sessionId,
+      fromSequence,
+    );
+  }
+
   setComposerPredictionSource(sessionId: string, source: StoredComposerPrediction | null): void {
     if (!source) {
       this.database.run("DELETE FROM composer_prediction_sources WHERE session_id = ?", sessionId);
@@ -1276,7 +1392,7 @@ export class SessionStore {
   }
 
   /** Pin the exact model chain and side state before subsequent compaction or background work. */
-  saveForkPoint(sessionId: string, assistantText: string): void {
+  saveForkPoint(sessionId: string, key: ForkPointKey): void {
     this.database.transaction(() => {
       const point = this.captureRewindPoint(sessionId);
       if (point.historyHead === null) return;
@@ -1286,7 +1402,7 @@ export class SessionStore {
          VALUES (?, ?, ?, ?, ?)`,
         sessionId,
         point.sequence,
-        hashText(assistantText.trim()),
+        forkPointHash(key),
         point.historyHead,
         JSON.stringify(point.state),
       );
@@ -1297,7 +1413,7 @@ export class SessionStore {
   readForkPoint(
     sessionId: string,
     anchor: {
-      answer: string;
+      answer: ForkPointKey;
       newerOccurrences: number;
       after: number;
       before: number;
@@ -1308,11 +1424,13 @@ export class SessionStore {
        WHERE session_id = ? AND answer_hash = ? AND sequence > ? AND sequence < ?
        ORDER BY sequence DESC LIMIT 1 OFFSET ?`,
       sessionId,
-      hashText(anchor.answer.trim()),
+      forkPointHash(anchor.answer),
       anchor.after,
       anchor.before,
       anchor.newerOccurrences,
     );
+    // A later rewind checkpoint cannot disambiguate consecutive manual compactions.
+    if (!row && typeof anchor.answer !== "string") return undefined;
     // Sessions predating reply checkpoints may still have the exact pre-next-turn snapshot.
     const checkpoint =
       row ??
@@ -1367,6 +1485,14 @@ export class SessionStore {
       }
       return parent;
     };
+    this.database.run(
+      `INSERT INTO process_group_titles (session_id, first_call_id, through_call_id, title, sequence)
+       SELECT ?, first_call_id, through_call_id, title, sequence FROM process_group_titles
+       WHERE session_id = ? AND sequence <= ?`,
+      targetId,
+      sourceId,
+      through,
+    );
     const points = this.database.all(
       "SELECT sequence, answer_hash, history_head, state FROM session_fork_points WHERE session_id = ? AND sequence <= ? ORDER BY sequence",
       sourceId,
@@ -1384,15 +1510,18 @@ export class SessionStore {
         JSON.stringify(state),
       );
     }
-    if (points.length) {
-      // saveArchive will share the common prefix with this branch, even across compaction.
-      this.database.run(
-        "UPDATE sessions SET rewind_next_sequence = ?, history_head = ? WHERE id = ?",
-        Number(points.at(-1)!.sequence) + 1,
-        heads.get(Number(points.at(-1)!.history_head))!,
-        targetId,
-      );
-    }
+    // An interrupted turn can leave titles beyond the last completed reply. Reserve those
+    // sequences too, while retaining the last common history prefix for saveArchive.
+    const latest = points.at(-1);
+    this.database.run(
+      `UPDATE sessions SET rewind_next_sequence = MAX(rewind_next_sequence, ?,
+         COALESCE((SELECT MAX(sequence) + 1 FROM process_group_titles WHERE session_id = ?), 1)),
+         history_head = COALESCE(?, history_head) WHERE id = ?`,
+      latest ? Number(latest.sequence) + 1 : 1,
+      targetId,
+      latest ? heads.get(Number(latest.history_head))! : null,
+      targetId,
+    );
   }
 
   // Rewind
@@ -1678,6 +1807,7 @@ export class SessionStore {
         throw new Error(`Unknown rewind checkpoint: ${checkpointId}`);
       }
       const sequence = Number(checkpoint.sequence);
+      this.clearProcessGroupTitles(sessionId, sequence);
       const state = JSON.parse(String(checkpoint.state)) as RewindCheckpointState;
 
       this.database.run("DELETE FROM subagent_sessions WHERE session_id = ?", sessionId);

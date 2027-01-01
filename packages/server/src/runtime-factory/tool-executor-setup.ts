@@ -1,7 +1,6 @@
 import {
   buildDreamHostToolDefinitions,
   buildTodoHostToolDefinitions,
-  SET_THREAD_TITLE_TOOL,
   type ActiveMcpProviderContext,
   type JsonObject,
   type JsonValue,
@@ -16,8 +15,10 @@ import type { HostToolRequest } from "@spiritagent/api/tools";
 import type { HostDreamScope, HostDreamSourceSessionRef } from "@spiritagent/automations/dreams";
 import { appendLspDiagnosticsAfterWriteIfNeeded, LspService } from "@spiritagent/lsp";
 import type { ResolvedModelProfile } from "@spiritagent/provider";
+import { openSessionStore } from "@spiritagent/sessions/store/session-store";
 import { createSessionTodoStore } from "@spiritagent/sessions/store/todo-store";
 import { createNoopMcpAdapter, NodeHostToolService } from "@spiritagent/tools";
+import type { HostFileChangeObserver } from "@spiritagent/workspace/file-rewind";
 
 function isPlainJsonObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -48,12 +49,14 @@ function adaptNodeHostToolService(service: NodeHostToolService): LocalHostToolSe
       return known;
     }
     if (request["name"] === "read_file" && typeof request["path"] === "string") {
-      return {
+      const readRequest: HostToolRequest = {
         name: "read_file",
         path: request["path"],
         ...(typeof request["offset"] === "number" ? { offset: request["offset"] } : {}),
         ...(typeof request["limit"] === "number" ? { limit: request["limit"] } : {}),
       };
+      registeredRequests.set(request, readRequest);
+      return readRequest;
     }
     return undefined;
   };
@@ -111,7 +114,8 @@ function adaptNodeHostToolService(service: NodeHostToolService): LocalHostToolSe
     },
     abortRunningShell: () => service.abortRunningShell(),
     setTodoScope: (scope) => service.setTodoScope(scope),
-    resolveReadFilePath: (filePath) => service.resolveReadFilePath(filePath),
+    authorizeReadFilePath: (filePath, allowGeneratedMedia) =>
+      service.authorizeReadFilePath(filePath, allowGeneratedMedia),
   };
 }
 
@@ -131,11 +135,11 @@ export interface SetupRuntimeToolExecutorInput {
   activeMcpProvider?: ActiveMcpProviderContext;
   webFetchEnabled: boolean;
   onFileChange?: (change: unknown) => void;
-  setThreadTitle?: (title: string) => Promise<void>;
 }
 
 export interface WiredToolExecutor {
   readonly service: NodeHostToolService;
+  readonly fileChangeObserver: HostFileChangeObserver | undefined;
   readonly setApprovalLevel: (level: ApprovalLevel) => void;
   readonly getApprovalLevel: () => ApprovalLevel;
 }
@@ -165,31 +169,38 @@ export async function setupRuntimeToolExecutor(
   }
 
   let currentApprovalLevel = input.approvalLevel;
+  const fileChangeObserver: HostFileChangeObserver | undefined = isDreamCollector
+    ? undefined
+    : {
+        async recordFileChange(change) {
+          try {
+            await toolExecutor.lspServiceSnapshot()?.syncFromRecordedChange(change);
+          } finally {
+            onFileChange?.(change);
+          }
+        },
+      };
   const service = new NodeHostToolService(
     { workspaceRoot, spiritDataDir },
     {
       threadId: input.threadId,
+      persistMedia: (bytes, extension) =>
+        openSessionStore(spiritDataDir).saveHistoryMedia(sessionId, bytes, extension),
       mcp: createNoopMcpAdapter(),
       stores: {
         createTodoStore: (scope) =>
           createSessionTodoStore({ spiritDataDir, sessionId: scope.sessionId }),
       },
-      ...(isDreamCollector
+      ...(!fileChangeObserver
         ? {
             dreamScope: input.dreamScope!,
             ...(input.dreamSourceSession ? { dreamSourceSession: input.dreamSourceSession } : {}),
           }
         : {
-            fileChangeObserver: {
-              async recordFileChange(change: unknown): Promise<void> {
-                await toolExecutor.lspServiceSnapshot()?.syncFromRecordedChange(change);
-                onFileChange?.(change);
-              },
-            },
+            fileChangeObserver,
             todoScope: { sessionId },
           }),
       getApprovalLevel: () => currentApprovalLevel,
-      ...(input.setThreadTitle ? { setThreadTitle: input.setThreadTitle } : {}),
       ...(input.restrictFilesystemToWorkspace ? { restrictFilesystemToWorkspace: true } : {}),
     },
   );
@@ -206,7 +217,6 @@ export async function setupRuntimeToolExecutor(
     toolExecutor.setTodoToolDefinitions([]);
   } else {
     toolExecutor.setTodoToolDefinitions(buildTodoHostToolDefinitions());
-    toolExecutor.setBuiltInLazyTools(input.setThreadTitle ? [SET_THREAD_TITLE_TOOL] : []);
     toolExecutor.setLspHostBindings({
       LspService,
       appendLspDiagnosticsAfterWriteIfNeeded,
@@ -216,6 +226,7 @@ export async function setupRuntimeToolExecutor(
 
   return {
     service,
+    fileChangeObserver,
     setApprovalLevel: (level: ApprovalLevel) => {
       currentApprovalLevel = level;
       toolExecutor.setApprovalLevel(level);

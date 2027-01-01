@@ -367,7 +367,7 @@ fn validate_manual_model_capabilities(
     requested: &[String],
 ) -> Result<()> {
     let mut available = vec!["image", "audio", "video"];
-    if contribution.capabilities.iter().any(|id| id == "chat") {
+    if contribution.supports_language_models() {
         available.insert(0, "languageModel");
     }
     available.extend(
@@ -596,14 +596,67 @@ fn run_cli_headless_authorization(
     let mut config_patch = begun.config_patch;
 
     loop {
+        let mut authorization_code = None;
+        let mut confirm_install = None;
         if let Some(current_step) = step.as_ref() {
             match current_step {
-                ProviderAuthorizationStep::OpenUrl { url, message, .. } => {
+                ProviderAuthorizationStep::InstallRequired {
+                    request_id,
+                    name,
+                    command,
+                    error,
+                } => {
+                    if let Some(reason) = error {
+                        eprintln!("{reason}");
+                    }
+                    let mut answer = String::new();
+                    if io::stdin().is_terminal() {
+                        eprintln!(
+                            "{} [y/N]",
+                            t!(
+                                "form.model.auth.install_prompt",
+                                name = name,
+                                command = command
+                            )
+                        );
+                        if let Err(err) = io::stdin().read_line(&mut answer) {
+                            let _ = runtime.provider_auth_cancel(&session_id);
+                            return Err(err.into());
+                        }
+                    }
+                    if !matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+                        let _ = runtime.provider_auth_cancel(&session_id);
+                        return Err(anyhow!("{}", t!("tui.model_add.auth_cancelled")));
+                    }
+                    confirm_install = Some(request_id.clone());
+                }
+                ProviderAuthorizationStep::Installing { name } => {
+                    println!("{}", t!("form.model.auth.installing", name = name));
+                }
+                ProviderAuthorizationStep::Waiting { message } => {
+                    if let Some(msg) = message {
+                        println!("{msg}");
+                    }
+                }
+                ProviderAuthorizationStep::OpenUrl { url, message, .. }
+                | ProviderAuthorizationStep::AuthorizationCode { url, message } => {
                     if let Some(msg) = message.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
                         println!("{msg}");
                     }
                     println!("{}", t!("cli.model.auth.open_url", url = url));
                     let _ = crate::os_open::open_url_in_os(url);
+                    if matches!(
+                        current_step,
+                        ProviderAuthorizationStep::AuthorizationCode { .. }
+                    ) {
+                        match prompt_secret_from_stdin(&t!("form.model.auth.code")) {
+                            Ok(code) => authorization_code = Some(code),
+                            Err(err) => {
+                                let _ = runtime.provider_auth_cancel(&session_id);
+                                return Err(err);
+                            }
+                        }
+                    }
                 }
                 ProviderAuthorizationStep::DeviceCode {
                     verification_url,
@@ -643,10 +696,23 @@ fn run_cli_headless_authorization(
             "failed" => return Err(anyhow!("provider authorization failed")),
             "cancelled" => return Err(anyhow!("provider authorization cancelled")),
             _ => {
-                println!("{}", t!("cli.model.auth.waiting"));
-                let polled = match runtime.provider_auth_poll(&ProviderAuthPollRequest {
+                if !matches!(
+                    step,
+                    Some(
+                        ProviderAuthorizationStep::Installing { .. }
+                            | ProviderAuthorizationStep::InstallRequired { .. }
+                    )
+                ) {
+                    println!("{}", t!("cli.model.auth.waiting"));
+                }
+                let request = ProviderAuthPollRequest {
+                    authorization_code,
+                    confirm_install,
                     session_id: session_id.clone(),
                     advance: Some(true),
+                };
+                let polled = match crate::headless::with_interrupt_guard(|interrupted| {
+                    runtime.provider_auth_poll(&request, interrupted)
                 }) {
                     Ok(resp) => resp,
                     Err(err) => {
@@ -1637,6 +1703,34 @@ fn build_set_base_config(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn harness_only_providers_accept_language_models_for_registration_and_send() {
+        let instances: Vec<ProviderInspectedInstance> = serde_json::from_value(json!([{
+            "id": "local", "extensionId": "built-in/local", "provider": "local",
+            "credentialsConfigured": true,
+            "contribution": {
+                "providerId": "local", "extensionId": "built-in/local",
+                "displayName": "Local", "defaultDisplayName": "Local",
+                "capabilities": ["harness"]
+            },
+            "models": [
+                {"name": "catalog", "profile": {"name": "catalog", "capabilities": ["languageModel"]}},
+                {"name": "manual", "isManual": true}
+            ]
+        }])).unwrap();
+        let contribution = instances[0].contribution.as_ref().unwrap();
+        validate_manual_model_capabilities(contribution, &["languageModel".into()]).unwrap();
+        for name in ["catalog", "manual"] {
+            let model = ModelRef {
+                provider_id: "local".into(),
+                name: name.into(),
+            };
+            assert!(crate::model_registry::model_ref_is_sendable_in_instances(
+                &instances, &model
+            ));
+        }
+    }
 
     #[test]
     fn manual_capabilities_follow_the_selected_provider() {

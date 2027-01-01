@@ -24,6 +24,7 @@ function createTestHarness(
     pendingAssistantText?: string;
     pendingApproval?: RuntimePendingApproval<DesktopToolRequest>;
     isBusy?: boolean;
+    onTodoStoreMutated?: () => void;
   } = {},
 ) {
   let nextId = 1;
@@ -43,8 +44,9 @@ function createTestHarness(
     messageTimeline: () => timeline,
     clearCurrentTurnSkills: () => {},
     setLastRuntimeError: () => {},
-    refreshArchiveFromRuntime: () => {},
+    syncChildArchives: () => {},
     dispatchExtensionEvent: () => {},
+    ...(initial.onTodoStoreMutated ? { onTodoStoreMutated: initial.onTodoStoreMutated } : {}),
   });
 
   return { timeline, history, orchestrator };
@@ -74,10 +76,7 @@ describe("DesktopRuntimeEventOrchestrator", () => {
     "keeps only the finalized summary after reconnect (automatic: %s)",
     async (automatic) => {
       let notify!: ServerNotificationListener;
-      const archive = {
-        messages: [],
-        llmHistory: [],
-        assistantAux: [],
+      const snapshot = {
         presentation: {
           sequence: 3,
           entries: [
@@ -100,11 +99,11 @@ describe("DesktopRuntimeEventOrchestrator", () => {
           notify = listener;
           return () => {};
         },
-        call: async <Result>() => archive as Result,
+        call: async <Result>() => snapshot as Result,
         onDisconnect: () => () => {},
         close: () => {},
       };
-      const runtime = new RemoteDesktopRuntime(client, "session", archive);
+      const runtime = new RemoteDesktopRuntime(client, "session", {});
       await runtime.initializeFromSnapshot(
         {
           pendingImagePaths: [],
@@ -153,6 +152,75 @@ describe("DesktopRuntimeEventOrchestrator", () => {
       ]);
     },
   );
+
+  it("refreshes the plan before the native turn finishes without adding a tool row", () => {
+    let updates = 0;
+    const { timeline, orchestrator } = createTestHarness({
+      isBusy: true,
+      onTodoStoreMutated: () => {
+        updates++;
+      },
+    });
+    orchestrator.applyRuntimeHostEvents([
+      { kind: "plan-updated", entries: [{ title: "Read", status: "in_progress" }] },
+    ]);
+    expect(updates).toBe(1);
+    expect(timeline.toMessages()).toHaveLength(0);
+  });
+
+  it("renders a localized native card and updates late details in place", () => {
+    const { timeline, orchestrator } = createTestHarness({ isBusy: true });
+    timeline.beginUserTurn("Inspect");
+    const headlines = {
+      "en-US": { default: "Inspect", running: "Inspecting", succeeded: "Inspected" },
+    };
+    const call = {
+      toolCallId: "id",
+      toolName: "external",
+      request: {
+        name: "external",
+        title: "Native title",
+        input: { query: "docs" },
+      } as unknown as DesktopToolRequest,
+    };
+    orchestrator.applyRuntimeHostEvents([
+      { kind: "tool-call-started", ...call, hostUi: { providerTool: { headlines } } },
+    ]);
+    expect(timeline.toMessages().at(-1)?.tool).toMatchObject({
+      phase: "running",
+      toolCardHeadlines: headlines,
+    });
+    for (const output of ["partial", "partial result"]) {
+      orchestrator.applyRuntimeHostEvents([
+        {
+          kind: "tool-execution-ui-updated",
+          toolName: call.toolName,
+          toolCallId: call.toolCallId,
+          argumentsJson: JSON.stringify(call.request),
+          hostUi: { providerTool: { headlines, detail: "docs" }, nativeProgress: { output } },
+        },
+      ]);
+    }
+    expect(timeline.toMessages().at(-1)?.tool).toMatchObject({
+      phase: "running",
+      headlineDetail: "docs",
+      outputExcerpt: "partial result",
+    });
+    orchestrator.applyRuntimeHostEvents([
+      {
+        kind: "tool-execution-finished",
+        execution: {
+          ...call,
+          hostUi: { providerTool: { headlines, detail: "docs" } },
+          failed: false,
+          output: "Found",
+        },
+      },
+    ]);
+    expect(timeline.toMessages().flatMap((m) => (m.tool ? [m.tool] : []))).toMatchObject([
+      { phase: "succeeded", toolCardHeadlines: headlines, headlineDetail: "docs" },
+    ]);
+  });
 
   it("syncs unsynced assistant prefix from current turn history before a tool row", () => {
     const { timeline, orchestrator } = createTestHarness({
@@ -303,4 +371,62 @@ describe("DesktopRuntimeEventOrchestrator", () => {
       expect(texts).toEqual(["First preamble.", "Second round preamble."]);
     },
   );
+});
+
+it("settles the original task across internal deliveries and consumes a cumulative result only once", () => {
+  const { timeline, orchestrator } = createTestHarness();
+  const task = {
+    version: 1,
+    id: "task",
+    kind: "execute",
+    runtimeId: "main",
+    toolCallId: "exec",
+    input: "check()",
+    argumentsJson: "{}",
+    owner: { id: "owner", pid: 1 },
+    ownerSessionId: "session",
+    status: "running",
+    background: true,
+    outputPath: "task.log",
+    startedAtUnixMs: 1,
+    updatedAtUnixMs: 2,
+    elapsedMs: 1,
+  } as const;
+  const execution = {
+    toolCallId: "exec",
+    toolName: "execute",
+    request: { name: "execute", code: "check()" } as unknown as DesktopToolRequest,
+    hostUi: { backgroundTask: task },
+    output: "started",
+    failed: false,
+  } as const;
+  timeline.beginUserTurn("Check");
+  timeline.beginAssistantSegment("initial");
+  orchestrator.applyRuntimeHostEvents([{ kind: "tool-execution-finished", execution }]);
+  timeline.beginUserTurn("Finding", { sender: { kind: "internal" } });
+  timeline.beginAssistantSegment("initial");
+  orchestrator.applyRuntimeHostEvents([
+    { kind: "background-task-output", task, chunk: "output" },
+    { kind: "background-task-changed", task: { ...task, status: "completed", endedAtUnixMs: 3 } },
+    { kind: "background-task-changed", task },
+    { kind: "assistant-chunk", text: "Done" },
+    { kind: "assistant-response-completed" },
+  ]);
+  const result = {
+    kind: "completed" as const,
+    assistantText: "Done",
+    state: {},
+    toolExecutions: [execution],
+    compactions: [],
+    requestTrace: [],
+  };
+  orchestrator.applyCompletedTurnResult(result);
+  expect(timeline.toMessages().filter((m) => m.tool)).toMatchObject([
+    { tool: { backgroundTask: { status: "completed" }, backgroundTaskOutput: { text: "output" } } },
+  ]);
+  expect(timeline.toMessages().at(-1)?.content).toBe("Done");
+  timeline.beginUserTurn("Again");
+  timeline.beginAssistantSegment("initial");
+  orchestrator.applyCompletedTurnResult(result);
+  expect(timeline.toMessages().filter((m) => m.tool)).toHaveLength(2);
 });

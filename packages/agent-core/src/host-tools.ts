@@ -3,24 +3,7 @@ import { LLM_CONTEXT_TAGS, wrapLlmContextBlock } from "./llm-context-block.js";
 import { USE_SAME_LANGUAGE_AS_USER_MESSAGE_RULE } from "./user-message-language.js";
 import type { JsonObject } from "./ports.js";
 import { createToolDefinition, type ToolDefinition } from "./tool-definition.js";
-import {
-  LAZY_BUILT_IN_SERVER_SPIRIT,
-  type BuiltInLazyToolIndexEntry,
-} from "./tool-gateway/types.js";
-
 export { toolNamesFromDefinitions } from "./unknown-tool-error.js";
-
-export const SET_THREAD_TITLE_TOOL: BuiltInLazyToolIndexEntry = {
-  server: LAZY_BUILT_IN_SERVER_SPIRIT,
-  toolName: "set_thread_title",
-  description: "Rename the current thread when the user asks.",
-  inputSchema: {
-    type: "object",
-    properties: { title: { type: "string", minLength: 1 } },
-    required: ["title"],
-    additionalProperties: false,
-  },
-};
 
 export interface BuiltinHostToolDefinitionEnvironment {
   shellDisplayName: string;
@@ -137,7 +120,7 @@ export function buildBuiltinHostToolDefinitions(
         properties: {
           path: {
             type: "string",
-            description: `Path to the file to read, or a ${product.name}-managed generated asset ref such as ${product.urlProtocol}://generated/image/<name> or ${product.urlProtocol}://generated/video/<name>.`,
+            description: "Path to the file to read.",
           },
           offset: {
             type: "integer",

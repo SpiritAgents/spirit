@@ -1,0 +1,96 @@
+{
+  "metadata": {
+    "displayName": "Antigravity",
+    "description": "Use Gemini and other models with Google AI plans.",
+    "keywords": {
+      "oauth": "oauth",
+      "provider": "provider",
+      "gemini": "Gemini"
+    }
+  },
+  "auth": {
+    "oauth": {
+      "displayName": "Sign in with Google"
+    }
+  },
+  "provider": {
+    "displayName": "Antigravity",
+    "builtinTools": {
+      "call_mcp_tool": {
+        "default": "Call",
+        "running": "Calling",
+        "succeeded": "Called"
+      },
+      "list_resources": {
+        "default": "List MCP resources",
+        "running": "Listing MCP resources",
+        "succeeded": "Listed MCP resources"
+      },
+      "read_resource": {
+        "default": "Read MCP resource",
+        "running": "Reading MCP resource",
+        "succeeded": "Read MCP resource"
+      },
+      "search_web": {
+        "default": "Search",
+        "running": "Searching",
+        "succeeded": "Searched"
+      },
+      "ask_question": {
+        "default": "Ask a question",
+        "running": "Asking a question",
+        "succeeded": "Asked a question"
+      },
+      "update_steps": {
+        "default": "Update plan",
+        "running": "Updating plan",
+        "succeeded": "Updated plan"
+      },
+      "manage_task": {
+        "default": "Manage task",
+        "running": "Managing task",
+        "succeeded": "Managed task"
+      },
+      "schedule": {
+        "default": "Schedule task",
+        "running": "Scheduling task",
+        "succeeded": "Scheduled task"
+      },
+      "define_subagent": {
+        "default": "Define subagent",
+        "running": "Defining subagent",
+        "succeeded": "Defined subagent"
+      },
+      "invoke_subagent": {
+        "default": "Subagent",
+        "running": "Subagent",
+        "succeeded": "Subagent"
+      },
+      "manage_subagents": {
+        "default": "Manage subagents",
+        "running": "Managing subagents",
+        "succeeded": "Managed subagents"
+      },
+      "send_message": {
+        "default": "Send message",
+        "running": "Sending message",
+        "succeeded": "Sent message"
+      },
+      "run_workflow": {
+        "default": "Run workflow",
+        "running": "Running workflow",
+        "succeeded": "Ran workflow"
+      },
+      "swarm": {
+        "default": "Manage swarm",
+        "running": "Managing swarm",
+        "succeeded": "Managed swarm"
+      },
+      "move": {
+        "default": "Move",
+        "running": "Moving",
+        "succeeded": "Moved"
+      }
+    }
+  }
+}

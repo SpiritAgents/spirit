@@ -2,6 +2,7 @@ import type { StoredSessionOrigin } from "@spiritagent/api/stored-sessions";
 import { normalizeEffortToken, type EffortToken } from "@spiritagent/provider";
 import { isSessionId } from "@spiritagent/sessions";
 
+import { createAcpMcpBinding } from "../acp-mcp.js";
 import { normalizeHostUiPromptSection } from "../host-ui-prompt.js";
 import {
   SESSION_ABORT,
@@ -20,6 +21,9 @@ import {
   SESSION_CREATE,
   SESSION_DETACH,
   SESSION_EXPORT_ARCHIVE,
+  SESSION_READ_PRESENTATION,
+  SESSION_READ_CONVERSATION,
+  SESSION_READ_REPLAY,
   SESSION_EXPORT_STATE,
   SESSION_GENERATE_WORKTREE_NAMES,
   SESSION_GET_DESKTOP_TIMELINE,
@@ -33,6 +37,8 @@ import {
   SESSION_POLL,
   SESSION_PUSH_DESKTOP_TIMELINE,
   SESSION_RELOAD_METADATA,
+  SESSION_MODEL_OPTIONS,
+  SESSION_SELECT_MODEL,
   SESSION_REPLACE_CONFIG,
   SESSION_REPLACE_FROM_ARCHIVE,
   SESSION_REPLY_PENDING_APPROVAL,
@@ -86,6 +92,9 @@ export const SESSION_METHODS = new Set([
   SESSION_REPLY_TRUST,
   SESSION_REPLACE_FROM_ARCHIVE,
   SESSION_EXPORT_ARCHIVE,
+  SESSION_READ_PRESENTATION,
+  SESSION_READ_CONVERSATION,
+  SESSION_READ_REPLAY,
   SESSION_EXPORT_STATE,
   SESSION_PUSH_DESKTOP_TIMELINE,
   SESSION_SET_WORKTREE_STARTING,
@@ -106,6 +115,8 @@ export const SESSION_METHODS = new Set([
   SESSION_TAKE_MANUAL_RESULT,
   SESSION_SUBAGENT_ARCHIVE,
   SESSION_SUBAGENT_AUX,
+  SESSION_MODEL_OPTIONS,
+  SESSION_SELECT_MODEL,
   SESSION_REPLACE_CONFIG,
   SESSION_RELOAD_METADATA,
   SESSION_RUN_SESSION_START,
@@ -348,8 +359,22 @@ export function createSessionRpcHandler(deps: SessionRpcDeps) {
         if (typeof text !== "string") {
           throw new Error("missing text");
         }
-        return sessionManager.submitUserTurn(readSessionId(params), {
+        const sessionId = readSessionId(params);
+        let acpMcp;
+        if (params["acpMcp"] !== undefined) {
+          if (clientState?.clientKind !== "acp") throw new Error("ACP client required.");
+          registry.requireAttachedToSession(clientState, sessionId);
+          acpMcp = createAcpMcpBinding(
+            params["acpMcp"],
+            clientId,
+            () =>
+              registry.getClientState(conn) === clientState &&
+              clientState.attachedSessionIds?.has(sessionId) === true,
+          );
+        }
+        return sessionManager.submitUserTurn(sessionId, {
           text,
+          ...(acpMcp ? { acpMcp } : {}),
           ...(typeof params["clientTurnId"] === "string" && params["clientTurnId"].trim()
             ? { clientTurnId: params["clientTurnId"].trim() }
             : {}),
@@ -500,6 +525,12 @@ export function createSessionRpcHandler(deps: SessionRpcDeps) {
           parseChatArchive(params["archive"]),
         );
         return { ok: true };
+      case SESSION_READ_REPLAY:
+        return sessionManager.readReplay(readSessionId(params));
+      case SESSION_READ_PRESENTATION:
+        return sessionManager.readPresentation(readSessionId(params), params["revision"]);
+      case SESSION_READ_CONVERSATION:
+        return sessionManager.readConversation(readSessionId(params), params["sinceRevision"]);
       case SESSION_EXPORT_ARCHIVE:
         return sessionManager.exportArchive(
           readSessionId(params),
@@ -619,6 +650,26 @@ export function createSessionRpcHandler(deps: SessionRpcDeps) {
           readSessionId(params),
           String(params["subagentSessionId"] ?? ""),
         );
+      case SESSION_MODEL_OPTIONS:
+      case SESSION_SELECT_MODEL: {
+        const sessionId = readSessionId(params);
+        registry.requireAttachedToSession(clientState, sessionId);
+        if (method === SESSION_SELECT_MODEL) {
+          const model = params["model"];
+          const mode = params["mode"];
+          const effort = normalizeEffortToken(params["effort"]);
+          if (typeof model !== "string" || !model.trim()) throw new Error("Invalid model ID.");
+          if (params["effort"] !== undefined && !effort) throw new Error("Invalid effort.");
+          if (mode !== undefined && mode !== null && (typeof mode !== "string" || !mode.trim()))
+            throw new Error("Invalid model mode.");
+          await sessionManager.selectModel(sessionId, {
+            model,
+            ...(effort ? { effort } : {}),
+            ...(mode !== undefined ? { mode } : {}),
+          });
+        }
+        return sessionManager.modelOptions(sessionId);
+      }
       case SESSION_REPLACE_CONFIG: {
         const modelRef = params["modelRef"];
         await sessionManager.replaceConfig(

@@ -1,0 +1,96 @@
+{
+  "metadata": {
+    "displayName": "Antigravity",
+    "description": "Google AI 요금제로 Gemini 등의 모델을 사용하세요.",
+    "keywords": {
+      "oauth": "oauth",
+      "provider": "공급자",
+      "gemini": "Gemini"
+    }
+  },
+  "auth": {
+    "oauth": {
+      "displayName": "Google로 로그인"
+    }
+  },
+  "provider": {
+    "displayName": "Antigravity",
+    "builtinTools": {
+      "call_mcp_tool": {
+        "default": "호출",
+        "running": "호출 중",
+        "succeeded": "호출 완료"
+      },
+      "list_resources": {
+        "default": "MCP 리소스 목록",
+        "running": "MCP 리소스 목록 중",
+        "succeeded": "MCP 리소스 목록 완료"
+      },
+      "read_resource": {
+        "default": "MCP 리소스 읽기",
+        "running": "MCP 리소스 읽기 중",
+        "succeeded": "MCP 리소스 읽기 완료"
+      },
+      "search_web": {
+        "default": "검색",
+        "running": "검색 중",
+        "succeeded": "검색됨"
+      },
+      "ask_question": {
+        "default": "질문",
+        "running": "질문 중",
+        "succeeded": "질문 완료"
+      },
+      "update_steps": {
+        "default": "계획 업데이트",
+        "running": "계획 업데이트 중",
+        "succeeded": "계획 업데이트 완료"
+      },
+      "manage_task": {
+        "default": "작업 관리",
+        "running": "작업 관리 중",
+        "succeeded": "작업 관리 완료"
+      },
+      "schedule": {
+        "default": "작업 예약",
+        "running": "작업 예약 중",
+        "succeeded": "작업 예약 완료"
+      },
+      "define_subagent": {
+        "default": "하위 에이전트 정의",
+        "running": "하위 에이전트 정의 중",
+        "succeeded": "하위 에이전트 정의 완료"
+      },
+      "invoke_subagent": {
+        "default": "하위 에이전트 실행",
+        "running": "하위 에이전트 실행 중",
+        "succeeded": "하위 에이전트 실행 완료"
+      },
+      "manage_subagents": {
+        "default": "하위 에이전트 관리",
+        "running": "하위 에이전트 관리 중",
+        "succeeded": "하위 에이전트 관리 완료"
+      },
+      "send_message": {
+        "default": "메시지 전송",
+        "running": "메시지 전송 중",
+        "succeeded": "메시지 전송 완료"
+      },
+      "run_workflow": {
+        "default": "워크플로 실행",
+        "running": "워크플로 실행 중",
+        "succeeded": "워크플로 실행 완료"
+      },
+      "swarm": {
+        "default": "에이전트 그룹 관리",
+        "running": "에이전트 그룹 관리 중",
+        "succeeded": "에이전트 그룹 관리 완료"
+      },
+      "move": {
+        "default": "이동",
+        "running": "이동 중",
+        "succeeded": "이동 완료"
+      }
+    }
+  }
+}

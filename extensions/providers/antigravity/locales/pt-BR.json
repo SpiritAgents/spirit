@@ -1,0 +1,96 @@
+{
+  "metadata": {
+    "displayName": "Antigravity",
+    "description": "Use o Gemini e outros modelos com os planos do Google AI.",
+    "keywords": {
+      "oauth": "oauth",
+      "provider": "provedor",
+      "gemini": "Gemini"
+    }
+  },
+  "auth": {
+    "oauth": {
+      "displayName": "Entrar com Google"
+    }
+  },
+  "provider": {
+    "displayName": "Antigravity",
+    "builtinTools": {
+      "call_mcp_tool": {
+        "default": "Chamar",
+        "running": "Chamando",
+        "succeeded": "Chamado"
+      },
+      "list_resources": {
+        "default": "Listar recursos MCP",
+        "running": "Listando recursos MCP",
+        "succeeded": "Recursos MCP listados"
+      },
+      "read_resource": {
+        "default": "Ler recurso MCP",
+        "running": "Lendo recurso MCP",
+        "succeeded": "Recurso MCP lido"
+      },
+      "search_web": {
+        "default": "Pesquisar",
+        "running": "Buscando",
+        "succeeded": "Pesquisado"
+      },
+      "ask_question": {
+        "default": "Fazer uma pergunta",
+        "running": "Fazendo uma pergunta",
+        "succeeded": "Pergunta enviada"
+      },
+      "update_steps": {
+        "default": "Atualizar plano",
+        "running": "Atualizando plano",
+        "succeeded": "Plano atualizado"
+      },
+      "manage_task": {
+        "default": "Gerenciar tarefa",
+        "running": "Gerenciando tarefa",
+        "succeeded": "Tarefa gerenciada"
+      },
+      "schedule": {
+        "default": "Agendar tarefa",
+        "running": "Agendando tarefa",
+        "succeeded": "Tarefa agendada"
+      },
+      "define_subagent": {
+        "default": "Definir subagente",
+        "running": "Definindo subagente",
+        "succeeded": "Subagente definido"
+      },
+      "invoke_subagent": {
+        "default": "Executar subagente",
+        "running": "Executando subagente",
+        "succeeded": "Subagente executado"
+      },
+      "manage_subagents": {
+        "default": "Gerenciar subagentes",
+        "running": "Gerenciando subagentes",
+        "succeeded": "Subagentes gerenciados"
+      },
+      "send_message": {
+        "default": "Enviar mensagem",
+        "running": "Enviando mensagem",
+        "succeeded": "Mensagem enviada"
+      },
+      "run_workflow": {
+        "default": "Executar fluxo de trabalho",
+        "running": "Executando fluxo de trabalho",
+        "succeeded": "Fluxo de trabalho executado"
+      },
+      "swarm": {
+        "default": "Gerenciar enxame",
+        "running": "Gerenciando enxame",
+        "succeeded": "Enxame gerenciado"
+      },
+      "move": {
+        "default": "Mover",
+        "running": "Movendo",
+        "succeeded": "Movido"
+      }
+    }
+  }
+}

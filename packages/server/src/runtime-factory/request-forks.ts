@@ -2,6 +2,8 @@ import {
   llmMessagesToProviderMessages,
   llmMessageTextContent,
   sampleComposerPrediction,
+  sampleProcessGroupTitle,
+  type ProcessGroupTitleInput,
   sampleSessionTitle,
   sampleWorktreeNames,
   stateMessagesToNeutral,
@@ -48,6 +50,7 @@ function coveredHistoryStart(history: readonly LlmMessage[], request: ForkReques
 
 interface RequestForkOptions {
   sessionId: string;
+  nativeTitle?: Promise<string | undefined>;
   providerSession: ResolvedProviderSession;
   providerRuntime: DaemonProviderRuntime;
   stateFactories: RuntimeStateFactories;
@@ -67,13 +70,18 @@ export function createRequestForks(input: RequestForkOptions) {
     return (
       !!source &&
       !providerSession.extensionBinding?.directOperation &&
+      !providerSession.extensionBinding?.harness &&
       source.instanceHash === instanceHash &&
       modelRefsEqual(source.model, providerSession.modelRef)
     );
   }
 
   async function validatedFork(capture: () => ForkRequestContext) {
-    if (!providerSession.extensionBinding || providerSession.extensionBinding.directOperation)
+    if (
+      !providerSession.extensionBinding ||
+      providerSession.extensionBinding.directOperation ||
+      providerSession.extensionBinding.harness
+    )
       return;
     // An archive import can clear the completed request and replace the history
     // at its saved offsets. Capture that prefix before reading config.
@@ -154,6 +162,21 @@ export function createRequestForks(input: RequestForkOptions) {
           end: messages.length,
         };
       },
+      captureProcessGroupSampler() {
+        const source = providerSession.readyAgentRequest();
+        if (
+          !source ||
+          !providerSession.extensionBinding ||
+          providerSession.extensionBinding.directOperation ||
+          providerSession.extensionBinding.harness
+        )
+          return;
+        return async (input: ProcessGroupTitleInput, signal: AbortSignal) => {
+          const context = await validatedFork(() => fork(source));
+          if (!context || signal.aborted) return;
+          return (await sampleProcessGroupTitle(config.chat, context, input, signal)).title;
+        };
+      },
       async predictComposerMessage(
         signal: AbortSignal,
         useCompletedRequest: boolean,
@@ -166,7 +189,22 @@ export function createRequestForks(input: RequestForkOptions) {
       },
       cancelPendingRequestFork: providerSession.cancelPendingRequestFork,
       async generateSessionTitle(signal: AbortSignal) {
-        if (providerSession.extensionBinding?.directOperation) return undefined;
+        if (input.nativeTitle) {
+          if (signal.aborted) return;
+          return new Promise<string | undefined>((resolve) => {
+            const abort = () => resolve(undefined);
+            signal.addEventListener("abort", abort, { once: true });
+            void input.nativeTitle!.then((title) => {
+              signal.removeEventListener("abort", abort);
+              resolve(title);
+            });
+          });
+        }
+        if (
+          providerSession.extensionBinding?.directOperation ||
+          providerSession.extensionBinding?.harness
+        )
+          return undefined;
         const submitted = await providerSession.nextAgentRequest(signal);
         if (!submitted || signal.aborted) return undefined;
         const context = await validatedFork(() => fork(submitted));
