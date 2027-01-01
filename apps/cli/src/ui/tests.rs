@@ -88,10 +88,44 @@ fn prediction_wraps_in_the_input_block_without_moving_the_empty_cursor() {
     app.composer_prediction_hint = Some("你好世界 [→]".into());
     let mut cache = InputWrapCache::default();
     let height = input_block_desired_height_cached(&app, 8, &mut cache);
-    let lines = render_text_lines(build_input_lines_cached(&app, 8, false, &mut cache));
+    let lines = render_text_lines(build_input_lines(&app, 8, false));
     assert_eq!(lines.concat(), "你好世界 [→]");
     assert_eq!(height as usize, lines.len() + 2);
     assert_eq!(input_cursor_position_cached(&app, 8, &mut cache), (0, 0));
+}
+
+#[test]
+fn input_redraw_updates_header_and_editor_style_with_unchanged_text() {
+    use ratatui::{Terminal, backend::TestBackend};
+
+    let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "Ready"));
+    let mut runtime = UiRuntimeState::default();
+    let mut check = |app: &TuiViewModel<'_>, form_open: bool| {
+        let render = |state: &mut UiRuntimeState| {
+            let mut terminal = Terminal::new(TestBackend::new(40, 8)).unwrap();
+            terminal
+                .draw(|frame| {
+                    let area = frame.area();
+                    draw_input_block(frame, app, area, form_open, state);
+                })
+                .unwrap();
+            terminal.backend().buffer().clone()
+        };
+        assert_eq!(render(&mut runtime), render(&mut UiRuntimeState::default()));
+    };
+
+    app.composer_prediction_hint = Some("Review the file".into());
+    check(&app, false);
+    app.composer_prediction_hint = None;
+    app.input = Cow::Borrowed("Review the file");
+    check(&app, false);
+    check(&app, true);
+    app.pending_image_paths = Cow::Owned(vec!["first.png".into()]);
+    check(&app, false);
+    app.pending_image_paths = Cow::Owned(vec!["second.png".into()]);
+    check(&app, false);
+    app.pending_image_paths = Cow::Borrowed(&[]);
+    check(&app, false);
 }
 
 #[test]

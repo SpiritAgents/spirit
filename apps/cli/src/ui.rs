@@ -270,6 +270,7 @@ pub struct UiRuntimeState {
     image_render: ImageRenderState,
     conversation_cache: ConversationRenderCache,
     input_wrap_cache: InputWrapCache,
+    input_paragraph: Option<Box<CachedInputParagraph>>,
 }
 
 impl Default for UiRuntimeState {
@@ -278,6 +279,7 @@ impl Default for UiRuntimeState {
             image_render: ImageRenderState::halfblocks(),
             conversation_cache: ConversationRenderCache::default(),
             input_wrap_cache: InputWrapCache::default(),
+            input_paragraph: None,
         }
     }
 }
@@ -288,6 +290,7 @@ impl UiRuntimeState {
             image_render: ImageRenderState::from_terminal_query(),
             conversation_cache: ConversationRenderCache::default(),
             input_wrap_cache: InputWrapCache::default(),
+            input_paragraph: None,
         }
     }
 
@@ -422,13 +425,7 @@ pub fn draw_ui(
         history_offset_from_bottom: offset_bottom,
     });
 
-    draw_input_block(
-        frame,
-        app,
-        chunks[1],
-        flags.show_bottom_form,
-        &mut runtime.input_wrap_cache,
-    );
+    draw_input_block(frame, app, chunks[1], flags.show_bottom_form, runtime);
 
     let overlay_area = if flags.has_overlay() {
         Some(chunks[2])
@@ -823,13 +820,7 @@ fn draw_inline_ui(
         None
     };
 
-    draw_input_block(
-        frame,
-        app,
-        input_area,
-        flags.show_bottom_form,
-        &mut runtime.input_wrap_cache,
-    );
+    draw_input_block(frame, app, input_area, flags.show_bottom_form, runtime);
     if let Some(footer_area) = footer_area {
         let footer = Paragraph::new(build_footer_line(app, footer_area.width as usize));
         frame.render_widget(footer, footer_area);
@@ -877,8 +868,9 @@ fn draw_input_block(
     app: &TuiViewModel<'_>,
     area: Rect,
     show_bottom_form: bool,
-    wrap_cache: &mut InputWrapCache,
+    runtime: &mut UiRuntimeState,
 ) {
+    let wrap_cache = &mut runtime.input_wrap_cache;
     let inner_width = area.width.saturating_sub(2) as usize;
     let inner_height = area.height.saturating_sub(2);
     let (input_cursor_row, input_cursor_col) =
@@ -891,21 +883,10 @@ fn draw_input_block(
         input_cursor_col,
         wrap_cache,
     );
-    let input_border_style = input_block_border_style(app.shell_mode_active, show_bottom_form);
-    let input = Paragraph::new(build_input_lines_cached(
-        app,
-        inner_width,
-        show_bottom_form,
-        wrap_cache,
-    ))
-    .scroll((scroll_y, 0))
-    .block(
-        Block::default()
-            .borders(Borders::ALL)
-            .border_type(BorderType::Rounded)
-            .border_style(input_border_style),
+    frame.render_widget(
+        runtime.input_paragraph(app, inner_width, show_bottom_form, scroll_y),
+        area,
     );
-    frame.render_widget(input, area);
 }
 
 fn set_main_input_cursor(
