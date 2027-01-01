@@ -20,10 +20,6 @@ fn char_to_byte_index(text: &str, char_index: usize) -> usize {
     bidi::char_to_byte_index(text, char_index)
 }
 
-fn visual_line_cursor_stops(text: &str, max_width: Option<usize>) -> Vec<Vec<(usize, usize)>> {
-    bidi::visual_line_cursor_stops(text, max_width)
-}
-
 #[derive(Clone, Default)]
 struct HistoryEntry {
     text: String,
@@ -93,34 +89,36 @@ impl InputState {
     }
 
     pub(crate) fn move_cursor_up(&mut self) -> bool {
-        let rows = visual_line_cursor_stops(&self.value, self.wrap_width);
-        let cursor = self.cursor.min(self.len_chars());
-        let Some((cur_row, cur_col)) = rows.iter().enumerate().find_map(|(r, stops)| {
-            stops
-                .iter()
-                .find(|&&(idx, _)| idx == cursor)
-                .map(|&(_, col)| (r, col))
-        }) else {
-            return false;
-        };
-        if cur_row == 0 {
-            return false;
-        }
-        let target_col = self.preferred_col.unwrap_or(cur_col);
-        self.preferred_col = Some(target_col);
-        if let Some(&(target_idx, _)) = rows[cur_row - 1]
-            .iter()
-            .min_by_key(|&&(_, col)| col.abs_diff(target_col))
-        {
-            self.cursor = target_idx;
-            return true;
-        }
-        false
+        self.move_cursor_by_row(-1)
     }
 
     pub(crate) fn move_cursor_down(&mut self) -> bool {
-        let rows = visual_line_cursor_stops(&self.value, self.wrap_width);
-        let cursor = self.cursor.min(self.len_chars());
+        self.move_cursor_by_row(1)
+    }
+
+    fn lines_for_vertical_move(&self) -> (&str, usize) {
+        if !self.value.contains('\n') {
+            return (&self.value, 0);
+        }
+
+        // A single visual step can only reach the current or an adjacent logical line.
+        // Keep the trailing newline so a full-width line retains its end stop before it.
+        let byte = self.cursor_byte_index();
+        let start = self.value[..byte]
+            .rmatch_indices('\n')
+            .nth(1)
+            .map_or(0, |(idx, _)| idx + 1);
+        let end = self.value[byte..]
+            .match_indices('\n')
+            .nth(1)
+            .map_or(self.value.len(), |(idx, _)| byte + idx + 1);
+        (&self.value[start..end], self.value[..start].chars().count())
+    }
+
+    fn move_cursor_by_row(&mut self, step: isize) -> bool {
+        let (text, start_char) = self.lines_for_vertical_move();
+        let rows = bidi::visual_line_cursor_stops(text, self.wrap_width);
+        let cursor = (self.cursor - start_char).min(text.chars().count());
         let Some((cur_row, cur_col)) = rows.iter().enumerate().find_map(|(r, stops)| {
             stops
                 .iter()
@@ -129,16 +127,16 @@ impl InputState {
         }) else {
             return false;
         };
-        if cur_row + 1 >= rows.len() {
+        let Some(target_row) = cur_row.checked_add_signed(step).and_then(|r| rows.get(r)) else {
             return false;
-        }
+        };
         let target_col = self.preferred_col.unwrap_or(cur_col);
         self.preferred_col = Some(target_col);
-        if let Some(&(target_idx, _)) = rows[cur_row + 1]
+        if let Some(&(target_idx, _)) = target_row
             .iter()
             .min_by_key(|&&(_, col)| col.abs_diff(target_col))
         {
-            self.cursor = target_idx;
+            self.cursor = start_char + target_idx;
             return true;
         }
         false
@@ -1338,6 +1336,25 @@ mod tests {
         assert!(input.move_cursor_down());
         assert_eq!(input.cursor, 5);
         assert!(!input.move_cursor_down());
+    }
+
+    #[test]
+    fn vertical_moves_keep_full_width_end_stops_before_crlf() {
+        let mut input = InputState::new();
+        input.set_wrap_width(4);
+        input.set_value("lead\n中\r\nabcd\r\ne\u{301}界z\r\n\nend".to_owned());
+        let first_end = "lead\n中\r\nabcd".chars().count();
+        let second_end = first_end + "\r\ne\u{301}界z".chars().count();
+        input.cursor = first_end;
+
+        assert!(input.move_cursor_down());
+        assert_eq!(input.cursor, second_end);
+        assert!(input.move_cursor_down());
+        assert_eq!(input.cursor, second_end + 2);
+        assert!(input.move_cursor_up());
+        assert_eq!(input.cursor, second_end);
+        assert!(input.move_cursor_up());
+        assert_eq!(input.cursor, first_end);
     }
 
     #[test]
