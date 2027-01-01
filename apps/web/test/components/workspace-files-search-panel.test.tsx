@@ -131,6 +131,43 @@ describe("WorkspaceFilesSearchPanel", () => {
     expect(screen.queryByRole("button", { name: /greeting/ })).toBeNull();
   });
 
+  it("keeps panel rows in line order when the editor consumes its own normalized lists", async () => {
+    const matches = [
+      { relativePath: "src\\sample.ts", lineNumber: 8, lineText: "item B" },
+      { relativePath: "src/sample.ts", lineNumber: 2, lineText: "item A" },
+    ].map((match) => ({ ...match, submatches: [{ start: 0, end: 4 }] }));
+    const onOpenSearchMatch = vi.fn();
+    const received: number[] = [];
+    render(
+      <UiTestProviders>
+        <TooltipProvider>
+          <WorkspaceFilesSearchPanel
+            searchWorkspaceContent={async () => ({ matches })}
+            onOpenSearchMatch={onOpenSearchMatch}
+            onSearchSessionChange={(session) => {
+              const file = session?.matchesByPath.get("src/sample.ts");
+              if (file) {
+                received.push(...file.map((match) => match.lineNumber));
+                file.reverse();
+              }
+            }}
+          />
+        </TooltipProvider>
+      </UiTestProviders>,
+    );
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "item" } });
+    await act(async () => {
+      vi.advanceTimersByTime(350);
+      await Promise.resolve();
+    });
+
+    expect(received).toEqual([2, 8]);
+    const rows = screen.getAllByRole("button", { name: /item/ });
+    expect(rows.map((row) => row.title)).toEqual(["item A", "item B"]);
+    fireEvent.click(rows[1]!);
+    expect(onOpenSearchMatch).toHaveBeenCalledWith("src\\sample.ts", { line: 8, column: 1 });
+  });
+
   it("announces search errors with role=alert", async () => {
     const searchWorkspaceContent = vi.fn(async () => {
       throw new Error("Invalid regular expression");
