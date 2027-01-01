@@ -192,3 +192,98 @@ test("kills orphaned pty when ptyCreate resolves after session is disposed", asy
   assert.deepEqual(errors, []);
   assert.deepEqual(bridge.killed, ["pty-orphan"]);
 });
+
+function mountTerminal(bridge) {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const titles = [];
+  const errors = [];
+  const session = createWorkspaceTerminalSession({
+    container,
+    cwd: "/workspace",
+    bridge,
+    onTitleChange: (title) => titles.push(title),
+    onEmbedError: (message) => errors.push(message),
+    shellExitedMessage: (code) => `Exited with code ${code}`,
+  });
+  const output = async () => {
+    const { terminal } = session;
+    await new Promise((resolve) => terminal.write("", resolve));
+    const buffer = terminal.buffer.active;
+    return Array.from({ length: buffer.length }, (_, i) =>
+      buffer.getLine(i).translateToString(true),
+    ).filter(Boolean);
+  };
+  return { ...session, titles, errors, output };
+}
+
+test("shares a bridge while routing early output, titles and exits to concurrent terminal tabs", async () => {
+  const pending = [];
+  const bridge = createFakeBridge(() => new Promise((resolve) => pending.push(resolve)));
+  const first = mountTerminal(bridge);
+  const second = mountTerminal(bridge);
+  try {
+    const events = bridge.subscriber;
+    events.onData({ id: "one", data: "early" });
+    events.onProcessTitle({ id: "one", title: "job" });
+    events.onData({ id: "two", data: "other" });
+    pending[1]({ ok: true, id: "two", shellDisplayName: "second" });
+    await flushAsync();
+    events.onData({ id: "two", data: " live" });
+    events.onData({ id: "one", data: " output" });
+    events.onExit({ id: "one", exitCode: 13 });
+    events.onData({ id: "one", data: "late" });
+    pending[0]({ ok: true, id: "one", shellDisplayName: "first" });
+    await flushAsync();
+    assert.deepEqual(await first.output(), ["early output", "[Exited with code 13]"]);
+    first.dispose();
+    assert.equal(bridge.unsubscribed, 0);
+    events.onProcessTitle({ id: "one", title: "stale" });
+    events.onProcessTitle({ id: "two", title: "running" });
+    events.onExit({ id: "two", exitCode: 0 });
+    assert.deepEqual(first.titles, ["first", "job"]);
+    assert.deepEqual(second.titles, ["second", "running"]);
+    assert.deepEqual(await second.output(), ["other live", "[Exited with code 0]"]);
+  } finally {
+    first.dispose();
+    second.dispose();
+  }
+  assert.equal(bridge.unsubscribed, 1);
+});
+
+test("a failed or cancelled creation does not detach other terminals or cross bridge instances", async () => {
+  const pending = [];
+  const bridge = createFakeBridge(
+    () => new Promise((resolve, reject) => pending.push({ resolve, reject })),
+  );
+  const otherBridge = createFakeBridge(async () => ({
+    ok: true,
+    id: "one",
+    shellDisplayName: "shell",
+  }));
+  const active = mountTerminal(bridge);
+  const other = mountTerminal(otherBridge);
+  const failed = mountTerminal(bridge);
+  const cancelled = mountTerminal(bridge);
+  try {
+    pending[0].resolve({ ok: true, id: "one", shellDisplayName: "shell" });
+    pending[1].reject(new Error("disconnected"));
+    cancelled.dispose();
+    pending[2].resolve({ ok: true, id: "orphan", shellDisplayName: "shell" });
+    await flushAsync();
+    assert.deepEqual(failed.errors, ["disconnected"]);
+    assert.deepEqual(bridge.killed, ["orphan"]);
+    bridge.subscriber.onData({ id: "orphan", data: "stale" });
+    bridge.subscriber.onData({ id: "one", data: "first" });
+    otherBridge.subscriber.onData({ id: "one", data: "second" });
+    assert.deepEqual(await active.output(), ["first"]);
+    assert.deepEqual(await other.output(), ["second"]);
+  } finally {
+    active.dispose();
+    other.dispose();
+    failed.dispose();
+    cancelled.dispose();
+  }
+  assert.equal(bridge.unsubscribed, 1);
+  assert.equal(otherBridge.unsubscribed, 1);
+});
