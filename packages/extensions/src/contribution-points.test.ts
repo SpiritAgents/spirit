@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { createHook } from "node:async_hooks";
 import path from "node:path";
-import { test } from "vitest";
+import { test, vi } from "vitest";
+import * as tabValues from "./extension-tab-values.js";
 
 import {
   createExtensionWorkspace,
@@ -597,6 +598,57 @@ test("onDidChange keeps duplicate registrations independent and skips listeners 
   assert.deepEqual(calls, ["shared:1", "first"]);
   unsub2();
   unsubFirst();
+});
+
+test("pending icons stay scoped to declared contributions and cannot overwrite a new read", async () => {
+  const { spiritDataDir, preparedRoot } = await createExtensionWorkspace();
+  const preparedDirectoryPath = await writePreparedExtension(preparedRoot, {
+    name: "icons",
+    manifest: {
+      contributes: { "demo.items": [{ icon: { type: "file", path: "icon.svg" } }] },
+    },
+    files: { "icon.svg": "<svg/>" },
+  });
+  const installed = await installPreparedExtensionDirectory(
+    { spiritDataDir },
+    { preparedDirectoryPath },
+  );
+  const store = createHostExtensionContributionPointStore();
+  const resolve = (point = "demo.items") => store.resolveIcon(point, installed.id, "icon.svg");
+  const loader = vi.spyOn(tabValues, "inlineContributionIcon");
+  try {
+    store.sync([installed]);
+    loader.mockResolvedValueOnce(undefined);
+    assert.deepEqual(await Promise.all([resolve(), resolve()]), [undefined, undefined]);
+    assert.equal(loader.mock.calls.length, 1);
+
+    let release!: () => void;
+    const gate = new Promise<void>((accept) => {
+      release = accept;
+    });
+    loader.mockImplementationOnce(async () => {
+      await gate;
+      return { type: "image", dataUrl: "data:image/svg+xml;base64,PA==" };
+    });
+    const pending = resolve();
+    const concurrent = resolve();
+    assert.equal(await resolve("other.items"), undefined);
+    store.sync([]);
+    assert.equal(await resolve(), undefined);
+    store.sync([installed]);
+    const current = await resolve();
+    assert.ok(current);
+    release();
+    const [old, copy] = await Promise.all([pending, concurrent]);
+    assert.ok(old);
+    assert.deepEqual(copy, old);
+    assert.notEqual(copy, old);
+    assert.notEqual(current.dataUrl, old.dataUrl);
+    assert.deepEqual(await resolve(), current);
+    assert.equal(loader.mock.calls.length, 3);
+  } finally {
+    loader.mockRestore();
+  }
 });
 
 test("sync skips redundant work on identical array reference and memoizes resolveIcon until replacement or disable", async () => {
