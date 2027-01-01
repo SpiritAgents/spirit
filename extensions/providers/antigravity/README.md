@@ -19,3 +19,15 @@ Rewind can restore approved native file changes when Spirit verifies the origina
 Native tools use localized cards when the ACP input identifies the operation. Ambiguous calls keep their original title. Card labels never grant access or turn native subagents into Spirit threads. Calls through the Spirit MCP bridge appear once under the corresponding Spirit tool.
 
 Workspace file links such as `[tools.ts](file:///workspace/src/tools.ts#L10-L20)` open in the file panel. Line references select the source range, including for Markdown files.
+
+## License
+
+The [MIT License](LICENSE) covers the extension code. It excludes the Google Antigravity
+icons in `icon.svg` and `provider-icon.svg`.
+
+**Spirit** developed this extension independently. It uses the full-color, one-color, and
+white icons from [Google Antigravity Press](https://antigravity.google/press/) solely to
+identify compatibility with the Antigravity CLI. Google does not sponsor or endorse this extension.
+
+Google, Google AI, Gemini, Google Antigravity, and the Google Antigravity logo are trademarks
+of Google LLC.
