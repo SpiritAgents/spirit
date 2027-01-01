@@ -52,18 +52,22 @@ test("the dialog exposes the request and prevents dismissal while submitting the
 
 test("opens only browser URLs and replies once per external request across renders", () => {
   const open = vi.spyOn(window, "open").mockImplementation(() => null);
+  const initialReply = vi.fn(async () => undefined);
   const onReply = vi.fn(async () => undefined);
   const request = {
     requestId: "ext-1",
     kind: "openExternal" as const,
     extensionId: "personal/demo",
-    url: "https://example.com/auth",
+    url: "https://example.invalid/auth",
   };
-  const { rerender } = render(
-    <ExtensionMessageBoxHost pendingRequests={[request]} onReply={onReply} />,
-  );
+  const { rerender } = render(<ExtensionMessageBoxHost onReply={initialReply} />);
+  rerender(<ExtensionMessageBoxHost pendingRequests={[request]} onReply={onReply} />);
   expect(open).toHaveBeenCalledWith(request.url, "_blank", "noopener,noreferrer");
+  expect(initialReply).not.toHaveBeenCalled();
   expect(onReply).toHaveBeenCalledWith({ requestId: request.requestId, ok: true });
+
+  rerender(<ExtensionMessageBoxHost pendingRequests={[request]} onReply={initialReply} />);
+  expect(initialReply).not.toHaveBeenCalled();
 
   rerender(
     <ExtensionMessageBoxHost

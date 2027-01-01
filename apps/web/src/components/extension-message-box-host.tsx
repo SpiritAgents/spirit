@@ -1,4 +1,4 @@
-import { memo, useEffect, useEffectEvent, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@spiritagent/ui/button";
@@ -36,14 +36,6 @@ export const ExtensionMessageBoxHost = memo(function ExtensionMessageBoxHost({
   const handledExternalRef = useRef(new Set<string>());
   const [submittingId, setSubmittingId] = useState<string | null>(null);
 
-  const hasReply = Boolean(onReply);
-  const replyExternal = useEffectEvent((request: ReplyExtensionHostRequest) => {
-    if (!onReply) {
-      return;
-    }
-    void onReply(request).catch(() => undefined);
-  });
-
   useEffect(() => {
     const activeExternalIds = new Set<string>();
     if (pendingRequests) {
@@ -58,9 +50,13 @@ export const ExtensionMessageBoxHost = memo(function ExtensionMessageBoxHost({
         handledExternalRef.current.delete(handledId);
       }
     }
-    if (!pendingRequests?.length || !hasReply) {
+    if (!pendingRequests?.length || !onReply) {
       return;
     }
+    // The first render can precede host startup. Use the callback for this snapshot.
+    const replyExternal = (request: ReplyExtensionHostRequest) => {
+      void onReply(request).catch(() => undefined);
+    };
     for (const entry of pendingRequests) {
       if (entry.kind !== "openExternal" || !entry.url) {
         continue;
@@ -80,7 +76,7 @@ export const ExtensionMessageBoxHost = memo(function ExtensionMessageBoxHost({
         });
       }
     }
-  }, [pendingRequests, hasReply]);
+  }, [pendingRequests, onReply]);
 
   const activeMessageBox = pendingRequests?.find(
     (entry) => entry.kind === "showMessageBox" && entry.messageBox !== undefined,
