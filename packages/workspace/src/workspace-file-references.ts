@@ -27,6 +27,14 @@ import {
 } from "./document-file-support.js";
 
 const DEFAULT_IGNORED_DIRECTORY_NAMES = new Set([".git", "target", "node_modules", "bin", "obj"]);
+const DEFAULT_IGNORED_SEGMENT = new RegExp(
+  "(?:^|/)(?:" +
+    Array.from(DEFAULT_IGNORED_DIRECTORY_NAMES, (name) =>
+      name.replace(/[.*+?^$(){}|[\]\\]/gu, "\\$&"),
+    ).join("|") +
+    ")(?:/|$)",
+  "u",
+);
 const WORKSPACE_FILE_PATH_COLLATOR = new Intl.Collator();
 export const WORKSPACE_FILE_INDEX_CACHE_MAX_ENTRIES = 16;
 const ATTACHMENT_HEADER_SNIFF_BYTES = 8 * 1024;
@@ -456,11 +464,17 @@ async function collectWorkspaceFileIndexViaGit(workspaceRoot: string): Promise<s
       },
     );
 
-    return stdout
-      .split("\0")
-      .filter((entry) => entry.length > 0)
-      .map((entry) => entry.replace(/\\/gu, "/"))
-      .filter((entry) => pathPassesDefaultIgnoredDirectories(entry));
+    // Compact in place so the index only needs one array, even for large repositories.
+    const files = stdout.split("\0");
+    let kept = 0;
+    for (const entry of files) {
+      const path = entry.replaceAll("\\", "/");
+      if (path && pathPassesDefaultIgnoredDirectories(path)) {
+        files[kept++] = path;
+      }
+    }
+    files.length = kept;
+    return files;
   } catch {
     return null;
   }
@@ -514,8 +528,7 @@ async function collectWorkspaceFileIndexViaFastGlob(workspaceRoot: string): Prom
 }
 
 function pathPassesDefaultIgnoredDirectories(relativePath: string): boolean {
-  const segments = relativePath.replace(/\\/gu, "/").split("/");
-  return !segments.some((segment) => DEFAULT_IGNORED_DIRECTORY_NAMES.has(segment));
+  return !DEFAULT_IGNORED_SEGMENT.test(relativePath);
 }
 
 export async function resolveWorkspaceFileReferencePath(

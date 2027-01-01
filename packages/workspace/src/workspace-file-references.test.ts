@@ -1,8 +1,10 @@
 import { test } from "vitest";
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
+import { promisify } from "node:util";
 
 import { CONTEXT_INJECTION_MAX_BYTES } from "@spiritagent/agent-core";
 
@@ -91,6 +93,33 @@ test("collect workspace file index respects root gitignore and default ignored d
   } finally {
     await clearWorkspaceFileReferenceIndexCache(workspaceRoot);
     await rm(workspaceRoot, { recursive: true, force: true });
+  }
+});
+
+test("Git file references exclude only complete ignored segments, including the final name", async () => {
+  const root = await mkdtemp(join(tmpdir(), "spirit-git-file-ref-"));
+  try {
+    await promisify(execFile)("git", ["init", "-q"], { cwd: root, windowsHide: true });
+    await mkdir(join(root, "src", "obj"), { recursive: true });
+    await mkdir(join(root, "xgit"));
+    const kept = ["src/bin.ts", "xgit/targeted.ts"];
+    for (const path of [...kept, "src/target", "src/obj/hidden.ts", "bin"]) {
+      await writeFile(join(root, path), "");
+    }
+    if (sep === "/") {
+      await writeFile(join(root, "src\\bin.ts"), "");
+      await writeFile(join(root, "src\\obj\\hidden.ts"), "");
+      await writeFile(join(root, "bin\n"), "");
+      kept.push("src/bin.ts", "bin\n");
+    }
+    await promisify(execFile)("git", ["add", "-f", "."], { cwd: root, windowsHide: true });
+    assert.deepEqual(
+      await collectWorkspaceFileReferenceIndex(root),
+      kept.sort(new Intl.Collator().compare),
+    );
+  } finally {
+    await clearWorkspaceFileReferenceIndexCache(root);
+    await rm(root, { recursive: true, force: true });
   }
 });
 
