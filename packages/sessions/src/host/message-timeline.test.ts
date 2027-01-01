@@ -674,10 +674,35 @@ test.each(["stopped", "failed"] as const)(
   },
 );
 
+test("restoring a displaced pre-tool body recovers its late-finalized opening thought", () => {
+  const timeline = createTimeline();
+  timeline.beginUserTurn("Check the file");
+  timeline.beginAssistantSegment();
+  timeline.appendAssistantTextChunk("Checking.");
+  timeline.upsertToolMessage("read", toolBlock("read", "succeeded"));
+  timeline.appendAssistantTextChunk("Done.");
+  timeline.finalizeThinkingSegment("Plan", "after-stream");
+  timeline.completeActiveAssistantSegment();
+  const stored = normalizeTimelineSnapshotForPersistence(timeline.snapshot());
+  const rows = stored[0]!.segments[0]!.rows;
+  // The tool was inserted in front of an earlier body still carrying deferred reasoning.
+  [rows[0], rows[1]] = [rows[1]!, rows[0]!];
+  assert.deepEqual(visibleRowTokens(timelinePersistedSnapshotToMessages(stored)), [
+    "user:Check the file",
+    "thinking:Plan",
+    "assistant:Checking.",
+    "tool:read:succeeded",
+    "assistant:Done.",
+  ]);
+});
+
 test("multi-round harness turn keeps chronological thinking and text without duplicating earlier segments", () => {
   const timeline = createTimeline();
   timeline.beginUserTurn("run build and tests");
   timeline.beginAssistantSegment("initial");
+  timeline.updatePendingAssistantAux("thinking", "Plan the checks.");
+  timeline.appendAssistantTextChunk("Starting checks.");
+  timeline.finalizeThinkingSegment("Plan the checks.", "before-next-tool");
 
   // Round 1: tool starts, progress text streams while running, tool completes, then wakeup thinking streams.
   timeline.upsertToolMessage("bg-1", toolBlock("bg-1", "running", "shell"));
@@ -687,9 +712,9 @@ test("multi-round harness turn keeps chronological thinking and text without dup
   timeline.updatePendingAssistantAux("thinking", "Build passed, run full tests next.");
   // Thinking must stay after the already-emitted progress text, never attached onto it.
   const midTurnMessages = timeline.toMessages();
-  assert.equal(midTurnMessages[2].content, "Building in isolated worktree.");
-  assert.equal(midTurnMessages[2].aux?.thinking, undefined);
-  assert.equal(midTurnMessages[3].aux?.thinking, "Build passed, run full tests next.");
+  assert.equal(midTurnMessages[4].content, "Building in isolated worktree.");
+  assert.equal(midTurnMessages[4].aux?.thinking, undefined);
+  assert.equal(midTurnMessages[5].aux?.thinking, "Build passed, run full tests next.");
 
   // Round 2: thinking finalizes before next tool, tool 2 runs and streams progress text.
   timeline.finalizeThinkingSegment("Build passed, run full tests next.", "before-next-tool");
@@ -704,11 +729,13 @@ test("multi-round harness turn keeps chronological thinking and text without dup
   timeline.appendAssistantTextChunk("Everything is fixed and verified.");
   timeline.completeActiveAssistantSegment();
   timeline.materializeCompletedAssistantText(
-    "Building in isolated worktree.Running full test suite.Everything is fixed and verified.",
+    "Starting checks.Building in isolated worktree.Running full test suite.Everything is fixed and verified.",
   );
 
   const expected = [
     "user:run build and tests",
+    "thinking:Plan the checks.",
+    "assistant:Starting checks.",
     "tool:bg-1:succeeded",
     "assistant:Building in isolated worktree.",
     "thinking:Build passed, run full tests next.",

@@ -1,4 +1,5 @@
 import type { ConversationMessageSnapshot as Message } from "@spiritagent/api/types";
+import { emptyProcessToolCounts } from "@spiritagent/sessions/lib/process-tool-category";
 import type {
   ConversationProcessItem,
   ConversationRenderItem,
@@ -122,7 +123,20 @@ export function groupCompletedWork(
       groupId: `${scopeKey}:worked:${messages[start - 1]!.id}:${messages[start]!.turnCompletedAt}`,
       durationMs,
       messageIndices,
-      children,
+      // Narration can separate an opening thought from its tool batch. Keep
+      // that thought in its own progress group without moving it past the body.
+      children: children.map((child) => {
+        if (child.kind !== "message") return child;
+        const message = messages[child.messageIndex]!;
+        if (message.tool || message.content.trim() || !message.aux?.thinking?.trim()) return child;
+        return {
+          kind: "process-group",
+          groupId: `${scopeKey}:process:${child.messageIndex}`,
+          messageIndices: [child.messageIndex],
+          sealed: true,
+          toolCounts: emptyProcessToolCounts(),
+        };
+      }),
     });
   }
   while (cursor < items.length) result.push(items[cursor++]!);

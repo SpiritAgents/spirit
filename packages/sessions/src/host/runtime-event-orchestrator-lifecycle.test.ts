@@ -676,6 +676,54 @@ test("places deferred thinking before the first and subsequent tool previews", (
   ]);
 });
 
+test.each(["start", "result"] as const)(
+  "a tool %s without a preview settles opening reasoning before narration",
+  (firstEvent) => {
+    const { timeline, orchestrator } = createHarness();
+    timeline.beginUserTurn("Check the file");
+    const call = {
+      toolCallId: "read",
+      toolName: "read_file",
+      request: { name: "read_file", path: "README.md" } as const,
+    };
+    orchestrator.applyRuntimeHostEvents([
+      { kind: "begin-assistant-response" },
+      { kind: "update-pending-assistant-thinking", text: "Plan" },
+      { kind: "assistant-thinking-segment-finalized", text: "Plan", placement: "after-stream" },
+      { kind: "assistant-chunk", text: "Checking." },
+    ]);
+    if (firstEvent === "start")
+      orchestrator.applyRuntimeHostEvents([{ kind: "tool-call-started", ...call }]);
+    const execution = { ...call, output: "ok", failed: false };
+    orchestrator.applyRuntimeHostEvents([{ kind: "tool-execution-finished", execution }]);
+    const opening = ["user", "thinking:Plan", "assistant:Checking.", "tool:read"];
+    assert.deepEqual(visibleRowTokens(timeline.toMessages()).slice(0, 4), opening);
+
+    orchestrator.applyRuntimeHostEvents([
+      { kind: "update-pending-assistant-thinking", text: "Review" },
+      { kind: "assistant-thinking-segment-finalized", text: "Review", placement: "after-stream" },
+      { kind: "assistant-chunk", text: "Done." },
+      { kind: "assistant-response-completed" },
+    ]);
+    orchestrator.applyCompletedTurnResult({
+      kind: "completed",
+      assistantText: "Checking.Done.",
+      toolExecutions: [execution],
+      requestTrace: [],
+      compactions: [],
+      state: {},
+    });
+    const stored = normalizeTimelineSnapshotForPersistence(timeline.snapshot());
+    for (const messages of [timeline.toMessages(), timelinePersistedSnapshotToMessages(stored)]) {
+      assert.deepEqual(visibleRowTokens(messages), [
+        ...opening,
+        "thinking:Review",
+        "assistant:Done.",
+      ]);
+    }
+  },
+);
+
 test("keeps thinking on the streaming body and splits it once at completion", () => {
   const harness = createHarness();
   harness.timeline.beginUserTurn("hi");

@@ -323,6 +323,17 @@ export class DesktopRuntimeEventOrchestrator {
     const batchId =
       events.length > 0 ? (this.lastApplyEventBatchId += 1) : this.lastApplyEventBatchId;
     for (const event of events) {
+      // A native tool can arrive without a preview or even a start event. Detach
+      // opening reasoning from the streamed body before inserting the first card.
+      if (
+        event.kind === "streaming-tool-preview" ||
+        event.kind === "provider-tool" ||
+        event.kind === "tool-call-started" ||
+        event.kind === "tool-execution-ui-updated" ||
+        event.kind === "tool-execution-finished"
+      ) {
+        this.flushDeferredAfterStreamThinking("before-next-tool");
+      }
       if (event.kind === "plan-updated") {
         this.options.onTodoStoreMutated?.();
         continue;
@@ -605,7 +616,6 @@ export class DesktopRuntimeEventOrchestrator {
         continue;
       }
       if (event.kind === "provider-tool") {
-        this.flushDeferredAfterStreamThinking("before-next-tool");
         const toolPhase: ToolBlockSnapshot["phase"] =
           event.phase === "start" ? "running" : event.phase === "done" ? "succeeded" : "failed";
         const existing = timeline.findToolSnapshot(event.id);
@@ -656,8 +666,6 @@ export class DesktopRuntimeEventOrchestrator {
       if (event.kind !== "streaming-tool-preview") {
         continue;
       }
-      // Before the tool preview, materialize the thinking deferred on the body aux into its own row (before-tools), so inserting the tool does not strip it away.
-      this.flushDeferredAfterStreamThinking("before-next-tool");
       const previewRequest = previewRequestFromStreamingArguments(
         event.toolName,
         event.argumentsJson,

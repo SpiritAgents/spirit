@@ -552,6 +552,15 @@ export class DesktopMessageTimeline {
     row: DesktopTimelineRow,
     placement?: DesktopThinkingSegmentPlacement,
   ): void {
+    // Later tool rounds preserve physical order. Keep a deferred opening
+    // thought at the body it came from even when section sorting stops.
+    if (row.section === "before-tools") {
+      const body = this.activeAssistantTextRow(segment);
+      if (body?.section === "before-tools" && body.content.trim()) {
+        segment.rows.splice(segment.rows.indexOf(body), 0, row);
+        return;
+      }
+    }
     const hasAfterToolsBodyAfterLastTool = Boolean(
       this.findAfterToolsAssistantTextRow(segment, { afterLastTool: true })?.content.trim(),
     );

@@ -292,6 +292,7 @@ export function hydrateSnapshot(
         maxRowCounter = Math.max(maxRowCounter, rowCounterFromRowId(row.rowId));
       }
 
+      restoreDisplacedOpening(segment.rows);
       turn.segments.push(segment);
     }
 
@@ -308,6 +309,29 @@ export function hydrateSnapshot(
     activeTurnId: lastTurn?.turnId,
     activeSegmentId: lastRestorableActiveSegmentId(lastTurn),
   };
+}
+
+// A tool inserted ahead of an earlier, nonempty before-tools body indicates
+// that the body's deferred thought was only split off at response completion.
+// Leave genuine reasoning after progress text in place in all other rounds.
+function restoreDisplacedOpening(rows: DesktopTimelineRow[]): void {
+  const thought = rows.at(-1);
+  if (thought?.kind !== "assistant-thinking" || thought.section !== "after-tools") return;
+  const firstTool = rows.findIndex((row) => row.kind === "tool");
+  if (firstTool < 0) return;
+  const opening = rows.findIndex(
+    (row, index) =>
+      index > firstTool &&
+      row.kind === "assistant-text" &&
+      row.section === "before-tools" &&
+      row.createdOrder < rows[firstTool]!.createdOrder &&
+      row.content.trim(),
+  );
+  if (opening < 0) return;
+  rows.pop();
+  thought.section = "before-tools";
+  const [body] = rows.splice(opening, 1);
+  rows.splice(firstTool, 0, thought, body!);
 }
 
 export function finalizeHydratedSegments(turns: readonly DesktopTimelineTurn[]): void {

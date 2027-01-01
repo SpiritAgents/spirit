@@ -53,6 +53,23 @@ test("the first report chunk ends wall time, not the last tool or EOS", () => {
   });
 });
 
+test("opening and post-tool thoughts stay in progress groups on either side of narration", () => {
+  const messages = [user(1), ...response([thought, text(2), tool(3), thought, text(6)], 8)];
+  expect(build(messages)).toMatchObject([
+    { messageIndex: 0 },
+    {
+      kind: "worked-group",
+      durationMs: 5000,
+      children: [
+        { kind: "process-group", messageIndices: [1] },
+        { kind: "message", messageIndex: 2 },
+        { kind: "process-group", messageIndices: [3, 4] },
+      ],
+    },
+    { messageIndex: 5 },
+  ]);
+});
+
 test("even one tool group folds with or without a final report; text and reasoning alone do not", () => {
   for (const rows of [[text(2)], [thought, text(2)]])
     expect(worked([user(0), ...response(rows, 8)])).toEqual([]);
