@@ -24,6 +24,7 @@ export type SharedEventDeltaCache = WeakMap<
     delta?: DesktopConversationDelta;
     /** Pre-serialized JSON of `delta` without its trailing `}` so per-client `seq` can be appended without re-running JSON.stringify. */
     deltaJsonPrefix?: string;
+    fullSnapshot?: { sandboxUrl: string | undefined; json: string };
   }
 >;
 
@@ -270,9 +271,23 @@ export async function handleEventsStreamRequest({
         }
         return;
       }
-    } else {
-      lastSentSnapshot = snapshot;
+
+      // A change outside the conversation can require the same full history for every
+      // page. Share only the snapshot field during this synchronous broadcast.
+      if (!shared.fullSnapshot || shared.fullSnapshot.sandboxUrl !== sandboxUrl) {
+        const json = JSON.stringify({ snapshot: withHttpSandboxUrl(snapshot, sandboxUrl) });
+        shared.fullSnapshot = { sandboxUrl, json: json === "{}" ? "" : `,${json.slice(1, -1)}` };
+        queueMicrotask(() => {
+          delete shared.fullSnapshot;
+        });
+      }
+      const pageJson = pageFrame
+        ? `,"page":${JSON.stringify({ revision: pageFrame.revision, view: pageFrame.view })}`
+        : "";
+      writeRawLine(`{"kind":"full","seq":${nextSeq}${shared.fullSnapshot.json}${pageJson}}\n`);
+      return;
     }
+    lastSentSnapshot = snapshot;
     writeStreamEvent({
       kind: "full",
       seq: nextSeq,

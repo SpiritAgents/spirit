@@ -296,6 +296,77 @@ describe("Static asset caching, ETag/304, and Cache-Control", () => {
 });
 
 describe("NDJSON events stream shared delta serialization and slow-consumer eviction", () => {
+  test("keeps page cursors and sandbox URLs independent across a shared full update", async () => {
+    const send: Array<(snapshot: unknown) => void> = [];
+    const sharedDeltaCache: SharedEventDeltaCache = new WeakMap();
+    const sandboxUrl = "http://127.0.0.1:9000";
+    const view = { sessionId: "sess-1", paneSessionIds: [] };
+    const server = http.createServer((request, response) => {
+      const id = request.url!.slice(1);
+      const index = Number(id);
+      const page = { pageId: id, windowId: id, revision: index + 1, view: { ...view } };
+      void handleEventsStreamRequest({
+        request,
+        response,
+        deviceId: `device-${id}`,
+        auth: {},
+        page,
+        openPage: async (_, listener) => {
+          send[index] = (snapshot) =>
+            listener.send({ snapshot, view: page.view, revision: page.revision });
+          return () => {};
+        },
+        sandboxUrl: index === 2 ? undefined : sandboxUrl,
+        sharedDeltaCache,
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as AddressInfo).port;
+    try {
+      const readers = await Promise.all(
+        [0, 1, 2].map(async (index) => {
+          const req = http.get({ hostname: "127.0.0.1", port, path: `/${index}` });
+          const [input] = (await once(req, "response")) as [http.IncomingMessage];
+          const reader = createInterface({ input })[Symbol.asyncIterator]();
+          assert.equal((await reader.next()).value, "");
+          return async () => {
+            const line = await reader.next();
+            assert.ok(!line.done);
+            return JSON.parse(line.value);
+          };
+        }),
+      );
+      send[0](makeSnapshot(0, ""));
+      await readers[0]();
+      const initial = makeSnapshot(1, "initial");
+      const renamed = {
+        ...makeSnapshot(2, 'a\n"message"'),
+        activeSession: { sessionId: "sess-1", displayName: "Renamed" },
+      };
+      const next = { ...makeSnapshot(3, "reply"), activeSession: renamed.activeSession };
+      for (const snapshot of [initial, renamed, next]) {
+        for (const push of send) push(snapshot);
+      }
+      for (const [index, read] of readers.entries()) {
+        const seq = index === 0 ? 3 : 2;
+        await read();
+        assert.deepEqual(await read(), {
+          kind: "full",
+          seq,
+          page: { revision: index + 1, view },
+          snapshot: index === 2 ? renamed : { ...renamed, mcpAppSandboxUrl: sandboxUrl },
+        });
+        const delta = await read();
+        assert.equal(delta.kind, "conversation-delta");
+        assert.equal(delta.seq, seq + 1);
+        assert.equal(delta.baseRevision, 2);
+      }
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
   test("shares pre-serialized delta JSON across clients with independent seq numbers and evicts stalled consumers", async () => {
     const listeners = new Set<(snapshot: unknown) => void>();
     const connectionEvents: Array<{ deviceId: string; connected: boolean }> = [];
