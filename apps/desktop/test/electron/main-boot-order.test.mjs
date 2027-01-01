@@ -69,6 +69,39 @@ test("primary startup configures storage before loading the host, localizes the 
   `);
 });
 
+test.skipIf(process.platform !== "darwin")(
+  "quick menus expire a burst even when the wall clock moves back",
+  () => {
+    runMain(`
+    const { mock } = await import("node:test");
+    mock.timers.enable({ apis: ["setTimeout"] });
+    let now = Date.now();
+    Date.now = () => now;
+    const ready = await launch();
+    await ready();
+    const host = await import("./fixtures/host-service.mjs");
+    const { syncMacOSDockMenu } = await import("../../dist-electron/electron/sync-macos-dock-menu.js");
+    assert.equal(host.sessionListRequests, 1);
+
+    // A refresh can observe an expired list before its timer runs.
+    mock.timers.tick(100);
+    now += 250;
+    await syncMacOSDockMenu();
+    assert.equal(host.sessionListRequests, 2);
+
+    // The previous timer must not discard the replacement during its own burst.
+    mock.timers.tick(150);
+    await syncMacOSDockMenu();
+    assert.equal(host.sessionListRequests, 2);
+
+    now -= 1_000;
+    mock.timers.tick(100);
+    await syncMacOSDockMenu();
+    assert.equal(host.sessionListRequests, 3);
+  `);
+  },
+);
+
 test("Dock activation restores minimized and hidden windows and recreates a closed one", () => {
   runMain(`
     const ready = await launch();

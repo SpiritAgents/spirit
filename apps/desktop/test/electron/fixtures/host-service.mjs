@@ -16,7 +16,12 @@ export function setDesktopExtensionHostAdapter() {
 export async function shutdownDesktopHostService() {
   timeline.push("shutdown");
 }
+export let sessionListRequests = 0;
 export async function invokeDesktopHostCommand(command, payload) {
+  if (command === "listSessions") {
+    sessionListRequests += 1;
+    return [];
+  }
   if (command === "openSession") {
     sessions.push(payload.sessionId);
     return { remoteControl: {}, config: {}, conversation: {} };
