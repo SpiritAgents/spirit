@@ -250,15 +250,19 @@ export function runVendorRuntimeCheck(repoRoot = defaultRepoRoot) {
         }
         scannedFiles += 1;
         const content = readFileSync(filePath, "utf8");
+        const legacyTokens = LEGACY_VENDOR_TOKENS.filter((token) => content.includes(token));
         const lines = content.split("\n");
         for (let index = 0; index < lines.length; index += 1) {
           const line = lines[index];
 
-          for (const token of LEGACY_VENDOR_TOKENS) {
+          for (const token of legacyTokens) {
             if (line.includes(token)) {
               hits.push(`${rel}:${index + 1} — forbidden legacy vendor token: ${token}`);
             }
           }
+
+          // Both imports and provider identity checks require a quoted string.
+          if (!line.includes('"') && !line.includes("'")) continue;
 
           IMPORT_SPECIFIER_RE.lastIndex = 0;
           let importMatch;
