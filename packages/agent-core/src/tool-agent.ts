@@ -813,23 +813,18 @@ function escapeXmlText(value: string): string {
 }
 
 function escapeXmlTextWithinByteLimit(value: string, maxBytes: number): string {
-  const escaped = escapeXmlText(value);
-  if (Buffer.byteLength(escaped, "utf8") <= maxBytes) {
+  // Every UTF-16 unit costs at least one byte after escaping. One extra unit detects overflow.
+  const escaped = escapeXmlText(value.slice(0, maxBytes + 1));
+  if (escaped.length <= maxBytes && Buffer.byteLength(escaped, "utf8") <= maxBytes) {
     return escaped;
   }
   const contentBudget = Math.max(0, maxBytes - MCP_APP_CONTEXT_TRUNCATED_SUFFIX_BYTES);
-  let out = "";
-  let usedBytes = 0;
-  for (const ch of value) {
-    const escapedChar = escapeXmlText(ch);
-    const charBytes = Buffer.byteLength(escapedChar, "utf8");
-    if (usedBytes + charBytes > contentBudget) {
-      break;
-    }
-    out += escapedChar;
-    usedBytes += charBytes;
-  }
-  return `${out}${MCP_APP_CONTEXT_TRUNCATED_SUFFIX}`;
+  const { read } = new TextEncoder().encodeInto(escaped, new Uint8Array(contentBudget));
+  const prefix = escaped.slice(0, read);
+  // Every ampersand starts an entity. Drop it if its semicolon fell outside the budget.
+  const lastEntity = prefix.lastIndexOf("&");
+  const body = lastEntity > prefix.lastIndexOf(";") ? prefix.slice(0, lastEntity) : prefix;
+  return `${body}${MCP_APP_CONTEXT_TRUNCATED_SUFFIX}`;
 }
 
 export function buildMcpAppContextBlockContent(
