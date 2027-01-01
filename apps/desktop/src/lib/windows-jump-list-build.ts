@@ -27,19 +27,45 @@ export function pickRecentSessions(
   sessions: readonly SessionListItem[],
   limit: number,
 ): SessionListItem[] {
-  const capped = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : 0;
-  return [...sessions]
-    .sort((left, right) => right.modifiedAtUnixMs - left.modifiedAtUnixMs)
-    .slice(0, capped);
+  return selectRecentSessions(sessions, Number.isFinite(limit) ? Math.floor(limit) : 0);
 }
 
 export function pickRecentSessionsForJumpList(
   sessions: readonly SessionListItem[],
 ): SessionListItem[] {
-  return pickRecentSessions(
-    sessions.filter((session) => parseJumpListSessionId(session.sessionId) !== null),
+  return selectRecentSessions(
+    sessions,
     JUMP_LIST_RECENT_LIMIT,
+    (session) => parseJumpListSessionId(session.sessionId) !== null,
   );
+}
+
+function selectRecentSessions(
+  sessions: readonly SessionListItem[],
+  limit: number,
+  eligible?: (session: SessionListItem) => boolean,
+): SessionListItem[] {
+  if (limit <= 0) return [];
+  const sortAll = () =>
+    (eligible ? sessions.filter(eligible) : [...sessions])
+      .sort((left, right) => right.modifiedAtUnixMs - left.modifiedAtUnixMs)
+      .slice(0, limit);
+  // Insertion is bounded by the small menu sizes. Keep general limits on the stable sort.
+  if (limit > TRAY_RECENT_LIMIT + TRAY_MORE_LIMIT) return sortAll();
+
+  const recent: SessionListItem[] = [];
+  for (const session of sessions) {
+    const time = session.modifiedAtUnixMs;
+    if (!Number.isFinite(time)) return sortAll();
+    // Older rows and later ties cannot enter a full menu, even with a valid launch ID.
+    if (recent.length === limit && time <= recent[limit - 1]!.modifiedAtUnixMs) continue;
+    if (eligible && !eligible(session)) continue;
+    let index = recent.length;
+    while (index > 0 && recent[index - 1]!.modifiedAtUnixMs < time) index -= 1;
+    recent.splice(index, 0, session);
+    if (recent.length > limit) recent.pop();
+  }
+  return recent;
 }
 
 export function truncateJumpListTitle(title: string, maxLength = JUMP_LIST_TITLE_MAX): string {
