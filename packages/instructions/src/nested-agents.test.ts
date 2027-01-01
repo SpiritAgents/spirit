@@ -157,6 +157,32 @@ test("glob and grep discover from both static prefixes and matched file paths", 
   });
 });
 
+test("repeated attachment directories keep the ancestors of both paths to a shared folder", async () => {
+  await withTempFixture(async (_root, workspaceRoot, createTracker) => {
+    const shared = path.join(workspaceRoot, "source", "shared");
+    const alias = path.join(workspaceRoot, "linked", "alias");
+    await mkdir(shared, { recursive: true });
+    await mkdir(path.dirname(alias));
+    await symlink(shared, alias, "dir");
+    for (const dir of [shared, path.dirname(shared), path.dirname(alias)]) {
+      await writeFile(path.join(dir, "AGENTS.md"), "# Rules\n");
+    }
+    await writeFile(path.join(shared, "a.py"), "");
+    await writeFile(path.join(shared, "b.py"), "");
+
+    const found = await createTracker().discoverForWorkspaceFiles([
+      "linked/alias/a.py",
+      "source/shared/a.py",
+      "linked/alias/b.py",
+    ]);
+    assert.deepEqual(found, [
+      { path: path.join(alias, "AGENTS.md"), reason: "new" },
+      { path: path.join(workspaceRoot, "linked", "AGENTS.md"), reason: "new" },
+      { path: path.join(workspaceRoot, "source", "AGENTS.md"), reason: "new" },
+    ]);
+  });
+});
+
 test("direct read_file and edit_file on AGENTS.md skip self-reminder while discovering parents", async () => {
   await withTempFixture(async (_root, workspaceRoot, createTracker) => {
     const parentAgents = path.join(workspaceRoot, "packages", "AGENTS.md");

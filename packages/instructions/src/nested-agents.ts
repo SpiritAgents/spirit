@@ -231,9 +231,12 @@ async function readAgentsFileAt(
 }
 
 // Ancestor rules outside the workspace also apply, closest first.
-function collectAncestorAgentsCandidatePaths(startDir: string, visitedDirs: Set<string>): string[] {
+function collectAncestorAgentsCandidatePaths(
+  resolvedDir: string,
+  visitedDirs: Set<string>,
+): string[] {
   const candidates: string[] = [];
-  let current = path.resolve(startDir);
+  let current = resolvedDir;
 
   while (true) {
     const dirKey = normalizeSlash(current);
@@ -904,19 +907,15 @@ export function createNestedAgentsTracker(
     lsFirstLevelDirs: readonly string[] = [],
   ): Promise<NestedAgentsNotification[]> {
     // Visit descendants before their ancestors when one command touches both.
-    const sortedDirs = [...directories]
-      .map((dir, index) => ({
-        dir: path.resolve(dir),
-        depth: normalizeSlash(path.resolve(dir)).split("/").filter(Boolean).length,
-        index,
-      }))
-      .sort((left, right) => right.depth - left.depth || left.index - right.index)
-      .map((entry) => entry.dir);
+    const sortedDirs = Array.from(new Set(directories), (directory, index) => {
+      const dir = path.resolve(directory);
+      return { dir, depth: normalizeSlash(dir).split("/").filter(Boolean).length, index };
+    }).sort((left, right) => right.depth - left.depth || left.index - right.index);
 
     const visitedDirs = new Set<string>();
     const ancestorCandidates: string[] = [];
 
-    for (const dir of sortedDirs) {
+    for (const { dir } of sortedDirs) {
       ancestorCandidates.push(...collectAncestorAgentsCandidatePaths(dir, visitedDirs));
     }
 
