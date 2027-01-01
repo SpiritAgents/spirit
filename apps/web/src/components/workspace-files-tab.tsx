@@ -163,7 +163,7 @@ export function WorkspaceFilesTab({
 
   const selectedPath = resolveSelectedPath(selectedEntry);
 
-  const { doc, saveError, draftText, setDraftText, savedText, onEditorSave } =
+  const { doc, saveError, draftText, setDraftText, savedText, setMonacoDirty, onEditorSave } =
     useWorkspaceFileDocument({
       selectedEntry,
       selectedPath,
@@ -337,7 +337,12 @@ export function WorkspaceFilesTab({
             readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
             onEditorSave={onEditorSave}
             onDraftTextChange={setDraftText}
-            onMonacoDirtyChange={onMonacoDirtyChange}
+            onMonacoDirtyChange={(dirty) => {
+              if (!isMarkdownDocument) {
+                setMonacoDirty(dirty);
+              }
+              onMonacoDirtyChange(dirty);
+            }}
             onEditorRevealConsumed={clearEditorRevealLocation}
             onOpenWorkspaceFile={onOpenWorkspaceFile}
             onOpenWorkspaceFileInNewTab={onOpenWorkspaceFileInNewTab}

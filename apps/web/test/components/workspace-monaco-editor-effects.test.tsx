@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 
+import "@/lib/i18n";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -258,6 +259,21 @@ vi.mock("@/hooks/use-monaco-selection-action-menu", () => ({
   readMonacoSelectionText: vi.fn(() => ""),
 }));
 
+vi.mock("@/components/workspace-file-selection-menu", () => ({
+  FileMonacoSelectionMenu: () => null,
+}));
+vi.mock("@/hooks/useHostApi", () => ({ useHostApi: () => ({ api: null }) }));
+vi.mock("@/components/workspace-files-tab/workspace-files-sidebar-pane", () => ({
+  WorkspaceFilesSidebarPane: () => null,
+}));
+vi.mock("@/components/workspace-files-tab/workspace-files-explorer-toolbar", () => ({
+  WorkspaceFilesExplorerToolbar: () => null,
+}));
+vi.mock("@/components/workspace-files-tab/workspace-files-markdown-preview", () => ({
+  WorkspaceFilesMarkdownPreview: () => null,
+}));
+
+import { WorkspaceFilesTab, type WorkspaceFilesTabProps } from "@/components/workspace-files-tab";
 import {
   WorkspaceMonacoEditor,
   type WorkspaceMonacoEditorHandle,
@@ -845,5 +861,136 @@ describe("WorkspaceMonacoEditor effect regressions", () => {
 
     expect(onTextChange).not.toHaveBeenCalled();
     expect(onDirtyChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("workspace file refreshes with a live Monaco model", () => {
+  async function openFile(initialPath = "a.ts") {
+    const read = vi
+      .fn<WorkspaceFilesTabProps["readWorkspaceTextFile"]>()
+      .mockResolvedValueOnce({ text: "original" })
+      .mockResolvedValue({ text: "external" });
+    const write = vi
+      .fn<WorkspaceFilesTabProps["writeWorkspaceTextFile"]>()
+      .mockResolvedValue(undefined);
+    const onDirtyChange = vi.fn();
+    const view = (revision: number, path = initialPath, mode: "preview" | "edit" = "edit") => (
+      <WorkspaceFilesTab
+        workspaceRoot="/repo"
+        initialWorkspacePath={initialPath}
+        fileRevealEnabled
+        fileRevealPath={path}
+        fileRevealViewMode={mode}
+        autoRevealFileNonce={1}
+        listExplorerChildren={vi.fn()}
+        readHostTextFile={vi.fn()}
+        writeHostTextFile={vi.fn()}
+        readWorkspaceTextFile={read}
+        writeWorkspaceTextFile={write}
+        onDirtyChange={onDirtyChange}
+        workspaceContentInvalidation={{ revision, paths: [path], reason: "agent-file-change" }}
+      />
+    );
+    const { rerender } = render(view(0));
+    await act(async () => Promise.resolve());
+    const editor = createdEditors[0]!;
+    expect(editor.value).toBe("original");
+    return {
+      editor,
+      read,
+      write,
+      onDirtyChange,
+      refresh: (...args: Parameters<typeof view>) => rerender(view(...args)),
+      save: editor.addCommand.mock.calls[0]![1] as () => void,
+    };
+  }
+
+  test("skips matching refreshes until a non-Markdown draft is saved", async () => {
+    const { editor, refresh, read, write, onDirtyChange, save } = await openFile();
+    act(() => editor.simulateUserEdit("unsaved draft"));
+    await act(async () => refresh(1));
+    expect(editor.value).toBe("unsaved draft");
+    expect(editor.model!.getValue).not.toHaveBeenCalled();
+    expect(read).toHaveBeenCalledOnce();
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+
+    await act(async () => save());
+    expect(write).toHaveBeenCalledWith({ relativePath: "a.ts", text: "unsaved draft" });
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    await act(async () => refresh(2));
+    expect(editor.value).toBe("external");
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  test("protects edits made while a refresh is pending", async () => {
+    const { editor, refresh, read, onDirtyChange } = await openFile();
+    const pending = Promise.withResolvers<{ text: string }>();
+    read.mockReturnValueOnce(pending.promise);
+    refresh(1);
+    expect(read).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      editor.simulateUserEdit("new local text");
+      pending.resolve({ text: "older disk text" });
+    });
+    expect(editor.value).toBe("new local text");
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+  });
+
+  test("a refresh started before editing cannot roll back a completed save", async () => {
+    const { editor, refresh, read, save } = await openFile();
+    const pending = Promise.withResolvers<{ text: string }>();
+    read.mockReturnValueOnce(pending.promise);
+    refresh(1);
+    act(() => editor.simulateUserEdit("saved edit"));
+    await act(async () => save());
+    await act(async () => pending.resolve({ text: "older disk text" }));
+    expect(editor.value).toBe("saved edit");
+    await act(async () => refresh(2));
+    expect(editor.value).toBe("external");
+  });
+
+  test("undo allows a later revision to refresh without replaying a skipped revision", async () => {
+    const { editor, refresh, read } = await openFile();
+    const originalVersion = editor.model!.altVersionId;
+    act(() => editor.simulateUserEdit("unsaved draft"));
+    await act(async () => refresh(1));
+    act(() => editor.simulateUserEdit("original", originalVersion));
+    await act(async () => refresh(1));
+    expect(editor.value).toBe("original");
+    expect(read).toHaveBeenCalledOnce();
+    await act(async () => refresh(2));
+    expect(editor.value).toBe("external");
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  test("Markdown can refresh in preview after saving with the editor hidden", async () => {
+    const { editor, refresh, read, write, save } = await openFile("notes.md");
+    const pending = Promise.withResolvers<void>();
+    write.mockReturnValueOnce(pending.promise);
+    act(() => editor.simulateUserEdit("local notes"));
+    act(save);
+    refresh(0, "notes.md", "preview");
+    await act(async () => pending.resolve());
+    await act(async () => refresh(1, "notes.md", "preview"));
+    expect(read).toHaveBeenCalledTimes(2);
+    await act(async () => refresh(1));
+    expect(editor.value).toBe("external");
+  });
+
+  test("a failed save keeps the draft protected without blocking a different file", async () => {
+    const { editor, refresh, read, write, save } = await openFile();
+    act(() => editor.simulateUserEdit("unsaved draft"));
+    write.mockRejectedValueOnce(new Error("write failed"));
+    await act(async () => save());
+    await act(async () => refresh(1));
+    expect(editor.value).toBe("unsaved draft");
+    expect(read).toHaveBeenCalledOnce();
+
+    read.mockResolvedValueOnce({ text: "second file" });
+    await act(async () => refresh(1, "b.ts"));
+    expect(editor.value).toBe("second file");
+    await act(async () => refresh(2, "b.ts"));
+    expect(editor.value).toBe("external");
+    expect(read).toHaveBeenCalledTimes(3);
   });
 });

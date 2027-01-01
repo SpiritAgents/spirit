@@ -43,6 +43,8 @@ export function useWorkspaceFileDocument({
   const [draftText, setDraftText] = useState("");
   const [savedText, setSavedText] = useState("");
 
+  // Non-Markdown drafts live in Monaco and do not update draftText on each edit.
+  const monacoDirtyRef = useRef(false);
   const documentTargetKeyRef = useRef<string | null>(null);
   const documentGenerationRef = useRef(0);
   const selectedEntryRef = useRef(selectedEntry);
@@ -76,6 +78,7 @@ export function useWorkspaceFileDocument({
   useLayoutEffect(() => {
     if (documentTargetKeyRef.current !== documentTargetKey) {
       documentTargetKeyRef.current = documentTargetKey;
+      monacoDirtyRef.current = false;
       documentGenerationRef.current += 1;
     }
   }, [documentTargetKey]);
@@ -84,6 +87,14 @@ export function useWorkspaceFileDocument({
     return () => {
       documentGenerationRef.current += 1;
     };
+  }, []);
+
+  const setMonacoDirty = useCallback((dirty: boolean) => {
+    if (dirty && !monacoDirtyRef.current) {
+      // An older read must stay stale even if a save finishes before it returns.
+      documentGenerationRef.current += 1;
+    }
+    monacoDirtyRef.current = dirty;
   }, []);
 
   const updateDraftText = useCallback((nextText: string) => {
@@ -158,17 +169,17 @@ export function useWorkspaceFileDocument({
       return;
     }
 
-    // Only a revision affecting this file can supersede its in-flight refresh.
+    // Unrelated revisions must leave the in-flight refresh for this file alone.
     documentGenerationRef.current += 1;
     const generation = documentGenerationRef.current;
     const { draftText: currentDraft, savedText: currentSaved } = draftSavedRef.current;
-    if (currentDraft !== currentSaved) {
+    if (monacoDirtyRef.current || currentDraft !== currentSaved) {
       return;
     }
     const targetPath = entry.relativePath;
     void readWorkspaceFileForInvalidation(targetPath)
       .then((result) => {
-        if (documentGenerationRef.current !== generation) {
+        if (monacoDirtyRef.current || documentGenerationRef.current !== generation) {
           return;
         }
         const latestEntry = selectedEntryRef.current;
@@ -243,6 +254,7 @@ export function useWorkspaceFileDocument({
     draftText,
     setDraftText: updateDraftText,
     savedText,
+    setMonacoDirty,
     onEditorSave,
   };
 }
