@@ -394,14 +394,9 @@ export async function resolveGitDirInfo(workspaceRoot: string): Promise<GitDirIn
 async function fingerprintRefsHeadsTree(refsHeadsDir: string): Promise<string | undefined> {
   const parts: string[] = [];
   const queue: Array<{ dir: string; prefix: string }> = [{ dir: refsHeadsDir, prefix: "" }];
-  let visitedDirs = 0;
 
-  while (queue.length > 0) {
-    visitedDirs += 1;
-    if (visitedDirs > MAX_REFS_HEADS_DIRS) {
-      return undefined;
-    }
-    const current = queue.shift()!;
+  // Array iteration also visits the subdirectories appended below.
+  for (const current of queue) {
     let dirStat: string;
     let entries: Dirent[];
     try {
@@ -421,6 +416,8 @@ async function fingerprintRefsHeadsTree(refsHeadsDir: string): Promise<string | 
     for (const entry of entries) {
       names.push(entry.isDirectory() ? `${entry.name}/` : entry.name);
       if (entry.isDirectory()) {
+        // Every discovered directory counts, even if reading it later fails.
+        if (queue.length >= MAX_REFS_HEADS_DIRS) return undefined;
         queue.push({
           dir: path.join(current.dir, entry.name),
           prefix: current.prefix ? `${current.prefix}/${entry.name}` : entry.name,
