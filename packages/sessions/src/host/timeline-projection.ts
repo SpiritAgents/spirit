@@ -367,6 +367,29 @@ function translateBackgroundTaskDefault(
     .replaceAll("{{error}}", options?.error ?? "");
 }
 
+function createTaskNoticeLookup(notifications: readonly unknown[]) {
+  const byContent = new Map<string, Record<string, unknown>>();
+  // Avoid hashing a user prompt when no indexed notice has its length.
+  const lengths = new Set<number>();
+  let next = 0;
+  return (text: string) => {
+    const match = lengths.has(text.length) ? byContent.get(text) : undefined;
+    if (match) return match;
+
+    // Stop at the first match, even if its task is malformed. Later entries may never be needed.
+    while (next < notifications.length) {
+      const notice = notifications[next++];
+      if (!isRecord(notice)) continue;
+      const content = readString(notice["content"]);
+      if (content === undefined || byContent.has(content)) continue;
+      lengths.add(content.length);
+      byContent.set(content, notice);
+      if (content === text) return notice;
+    }
+    return undefined;
+  };
+}
+
 function buildTaskNoticeToolSnapshot(
   notice: Record<string, unknown>,
 ): ToolBlockSnapshot | undefined {
@@ -502,6 +525,9 @@ function projectFromLlmHistory(
   let nextId = 1;
   let index = 0;
 
+  const noticeForText =
+    firstPrompt && taskNotifications.length ? createTaskNoticeLookup(taskNotifications) : undefined;
+
   while (index < llmHistory.length) {
     const entry = llmHistory[index];
     if (!entry) {
@@ -511,10 +537,8 @@ function projectFromLlmHistory(
 
     if (entry.role === "user") {
       const text = extractMessageText(entry.content);
-      const matchedNotice = taskNotifications.find(
-        (item) => isRecord(item) && readString(item["content"]) === text,
-      );
-      if (matchedNotice && isRecord(matchedNotice)) {
+      const matchedNotice = noticeForText?.(text);
+      if (matchedNotice) {
         const noticeTool = buildTaskNoticeToolSnapshot(matchedNotice);
         if (noticeTool) {
           messages.push({
