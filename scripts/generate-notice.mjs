@@ -146,7 +146,7 @@ function bareVersion(versionKey) {
  * @param {string} fromDir
  * @param {string} workspaceRoot
  */
-function resolvePackageDir(item, fromDir, workspaceRoot) {
+function resolvePackage(item, fromDir, workspaceRoot) {
   const segments = item.name.split("/");
   let dir = fromDir;
   while (true) {
@@ -154,7 +154,17 @@ function resolvePackageDir(item, fromDir, workspaceRoot) {
     const manifestPath = path.join(candidate, "package.json");
     if (existsSync(manifestPath)) {
       try {
-        if (readJson(manifestPath).version === item.version) return candidate;
+        const manifest = readJson(manifestPath);
+        if (manifest.version === item.version) {
+          // Keep only notice metadata from the exact version we just verified.
+          return {
+            dir: candidate,
+            private: manifest.private,
+            license: manifest.license ?? manifest.licenses,
+            repository: manifest.repository,
+            homepage: manifest.homepage,
+          };
+        }
       } catch {
         // Unreadable manifest at this level; keep walking up.
       }
@@ -167,12 +177,14 @@ function resolvePackageDir(item, fromDir, workspaceRoot) {
   return null;
 }
 
+/** @typedef {{ name: string, version: string, resolved: ReturnType<typeof resolvePackage> }} LockedPackage */
+
 /**
  * Walk the lockfile snapshot graph from the package's declared dependencies,
  * resolving each node's install directory from its referrer's directory so
  * transitive dependencies nested under intermediate packages are found.
  * @param {{ lockfile: object, importerKey: string, pkgRoot: string, workspaceRoot: string, productionOnly: boolean, recursive: boolean, excludePlatformSpecificPackages: boolean }} options
- * @returns {{ name: string, version: string, dir: string | null }[]}
+ * @returns {LockedPackage[]}
  */
 function collectLockfilePackages({ lockfile, importerKey, pkgRoot, workspaceRoot, productionOnly, recursive, excludePlatformSpecificPackages }) {
   const importer = lockfile.importers?.[importerKey];
@@ -192,7 +204,7 @@ function collectLockfilePackages({ lockfile, importerKey, pkgRoot, workspaceRoot
   addDeclared(importer.optionalDependencies);
   if (!productionOnly) addDeclared(importer.devDependencies);
 
-  /** @type {Map<string, { name: string, version: string, dir: string | null }>} */
+  /** @type {Map<string, LockedPackage>} */
   const visited = new Map();
   const queue = [...direct.entries()].map(([name, versionKey]) => ({
     name,
@@ -211,21 +223,21 @@ function collectLockfilePackages({ lockfile, importerKey, pkgRoot, workspaceRoot
     ) {
       // Folded into the parent package's license; prune the subtree so
       // binary-only dependencies (e.g. @emnapi/runtime) stay out as well.
-      visited.set(snapshotKey, { name, version, dir: null });
+      visited.set(snapshotKey, { name, version, resolved: null });
       continue;
     }
-    let dir = resolvePackageDir({ name, version }, fromDir, workspaceRoot);
-    if (!dir && fromDir !== pkgRoot) {
+    let resolved = resolvePackage({ name, version }, fromDir, workspaceRoot);
+    if (!resolved && fromDir !== pkgRoot) {
       // Peer-resolved instances are nested under the importer, not the referrer
       // (e.g. when an importer and the hoisted root hold different versions).
-      dir = resolvePackageDir({ name, version }, pkgRoot, workspaceRoot);
+      resolved = resolvePackage({ name, version }, pkgRoot, workspaceRoot);
     }
-    visited.set(snapshotKey, { name, version, dir });
+    visited.set(snapshotKey, { name, version, resolved });
     const snapshot = snapshots[snapshotKey];
-    if (!snapshot || !recursive || !dir) continue;
+    if (!snapshot || !recursive || !resolved) continue;
     for (const key of ["dependencies", "optionalDependencies"]) {
       for (const [depName, depVersion] of Object.entries(snapshot[key] ?? {})) {
-        queue.push({ name: depName, versionKey: String(depVersion), fromDir: dir });
+        queue.push({ name: depName, versionKey: String(depVersion), fromDir: resolved.dir });
       }
     }
   }
@@ -374,28 +386,22 @@ async function buildEntriesFromLockfile({
       recursive,
       excludePlatformSpecificPackages,
     })) {
-      if (item.dir) packages.set(`${item.name}@${item.version}`, item);
+      if (item.resolved) packages.set(`${item.name}@${item.version}`, item);
     }
   }
   const entries = [];
 
-  for (const item of packages.values()) {
-    const name = item.name;
-    if (!name || excludedNames.has(name)) continue;
-
-    const packageDir = item.dir;
-
-    const manifest = readJson(path.join(packageDir, "package.json"));
-    if (manifest.private) continue;
+  for (const { name, version, resolved } of packages.values()) {
+    if (!name || excludedNames.has(name) || resolved.private) continue;
 
     entries.push({
       name,
-      version: item.version,
+      version,
       info: {
-        licenses: licenseLabel(manifest.license ?? manifest.licenses),
-        path: packageDir,
-        repository: manifest.repository,
-        homepage: typeof manifest.homepage === "string" ? manifest.homepage : undefined,
+        licenses: licenseLabel(resolved.license),
+        path: resolved.dir,
+        repository: resolved.repository,
+        homepage: typeof resolved.homepage === "string" ? resolved.homepage : undefined,
       },
     });
   }
