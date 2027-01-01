@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { x as extractTar } from "tar";
@@ -17,8 +17,9 @@ import {
   type MarketplaceExtensionEntry,
 } from "@spiritagent/extension-toolkit";
 
-import { installPreparedExtensionDirectory, type HostInstalledExtension } from "../extensions.js";
-import type { ExtensionManagementContext } from "../storage.js";
+import type { HostInstalledExtension } from "../extensions.js";
+import { createExtensionStage, installExtensionDirectory } from "../install.js";
+import { resolveExtensionPaths, type ExtensionManagementContext } from "../storage.js";
 import type { MarketplaceIndexFetch } from "./http-index-source.js";
 import type { MarketplaceRegistryRoot, MarketplaceSourceRecord } from "./types.js";
 
@@ -81,15 +82,30 @@ export async function installMarketplaceExtensionEntry(
   const fieldName = `extensions[${entry.name}].source`;
   const resolved = resolveMarketplaceExtensionSource(entry.source, fieldName);
 
-  const stagingRoot = await mkdtemp(path.join(os.tmpdir(), "spirit-marketplace-install-"));
-  const stagingDirectory = path.join(stagingRoot, "content");
+  const sourceId = source.id.trim();
+  if (!/^[A-Za-z0-9_-]+$/u.test(sourceId)) {
+    throw new Error("Invalid marketplace source id.");
+  }
+
+  const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), "spirit-marketplace-install-"));
+  const temporaryContent = path.join(temporaryRoot, "content");
+  let stagingRoot: string | undefined;
   try {
-    await mkdir(stagingDirectory, { recursive: true });
+    await mkdir(temporaryContent);
+    const sourceDirectory = path.join(resolveExtensionPaths(context).extensionsDir, sourceId);
+    stagingRoot = await createExtensionStage(sourceDirectory);
+    const stagedContent = path.join(stagingRoot, "content");
+    await mkdir(stagedContent);
+    // Build under the final parent to inherit its ACLs. If modes or groups differ,
+    // preserve the normal copy's handling of source and generated file metadata.
+    const [temporary, staged] = await Promise.all([stat(temporaryContent), stat(stagedContent)]);
+    const useStage = temporary.mode === staged.mode && temporary.gid === staged.gid;
+    const stagingDirectory = useStage ? stagedContent : temporaryContent;
 
     if (resolved.kind === "local") {
       await stageLocalSourceContent(registryRoot, resolved.path, entry.name, stagingDirectory);
     } else {
-      await stageNpmSourceContent(context, entry.name, resolved, stagingDirectory);
+      await stageNpmSourceContent(context, entry.name, resolved, stagingDirectory, temporaryRoot);
     }
 
     const dumpDir = path.join(stagingDirectory, MARKETPLACE_SPIRIT_DIR_NAME);
@@ -105,7 +121,7 @@ export async function installMarketplaceExtensionEntry(
 
     const dump = buildExtensionDumpFromEntry(
       entry,
-      source.id,
+      sourceId,
       dumpIcon ? { icon: dumpIcon } : undefined,
     );
     await writeFile(
@@ -114,14 +130,21 @@ export async function installMarketplaceExtensionEntry(
       "utf8",
     );
 
-    return await installPreparedExtensionDirectory(context, {
-      preparedDirectoryPath: stagingDirectory,
-      replaceExisting: request.replaceExisting === true,
-      ...(request.fileName?.trim() ? { fileName: request.fileName.trim() } : {}),
-      ...(request.contentHash ? { contentHash: request.contentHash } : {}),
-    });
+    return await installExtensionDirectory(
+      context,
+      {
+        preparedDirectoryPath: stagingDirectory,
+        replaceExisting: request.replaceExisting === true,
+        ...(request.fileName?.trim() ? { fileName: request.fileName.trim() } : {}),
+        ...(request.contentHash ? { contentHash: request.contentHash } : {}),
+      },
+      useStage ? sourceId : undefined,
+    );
   } finally {
-    await rm(stagingRoot, { recursive: true, force: true });
+    await Promise.all([
+      rm(temporaryRoot, { recursive: true, force: true }),
+      stagingRoot && rm(stagingRoot, { recursive: true, force: true }),
+    ]);
   }
 }
 
@@ -152,6 +175,7 @@ async function stageNpmSourceContent(
   extensionName: string,
   resolved: { packageName: string; version: string },
   stagingDirectory: string,
+  temporaryRoot: string,
 ): Promise<void> {
   const fetchImpl = context.fetchImpl ?? ((url: string) => fetch(url));
   const specifier = `${resolved.packageName}@${resolved.version}`;
@@ -185,8 +209,8 @@ async function stageNpmSourceContent(
   const tarballBuffer = Buffer.from(await tarballResponse.arrayBuffer());
   assertTarballIntegrity(tarballBuffer, integrity, specifier);
 
-  const tarballPath = path.join(path.dirname(stagingDirectory), "package.tgz");
-  const extractDir = path.join(path.dirname(stagingDirectory), "tarball");
+  const tarballPath = path.join(temporaryRoot, "package.tgz");
+  const extractDir = path.join(temporaryRoot, "tarball");
   await mkdir(extractDir, { recursive: true });
   await writeFile(tarballPath, tarballBuffer);
   await extractTar({ file: tarballPath, cwd: extractDir });

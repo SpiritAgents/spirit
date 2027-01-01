@@ -656,6 +656,19 @@ export async function installPreparedExtensionDirectory(
   context: ExtensionManagementContext,
   request: InstallPreparedExtensionDirectoryRequest,
 ): Promise<HostInstalledExtension> {
+  return installExtensionDirectory(context, request);
+}
+
+export async function createExtensionStage(sourceDirectory: string): Promise<string> {
+  await mkdir(sourceDirectory, { recursive: true });
+  return mkdtemp(path.join(sourceDirectory, ".stage-"));
+}
+
+export async function installExtensionDirectory(
+  context: ExtensionManagementContext,
+  request: InstallPreparedExtensionDirectoryRequest,
+  stagedSourceId?: string,
+): Promise<HostInstalledExtension> {
   const preparedDirectoryPath = request.preparedDirectoryPath.trim();
   if (!preparedDirectoryPath) {
     throw new Error("The prepared extension directory must not be empty.");
@@ -665,6 +678,9 @@ export async function installPreparedExtensionDirectory(
   await ensureExtensionDirectories(paths);
 
   const manifest = await readPreparedExtensionManifestDirectory(preparedDirectoryPath);
+  if (stagedSourceId !== undefined && manifest.sourceId !== stagedSourceId) {
+    throw new Error("The staged extension does not match the marketplace source.");
+  }
   const relativePath = `${manifest.sourceId}/${manifest.name}`;
   const sourceDirectory = path.join(paths.extensionsDir, manifest.sourceId);
   const targetDirectory = path.join(paths.extensionsDir, relativePath);
@@ -709,9 +725,13 @@ export async function installPreparedExtensionDirectory(
     }
   }
 
-  await mkdir(sourceDirectory, { recursive: true });
-  const stagingRoot = await mkdtemp(path.join(sourceDirectory, ".stage-"));
-  const stagedDirectory = path.join(stagingRoot, manifest.name);
+  // Marketplace content already lives in a private stage under the target source.
+  // Caller-owned prepared directories must stay intact, even on a failed update.
+  const stagingRoot =
+    stagedSourceId === undefined ? await createExtensionStage(sourceDirectory) : undefined;
+  const stagedDirectory = stagingRoot
+    ? path.join(stagingRoot, manifest.name)
+    : preparedDirectoryPath;
   const backupDirectory = path.join(
     sourceDirectory,
     `.backup-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
@@ -722,11 +742,13 @@ export async function installPreparedExtensionDirectory(
   let updateApplied = false;
 
   try {
-    await cp(preparedDirectoryPath, stagedDirectory, {
-      recursive: true,
-      force: false,
-      errorOnExist: true,
-    });
+    if (stagingRoot) {
+      await cp(preparedDirectoryPath, stagedDirectory, {
+        recursive: true,
+        force: false,
+        errorOnExist: true,
+      });
+    }
 
     if (hadExistingDirectory) {
       await rename(targetDirectory, backupDirectory);
@@ -759,7 +781,9 @@ export async function installPreparedExtensionDirectory(
     }
     throw error;
   } finally {
-    await rm(stagingRoot, { recursive: true, force: true });
+    if (stagingRoot) {
+      await rm(stagingRoot, { recursive: true, force: true });
+    }
     if (updateApplied && renamedExisting && existsSync(backupDirectory)) {
       await rm(backupDirectory, { recursive: true, force: true });
     }
