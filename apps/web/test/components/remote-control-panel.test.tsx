@@ -2,7 +2,7 @@
 
 import "./setup";
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { RemoteControlPanel } from "@/components/settings/panels/remote-control-panel";
@@ -105,11 +105,10 @@ test("commits valid host and port changes on Enter key", () => {
   expect(onSavePatch).toHaveBeenCalledWith({ webHostPort: 8080 });
 });
 
-test("requires confirmation dialog before revoking a paired device", async () => {
-  const onSavePatch = vi.fn().mockResolvedValue(true);
+function renderPairedDevices() {
   const onRevoke = vi.fn().mockResolvedValue(undefined);
 
-  render(
+  const { unmount } = render(
     <RemoteControlPanel
       settings={makeSettings()}
       snapshot={makeSnapshot([
@@ -119,26 +118,56 @@ test("requires confirmation dialog before revoking a paired device", async () =>
           createdAt: "2026-12-13T00:00:00.000Z",
           status: "offline",
         },
+        {
+          id: "dev-2",
+          name: "Work Phone",
+          createdAt: "2026-12-13T00:00:00.000Z",
+          status: "offline",
+        },
       ])}
-      onSavePatch={onSavePatch}
+      onSavePatch={vi.fn()}
       onRevokeRemoteControlDevice={onRevoke}
     />,
   );
+  const [tablet, phone] = screen.getAllByRole("button", { name: "Revoke Access" });
+  return { tablet, phone, onRevoke, unmount };
+}
 
-  fireEvent.click(screen.getByRole("button", { name: "Revoke Access" }));
+test("revokes only the device confirmed after reopening the dialog", async () => {
+  const { tablet, phone, onRevoke } = renderPairedDevices();
+  fireEvent.click(tablet);
 
   expect(onRevoke).not.toHaveBeenCalled();
-  expect(screen.getByRole("alertdialog")).toBeTruthy();
-  expect(screen.getByText('Revoke access for "Work Tablet"?')).toBeTruthy();
+  expect(screen.getByRole("alertdialog", { name: /Work Tablet/ })).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(onRevoke).not.toHaveBeenCalled();
 
-  fireEvent.click(screen.getByRole("button", { name: "Revoke Access" }));
-  const confirmButtons = screen.getAllByRole("button", { name: "Revoke Access" });
-  fireEvent.click(confirmButtons[confirmButtons.length - 1]);
+  fireEvent.click(phone);
+  const dialog = screen.getByRole("alertdialog", { name: /Work Phone/ });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Revoke Access" }));
 
-  await waitFor(() => {
-    expect(onRevoke).toHaveBeenCalledWith("dev-1");
-  });
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(onRevoke).toHaveBeenCalledExactlyOnceWith("dev-2");
 });
+
+test.each(["Cancel", "Revoke Access"])(
+  "leaves no delayed revoke cleanup when the panel unmounts after %s",
+  async (action) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { tablet, unmount } = renderPairedDevices();
+      fireEvent.click(tablet);
+      const dialog = screen.getByRole("alertdialog");
+      await act(async () => {
+        fireEvent.click(within(dialog).getByRole("button", { name: action }));
+      });
+      unmount();
+      // Flush the dialog's immediate focus restoration before checking for deferred work.
+      vi.advanceTimersByTime(0);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);

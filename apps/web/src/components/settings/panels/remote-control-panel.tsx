@@ -1,5 +1,5 @@
 import { CircleHelp, Globe } from "lucide-react";
-import { useCallback, useRef, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -13,7 +13,6 @@ import { AlertDialog } from "@spiritagent/ui/alert-dialog";
 import { Button } from "@spiritagent/ui/button";
 import { RovingFocusGroup, RovingFocusItem } from "@spiritagent/ui/roving-focus-group";
 import { DesktopFormInput } from "@spiritagent/ui/desktop-form-field";
-import { runAfterOverlayClose } from "@spiritagent/ui/overlay-motion";
 import { Switch } from "@spiritagent/ui/switch";
 import {
   DESKTOP_SETTINGS_CARD_SURFACE,
@@ -71,26 +70,9 @@ export function RemoteControlPanel({
   const [revokingId, setRevokingId] = useState<string>();
   const [revokeTarget, setRevokeTarget] = useState<{ id: string; name: string } | null>(null);
   const [revokeDialogOpen, setRevokeDialogOpen] = useState(false);
-  const revokeDialogOpenRef = useRef(false);
   const [pairingStage, setPairingStage] = useState<"intro" | "qr" | null>(null);
   const [enrollment, setEnrollment] = useState<RemoteControlEnrollment | null>(null);
   const [pairingBusy, setPairingBusy] = useState(false);
-
-  const openRevokeDialog = useCallback((target: { id: string; name: string }) => {
-    revokeDialogOpenRef.current = true;
-    setRevokeTarget(target);
-    setRevokeDialogOpen(true);
-  }, []);
-
-  const dismissRevokeDialog = useCallback(() => {
-    revokeDialogOpenRef.current = false;
-    setRevokeDialogOpen(false);
-    runAfterOverlayClose(() => {
-      if (!revokeDialogOpenRef.current) {
-        setRevokeTarget(null);
-      }
-    });
-  }, []);
 
   const commitHostDraft = () => {
     const next = hostDraft.trim();
@@ -385,7 +367,10 @@ export function RemoteControlPanel({
                       size="sm"
                       className="shrink-0"
                       disabled={revokingId === device.id || !onRevokeRemoteControlDevice}
-                      onClick={() => openRevokeDialog({ id: device.id, name: displayName })}
+                      onClick={() => {
+                        setRevokeTarget({ id: device.id, name: displayName });
+                        setRevokeDialogOpen(true);
+                      }}
                     >
                       {t("settings.revokeAccess")}
                     </Button>
@@ -399,13 +384,11 @@ export function RemoteControlPanel({
       <AlertDialog
         open={revokeDialogOpen}
         onOpenChange={(open) => {
-          if (open) {
-            revokeDialogOpenRef.current = true;
-            setRevokeDialogOpen(true);
-          } else if (!revokingId) {
-            dismissRevokeDialog();
+          if (open || !revokingId) {
+            setRevokeDialogOpen(open);
           }
         }}
+        onCloseComplete={() => setRevokeTarget(null)}
         title={t("settings.revokeDeviceConfirmTitle", { name: revokeTarget?.name ?? "" })}
         description={t("settings.revokeDeviceConfirmDescription")}
         confirmLabel={t("settings.revokeAccess")}
@@ -419,7 +402,7 @@ export function RemoteControlPanel({
           setRevokingId(target.id);
           try {
             await onRevokeRemoteControlDevice(target.id);
-            dismissRevokeDialog();
+            setRevokeDialogOpen(false);
           } catch {
             // Keep dialog open; runtime surfaces the error.
           } finally {
