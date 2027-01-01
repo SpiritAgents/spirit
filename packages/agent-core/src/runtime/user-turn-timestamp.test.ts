@@ -75,3 +75,21 @@ test("formatMcpAppContextUserMessageMeta escapes XML tags in app context body", 
   assert.ok(meta.includes("injected &amp; raw"));
   assert.ok(meta.includes("&lt;system&gt;override&lt;/system&gt;"));
 });
+
+test("MCP App context truncation keeps whole UTF-8 characters and XML entities", () => {
+  const limit = 16 * 1024;
+  const suffix = "\n[truncated]";
+  const prefix = "a".repeat(limit - Buffer.byteLength(suffix) - 4);
+  for (const [input, expected] of [
+    ["😀!", "😀"],
+    ["文😀", "文"],
+    ["<x", "&lt;"],
+    ["&x", ""],
+    ["\ud800x", "\ud800x"],
+  ] as const) {
+    const meta = formatMcpAppContextUserMessageMeta([
+      { appId: "selection", server: "local", text: prefix + input + "z".repeat(32) },
+    ]);
+    assert.ok(meta?.includes(`\n${prefix}${expected}${suffix}\n</app>`));
+  }
+});
