@@ -735,6 +735,31 @@ it.each([false, true])(
   },
 );
 
+it("rejects a pinned fork history that points into another session", async () => {
+  const { dataDir, store } = await fixture();
+  const source = newSession(store);
+  const other = newSession(store);
+  const fork = newSession(store);
+  store.saveArchive(other, archive(["private"]));
+  store.saveArchive(source, archive(["public"]));
+  store.saveForkPoint(source, "Answer");
+
+  const db = new DatabaseSync(sessionsDatabasePath(dataDir));
+  try {
+    db.prepare(
+      `UPDATE history_entries SET parent_id = (SELECT history_head FROM sessions WHERE id = ?)
+       WHERE session_id = ?`,
+    ).run(other, source);
+  } finally {
+    db.close();
+  }
+
+  expect(() => store.transaction(() => store.copyForkPoints(source, fork))).toThrow(
+    "Missing session history for fork.",
+  );
+  expect(store.readArchive(fork).llmHistory).toEqual([]);
+});
+
 it("keeps usage across history replacement and removes it with its owning session", async () => {
   const { store, dataDir } = await fixture();
   const id = newSession(store, { updatedAtUnixMs: 10 });
