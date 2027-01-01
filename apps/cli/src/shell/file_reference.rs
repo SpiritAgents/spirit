@@ -6,7 +6,23 @@ pub(crate) struct ActiveReferenceQuery {
 }
 
 pub(crate) fn current_query(input: &str, cursor_chars: usize) -> Option<ActiveReferenceQuery> {
-    let cursor = char_to_byte_index(input, cursor_chars);
+    // A marker can be at the cursor or earlier. Each preceding scalar occupies at
+    // most four bytes, so a cursor near the start need not scan a long draft.
+    let bytes = input.as_bytes();
+    let prefix = bytes
+        .get(..=cursor_chars.saturating_mul(4))
+        .unwrap_or(bytes);
+    if !prefix.contains(&b'@') {
+        return None;
+    }
+
+    // The byte length is an upper bound on the scalar count. In particular,
+    // typing at the end of an ASCII draft needs no second scan.
+    let cursor = if cursor_chars >= input.len() {
+        input.len()
+    } else {
+        crate::bidi::char_to_byte_index(input, cursor_chars)
+    };
     let start = token_start(input, cursor);
     let end = token_end(input, cursor);
     if start >= end {
@@ -47,18 +63,6 @@ pub(crate) fn replace_query(
 
     let next_cursor = input[..query.start].chars().count() + replacement.chars().count();
     (next, next_cursor)
-}
-
-fn char_to_byte_index(input: &str, cursor_chars: usize) -> usize {
-    if cursor_chars == 0 {
-        return 0;
-    }
-
-    input
-        .char_indices()
-        .nth(cursor_chars)
-        .map(|(idx, _)| idx)
-        .unwrap_or(input.len())
 }
 
 fn token_start(input: &str, cursor: usize) -> usize {
@@ -108,6 +112,24 @@ mod tests {
             current_query("host_runtime.rs", "host_runtime.rs".chars().count()),
             None
         );
+    }
+
+    #[test]
+    fn current_query_includes_the_marker_at_the_cursor_and_clamps_past_the_end() {
+        let token = "@目录/source.rs";
+        for prefix in ["", "👩\u{200d}🚀\u{3000}"] {
+            let input = format!("{prefix}{token}");
+            for cursor in [prefix.chars().count(), usize::MAX] {
+                assert_eq!(
+                    current_query(&input, cursor),
+                    Some(ActiveReferenceQuery {
+                        start: prefix.len(),
+                        end: input.len(),
+                        raw: token.to_string(),
+                    })
+                );
+            }
+        }
     }
 
     #[test]
