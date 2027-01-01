@@ -295,6 +295,28 @@ test("computeWorkspaceFileReferenceSuggestions reuses WeakMap prepared index on 
   assert.equal(elementReads, 0, "Expected warm WeakMap hit to avoid rereading source array");
 });
 
+test("a shared file index preserves ranking when switching between the picker and mentions", () => {
+  const paths = Array.from({ length: 152 }, (_, index) => `modules/group-${index}/main.ts`);
+  for (const files of [paths, [...paths, "a/"]]) {
+    for (const pickerFirst of [true, false]) {
+      const shared = Object.freeze([...files]);
+      const queries = [
+        { query: "@", includeDirectories: !pickerFirst },
+        { query: "@", includeDirectories: pickerFirst },
+        { query: "@main", includeDirectories: true },
+        { query: "@group", includeDirectories: false },
+        { query: "@", includeDirectories: true },
+      ];
+      for (const { query, includeDirectories } of queries) {
+        assert.deepEqual(
+          computeWorkspaceFileReferenceSuggestions(query, shared, { includeDirectories }),
+          referenceComputeSuggestions(query, shared, { includeDirectories }),
+        );
+      }
+    }
+  }
+});
+
 test("computeWorkspaceFileReferenceSuggestions preserves stable input order on localeCompare === 0 ties below and across the 128 cutoff", () => {
   // Below 128 cutoff: Angstrom sign (\u212B) and Latin A-ring (\u00C5) compare 0 under localeCompare.
   const smallFiles = ["z/zzz.ts", "a/\u212B.ts", "a/\u00C5.ts", "b/bbb.ts", "a/aaa.ts"];
