@@ -9,6 +9,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { ChatArchive } from "@spiritagent/agent-core";
 import type { HostRecordedFileChange } from "@spiritagent/workspace";
 
+import { nestedThreadCallId } from "../subagent-viewer.js";
 import { sessionBlobsDir, sessionFilesDir, sessionsDatabasePath } from "./paths.js";
 import { readHistoryMedia, SessionStore } from "./session-store.js";
 
@@ -367,6 +368,31 @@ it("rewinds history, timeline, todos, and files and discards later fork and pred
   ).toBeUndefined();
   expect(restored.checkpoints).toEqual([]);
   expect(await store.listFileChangesAfter(id, 0)).toEqual([]);
+});
+
+it("follows only initialized subagent branches when forking a nested conversation", async () => {
+  const { store } = await fixture();
+  const root = newSession(store);
+  const child = (parentSessionId: string, createdAtUnixMs: number, initialized = true) => {
+    const id = newSession(store, {
+      kind: "subagent",
+      createdAtUnixMs,
+      origin: { subagentOrigin: { parentSessionId, parentToolCallId: "inspect" } },
+    });
+    store.updateSession(id, { initialized });
+    return id;
+  };
+  const draft = child(root, 1, false);
+  child(draft, 2);
+  child(newSession(store), 3);
+  expect(store.readForkArchive(root).subagentSessions).toEqual([]);
+
+  const direct = child(root, 4);
+  const nested = child(direct, 5);
+  expect(store.readForkArchive(root).subagentSessions).toMatchObject([
+    { summary: { sessionId: direct, parentToolCallId: "inspect" } },
+    { summary: { sessionId: nested, parentToolCallId: nestedThreadCallId(direct, "inspect") } },
+  ]);
 });
 
 it("pins only the changed child history across replies and survives child deletion", async () => {
