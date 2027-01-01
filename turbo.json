@@ -8,7 +8,6 @@
     "scripts/product/generate-content.mjs",
     "scripts/extensions/**"
   ],
-  "globalEnv": ["SPIRIT_PRODUCT_QUALITY"],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
@@ -22,6 +21,30 @@
         ".source/**"
       ]
     },
+    "@spiritagent/product#build": {
+      "dependsOn": ["^build"],
+      "env": ["SPIRIT_PRODUCT_QUALITY"],
+      "inputs": ["$TURBO_DEFAULT$", "!**/*.test.*", "!**/*.spec.*", "!test/**"],
+      "outputs": ["dist/**"]
+    },
+    "@spiritagent/extensions#build": {
+      "dependsOn": ["^build"],
+      "env": ["SPIRIT_PRODUCT_QUALITY"],
+      "inputs": ["$TURBO_DEFAULT$", "!**/*.test.*", "!**/*.spec.*", "!test/**"],
+      "outputs": ["dist/**"]
+    },
+    "@spiritagent/browser#build": {
+      "dependsOn": ["^build"],
+      "env": ["SPIRIT_PRODUCT_QUALITY"],
+      "inputs": ["$TURBO_DEFAULT$", "!**/*.test.*", "!**/*.spec.*", "!test/**"],
+      "outputs": ["dist/**"]
+    },
+    "@spiritagent/web#build": {
+      "dependsOn": ["^build"],
+      "env": ["SPIRIT_PRODUCT_QUALITY"],
+      "inputs": ["$TURBO_DEFAULT$", "!**/*.test.*", "!**/*.spec.*", "!test/**"],
+      "outputs": ["dist/**"]
+    },
     "@spiritagent/icons#build": {
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", "!**/*.test.*", "!**/*.spec.*", "!test/**"],
@@ -29,7 +52,7 @@
     },
     "@spiritagent/site#build": {
       "dependsOn": ["^build"],
-      "env": ["SITE_URL", "VERCEL_ENV", "VERCEL_URL"],
+      "env": ["SITE_URL", "VERCEL_ENV", "VERCEL_URL", "SPIRIT_PRODUCT_QUALITY"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/packages/i18n/src/locales/*.json",
@@ -61,9 +84,11 @@
       "outputs": ["dist-electron/**"]
     },
     "typecheck": {
+      "env": ["SPIRIT_PRODUCT_QUALITY"],
       "dependsOn": ["^build"]
     },
     "test": {
+      "env": ["SPIRIT_PRODUCT_QUALITY"],
       "dependsOn": ["build"]
     },
     "//#lint": {},
