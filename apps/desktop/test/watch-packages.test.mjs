@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "vitest";
@@ -7,7 +9,10 @@ import {
   buildPackageDependencyMap,
   computeTopologicalWaves,
 } from "../scripts/watch-packages.mjs";
-import { developmentPackageBuildOrder } from "../scripts/dev-reload-graph.mjs";
+import {
+  developmentBuildClosure,
+  developmentPackageBuildOrder,
+} from "../scripts/dev-reload-graph.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
@@ -217,4 +222,46 @@ test("DevelopmentPackageBuildQueue preserves transitive order in partial batches
 
   assert.equal(attemptsA, 2);
   assert.deepEqual(idleBuilt, ["a", "b"]);
+});
+
+test("development rebuilds follow the current extension manifests and peer dependencies", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "spirit-dev-reload-"));
+  function writeManifest(dir, manifest) {
+    const folder = path.join(root, dir);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(path.join(folder, "package.json"), JSON.stringify(manifest));
+  }
+  const api = "@spiritagent/api";
+  const provider = "@spiritagent/provider-demo";
+  const feature = "@spiritagent/feature";
+  const registry = "@spiritagent/extensions";
+  const closure = () => [...developmentBuildClosure([api], root)];
+  try {
+    writeManifest("packages/api", { name: api });
+    writeManifest("extensions/providers/demo", { name: provider });
+    writeManifest("extensions/feature", {
+      name: feature,
+      dependencies: { [provider]: "workspace:*" },
+    });
+    assert.deepEqual(closure(), [api]);
+
+    writeManifest("extensions/providers/demo", {
+      name: provider,
+      peerDependencies: { [api]: "workspace:*" },
+    });
+    assert.deepEqual(closure(), [api, feature, provider, registry]);
+
+    const manifest = path.join(root, "extensions/providers/demo/package.json");
+    writeFileSync(manifest, "{");
+    assert.throws(closure, SyntaxError);
+    writeManifest("extensions/providers/demo", { name: provider });
+    assert.deepEqual(closure(), [api]);
+
+    unlinkSync(manifest);
+    assert.throws(closure, { code: "ENOENT" });
+    writeManifest("extensions/feature", { name: feature });
+    assert.deepEqual([...developmentBuildClosure([provider], root)], [provider]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

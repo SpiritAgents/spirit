@@ -9,8 +9,13 @@ const RENDERER_ONLY_PACKAGES = new Set([
   "@spiritagent/ui",
   "@spiritagent/web",
 ]);
-function discoverExtensionPackageDirs(repoRoot) {
-  const dirsByName = new Map();
+
+/**
+ * Share manifests within one synchronous graph calculation. The next file
+ * event needs fresh discovery, including newly added or removed extensions.
+ */
+export function createWorkspacePackageIndex(repoRoot) {
+  const packages = new Map();
   for (const collection of [
     path.join(repoRoot, "extensions"),
     path.join(repoRoot, "extensions", "providers"),
@@ -23,46 +28,49 @@ function discoverExtensionPackageDirs(repoRoot) {
       if (!fs.existsSync(manifestPath)) continue;
       const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
       if (typeof manifest.name === "string") {
-        dirsByName.set(manifest.name, packageDir);
+        packages.set(manifest.name, { packageDir, manifest });
       }
     }
   }
-  return dirsByName;
-}
 
-function allExtensionBuildPackages(repoRoot) {
-  return [...discoverExtensionPackageDirs(repoRoot).keys()].sort();
-}
+  const extensionNames = [...packages.keys()].sort();
 
-export function workspacePackageDir(repoRoot, name) {
-  const extensionDir = discoverExtensionPackageDirs(repoRoot).get(name);
-  if (extensionDir) {
-    return extensionDir;
+  function directory(name) {
+    const known = packages.get(name);
+    if (known) return known.packageDir;
+    const unscoped = name.slice(SPIRIT_SCOPE.length);
+    const appDir = path.join(repoRoot, "apps", unscoped);
+    if (fs.existsSync(path.join(appDir, "package.json"))) return appDir;
+    return path.join(repoRoot, "packages", unscoped);
   }
-  const unscoped = name.slice(SPIRIT_SCOPE.length);
-  const appDir = path.join(repoRoot, "apps", unscoped);
-  if (fs.existsSync(path.join(appDir, "package.json"))) {
-    return appDir;
+
+  function readManifest(name) {
+    const known = packages.get(name);
+    if (known) return known.manifest;
+    const packageDir = directory(name);
+    const manifest = JSON.parse(fs.readFileSync(path.join(packageDir, "package.json"), "utf8"));
+    packages.set(name, { packageDir, manifest });
+    return manifest;
   }
-  return path.join(repoRoot, "packages", unscoped);
+
+  return { extensionNames, directory, readManifest };
 }
 
-function workspacePackageDependencyNames(repoRoot, name) {
-  const packageDir = workspacePackageDir(repoRoot, name);
-  const manifest = JSON.parse(fs.readFileSync(path.join(packageDir, "package.json"), "utf8"));
+function workspacePackageDependencyNames(index, name) {
+  const manifest = index.readManifest(name);
   return Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies }).filter(
     (dependency) => dependency.startsWith(SPIRIT_SCOPE),
   );
 }
 
-function workspaceDependencyClosure(repoRoot, roots) {
+function workspaceDependencyClosure(index, roots) {
   const names = new Set();
   const pending = [...roots];
   while (pending.length > 0) {
     const name = pending.shift();
     if (!name || names.has(name)) continue;
     names.add(name);
-    pending.push(...workspacePackageDependencyNames(repoRoot, name));
+    pending.push(...workspacePackageDependencyNames(index, name));
   }
   return names;
 }
@@ -71,15 +79,17 @@ function workspaceDependencyClosure(repoRoot, roots) {
  * Follow only runtime dependencies. Renderer packages are source-served by
  * Vite and must not restart Electron for every component edit.
  */
-export function workbenchRuntimePackageNames(repoRoot) {
+export function workbenchRuntimePackageNames(
+  repoRoot,
+  index = createWorkspacePackageIndex(repoRoot),
+) {
   const names = new Set();
   const pending = ["@spiritagent/workbench"];
 
   while (pending.length > 0) {
     const name = pending.shift();
     if (!name || names.has(name) || RENDERER_ONLY_PACKAGES.has(name)) continue;
-    const packageDir = workspacePackageDir(repoRoot, name);
-    const manifest = JSON.parse(fs.readFileSync(path.join(packageDir, "package.json"), "utf8"));
+    const manifest = index.readManifest(name);
     names.add(name);
     for (const dependency of Object.keys(manifest.dependencies ?? {})) {
       if (dependency.startsWith(SPIRIT_SCOPE)) pending.push(dependency);
@@ -90,20 +100,24 @@ export function workbenchRuntimePackageNames(repoRoot) {
 }
 
 export function developmentRestartWatchDirs(desktopRoot, repoRoot) {
+  const index = createWorkspacePackageIndex(repoRoot);
   return [
     path.join(desktopRoot, "dist-electron"),
-    ...workbenchRuntimePackageNames(repoRoot).map((name) =>
-      path.join(workspacePackageDir(repoRoot, name), "dist"),
+    ...workbenchRuntimePackageNames(repoRoot, index).map((name) =>
+      path.join(index.directory(name), "dist"),
     ),
   ];
 }
 
 /** Packages whose development builds feed either Electron or built-in extension bundles. */
-export function developmentWatchPackageNames(repoRoot) {
+export function developmentWatchPackageNames(
+  repoRoot,
+  index = createWorkspacePackageIndex(repoRoot),
+) {
   return [
     ...new Set([
-      ...workbenchRuntimePackageNames(repoRoot),
-      ...workspaceDependencyClosure(repoRoot, allExtensionBuildPackages(repoRoot)),
+      ...workbenchRuntimePackageNames(repoRoot, index),
+      ...workspaceDependencyClosure(index, index.extensionNames),
     ]),
   ].sort();
 }
@@ -114,8 +128,11 @@ export function developmentWatchPackageNames(repoRoot) {
  * packages, but keep simultaneous edits in dependency order so their typecheck
  * sees the new declarations.
  */
-export function developmentPackageBuildOrder(repoRoot) {
-  const names = new Set(developmentWatchPackageNames(repoRoot));
+export function developmentPackageBuildOrder(
+  repoRoot,
+  index = createWorkspacePackageIndex(repoRoot),
+) {
+  const names = new Set(developmentWatchPackageNames(repoRoot, index));
   const ordered = [];
   const visited = new Set();
   const visiting = new Set();
@@ -124,9 +141,9 @@ export function developmentPackageBuildOrder(repoRoot) {
     if (visited.has(name) || visiting.has(name)) return;
     visiting.add(name);
     if (name === "@spiritagent/extensions") {
-      for (const dependency of allExtensionBuildPackages(repoRoot)) visit(dependency);
+      for (const dependency of index.extensionNames) visit(dependency);
     }
-    for (const dependency of workspacePackageDependencyNames(repoRoot, name)) {
+    for (const dependency of workspacePackageDependencyNames(index, name)) {
       if (names.has(dependency)) visit(dependency);
     }
     visiting.delete(name);
@@ -145,9 +162,10 @@ export function developmentPackageBuildOrder(repoRoot) {
  */
 export function developmentBuildClosure(changedPackages, repoRoot) {
   const changed = new Set(changedPackages);
-  const extPackages = allExtensionBuildPackages(repoRoot);
+  const index = createWorkspacePackageIndex(repoRoot);
+  const extPackages = index.extensionNames;
   for (const name of extPackages) {
-    const dependencies = workspaceDependencyClosure(repoRoot, [name]);
+    const dependencies = workspaceDependencyClosure(index, [name]);
     if ([...changed].some((changedName) => dependencies.has(changedName))) changed.add(name);
   }
   if (extPackages.some((name) => changed.has(name))) {
