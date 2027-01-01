@@ -597,17 +597,19 @@ it("avoids re-stringifying unchanged history entries on incremental append while
   store.saveArchive(id, { messages: [], assistantAux: [], llmHistory: sharedEntries });
   expect(count(dataDir, "history_entries")).toBe(50);
 
-  // Append 1 new entry while reusing the 50 settled entry objects: only the new entry is serialized.
+  // A replacement is serialized during comparison and can reuse that payload for insertion.
   const stringifySpy = vi.spyOn(JSON, "stringify");
   try {
-    const appended = user("entry-50:new");
-    store.saveArchive(id, {
-      messages: [],
-      assistantAux: [],
-      llmHistory: [...sharedEntries, appended],
-    });
-    expect(stringifySpy).toHaveBeenCalledTimes(1);
-    expect(stringifySpy).toHaveBeenCalledWith(appended);
+    for (const entry of [user("entry-50:new"), user("entry-50:replacement")]) {
+      stringifySpy.mockClear();
+      store.saveArchive(id, {
+        messages: [],
+        assistantAux: [],
+        llmHistory: [...sharedEntries, entry],
+      });
+      expect(stringifySpy).toHaveBeenCalledTimes(1);
+      expect(stringifySpy).toHaveBeenCalledWith(entry);
+    }
   } finally {
     stringifySpy.mockRestore();
   }
