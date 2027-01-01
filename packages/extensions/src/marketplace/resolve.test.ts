@@ -146,6 +146,36 @@ test("same-name entries in multiple sources conflict; --marketplace disambiguate
   }
 });
 
+test("a named lookup refreshes only the requested marketplace", async () => {
+  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-lookup-"));
+  const requests: string[] = [];
+  const context: MarketplaceHostContext = {
+    spiritDataDir,
+    fetchImpl: async (url) => {
+      requests.push(url);
+      const name = new URL(url).hostname.split(".")[0]!;
+      return Response.json({
+        schemaVersion: 1,
+        name,
+        displayName: name,
+        extensions: [makeEntry("extension-shared", "1.0.0")],
+      });
+    },
+  };
+  try {
+    await addMarketplaceSource(context, "https://first.invalid/market");
+    const second = await addMarketplaceSource(context, "https://second.invalid/market");
+    requests.length = 0;
+    const resolved = await resolveMarketplaceExtensionEntry(context, "extension-shared", {
+      marketplace: " second ",
+    });
+    assert.equal(resolved.source.id, second.id);
+    assert.deepEqual(requests, [second.locator]);
+  } finally {
+    await rm(spiritDataDir, { recursive: true, force: true });
+  }
+});
+
 test("update routing: newer registry version updates in place through the recorded source", async () => {
   const { spiritDataDir, registryA, registryB, context } = await fixture();
   try {

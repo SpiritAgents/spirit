@@ -98,9 +98,12 @@ export async function resolveMarketplaceExtensionEntry(
     throw new Error("The extension name must not be empty.");
   }
 
+  const marketplace = options?.marketplace?.trim();
   const sources = await listAllMarketplaceSources(context);
   const matches: MarketplaceResolvedEntry[] = [];
   for (const source of sources) {
+    // Reading an index can refresh a Git checkout or an HTTP snapshot.
+    if (marketplace && source.name !== marketplace) continue;
     let read;
     try {
       read = await readMarketplaceIndexForSource(context, source);
@@ -120,18 +123,13 @@ export async function resolveMarketplaceExtensionEntry(
     }
   }
 
-  const marketplaceFilter = options?.marketplace?.trim();
-  if (marketplaceFilter) {
-    const inSource = matches.filter((match) => match.source.name === marketplaceFilter);
-    if (inSource.length > 0) {
-      return inSource[0]!;
-    }
-    const knownSource = sources.some((source) => source.name === marketplaceFilter);
-    if (!knownSource) {
-      throw new Error(`No marketplace named "${marketplaceFilter}" is added.`);
+  if (marketplace) {
+    if (matches[0]) return matches[0];
+    if (!sources.some((source) => source.name === marketplace)) {
+      throw new Error(`No marketplace named "${marketplace}" is added.`);
     }
     throw new Error(
-      `Marketplace "${marketplaceFilter}" does not have an extension named "${normalizedName}".`,
+      `Marketplace "${marketplace}" does not have an extension named "${normalizedName}".`,
     );
   }
 
