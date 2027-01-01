@@ -47,7 +47,7 @@ export function useWorkspaceFileDocument({
   const documentGenerationRef = useRef(0);
   const selectedEntryRef = useRef(selectedEntry);
   const draftSavedRef = useRef({ draftText, savedText });
-  const workspaceContentInvalidationRef = useRef(workspaceContentInvalidation);
+  const pendingInvalidationRef = useRef(workspaceContentInvalidation);
 
   const documentStateKey = getSelectedEntryIdentity(selectedEntry);
   const [previousDocumentStateKey, setPreviousDocumentStateKey] = useState(documentStateKey);
@@ -69,7 +69,7 @@ export function useWorkspaceFileDocument({
   useLayoutEffect(() => {
     selectedEntryRef.current = selectedEntry;
     draftSavedRef.current = { draftText, savedText };
-    workspaceContentInvalidationRef.current = workspaceContentInvalidation;
+    pendingInvalidationRef.current = workspaceContentInvalidation;
   });
 
   const documentTargetKey = `${workspaceRoot}\u0000${documentStateKey}`;
@@ -101,6 +101,9 @@ export function useWorkspaceFileDocument({
     if (!selectedEntryKind || !selectedPath) {
       return;
     }
+    // Opening the document covers this commit's invalidation. A later revision still
+    // needs a refresh even if the initial read is in flight.
+    pendingInvalidationRef.current = undefined;
     const targetEntry =
       selectedEntryKind === "external"
         ? ({ kind: "external", absolutePath: selectedPath } as const)
@@ -145,7 +148,7 @@ export function useWorkspaceFileDocument({
   );
 
   useEffect(() => {
-    const invalidation = workspaceContentInvalidationRef.current;
+    const invalidation = pendingInvalidationRef.current;
     const invalidationRevision = workspaceContentInvalidation?.revision;
     if (!invalidation || invalidationRevision === undefined || invalidationRevision <= 0) {
       return;
