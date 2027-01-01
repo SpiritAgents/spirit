@@ -284,6 +284,55 @@ it("serves snapshot subagent summaries from an indexed cache without rescanning 
   ).toBe(false);
 });
 
+it("routes delegated questions through a draft alongside initialized siblings", async () => {
+  const { dataDir, workspaceRoot } = await sessionFixture();
+  const manager = sessionManager(dataDir);
+  const { sessionId: parentSessionId } = await manager.createSession({
+    workspaceRoot,
+    hostKind: "desktop",
+  });
+  const store = openSessionStore(dataDir);
+  const sibling = createSessionId();
+  store.createSession({
+    id: sibling,
+    workspaceRoot,
+    kind: "subagent",
+    origin: { subagentOrigin: { parentSessionId, parentToolCallId: "previous" } },
+  });
+  store.updateSession(sibling, { initialized: true });
+  expect(manager.snapshot(parentSessionId).childSessions).toMatchObject([{ sessionId: sibling }]);
+
+  const draft = await manager.createSession({
+    workspaceRoot,
+    hostKind: "desktop",
+    sessionKind: "subagent",
+    origin: { subagentOrigin: { parentSessionId, parentToolCallId: "draft" } },
+  });
+  let asked = false;
+  scriptedModel(() => {
+    if (asked) return response("Done.");
+    asked = true;
+    return response("", {
+      name: "execute",
+      arguments: {
+        code: 'return await tools.ask_questions({questions:[{id:"q",title:"Continue?"}]})',
+      },
+    });
+  });
+  const child = await manager.createThread(draft.sessionId, "ask", {
+    kind: "subagent",
+    title: "Review",
+    message: "Ask before continuing.",
+  });
+  await waitFor(() => manager.snapshot(child.sessionId).hasPendingQuestions);
+  expect(store.requireSession(draft.sessionId).initialized).toBe(false);
+  const pending = manager.snapshot(child.sessionId).currentPendingQuestions!;
+  expect(manager.snapshot(parentSessionId).currentPendingQuestions).toEqual(pending);
+  await manager.replyPendingQuestions(parentSessionId, { status: "skipped" }, pending.requestId);
+  await waitFor(() => !manager.getSession(child.sessionId)?.isBusy);
+  expect(manager.snapshot(parentSessionId).hasPendingQuestions).toBe(false);
+});
+
 it("replays only the open response over imported history while a reply is streaming", async () => {
   const { dataDir, workspaceRoot } = await sessionFixture();
   const snapshots: { sequence: number | undefined; desktop: unknown; cli: unknown }[] = [];
