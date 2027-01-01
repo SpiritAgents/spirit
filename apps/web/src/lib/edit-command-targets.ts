@@ -300,11 +300,17 @@ function nativeHasSelection(element: HTMLElement, selection: Selection | null): 
   );
 }
 
-function queryNativeSource(
-  element: HTMLElement,
-  selection: Selection | null,
-  clipboardContent: EditClipboardContent,
-): EditCommandSource {
+type EditTargetState = Omit<EditCommandSource, keyof ReturnType<typeof clipboardSourceFlags>>;
+
+type EditQueryOptions = {
+  clipboardHasText?: boolean;
+  clipboardHasImage?: boolean;
+  clipboardHasFile?: boolean;
+  activeElement?: Element | null;
+  selection?: Selection | null;
+};
+
+function queryNativeSource(element: HTMLElement, selection: Selection | null): EditTargetState {
   return {
     kind: "native",
     editable: isNativeTextEditableElement(element),
@@ -313,18 +319,10 @@ function queryNativeSource(
     canUndo: true,
     canRedo: true,
     hasSelection: nativeHasSelection(element, selection),
-    ...clipboardSourceFlags(clipboardContent),
   };
 }
 
-export function queryFocusedEditCommandSource(options?: {
-  clipboardHasText?: boolean;
-  clipboardHasImage?: boolean;
-  clipboardHasFile?: boolean;
-  activeElement?: Element | null;
-  selection?: Selection | null;
-}): EditCommandSource {
-  const clipboardContent = resolveEditClipboardContent(options);
+function queryEditTargetState(options?: EditQueryOptions): EditTargetState {
   const activeElement =
     options?.activeElement === undefined
       ? typeof document === "undefined"
@@ -349,12 +347,11 @@ export function queryFocusedEditCommandSource(options?: {
       canUndo: false,
       canRedo: false,
       hasSelection: false,
-      ...clipboardSourceFlags(clipboardContent),
     };
   }
 
   if (target.kind === "native") {
-    return queryNativeSource(target.element, selection, clipboardContent);
+    return queryNativeSource(target.element, selection);
   }
 
   if (target.kind === "embedded") {
@@ -364,7 +361,6 @@ export function queryFocusedEditCommandSource(options?: {
       canUndo: true,
       canRedo: true,
       hasSelection: true,
-      ...clipboardSourceFlags(clipboardContent),
     };
   }
 
@@ -377,24 +373,26 @@ export function queryFocusedEditCommandSource(options?: {
       hasSelection: Boolean(
         selection && !selection.isCollapsed && readPlainSelectionText(selection),
       ),
-      ...clipboardSourceFlags(clipboardContent),
     };
   }
 
-  const queried = target.adapter.query();
-  return {
-    kind: target.kind,
-    ...clipboardSourceFlags(clipboardContent),
-    ...queried,
-  };
+  return { kind: target.kind, ...target.adapter.query() };
 }
 
-export function queryFocusedEditCommandState(options?: {
-  clipboardHasText?: boolean;
-  activeElement?: Element | null;
-  selection?: Selection | null;
-}): EditCommandState {
-  return deriveEditCommandState(queryFocusedEditCommandSource(options));
+export function queryFocusedEditCommandSource(options?: EditQueryOptions): EditCommandSource {
+  const content = resolveEditClipboardContent(options);
+  return { ...queryEditTargetState(options), ...clipboardSourceFlags(content) };
+}
+
+export function queryFocusedEditCommandState(options?: EditQueryOptions): EditCommandState {
+  const target = queryEditTargetState(options);
+  // Selection changes are frequent. Only editable host targets need a synchronous
+  // pasteboard probe. Embedded frames handle their own paste commands.
+  const content =
+    target.editable && target.kind !== "embedded"
+      ? resolveEditClipboardContent(options)
+      : { hasText: false, hasImage: false, hasFile: false };
+  return deriveEditCommandState({ ...target, ...clipboardSourceFlags(content) });
 }
 
 function tryExecCommand(command: string, value?: string): boolean {

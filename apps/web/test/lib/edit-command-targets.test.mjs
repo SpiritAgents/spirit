@@ -1,11 +1,12 @@
 /** @vitest-environment jsdom */
 
 import assert from "node:assert/strict";
-import { afterEach, test } from "vitest";
+import { afterEach, test, vi } from "vitest";
 
 import {
   clearPinnedEditCommandTarget,
   dispatchEditCommand,
+  queryFocusedEditCommandSource,
   queryFocusedEditCommandState,
   registerEditCommandTarget,
   resetEditCommandTargetsForTests,
@@ -275,4 +276,57 @@ test("focusing an iframe or webview resolves embedded state and clears pinned ho
   clearPinnedEditCommandTarget();
   assert.equal(dispatchEditCommand("paste"), false);
   assert.deepEqual(dispatched, []);
+});
+
+test("only probes the pasteboard when it can affect host edit commands", () => {
+  const readClipboardContentKinds = vi.fn(() => ({
+    hasText: true,
+    hasImage: false,
+    hasFile: false,
+  }));
+  const readClipboardText = vi.fn(() => "fallback");
+  vi.stubGlobal("spiritDesktop", { readClipboardContentKinds, readClipboardText });
+
+  const text = document.createElement("p");
+  text.textContent = "Selected output";
+  const frame = document.createElement("iframe");
+  const terminal = document.createElement("div");
+  document.body.append(text, frame, terminal);
+  const selection = window.getSelection();
+  let running = false;
+  registerEditCommandTarget({
+    kind: "terminal",
+    root: terminal,
+    query: () => ({ editable: running, hasSelection: true, canUndo: false, canRedo: false }),
+    dispatch() {},
+  });
+
+  try {
+    assert.equal(
+      queryFocusedEditCommandState({ activeElement: null, selection: null }).canPaste,
+      false,
+    );
+    selection.selectAllChildren(text);
+    const selected = queryFocusedEditCommandState({ activeElement: null, selection });
+    assert.equal(selected.canCopy, true);
+    assert.equal(selected.canPaste, false);
+    assert.equal(queryFocusedEditCommandState({ activeElement: frame }).canPaste, true);
+    assert.equal(queryFocusedEditCommandState({ activeElement: terminal }).canPaste, false);
+    assert.equal(readClipboardContentKinds.mock.calls.length, 0);
+    assert.equal(readClipboardText.mock.calls.length, 0);
+
+    // An explicit source query still describes clipboard content for a read-only target.
+    assert.equal(queryFocusedEditCommandSource({ activeElement: terminal }).clipboardHasText, true);
+    assert.equal(readClipboardContentKinds.mock.calls.length, 1);
+
+    running = true;
+    assert.equal(queryFocusedEditCommandState({ activeElement: terminal }).canPaste, true);
+    readClipboardContentKinds.mockReturnValue({ hasText: false, hasImage: true, hasFile: false });
+    assert.equal(queryFocusedEditCommandState({ activeElement: terminal }).canPaste, false);
+    assert.equal(readClipboardContentKinds.mock.calls.length, 3);
+    assert.equal(readClipboardText.mock.calls.length, 0);
+  } finally {
+    selection.removeAllRanges();
+    vi.unstubAllGlobals();
+  }
 });
