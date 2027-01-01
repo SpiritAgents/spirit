@@ -96,6 +96,9 @@ export function useConversationPaneController({
   });
   const paneContentPending = paneContentStatus === "pending-placeholder";
 
+  const paneInitialSendPending =
+    runtime.isInitialSendPending?.(useIsolatedPane ? sessionId : undefined) === true;
+
   const paneIsEmptySession = useMemo(() => {
     // While the pane's data is still in flight, "empty" is unknown — never show
     // the empty-session hero as a transitional state.
@@ -103,7 +106,9 @@ export function useConversationPaneController({
       return false;
     }
     return resolveEffectiveEmptySession({
-      sessionMessageCount: paneSnapshot?.conversation.messages.length ?? 0,
+      sessionMessageCount: paneInitialSendPending
+        ? 0
+        : (paneSnapshot?.conversation.messages.length ?? 0),
       subagentViewActive: paneSubagentViewActive,
       compactionDemoActive: paneCompactionDemoActive,
       longConversationListDemoActive: paneLongConversationListDemoActive,
@@ -114,6 +119,7 @@ export function useConversationPaneController({
     paneApprovalPreviewDemoActive,
     paneCompactionDemoActive,
     paneContentPending,
+    paneInitialSendPending,
     paneLongConversationListDemoActive,
     paneSnapshot?.conversation.messages.length,
     paneSubagentViewActive,

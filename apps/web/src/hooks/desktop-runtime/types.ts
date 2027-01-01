@@ -179,6 +179,9 @@ export interface DesktopRuntime {
   busyAction: BusyAction;
   pendingWorkspaceSwitches: PendingWorkspaceSwitches;
   paneSendBusySessionId: string | null;
+  /** Hold an empty session in its pre-send layout until its first submit finishes and clears the composer. */
+  beginInitialSend: (sessionId?: string) => () => void;
+  isInitialSendPending: (sessionId?: string) => boolean;
   layoutNavigationPending: boolean;
   setLayoutNavigationPending: (pending: boolean) => void;
   composerDraftStore: ComposerDraftStore;

@@ -12,6 +12,7 @@ import {
   type ComposerLocalFileAttachmentView,
   type RichSegment,
 } from "@spiritagent/ui/composer";
+import { preloadConversationList } from "@/components/conversation/conversation-view";
 import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 import { shouldPromptGitBranchCheckoutBeforeSend } from "@/lib/composer-branch-checkout-gate";
 import { extractChipNavigateMeta } from "@/lib/composer-chip-navigate-meta";
@@ -76,6 +77,43 @@ export function useComposerSend({
   // The workspace snapshot can arrive before its queued Git choices are applied.
   const workspaceSwitchPending = runtime.pendingWorkspaceSwitches?.has(paneSessionId);
 
+  const dispatchComposerSend = useCallback(
+    (payload: SubmitUserTurnRequest & { literal?: boolean }) => {
+      const initialSendSessionId = isEmptySession
+        ? isPaneIsolated
+          ? paneSessionId
+          : snapshot?.activeSession?.sessionId
+        : undefined;
+      let releaseInitialSend: (() => void) | undefined;
+      if (isEmptySession) {
+        preloadConversationList();
+        releaseInitialSend = runtime.beginInitialSend?.(initialSendSessionId);
+      }
+      void runtime.sendMessage(withPaneSessionId(payload)).then(
+        (ok) => {
+          // Reset the composer before releasing the empty-session hold in the same batch so the
+          // bottom-docked active thread never paints stale pre-send text or attachments.
+          if (ok) {
+            resetComposerAfterSend();
+          }
+          releaseInitialSend?.();
+        },
+        () => {
+          releaseInitialSend?.();
+        },
+      );
+    },
+    [
+      isEmptySession,
+      isPaneIsolated,
+      paneSessionId,
+      resetComposerAfterSend,
+      runtime,
+      snapshot?.activeSession?.sessionId,
+      withPaneSessionId,
+    ],
+  );
+
   const submitComposerMessage = useCallback(() => {
     if (workspaceSwitchPending) return;
     const liveSegments = getLiveComposerSegments();
@@ -114,20 +152,14 @@ export function useComposerSend({
       }
     }
 
-    void runtime.sendMessage(withPaneSessionId(payload)).then((ok) => {
-      if (ok) {
-        resetComposerAfterSend();
-      }
-    });
+    dispatchComposerSend(payload);
   }, [
     applyForkSlash,
     composerGit,
     composerLocalFileAttachments,
+    dispatchComposerSend,
     getLiveComposerSegments,
     isEmptySession,
-    resetComposerAfterSend,
-    runtime,
-    withPaneSessionId,
     workspaceSwitchPending,
   ]);
 
@@ -145,11 +177,7 @@ export function useComposerSend({
         pendingComposerSendRef.current = null;
         setBranchCheckoutBlockedByChanges(false);
         setBranchCheckoutDialogOpen(false);
-        void runtime.sendMessage(withPaneSessionId(pending)).then((ok) => {
-          if (ok) {
-            resetComposerAfterSend();
-          }
-        });
+        dispatchComposerSend(pending);
         return;
       }
 
@@ -157,7 +185,7 @@ export function useComposerSend({
         setBranchCheckoutBlockedByChanges(true);
       }
     })();
-  }, [checkoutBranchForComposer, composerGit, resetComposerAfterSend, runtime, withPaneSessionId]);
+  }, [checkoutBranchForComposer, composerGit, dispatchComposerSend]);
 
   const discardBranchChangesAndCheckoutSend = useCallback(() => {
     void (async () => {
@@ -176,13 +204,9 @@ export function useComposerSend({
       pendingComposerSendRef.current = null;
       setBranchCheckoutBlockedByChanges(false);
       setBranchCheckoutDialogOpen(false);
-      void runtime.sendMessage(withPaneSessionId(pending)).then((ok) => {
-        if (ok) {
-          resetComposerAfterSend();
-        }
-      });
+      dispatchComposerSend(pending);
     })();
-  }, [checkoutBranchForComposer, composerGit, resetComposerAfterSend, runtime, withPaneSessionId]);
+  }, [checkoutBranchForComposer, composerGit, dispatchComposerSend]);
 
   const handleBranchCheckoutDialogOpenChange = useCallback((open: boolean) => {
     setBranchCheckoutDialogOpen(open);

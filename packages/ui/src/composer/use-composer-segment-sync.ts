@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { LexicalEditor } from "lexical";
 
 import type { BrowserElementAttachment } from "./browser-element-attachment.js";
@@ -195,7 +195,7 @@ export function useComposerSegmentSync(
     applySegmentsRef.current = applySegments;
   }, [applySegments]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (skipExternalSegmentsSyncRef.current) {
       const expected = lastSyncedToParentSegmentsRef.current;
       if (expected !== null && segmentsEqual([...controlledSegments], expected)) {
@@ -208,7 +208,10 @@ export function useComposerSegmentSync(
     if (segmentsEqual(merged, segmentsRef.current)) {
       return;
     }
-    // Defer the decorators' flushSync until the effect ends, before the next paint.
+    // Sync React segment state before paint so placeholder/empty UI matches controlledSegments on
+    // the first frame, while deferring Lexical's decorator flushSync to a pre-paint microtask.
+    segmentsRef.current = merged;
+    setSegments(merged);
     let cancelled = false;
     queueMicrotask(() => {
       if (!cancelled) {

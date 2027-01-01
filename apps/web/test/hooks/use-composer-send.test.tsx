@@ -346,3 +346,93 @@ describe("useComposerSend pending approval Enter shortcut", () => {
     expect(submitApproval).not.toHaveBeenCalled();
   });
 });
+
+describe("useComposerSend initial empty-session send transition", () => {
+  test("holds initial-send state until send settles and clears composer before releasing", async () => {
+    const events: string[] = [];
+    const deferred = Promise.withResolvers<boolean>();
+    const release = vi.fn(() => {
+      events.push("release");
+    });
+    const runtime = {
+      busyAction: "",
+      sendMessage: vi.fn(() => {
+        events.push("sendMessage");
+        return deferred.promise;
+      }),
+      beginInitialSend: vi.fn((sessionId?: string) => {
+        events.push(`begin:${sessionId ?? ""}`);
+        return release;
+      }),
+      checkoutGitBranch: vi.fn(async () => ({ ok: true })),
+      checkoutPaneGitBranch: vi.fn(async () => ({ ok: true })),
+    } as unknown as DesktopRuntime;
+    const resetComposerAfterSend = vi.fn(() => {
+      events.push("reset");
+    });
+
+    const { result } = renderHook(() =>
+      useComposerSend({
+        runtime,
+        snapshot: null,
+        isEmptySession: true,
+        isPaneIsolated: true,
+        paneSessionId: "session-new",
+        pendingApproval: undefined,
+        composerLocalFileAttachments: [],
+        getLiveComposerSegments: () => [{ kind: "text", value: "First turn" }],
+        resetComposerAfterSend,
+        applyForkSlash: () => {},
+      }),
+    );
+
+    act(() => result.current.submitComposerMessage());
+    expect(events).toEqual(["begin:session-new", "sendMessage"]);
+    expect(resetComposerAfterSend).not.toHaveBeenCalled();
+    expect(release).not.toHaveBeenCalled();
+
+    await act(async () => {
+      deferred.resolve(true);
+      await deferred.promise;
+    });
+
+    expect(events).toEqual(["begin:session-new", "sendMessage", "reset", "release"]);
+  });
+
+  test("releases initial-send hold without clearing draft when send fails", async () => {
+    const deferred = Promise.withResolvers<boolean>();
+    const release = vi.fn();
+    const runtime = {
+      busyAction: "",
+      sendMessage: vi.fn(() => deferred.promise),
+      beginInitialSend: vi.fn(() => release),
+      checkoutGitBranch: vi.fn(async () => ({ ok: true })),
+      checkoutPaneGitBranch: vi.fn(async () => ({ ok: true })),
+    } as unknown as DesktopRuntime;
+    const resetComposerAfterSend = vi.fn();
+
+    const { result } = renderHook(() =>
+      useComposerSend({
+        runtime,
+        snapshot: null,
+        isEmptySession: true,
+        isPaneIsolated: true,
+        paneSessionId: "session-fail",
+        pendingApproval: undefined,
+        composerLocalFileAttachments: [],
+        getLiveComposerSegments: () => [{ kind: "text", value: "Keep me" }],
+        resetComposerAfterSend,
+        applyForkSlash: () => {},
+      }),
+    );
+
+    act(() => result.current.submitComposerMessage());
+    await act(async () => {
+      deferred.resolve(false);
+      await deferred.promise;
+    });
+
+    expect(resetComposerAfterSend).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+});

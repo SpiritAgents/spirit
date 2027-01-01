@@ -99,6 +99,11 @@ const LazyConversationList = lazyConversationList.Component;
 const LazyApprovalPreviewDemoGallery = lazyApprovalPreviewDemoGallery.Component;
 const LazyToolCardPreviewDemoGallery = lazyToolCardPreviewDemoGallery.Component;
 
+/** Warm up the lazy conversation list chunk before an empty thread transitions to active. */
+export function preloadConversationList(): void {
+  lazyConversationList.preload();
+}
+
 export type ConversationListSectionProps = {
   messages: readonly ConversationMessageSnapshot[];
   conversationRenderItems: readonly ConversationRenderItem[];

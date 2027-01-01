@@ -352,8 +352,10 @@ export function useConversationViewState({
   );
 
   // Re-measure pre-paint on hero ↔ bottom dock layout switches; a demo injecting messages while the session is still empty also counts as non-hero.
+  const initialSendPending =
+    runtime.isInitialSendPending?.(useIsolatedPane ? sessionId : undefined) === true;
   const composerLayoutHero = resolveEffectiveEmptySession({
-    sessionMessageCount: sessionMessages.length,
+    sessionMessageCount: initialSendPending ? 0 : sessionMessages.length,
     subagentViewActive,
     compactionDemoActive: effectiveCompactionDemoActive,
     longConversationListDemoActive: effectiveLongConversationListDemoActive,
@@ -394,7 +396,7 @@ export function useConversationViewState({
   const paneSendBusy =
     useIsolatedPane && Boolean(sessionId) && runtime.paneSendBusySessionId === sessionId;
   const conversationInterruptible = useIsolatedPane
-    ? resolvePaneCanInterrupt(snapshot)
+    ? resolvePaneCanInterrupt(snapshot) && !paneSendBusy
     : runtime.summary.canInterrupt && !busyActionBlocksConversationAbort(runtime.busyAction);
   const continueBusy = useIsolatedPane
     ? resolvePaneComposerBusy(snapshot, paneSendBusy)
