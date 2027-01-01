@@ -225,6 +225,7 @@ export function waitForTaskDelay(seconds: number, signal?: AbortSignal): Promise
 export class SessionTaskManager {
   private readonly entries = new Map<string, TaskEntry>();
   private readonly restored = new Map<string, BackgroundTaskRecord>();
+  private mayHaveActiveRestoredChildren = false;
   private readonly pendingNotificationIds = new Set<string>();
   private readonly starting = new Map<Promise<string>, string | undefined>();
   private cancellation: Promise<void> | undefined;
@@ -240,13 +241,21 @@ export class SessionTaskManager {
     }
   }
 
+  private setRestoredRecord(record: BackgroundTaskRecord): void {
+    this.restored.set(record.id, record);
+    // Restores can be partial. Once an active child appears, keep checking the latest records.
+    if (record.parentTaskId !== undefined && !isBackgroundTaskTerminal(record.status)) {
+      this.mayHaveActiveRestoredChildren = true;
+    }
+  }
+
   async restore(): Promise<void> {
     for (const record of await this.options.store.list()) {
       if (record.ownerSessionId !== this.options.ownerSessionId)
         throw new Error("Task session mismatch.");
       if (!this.entries.has(record.id)) {
         const frozen = freezeTaskRecord(record);
-        this.restored.set(frozen.id, frozen);
+        this.setRestoredRecord(frozen);
         this.syncPendingNotification(frozen);
       }
     }
@@ -308,7 +317,7 @@ export class SessionTaskManager {
 
   private releaseResult(entry: TaskEntry): void {
     if (entry.initialDelivered && entry.settled && !entry.failure) {
-      this.restored.set(entry.record.id, entry.record);
+      this.setRestoredRecord(entry.record);
       this.entries.delete(entry.record.id);
     }
   }
@@ -652,7 +661,7 @@ export class SessionTaskManager {
       const next = freezeTaskRecord({ ...current, notificationDelivered: true });
       await this.options.store.save(next);
       if (entry && this.entries.get(taskId) === entry) entry.record = next;
-      else this.restored.set(taskId, next);
+      else this.setRestoredRecord(next);
       this.syncPendingNotification(next);
     };
     if (entry) await this.mutate(entry, mark);
@@ -717,9 +726,11 @@ export class SessionTaskManager {
         .map(([operation]) => operation),
     );
     const activeChildIds: string[] = [];
-    for (const record of this.restored.values()) {
-      if (record.parentTaskId === taskId && !isBackgroundTaskTerminal(record.status)) {
-        activeChildIds.push(record.id);
+    if (this.mayHaveActiveRestoredChildren) {
+      for (const record of this.restored.values()) {
+        if (record.parentTaskId === taskId && !isBackgroundTaskTerminal(record.status)) {
+          activeChildIds.push(record.id);
+        }
       }
     }
     for (const entry of this.entries.values()) {
