@@ -316,6 +316,28 @@ test("buildConversationTurnIndex matches linear helpers across multi-turn, tool-
   }
 });
 
+test("tool-only turns skip hidden and empty summaries when deciding whether to allow copy", () => {
+  const tool = { toolName: "custom", phase: "succeeded", headline: " ", detailLines: [] };
+  const messages = [
+    { id: 1, role: "user", content: "First" },
+    { id: 2, role: "assistant", content: "", tool },
+    {
+      id: 3,
+      role: "assistant",
+      content: "",
+      tool: { ...tool, headline: "Done", taskNotification: {} },
+    },
+    { id: 4, role: "user", content: "Second" },
+    { id: 5, role: "assistant", content: "", tool },
+    { id: 6, role: "assistant", content: "", tool: { ...tool, resultDetail: "Result" } },
+  ];
+
+  const index = buildConversationTurnIndex(messages);
+  assert.deepEqual([...index.canCopyTurnByIndex], [0, 0, 0, 1, 1, 1]);
+  assert.equal(canCopyAssistantTurn(messages, 1), false);
+  assert.equal(canCopyAssistantTurn(messages, 4), true);
+});
+
 test("manual compactions each own a toolbar, copy range and fork anchor", () => {
   const messages = [
     { id: 1, role: "user", content: "Check", pending: false },
