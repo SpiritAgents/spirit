@@ -599,6 +599,12 @@ export interface ParseGitStatusOptions {
   sortChanges?: boolean;
 }
 
+function sortWorkingTreeChanges(changes: GitWorkingTreeChange[]): void {
+  if (changes.length > 1) {
+    changes.sort((left, right) => BASE_SENSITIVITY_COLLATOR.compare(left.path, right.path));
+  }
+}
+
 /** Parses `git status --porcelain=v2 --branch -z` without unquoting or trimming paths. */
 export function parseGitStatusPorcelainV2(
   stdout: string,
@@ -699,8 +705,8 @@ export function parseGitStatusPorcelainV2(
     }
   }
 
-  if (options?.sortChanges !== false && changes.length > 1) {
-    changes.sort((left, right) => BASE_SENSITIVITY_COLLATOR.compare(left.path, right.path));
+  if (options?.sortChanges !== false) {
+    sortWorkingTreeChanges(changes);
   }
   return {
     hasCommit,
@@ -957,6 +963,8 @@ export interface ReadGitWorkspaceSnapshotOptions {
   gitDirInfo?: GitDirInfo;
   /** Shared promise for `readCommonBranchesFingerprint(gitDirInfo.commonDir)`. */
   commonBranchesFpPromise?: Promise<string | undefined>;
+  /** Only the working tree view needs the paths. Keep them out of the shared snapshot. */
+  onWorkingTree?: (tree: GitWorkingTreeSnapshot) => void;
 }
 
 export async function readGitWorkspaceSnapshot(
@@ -1047,10 +1055,15 @@ export async function readGitWorkspaceSnapshot(
       });
     }
 
+    const statusFingerprint = createHash("sha256").update(statusOutput, "utf8").digest("base64url");
+    if (options?.onWorkingTree) {
+      sortWorkingTreeChanges(parsedStatus.changes);
+      options.onWorkingTree({ isRepository: true, changes: parsedStatus.changes });
+    }
     return {
       isRepository: true,
       hasChanges,
-      statusFingerprint: createHash("sha256").update(statusOutput, "utf8").digest("base64url"),
+      statusFingerprint,
       ...(workingTreeLineDelta ? { workingTreeLineDelta } : {}),
       branches,
       aheadCount,
