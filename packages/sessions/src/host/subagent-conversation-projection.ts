@@ -307,6 +307,18 @@ export function ensureSubagentConversationProjection(
   return projection;
 }
 
+function isTextDrain(
+  drain: ReturnType<RemoteDesktopRuntime["drainActiveChildSessionEvents"]>[number],
+): boolean {
+  return (
+    !drain.archive &&
+    !drain.userTurn &&
+    drain.events.every(
+      (event) => event?.kind === "assistant-chunk" && typeof event.text === "string",
+    )
+  );
+}
+
 /** @returns Whether a sub-session event was applied (lets the tick decide whether to request a throttled push). */
 export function syncSubagentConversationProjections(
   bundle: SessionBundle,
@@ -317,7 +329,9 @@ export function syncSubagentConversationProjections(
   }
 
   const childDrains = runtime.drainActiveChildSessionEvents();
-  for (const childDrain of childDrains) {
+  let index = 0;
+  while (index < childDrains.length) {
+    const childDrain = childDrains[index++]!;
     // A later drain in this batch may already include the next user turn.
     const session =
       childDrain.archive ??
@@ -328,9 +342,22 @@ export function syncSubagentConversationProjections(
 
     const projection = ensureSubagentConversationProjection(bundle, session);
     projection.applyDrainedEvents(childDrain.events);
+    let next = childDrains[index];
     if (childDrain.userTurn) {
       const { text, sender } = childDrain.userTurn;
       projection.messageTimeline.beginUserTurn(text, sender ? { sender } : {});
+    } else if (
+      next?.sessionId === childDrain.sessionId &&
+      isTextDrain(childDrain) &&
+      isTextDrain(next) &&
+      projection.hasAllHistoryUserTurns(session)
+    ) {
+      // Consecutive text chunks cannot change the recovered prompts. Keep each runtime
+      // batch intact, but only publish the messages the viewer can observe after this sync.
+      do {
+        projection.applyDrainedEvents(next.events);
+        next = childDrains[++index];
+      } while (next?.sessionId === childDrain.sessionId && isTextDrain(next));
     }
     const syncedMessages = projection.toMessages();
     bundle.subagentDesktopMessagesBySessionId.set(childDrain.sessionId, syncedMessages);

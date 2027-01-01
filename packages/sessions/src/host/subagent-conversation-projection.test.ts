@@ -4,7 +4,7 @@ import { test, vi } from "vitest";
 import type { SubagentSessionArchiveEntry, SubagentSessionStatus } from "@spiritagent/agent-core";
 import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 import type { RemoteDesktopRuntime } from "./remote-runtime.js";
-import type { SessionBundle } from "./session-bundle.js";
+import { createEmptySessionBundle, type SessionBundle } from "./session-bundle.js";
 import {
   ensureSubagentConversationProjection,
   syncSubagentConversationProjections,
@@ -202,4 +202,105 @@ test("syncSubagentConversationProjections publishes pre-created worktree project
   const synced = bundle.subagentDesktopMessagesBySessionId.get("wt-precreated") ?? [];
   assert.ok(synced.some((m) => m.tool?.toolName === WORKTREE_BOOTSTRAP_TOOL_NAME));
   assert.ok(synced.some((m) => m.role === "user" && m.content === "Prepare worktree"));
+});
+
+test("streamed chunks stay with their own child, user turn and recovered history", () => {
+  const bundle = {
+    subagentDesktopMessagesBySessionId: new Map(),
+    subagentConversationProjections: new Map(),
+    archiveSubagentSessions: [],
+  } as unknown as SessionBundle;
+  const first = {
+    summary: { sessionId: "one", parentToolCallId: "call", status: "running" },
+    llmHistory: [{ role: "user", content: "Inspect" }],
+  };
+  const other = {
+    summary: { sessionId: "two", parentToolCallId: "other", status: "running" },
+    llmHistory: [{ role: "user", content: "Check" }],
+  };
+  const recovered = {
+    ...first,
+    llmHistory: [
+      ...first.llmHistory,
+      { role: "assistant", content: "Reading" },
+      { role: "user", content: "Continue" },
+      { role: "assistant", content: "Verified" },
+      { role: "user", content: "Report" },
+    ],
+  };
+  const chunk = (text: string) => ({
+    sessionId: "one",
+    parentToolCallId: "call",
+    events: [{ kind: "assistant-chunk", text }],
+  });
+  const runtime = {
+    childSessionArchives: () => [first, other],
+    drainActiveChildSessionEvents: () => [
+      chunk("Read"),
+      chunk("ing"),
+      { ...chunk("Done"), sessionId: "two", parentToolCallId: "other" },
+      {
+        ...chunk(""),
+        events: [{ kind: "assistant-response-completed" }],
+        userTurn: { text: "Continue" },
+      },
+      chunk("Ver"),
+      chunk("ified"),
+      { ...chunk("All "), archive: recovered },
+      chunk("good"),
+      chunk("."),
+    ],
+  } as unknown as RemoteDesktopRuntime;
+
+  assert.equal(syncSubagentConversationProjections(bundle, runtime), true);
+  const projected = bundle.subagentDesktopMessagesBySessionId.get("one")!;
+  assert.deepEqual(
+    projected.map((message) => message.content),
+    ["Inspect", "Reading", "Continue", "Verified", "Report", "All good."],
+  );
+  assert.equal(projected.at(-1)?.pending, true);
+  assert.equal(bundle.subagentConversationProjections.get("one")?.needsPublish(projected), false);
+  assert.deepEqual(
+    bundle.subagentDesktopMessagesBySessionId.get("two")?.map((message) => message.content),
+    ["Check", "Done"],
+  );
+});
+
+test("a user turn after streamed text only needs one timeline read per publication", () => {
+  const bundle = createEmptySessionBundle("/workspace", { id: "main" });
+  const child = { sessionId: "child", parentToolCallId: "call" };
+  const archive: SubagentSessionArchiveEntry = {
+    summary: {
+      ...child,
+      status: "running",
+      title: "Inspect",
+      startedAtUnixMs: 1,
+      updatedAtUnixMs: 2,
+    },
+    llmHistory: [{ role: "user", content: [{ type: "text", text: "Inspect" }] }],
+  };
+  const projection = ensureSubagentConversationProjection(bundle, archive);
+  projection.applyDrainedEvents([{ kind: "begin-assistant-response" }]);
+  projection.toMessages();
+  const reads = vi.spyOn(projection.messageTimeline, "toMessages");
+  const runtime = {
+    childSessionArchives: () => [archive],
+    drainActiveChildSessionEvents: () => [
+      {
+        ...child,
+        events: [
+          { kind: "assistant-chunk", text: "Read" },
+          { kind: "assistant-chunk", text: "ing" },
+        ],
+      },
+      { ...child, events: [], archive, userTurn: { text: "Continue" } },
+    ],
+  } as unknown as RemoteDesktopRuntime;
+
+  syncSubagentConversationProjections(bundle, runtime);
+  assert.deepEqual(
+    bundle.subagentDesktopMessagesBySessionId.get("child")?.map((message) => message.content),
+    ["Inspect", "Reading", "Continue"],
+  );
+  assert.equal(reads.mock.calls.length, 2);
 });
