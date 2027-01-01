@@ -13,7 +13,7 @@ import {
   consoleLevelAtLeast,
   consoleLevelFromApiType,
   consoleLevelFromLogEntry,
-  formatRemoteObject,
+  formatConsoleArguments,
   headersRecord,
   MAX_CONSOLE_ENTRIES,
   MAX_NETWORK_ENTRIES,
@@ -233,7 +233,7 @@ export class PageController {
           ?.callFrames?.[0];
         this.pushConsole(
           consoleLevelFromApiType(String(params.type ?? "log")),
-          args.map(formatRemoteObject).join(" "),
+          args,
           frame,
           params.timestamp,
         );
@@ -340,11 +340,12 @@ export class PageController {
 
   private pushConsole(
     level: ConsoleLevel,
-    rawText: string,
+    message: string | readonly CdpRemoteObject[],
     frame: Record<string, unknown> | undefined,
     timestamp: unknown,
   ): void {
-    const { text, truncated } = clipConsoleText(rawText);
+    const { text, truncated } =
+      typeof message === "string" ? clipConsoleText(message) : formatConsoleArguments(message);
     this.consoleSequence += 1;
     this.consoleLog.upsert({
       id: `c${this.consoleSequence}`,
