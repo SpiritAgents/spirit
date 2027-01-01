@@ -31,6 +31,13 @@ export type ResolveFileToolDiffOptions = {
 };
 
 function textExceedsDiffLimit(text: string): boolean {
+  // UTF-8 needs one to three bytes per UTF-16 code unit, including lone surrogate replacement.
+  if (text.length * 3 <= FILE_TOOL_DIFF_MAX_BYTES) {
+    return false;
+  }
+  if (text.length > FILE_TOOL_DIFF_MAX_BYTES) {
+    return true;
+  }
   return new TextEncoder().encode(text).length > FILE_TOOL_DIFF_MAX_BYTES;
 }
 
