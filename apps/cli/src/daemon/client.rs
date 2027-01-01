@@ -170,6 +170,8 @@ pub(crate) struct DaemonClient {
     writer_tx: Sender<WsOutbound>,
     write_ack_rx: Receiver<Result<()>>,
     rx: Receiver<Result<Value>>,
+    /// The wait can wake on any frame. Leave it unread until after cancellation checks.
+    prefetched_frame: Option<Result<Value>>,
     has_pending_frames: Arc<AtomicBool>,
     closed: Arc<AtomicBool>,
     next_id: u64,
@@ -293,6 +295,7 @@ impl DaemonClient {
             writer_tx,
             write_ack_rx,
             rx,
+            prefetched_frame: None,
             has_pending_frames,
             closed,
             next_id: 1,
@@ -380,25 +383,18 @@ impl DaemonClient {
         let deadline = Instant::now() + timeout;
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
+            let message = if remaining.is_zero() {
+                None
+            } else {
+                self.receive_frame(remaining)
+                    .map_err(RpcFailure::Transport)?
+            };
+            let Some(message) = message else {
                 self.discarded_response_ids.insert(id);
                 return Err(RpcFailure::Transport(anyhow!(
                     "daemon RPC '{method}' timed out after {}",
                     format_timeout_duration(timeout)
                 )));
-            }
-            let message = match self.rx.recv_timeout(remaining) {
-                Ok(result) => result.map_err(RpcFailure::Transport)?,
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    self.discarded_response_ids.insert(id);
-                    return Err(RpcFailure::Transport(anyhow!(
-                        "daemon RPC '{method}' timed out after {}",
-                        format_timeout_duration(timeout)
-                    )));
-                }
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    return Err(RpcFailure::Transport(anyhow!("daemon reader thread ended")));
-                }
             };
             if let Some(response_id) = message.get("id").and_then(Value::as_u64) {
                 let parsed = Self::parse_rpc_response(message);
@@ -460,6 +456,7 @@ impl DaemonClient {
     pub(crate) fn has_pending_frames(&self) -> bool {
         !self.notifications.is_empty()
             || self.pending_error.is_some()
+            || self.prefetched_frame.is_some()
             || self.has_pending_frames.load(Ordering::SeqCst)
     }
 
@@ -471,6 +468,36 @@ impl DaemonClient {
     /// Returns true when the connection is still open and has no buffered transport error.
     pub(crate) fn is_healthy(&self) -> bool {
         !self.is_closed() && self.pending_error.is_none()
+    }
+
+    /// Even a malformed frame must stay unread until a possible abort RPC is sent.
+    pub(super) fn wait_for_notification(&mut self, timeout: Duration) {
+        if !self.has_pending_frames() {
+            self.prefetched_frame = self.receive_frame(timeout).transpose();
+        }
+    }
+
+    fn receive_frame(&mut self, timeout: Duration) -> Result<Option<Value>> {
+        if let Some(frame) = self.prefetched_frame.take() {
+            return frame.map(Some);
+        }
+        let received = if timeout.is_zero() {
+            self.has_pending_frames.store(false, Ordering::SeqCst);
+            self.rx.try_recv().map_err(|err| match err {
+                mpsc::TryRecvError::Empty => mpsc::RecvTimeoutError::Timeout,
+                mpsc::TryRecvError::Disconnected => mpsc::RecvTimeoutError::Disconnected,
+            })
+        } else {
+            self.rx.recv_timeout(timeout)
+        };
+        match received {
+            Ok(frame) => frame.map(Some),
+            Err(mpsc::RecvTimeoutError::Timeout) => Ok(None),
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                self.has_pending_frames.store(false, Ordering::SeqCst);
+                Err(anyhow!("daemon reader thread ended"))
+            }
+        }
     }
 
     /// Blocks for the next server notification, with a timeout so callers can
@@ -487,46 +514,18 @@ impl DaemonClient {
             return Err(RpcFailure::Transport(err));
         }
         let mut wait = timeout;
-        loop {
-            if wait.is_zero() {
-                self.has_pending_frames.store(false, Ordering::SeqCst);
+        while let Some(message) = self.receive_frame(wait).map_err(RpcFailure::Transport)? {
+            if let Some(response_id) = message.get("id").and_then(Value::as_u64) {
+                if !self.discarded_response_ids.remove(&response_id) {
+                    self.responses
+                        .insert(response_id, Self::parse_rpc_response(message));
+                }
+            } else if message.get("method").is_some() {
+                return Ok(Some(message));
             }
-            let recv_result = if wait.is_zero() {
-                match self.rx.try_recv() {
-                    Ok(msg) => Ok(msg),
-                    Err(mpsc::TryRecvError::Empty) => Err(mpsc::RecvTimeoutError::Timeout),
-                    Err(mpsc::TryRecvError::Disconnected) => {
-                        Err(mpsc::RecvTimeoutError::Disconnected)
-                    }
-                }
-            } else {
-                self.rx.recv_timeout(wait)
-            };
-            match recv_result {
-                Ok(message) => {
-                    let message = message.map_err(RpcFailure::Transport)?;
-                    if let Some(response_id) = message.get("id").and_then(Value::as_u64) {
-                        if !self.discarded_response_ids.remove(&response_id) {
-                            self.responses
-                                .insert(response_id, Self::parse_rpc_response(message));
-                        }
-                        wait = Duration::ZERO;
-                        continue;
-                    }
-                    if message.get("method").is_some() {
-                        return Ok(Some(message));
-                    }
-                    wait = Duration::ZERO;
-                }
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    return Ok(None);
-                }
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    self.has_pending_frames.store(false, Ordering::SeqCst);
-                    return Err(RpcFailure::Transport(anyhow!("daemon reader thread ended")));
-                }
-            }
+            wait = Duration::ZERO;
         }
+        Ok(None)
     }
 
     pub(crate) fn close(&mut self) {
@@ -729,6 +728,52 @@ mod tests {
             client2.is_closed(),
             "expected is_closed() to become true after peer disconnect"
         );
+    }
+
+    #[test]
+    fn waiting_for_a_notification_preserves_frame_order_and_rpc_responses() {
+        let (tx, rx) = mpsc::channel();
+        let mut client = DaemonClient {
+            writer_tx: mpsc::channel().0,
+            write_ack_rx: mpsc::channel().1,
+            rx,
+            prefetched_frame: None,
+            has_pending_frames: Arc::default(),
+            closed: Arc::default(),
+            next_id: 1,
+            notifications: VecDeque::new(),
+            pending_error: None,
+            responses: HashMap::new(),
+            discarded_response_ids: HashSet::new(),
+        };
+        let first = json!({ "method": "runtime.event", "params": { "seq": 1 } });
+        let second = json!({ "method": "runtime.event", "params": { "seq": 2 } });
+        tx.send(Ok(json!({ "id": 7, "result": { "ok": true } })))
+            .unwrap();
+        tx.send(Ok(first.clone())).unwrap();
+        tx.send(Ok(second.clone())).unwrap();
+        tx.send(Err(anyhow!("reader failed"))).unwrap();
+
+        client.wait_for_notification(Duration::from_secs(1));
+        client.wait_for_notification(Duration::from_secs(1));
+        assert_eq!(
+            client.next_notification(Duration::ZERO).unwrap(),
+            Some(first)
+        );
+        assert_eq!(
+            client.try_take_response(7).unwrap().unwrap(),
+            json!({ "ok": true })
+        );
+        client.wait_for_notification(Duration::from_secs(1));
+        assert_eq!(
+            client.next_notification(Duration::ZERO).unwrap(),
+            Some(second)
+        );
+
+        client.wait_for_notification(Duration::from_secs(1));
+        let err = client.next_notification(Duration::ZERO).unwrap_err();
+        assert!(err.is_transport());
+        assert_eq!(err.to_string(), "reader failed");
     }
 
     #[test]

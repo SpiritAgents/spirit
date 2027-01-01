@@ -538,6 +538,12 @@ impl DaemonRuntime {
         changed
     }
 
+    pub(crate) fn wait_for_notification(&mut self, timeout: Duration) {
+        if !self.daemon_failed && self.sync.events.is_empty() {
+            self.client.wait_for_notification(timeout);
+        }
+    }
+
     pub fn drain_events(&mut self) -> Vec<RuntimeEvent> {
         if !self.daemon_failed {
             let _ = self.pump_notifications();
