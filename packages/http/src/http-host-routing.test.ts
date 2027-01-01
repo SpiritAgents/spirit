@@ -1,3 +1,5 @@
+import { IncomingMessage, ServerResponse } from "node:http";
+import { Socket } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -8,7 +10,28 @@ import {
 } from "@spiritagent/api/types";
 
 import { createDesktopHttpHost } from "./http-host.js";
+import { writeJson } from "./http-io.js";
 import { createApiRouter } from "./routes/index.js";
+
+it("skips serialization after disconnect but reports errors for a live response", async () => {
+  const request = new IncomingMessage(new Socket());
+  const response = new ServerResponse(request);
+  const payload = {
+    toJSON() {
+      throw new Error("Cannot serialize snapshot");
+    },
+  };
+  try {
+    await expect(writeJson(request, response, 200, payload)).rejects.toThrow(
+      "Cannot serialize snapshot",
+    );
+    response.destroy();
+    await expect(writeJson(request, response, 200, payload)).resolves.toBeUndefined();
+    expect(response.headersSent).toBe(false);
+  } finally {
+    request.socket.destroy();
+  }
+});
 
 it("rejects duplicate static route registrations at router creation time", () => {
   expect(() =>

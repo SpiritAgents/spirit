@@ -161,6 +161,10 @@ export async function writeJson(
   payload: unknown,
 ): Promise<void> {
   writeCors(request, response);
+  // A client can disconnect while its host command is preparing a large snapshot.
+  if (response.destroyed) {
+    return;
+  }
   const raw = Buffer.from(JSON.stringify(payload === undefined ? null : payload), "utf8");
   await writeCompressedResponse(
     request,
