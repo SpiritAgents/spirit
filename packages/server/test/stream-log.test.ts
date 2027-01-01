@@ -1,10 +1,80 @@
-import { mkdtemp, readdir, readFile, rm, truncate, utimes, writeFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import {
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  truncate,
+  unlink,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { expect, it, onTestFinished } from "vitest";
 
 import { StreamLog } from "../src/stream-log.js";
+
+it("seals the pending records when a flush is requested", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "stream-log-"));
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
+  const writer = new StreamLog(directory);
+  writer.append("start\n");
+  await writer.flush();
+  const file = join(directory, (await readdir(directory))[0]!);
+
+  writer.append("sample\n");
+  const first = writer.flush().then(() => readFileSync(file, "utf8"));
+  writer.append("end\n");
+  await writer.flush();
+  expect(await first).toBe("start\nsample\n");
+  expect(await readFile(file, "utf8")).toBe("start\nsample\nend\n");
+});
+
+it("applies queue, line and rotation limits to individual buffered samples", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "stream-log-"));
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
+  const writer = new StreamLog(directory);
+  // Leave four bytes in the queue, then in the current file.
+  const full = "{}".padEnd(63_999) + "\n";
+  for (let i = 0; i < 62; i++) writer.append(full);
+  writer.append("{}".padEnd(31_995) + "\n");
+  writer.append("overflow\n");
+  await writer.flush();
+
+  writer.append("0  \n");
+  writer.append("é".repeat(32_000) + "\n");
+  writer.append("1\n");
+  writer.append("2\n");
+  writer.append("3\n");
+  await writer.flush();
+  const files = await readdir(directory);
+  expect(files).toHaveLength(2);
+  const closed = files.find((file) => file.endsWith("-closed.jsonl"))!;
+  const active = files.find((file) => file !== closed)!;
+  const previous = await readFile(join(directory, closed));
+  expect(previous.length).toBe(4_000_000);
+  expect(previous.subarray(-4).toString()).toBe("0  \n");
+  expect(await readFile(join(directory, active), "utf8")).toBe("1\n2\n3\n");
+});
+
+it("continues a buffered sequence after the current file becomes unavailable", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "stream-log-"));
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
+  const writer = new StreamLog(directory);
+  writer.append("start\n");
+  await writer.flush();
+  await unlink(join(directory, (await readdir(directory))[0]!));
+
+  writer.append("lost\n");
+  writer.append("recovered\n");
+  writer.append("next\n");
+  await writer.flush();
+  const files = await readdir(directory);
+  expect(files).toHaveLength(1);
+  expect(await readFile(join(directory, files[0]!), "utf8")).toBe("recovered\nnext\n");
+});
 
 it("reserves room for concurrent writers and only evicts inactive logs", async () => {
   const directory = await mkdtemp(join(tmpdir(), "stream-log-"));
