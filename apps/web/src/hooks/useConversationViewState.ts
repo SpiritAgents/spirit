@@ -125,17 +125,21 @@ export function jsonLikeEquals(a: unknown, b: unknown): boolean {
   }
   const recordA = a as Record<string, unknown>;
   const recordB = b as Record<string, unknown>;
-  const keysA = Object.keys(recordA).filter((key) => recordA[key] !== undefined);
-  const keysB = Object.keys(recordB).filter((key) => recordB[key] !== undefined);
-  if (keysA.length !== keysB.length) {
-    return false;
+  // Fresh IPC snapshots rebuild every nested object. Count defined fields while
+  // comparing instead of filtering both key arrays into additional arrays.
+  let definedFields = 0;
+  for (const key of Object.keys(recordA)) {
+    const value = recordA[key];
+    if (value === undefined) continue;
+    if (!jsonLikeEquals(value, recordB[key])) return false;
+    definedFields += 1;
   }
-  for (const key of keysA) {
-    if (!jsonLikeEquals(recordA[key], recordB[key])) {
-      return false;
+  for (const key of Object.keys(recordB)) {
+    if (recordB[key] !== undefined) {
+      definedFields -= 1;
     }
   }
-  return true;
+  return definedFields === 0;
 }
 
 /**

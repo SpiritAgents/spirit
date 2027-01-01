@@ -26,6 +26,16 @@ test("jsonLikeEquals treats undefined fields as absent and compares deeply", () 
   assert.equal(jsonLikeEquals([], {}), false);
 });
 
+test("jsonLikeEquals recognizes added fields regardless of order and undefined placeholders", () => {
+  const previous = { nested: { id: 1, status: undefined }, content: "body" };
+  const same = { content: "body", nested: { optional: undefined, id: 1 } };
+  const changed = { content: "body", nested: { id: 1, status: "done" } };
+
+  assert.equal(jsonLikeEquals(previous, same), true);
+  assert.equal(jsonLikeEquals(previous, changed), false);
+  assert.equal(jsonLikeEquals(changed, previous), false);
+});
+
 test("stabilizeConversationMessages reuses the whole array when nothing changed", () => {
   const previous = [makeMessage({ id: 1 }), makeMessage({ id: 2, content: "b" })];
   const next = [makeMessage({ id: 1 }), makeMessage({ id: 2, content: "b" })];
