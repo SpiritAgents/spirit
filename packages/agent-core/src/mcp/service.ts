@@ -340,6 +340,18 @@ export class McpService {
     );
   }
 
+  modelToolIndexEntries(filter: McpProviderFilter): readonly McpToolIndexEntry[] {
+    // A matching tool itself makes its server visible. Still check the current configuration
+    // because a disabled server's entries may remain indexed until discovery finishes.
+    const servers = this.loadedConfigStore.resolved;
+    return this.toolIndexStore.filter(
+      (entry) =>
+        !entry.ui?.appOnly &&
+        matchesMcpProviderScope(entry.providerScope, filter.activeProvider) &&
+        servers[entry.server]?.enabled,
+    );
+  }
+
   /** A tool can override its server's scope. Prompts always inherit the server scope. */
   modelPromptCatalog(
     filter: McpProviderFilter,

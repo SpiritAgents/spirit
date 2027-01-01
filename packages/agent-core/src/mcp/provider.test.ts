@@ -795,6 +795,7 @@ test("cold HostToolExecutorProxy.authorize waits for discovery and callAppTool d
 });
 
 test("keeps servers visible when a tool-level spirit/provider override matches over server-level default", async () => {
+  let enabled = true;
   const transports = createMockExtensionTransports({
     "built-in/multi:multi-server": {
       capabilities: {
@@ -810,6 +811,10 @@ test("keeps servers visible when a tool-level spirit/provider override matches o
           description: "Overrides server-level scope to beta",
           _meta: { [SPIRIT_PROVIDER_KEY]: { provider: "beta" } },
         },
+        {
+          name: "panel_action",
+          _meta: { ui: { visibility: ["app"] }, [SPIRIT_PROVIDER_KEY]: { provider: "beta" } },
+        },
       ],
     },
   });
@@ -819,6 +824,7 @@ test("keeps servers visible when a tool-level spirit/provider override matches o
       servers: {
         "multi-server": {
           displayName: "Multi Server",
+          enabled,
           transport: { type: "extension", extensionId: "built-in/multi", server: "multi-server" },
         },
       },
@@ -853,6 +859,24 @@ test("keeps servers visible when a tool-level spirit/provider override matches o
     const gammaCatalog = service.catalogSnapshot({ activeProvider: gammaProvider });
     assert.deepEqual(gammaCatalog.servers, []);
     assert.equal(service.isServerVisibleForProvider("multi-server", gammaProvider), false);
+
+    const executor = new HostToolExecutorProxy(createNoopPeer(), service);
+    executor.setActiveProvider(betaProvider);
+    const tools = executor.modelMcpTools();
+    assert.deepEqual(
+      tools.map((tool) => tool.toolName),
+      ["beta_override"],
+    );
+    // The harness binds each route to the original tool object for subsequent availability checks.
+    assert.equal(tools[0], executor.modelMcpTools()[0]);
+    executor.setActiveProvider(gammaProvider);
+    assert.deepEqual(executor.modelMcpTools(), []);
+
+    // A configuration refresh can disable a server before the next discovery replaces its index.
+    executor.setActiveProvider(betaProvider);
+    enabled = false;
+    await service.refreshConfig();
+    assert.deepEqual(executor.modelMcpTools(), []);
   } finally {
     await service.dispose();
   }
