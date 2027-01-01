@@ -36,6 +36,16 @@ test("isSubagentStatusSurfaceText detects runtime status lines", () => {
   );
 });
 
+test("status length excludes the spinner and preserves explicit progress on long titles", () => {
+  const title = "a".repeat(214);
+  assert.equal(isSubagentStatusSurfaceText(`| ${title}： Done`), true);
+  assert.equal(isSubagentStatusSurfaceText(`| ${title}x： Done`), false);
+  const links = "https://example.invalid/item ".repeat(12);
+  assert.equal(isSubagentStatusSurfaceText(`${links}: Running`), true);
+  assert.equal(isSubagentStatusSurfaceText(`${links}: Awaiting confirmation`), true);
+  assert.equal(isSubagentStatusSurfaceText(`${links}\nTitle: Running`), false);
+});
+
 test("stripRedundantThinkingFromMessageAux removes duplicate or leaked reasoning", () => {
   assert.deepEqual(stripRedundantThinkingFromMessageAux("Body", { thinking: "Body" }), undefined);
   assert.deepEqual(
