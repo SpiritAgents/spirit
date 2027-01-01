@@ -61,7 +61,16 @@ export function sessionFilesDir(spiritDataDir: string, sessionId: string): strin
 }
 
 export function sessionTranscriptPath(spiritDataDir: string, sessionId: string): string {
-  return path.join(sessionFilesDir(spiritDataDir, sessionId), SESSION_TRANSCRIPT_FILE_NAME);
+  // Windows may add a ".\" prefix when normalizing a relative root with a colon.
+  // Keep staged joins there and preserve the reported argument index for invalid inputs.
+  if (
+    typeof spiritDataDir !== "string" ||
+    typeof sessionId !== "string" ||
+    (path.sep === "\\" && !path.isAbsolute(spiritDataDir))
+  ) {
+    return path.join(sessionFilesDir(spiritDataDir, sessionId), SESSION_TRANSCRIPT_FILE_NAME);
+  }
+  return path.join(spiritDataDir, SESSION_FILES_DIR_NAME, sessionId, SESSION_TRANSCRIPT_FILE_NAME);
 }
 
 export function sessionTaskOutputsDir(spiritDataDir: string, sessionId: string): string {
