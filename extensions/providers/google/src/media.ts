@@ -73,7 +73,8 @@ async function readReferences(
       const { bytes, mimeType } = await ctx.assets.read(ref);
       if (!mimeType.startsWith("image/") || !bytes.byteLength)
         fail("invalid-request", "Expected a nonempty reference image.");
-      return { mimeType, data: Buffer.from(bytes).toString("base64") };
+      const view = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      return { mimeType, data: view.toString("base64") };
     }),
   );
 }
