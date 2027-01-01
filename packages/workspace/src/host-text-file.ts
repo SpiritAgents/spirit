@@ -150,44 +150,40 @@ async function canonicalizeRoot(rootPath: string): Promise<string | undefined> {
   }
 }
 
-async function resolveCanonicalAllowedRoots(
+async function isInAllowedRoot(
+  normalizedTarget: string,
   options: HostTextFileAccessOptions,
   mode: HostTextFileAccessMode,
-): Promise<string[]> {
-  const seen = new Set<string>();
-  const candidates: string[] = [];
-  const pushCandidate = (candidate: string): void => {
-    const resolved = path.resolve(candidate);
-    if (!seen.has(resolved)) {
-      seen.add(resolved);
-      candidates.push(resolved);
-    }
-  };
-
+): Promise<boolean> {
+  const candidates = new Set<string>();
   for (const root of options.allowedRoots) {
     const trimmed = root.trim();
     if (trimmed) {
-      pushCandidate(trimmed);
+      candidates.add(path.resolve(trimmed));
     }
   }
   const spiritDataDir = options.spiritDataDir?.trim();
   if (spiritDataDir) {
     const subdirs = mode === "write" ? WRITABLE_SPIRIT_DATA_SUBDIRS : READABLE_SPIRIT_DATA_SUBDIRS;
     for (const subdir of subdirs) {
-      pushCandidate(path.join(spiritDataDir, subdir));
+      candidates.add(path.resolve(path.join(spiritDataDir, subdir)));
     }
   }
 
-  const canonicalCandidates = await Promise.all(
-    candidates.map((candidate) => canonicalizeRoot(candidate)),
-  );
-  const resolvedRoots: string[] = [];
-  for (const canonical of canonicalCandidates) {
-    if (canonical) {
-      resolvedRoots.push(canonical);
+  const containsTarget = (root: string | undefined): boolean =>
+    !!root && isNormalizedPathInsideOrEqual(normalizeForComparison(root), normalizedTarget);
+
+  // A prefix only prioritizes a candidate. Authorize against canonical
+  // paths, including aliases that may point into a different directory.
+  for (const candidate of candidates) {
+    const prefix = process.platform === "win32" ? candidate.toLowerCase() : candidate;
+    if (normalizedTarget.startsWith(prefix)) {
+      if (containsTarget(await canonicalizeRoot(candidate))) return true;
+      candidates.delete(candidate);
+      break;
     }
   }
-  return resolvedRoots;
+  return (await Promise.all(Array.from(candidates, canonicalizeRoot))).some(containsTarget);
 }
 
 async function isSensitiveHostPath(
@@ -249,20 +245,13 @@ async function assertAllowedHostFilePathWithStatus(
   }
 
   const resolved = path.resolve(cleaned);
-  const [targetResult, allowedRoots] = await Promise.all([
-    canonicalizeExistingOrNearestAncestorWithStatus(resolved),
-    resolveCanonicalAllowedRoots(options, mode),
-  ]);
+  const targetResult = await canonicalizeExistingOrNearestAncestorWithStatus(resolved);
   const normalizedTarget = normalizeForComparison(targetResult.canonicalPath);
-
-  if (await isSensitiveHostPath(normalizedTarget, options)) {
-    throw new HostTextFileAccessDeniedError();
-  }
-
-  const permitted = allowedRoots.some((root) =>
-    isNormalizedPathInsideOrEqual(normalizeForComparison(root), normalizedTarget),
-  );
-  if (!permitted) {
+  const [sensitive, permitted] = await Promise.all([
+    isSensitiveHostPath(normalizedTarget, options),
+    isInAllowedRoot(normalizedTarget, options, mode),
+  ]);
+  if (sensitive || !permitted) {
     throw new HostTextFileAccessDeniedError();
   }
 
