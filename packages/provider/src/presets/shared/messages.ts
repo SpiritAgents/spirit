@@ -1,4 +1,4 @@
-import type { ModelMessage } from "ai";
+import type { ModelMessage, ToolResultPart } from "ai";
 
 import type { ProviderAssetsAccessor } from "../../contract.js";
 import { formatProviderToolReplayText } from "../../provider-tool-replay.js";
@@ -241,39 +241,37 @@ async function convertToolResultMedia(
   return resolved.filter((item): item is NonNullable<typeof item> => item !== undefined);
 }
 
-async function convertToolMessage(
+function convertToolMessage(
   message: ProviderToolMessage,
   assets: ProviderAssetsAccessor,
-): Promise<ModelMessage> {
-  const results = await Promise.all(
-    message.content.map(async (part) => {
-      if (typeof part.output === "string") {
+): ModelMessage | Promise<ModelMessage> {
+  const results = message.content.map<ToolResultPart | Promise<ToolResultPart>>((part) => {
+    try {
+      const output = part.output;
+      if (typeof output === "string") {
         return {
-          type: "tool-result" as const,
+          type: "tool-result",
           toolCallId: part.toolCallId,
           toolName: part.toolName,
-          output: part.isError
-            ? { type: "error-text" as const, value: part.output }
-            : { type: "text" as const, value: part.output },
+          output: { type: part.isError ? "error-text" : "text", value: output },
         };
       }
-      const mediaContent = await convertToolResultMedia(part.output, assets);
-      return {
-        type: "tool-result" as const,
+      return convertToolResultMedia(output, assets).then<ToolResultPart>((value) => ({
+        type: "tool-result",
         toolCallId: part.toolCallId,
         toolName: part.toolName,
-        output: {
-          type: "content" as const,
-          value: mediaContent,
-        },
-      };
-    }),
-  );
+        output: { type: "content", value },
+      }));
+    } catch (error) {
+      // Keep mapping so Promise.all observes every sibling media read, including failed ones.
+      return Promise.reject(error);
+    }
+  });
 
-  return {
-    role: "tool",
-    content: results,
-  };
+  if (results.every((result): result is ToolResultPart => !(result instanceof Promise))) {
+    return { role: "tool", content: results };
+  }
+  return Promise.all(results).then((content) => ({ role: "tool", content }));
 }
 
 /**
@@ -357,8 +355,9 @@ export async function providerMessagesToAiSdkMessages(
         }
         case "tool": {
           sawNonSystemMessage = true;
-          hasAsyncTask = true;
-          tasks.push(convertToolMessage(message, input.assets));
+          const task = convertToolMessage(message, input.assets);
+          hasAsyncTask ||= task instanceof Promise;
+          tasks.push(task);
           break;
         }
       }
