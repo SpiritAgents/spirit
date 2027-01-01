@@ -2290,6 +2290,7 @@ export class SessionManager {
 
   private liveDescendants(parentSessionId: string): ServerSession[] {
     const index = this.ensureStoredSubagentIndex();
+    if (this.sessions.size === 1 && this.sessions.has(parentSessionId)) return [];
     const initialStored = index.byParent.get(parentSessionId);
     const initialKnown = this.knownSubagentChildrenByParent.get(parentSessionId);
     if (!initialStored?.length && !initialKnown?.size) {
@@ -2311,7 +2312,9 @@ export class SessionManager {
         }
       }
       const knownChildren = this.knownSubagentChildrenByParent.get(currentId);
-      if (knownChildren) {
+      // Every stored child is also a known link. Equal counts leave no extra
+      // links, such as uninitialized drafts, to visit after the stored rows.
+      if (knownChildren && knownChildren.size !== storedChildren?.length) {
         for (const childId of knownChildren) {
           if (visited.has(childId)) continue;
           visited.add(childId);
