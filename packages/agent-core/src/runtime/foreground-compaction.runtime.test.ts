@@ -467,14 +467,25 @@ test("missing usage waits for overflow and retries only once even if the retry o
 test("failed foreground sampling leaves even oversized tool results untouched", async () => {
   const options = createScriptedRuntimeOptions({
     async compactHistory(_, history) {
-      assert.ok(llmMessageTextContent(history[0]!.content).length < 65536);
+      assert.ok(llmMessageTextContent(history[1]!.content).length < 65536);
+      const state = history[0]!.providerState!.local;
+      assert.ok(Array.isArray(state));
+      state.push("changed");
+      history[0]!.toolCalls![0]!.id = "changed";
       throw new Error("Invalid summary");
     },
   });
   const output = "x".repeat(65536);
-  const runtime = new AgentRuntime({ ...options, truncateHistoryForCompaction }, [
+  const history: LlmMessage[] = [
+    {
+      role: "assistant",
+      content: [],
+      providerState: { local: ["saved"] },
+      toolCalls: [{ id: "call", name: "read_file", argumentsJson: "{}" }],
+    },
     { role: "tool", toolCallId: "call", content: createLlmMessageContentFromText(output) },
-  ]);
+  ];
+  const runtime = new AgentRuntime({ ...options, truncateHistoryForCompaction }, history);
   await assert.rejects(runtime.runForegroundCompaction(), /Invalid summary/);
-  assert.equal(llmMessageTextContent(runtime.history()[0]!.content), output);
+  assert.deepEqual(runtime.history(), history);
 });
