@@ -12,7 +12,7 @@ const FOOTNOTE_OPENER_MASK = "[\u0001";
 
 type StreamBlockCache = {
   content: string;
-  /** Every lexed block, including blank separators, so offsets can be recovered from the end. */
+  /** Every lexed block, including blank separators, so the growing tail can be reassembled. */
   blocks: readonly string[];
   /** False when the lexer dropped or rewrote source text, which makes offsets unreliable. */
   contiguous: boolean;
@@ -88,17 +88,20 @@ function parseIncrementally(cache: StreamBlockCache | null, content: string): St
     content.length > cache.content.length &&
     content.startsWith(cache.content);
   let kept: readonly string[] = [];
-  let resumeOffset = 0;
+  let tail = content;
   if (canResume) {
     const resumeIndex = resumeBlockIndex(cache.blocks);
-    kept = cache.blocks.slice(0, resumeIndex);
-    resumeOffset = cache.content.length;
-    for (let index = resumeIndex; index < cache.blocks.length; index += 1) {
-      resumeOffset -= cache.blocks[index]!.length;
+    if (resumeIndex > 0) {
+      kept = cache.blocks.slice(0, resumeIndex);
+      // Slicing each block from a new full message can keep every historical source alive.
+      // Reassemble only the unsettled blocks and the new text before handing them to the lexer.
+      const pending = cache.blocks.slice(resumeIndex);
+      pending.push(content.slice(cache.content.length));
+      tail = pending.join("");
     }
   }
 
-  const { blocks, contiguous } = lexBlocks(content.slice(resumeOffset));
+  const { blocks, contiguous } = lexBlocks(tail);
   if (!contiguous && kept.length > 0) {
     return parseIncrementally(null, content);
   }

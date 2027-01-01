@@ -110,4 +110,13 @@ describe("createStreamBlockParser", () => {
     parser.parseStreaming("A.\n\nB.\n\nC.");
     expect(parser.parseStreaming("Z.\n\nB.\n\nC. D")).toEqual(["Z.", "B.", "C. D"]);
   });
+
+  it("preserves blank separators and split Unicode text as list items arrive", () => {
+    const parser = createStreamBlockParser();
+    let content = "First.\n\nSecond.\n\n1. first\n\n2. second";
+    for (const delta of ["", "\n\n", "3. next ", "\ud83d", "\ude80", "\n\nEnd."]) {
+      content += delta;
+      expect(parser.parseComplete(content)).toEqual(visibleBlocks(content));
+    }
+  });
 });
