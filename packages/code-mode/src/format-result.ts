@@ -134,14 +134,13 @@ export function prepareCodeModeExecutionOutput(
         const noticeReserve = archiveNotice ? Buffer.byteLength(archiveNotice, "utf8") + 2 : 0;
         const contentBudget = Math.max(primaryBudget - noticeReserve, 256);
 
-        if (
-          input.ok &&
-          input.hasValue &&
-          isPlainObject(input.value) &&
-          Object.keys(input.value).length > 0
-        ) {
+        const record =
+          input.ok && input.hasValue && isPlainObject(input.value) ? input.value : undefined;
+        const keys = record && Object.keys(record);
+        if (record && keys?.length) {
           primaryText = formatTruncatedPlainObjectOutput(
-            input.value,
+            record,
+            keys,
             consoleSection,
             contentBudget,
           );
@@ -244,6 +243,7 @@ function formatArchiveNotice(archivePath: string | undefined): string {
 
 function formatTruncatedPlainObjectOutput(
   record: Record<string, unknown>,
+  keys: readonly string[],
   consoleSection: string | undefined,
   totalBudget: number,
 ): string {
@@ -258,47 +258,40 @@ function formatTruncatedPlainObjectOutput(
     objectBudget = Math.max(totalBudget - Buffer.byteLength(consoleRendered, "utf8") - 2, 256);
   }
 
-  const allEntries = Object.entries(record).map(([key, value]) => {
-    const header = `=== ${key} ===\n`;
-    const body = formatFieldValue(value);
-    return {
-      key,
-      header,
-      body,
-      headerBytes: Buffer.byteLength(header, "utf8"),
-      bodyBytes: Buffer.byteLength(body, "utf8"),
-    };
-  });
-
-  // Determine how many top-level keys can fit with at least a minimal preview each.
-  const kept: typeof allEntries = [];
-  const omittedKeys: string[] = [];
+  // After the first field that does not fit, only key names contribute to the omission notice.
+  const kept: {
+    key: string;
+    header: string;
+    body: string;
+    headerBytes: number;
+    bodyBytes: number;
+  }[] = [];
   let minOverheadUsed = 0;
 
-  for (let i = 0; i < allEntries.length; i += 1) {
-    const entry = allEntries[i]!;
+  for (const key of keys) {
+    const header = `=== ${key} ===\n`;
+    const body = formatFieldValue(record[key]);
+    const headerBytes = Buffer.byteLength(header, "utf8");
+    const bodyBytes = Buffer.byteLength(body, "utf8");
     const sepBytes = kept.length > 0 ? 2 : 0;
-    const minEntryBytes = entry.headerBytes + Math.min(entry.bodyBytes, MIN_KEY_PREVIEW_BYTES);
-    const remainingCountAfter = allEntries.length - (i + 1);
-    const omittedNoticeReserve = remainingCountAfter > 0 ? 192 : 0;
+    const minEntryBytes = headerBytes + Math.min(bodyBytes, MIN_KEY_PREVIEW_BYTES);
+    const omittedNoticeReserve = kept.length + 1 < keys.length ? 192 : 0;
     if (
       kept.length > 0 &&
       minOverheadUsed + sepBytes + minEntryBytes + omittedNoticeReserve > objectBudget
     ) {
-      for (let j = i; j < allEntries.length; j += 1) {
-        omittedKeys.push(allEntries[j]!.key);
-      }
       break;
     }
     minOverheadUsed += sepBytes + minEntryBytes;
-    kept.push(entry);
+    kept.push({ key, header, body, headerBytes, bodyBytes });
   }
 
   let omittedNotice = "";
-  if (omittedKeys.length > 0) {
-    const previewKeys = omittedKeys.slice(0, 20).join(", ");
-    const suffix = omittedKeys.length > 20 ? `, … (+${omittedKeys.length - 20} more)` : "";
-    omittedNotice = `[omitted keys (${omittedKeys.length}): ${previewKeys}${suffix}]`;
+  const omittedCount = keys.length - kept.length;
+  if (omittedCount > 0) {
+    const previewKeys = keys.slice(kept.length, kept.length + 20).join(", ");
+    const suffix = omittedCount > 20 ? `, … (+${omittedCount - 20} more)` : "";
+    omittedNotice = `[omitted keys (${omittedCount}): ${previewKeys}${suffix}]`;
   }
 
   const omittedNoticeBytes = omittedNotice ? Buffer.byteLength(omittedNotice, "utf8") + 2 : 0;

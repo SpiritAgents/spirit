@@ -504,6 +504,32 @@ describe("@spiritagent/code-mode", () => {
     assert.ok(formatted.fullFormattedText.includes("Z".repeat(8000)));
   });
 
+  test("keeps field order across a truncated object preview, omission notice and archive", () => {
+    const keys = Array.from({ length: 30 }, (_, index) => `item${index}`);
+    const value = Object.fromEntries(keys.map((key) => [key, { text: "文".repeat(80) }]));
+    const result = formatCodeModeExecutionOutput({
+      ok: true,
+      hasValue: true,
+      value,
+      logs: [],
+      warnings: [],
+      toolCalls: [],
+      maxOutputBytes: 1024,
+    });
+
+    const fields = [...result.formattedText.matchAll(/^=== (.+) ===$/gmu)];
+    assert.deepEqual(
+      fields.map((match) => match[1]),
+      keys.slice(0, 4),
+    );
+    assert.ok(
+      result.formattedText.endsWith(
+        `[omitted keys (26): ${keys.slice(4, 24).join(", ")}, … (+6 more)]`,
+      ),
+    );
+    assert.equal(result.fullFormattedText, JSON.stringify(value, null, 2));
+  });
+
   test("archives full untruncated output via persistOutputArchive and allows >32 KiB for multi-tool calls", async () => {
     const archivedPayloads: string[] = [];
     const archivePath = "/data/sessions/s1/tool-outputs/call_huge.txt";
