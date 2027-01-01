@@ -144,6 +144,7 @@ test("useConversationViewState renders once per streaming snapshot while preserv
   expect(renderExecutions).toBe(1);
   const firstUserMsgRef = latestState!.messages[0];
   const initialAuxRef = latestState!.conversationPendingAuxState;
+  const initialItems = latestState!.conversationRenderItems;
 
   // 5 streaming deltas with freshly cloned JSON-like snapshot objects and unchanged aux
   for (let i = 1; i <= 5; i += 1) {
@@ -162,6 +163,7 @@ test("useConversationViewState renders once per streaming snapshot while preserv
   expect(renderExecutions).toBe(6);
   expect(latestState!.messages[0]).toBe(firstUserMsgRef);
   expect(latestState!.conversationPendingAuxState).toBe(initialAuxRef);
+  expect(latestState!.conversationRenderItems).toBe(initialItems);
   expect(latestState!.conversationListRemountEpoch).toBe(0);
 
   rerender(
@@ -241,6 +243,84 @@ test("removing a post-tool placeholder keeps the open group mounted until the ne
   expect(result.current.conversationRenderItems[0]).toMatchObject({
     messageIndices: [0, 1],
     running: true,
+  });
+});
+
+test("a queued follow-up keeps streaming groups stable until titles, tools or timing change", () => {
+  const { noopDemo, subagentViewer, runtime, t } = createHarness();
+  const user: ConversationMessageSnapshot = {
+    id: 1,
+    role: "user",
+    content: "Inspect",
+    pending: false,
+    startedAtMs: 1000,
+  };
+  function frame(content: string, phase: "running" | "succeeded", title: string) {
+    const snapshot = makeSnapshot([
+      user,
+      {
+        id: 2,
+        role: "assistant",
+        content: "",
+        pending: false,
+        tool: {
+          toolCallId: "read",
+          toolName: "read_file",
+          phase,
+          headline: "Read",
+          detailLines: [],
+        },
+      },
+      { id: 3, role: "assistant", content, pending: true, startedAtMs: 5000 },
+      { id: 4, role: "user", content: "Next", pending: false, queued: true },
+    ]);
+    snapshot.conversation.processGroupTitles = [
+      { sequence: 1, firstCallId: "read", throughCallId: "read", title },
+    ];
+    return snapshot;
+  }
+  const { result, rerender } = renderHook(
+    (snapshot: DesktopSnapshot) =>
+      useConversationViewState({
+        runtime,
+        snapshot,
+        subagentViewActive: false,
+        subagentViewer: subagentViewer as never,
+        compactionDemo: noopDemo as never,
+        longConversationListDemo: noopDemo as never,
+        approvalPreviewDemo: noopDemo as never,
+        toolCardPreviewDemo: noopDemo as never,
+        t,
+        language: "en-US",
+      }),
+    { initialProps: frame(" ", "running", "Inspect") },
+  );
+  expect(result.current.conversationRenderItems[1]).toMatchObject({ sealed: false });
+  rerender(frame("Part", "running", "Inspect"));
+  const items = result.current.conversationRenderItems;
+  expect(items[1]).toMatchObject({ sealed: true, running: true, title: "Inspect" });
+  rerender(frame("Partial", "running", "Inspect"));
+  expect(result.current.conversationRenderItems).toBe(items);
+  expect(result.current.messages[2]?.content).toBe("Partial");
+
+  rerender(frame("Partial", "running", "Inspect files"));
+  expect(result.current.conversationRenderItems[1]).toMatchObject({ title: "Inspect files" });
+  rerender(frame("Partial result", "succeeded", "Inspect files"));
+  expect(result.current.conversationRenderItems[1]).not.toHaveProperty("running");
+
+  const finished = frame("Partial results", "succeeded", "Inspect files");
+  finished.conversation.isBusy = false;
+  for (const message of finished.conversation.messages) {
+    if (message.role !== "assistant") continue;
+    message.pending = false;
+    message.turnCompletedAt = new Date(7000).toISOString();
+    message.turnOutcome = "completed";
+  }
+  rerender(finished);
+  expect(result.current.conversationRenderItems[1]).toMatchObject({
+    kind: "worked-group",
+    durationMs: 4000,
+    children: [{ title: "Inspect files" }],
   });
 });
 

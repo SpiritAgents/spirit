@@ -6,7 +6,10 @@ import type { TFunction } from "i18next";
 import { resolveDoodle, resolveDoodleVariantForSession } from "@/lib/doodle";
 import { resolveWorkspaceDisplayLabel } from "@spiritagent/ui/chrome/workspace-display-label";
 import { resolveConversationListScopeKey } from "@/lib/conversation-list-scope";
-import { buildConversationRenderItems } from "@/lib/conversation-process-groups";
+import {
+  buildConversationRenderItems,
+  isAssistantBodyTextMessage,
+} from "@/lib/conversation-process-groups";
 import { resolveTurnContinuePresentation } from "@/lib/conversation-continue-ui";
 import { useProcessSealAnimationGate } from "@/lib/process-seal-animation";
 import { resolveEffectiveEmptySession } from "@/lib/conversation-empty-session";
@@ -66,6 +69,60 @@ function createPendingAuxStabilizer() {
       return committed && next && jsonLikeEquals(committed, next) ? committed : next;
     },
     commit(next: PendingAssistantAux | undefined) {
+      committed = next;
+    },
+  };
+}
+
+// Render items store indices. Process groups and worked ranges only need to know whether
+// an assistant body is nonblank. A queued prompt can follow the streaming row.
+function sameGroupingMessages(
+  previous: readonly ConversationMessageSnapshot[],
+  next: readonly ConversationMessageSnapshot[],
+): boolean {
+  if (previous === next) return true;
+  if (previous.length !== next.length) return false;
+  // Reject a streaming tool or the first body chunk before scanning the history.
+  for (let index = next.length - 1; index >= 0; index--) {
+    const before = previous[index];
+    const after = next[index]!;
+    if (before === after) continue;
+    if (
+      !after.pending ||
+      !isAssistantBodyTextMessage(after) ||
+      !isAssistantBodyTextMessage(before) ||
+      !jsonLikeEquals({ ...before, content: after.content }, after)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+type GroupingInput = {
+  sessionId: string;
+  scopeKey: string;
+  messages: readonly ConversationMessageSnapshot[];
+  options: Parameters<typeof buildConversationRenderItems>[2];
+};
+
+function createConversationGrouping() {
+  type Grouping = GroupingInput & { items: ReturnType<typeof buildConversationRenderItems> };
+  let committed: Grouping | undefined;
+  return {
+    resolve(input: GroupingInput): Grouping {
+      const { sessionId, scopeKey, messages, options } = input;
+      const items =
+        committed &&
+        committed.sessionId === sessionId &&
+        committed.scopeKey === scopeKey &&
+        sameGroupingMessages(committed.messages, messages) &&
+        jsonLikeEquals(committed.options, options)
+          ? committed.items
+          : buildConversationRenderItems(messages, scopeKey, options);
+      return { ...input, items };
+    },
+    commit(next: Grouping) {
       committed = next;
     },
   };
@@ -286,15 +343,21 @@ export function useConversationViewState({
   const pendingAuxKind = conversationPendingAuxState?.kind;
   const titles =
     rawMessages === sessionMessages ? snapshot?.conversation.processGroupTitles : undefined;
-  const conversationRenderItems = useMemo(
+  const [grouping] = useState(createConversationGrouping);
+  const groups = useMemo(
     () =>
-      buildConversationRenderItems(messages, conversationListScopeKey, {
-        isBusy: isTurnBusy,
-        titles,
-        pendingAuxKind,
+      grouping.resolve({
+        sessionId,
+        scopeKey: conversationListScopeKey,
+        messages,
+        options: { isBusy: isTurnBusy, titles, pendingAuxKind },
       }),
-    [conversationListScopeKey, isTurnBusy, messages, pendingAuxKind, titles],
+    [conversationListScopeKey, grouping, isTurnBusy, messages, pendingAuxKind, sessionId, titles],
   );
+  useLayoutEffect(() => {
+    grouping.commit(groups);
+  }, [grouping, groups]);
+  const conversationRenderItems = groups.items;
 
   const historyLength = historyLengthForRemount(sessionMessages);
   const [remountEpochTracker] = useState(() => createRemountEpochTracker(historyLength));
