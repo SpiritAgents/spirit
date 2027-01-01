@@ -217,7 +217,6 @@ export interface ConversationTurnUiIndex {
     messageIndex: number,
     pendingAuxState?: PendingAssistantAux,
   ): boolean;
-  shouldStripThinkingAuxNearToolCard(messageIndex: number): boolean;
   shouldShowAssistantThinkingCollapsible(
     messageIndex: number,
     pendingAuxState?: PendingAssistantAux,
@@ -284,13 +283,6 @@ export function buildConversationTurnUiIndex(
         structure,
         overridePendingAuxState === pendingAuxState ? boundLivePlaceholderAux : undefined,
       );
-    },
-    shouldStripThinkingAuxNearToolCard(messageIndex: number): boolean {
-      const message = messages[messageIndex];
-      if (!message) {
-        return false;
-      }
-      return shouldStripThinkingAuxNearToolCard(message, messages, messageIndex, indexObj);
     },
     shouldShowAssistantThinkingCollapsible(
       messageIndex: number,
@@ -504,25 +496,6 @@ export function hasAssistantToolInCurrentTurn(
   }
   const summary = computeCurrentTurnSummary(messages);
   return messageIndex > summary.lastUserIndex && summary.hasToolInCurrentTurn;
-}
-
-export function shouldStripThinkingAuxNearToolCard(
-  message: ConversationMessageSnapshot,
-  messages: readonly ConversationMessageSnapshot[],
-  messageIndex: number,
-  index?: ConversationTurnUiIndex,
-): boolean {
-  const thinking = message.aux?.thinking?.trim();
-  if (!thinking) {
-    return false;
-  }
-  if (message.tool) {
-    return false;
-  }
-  if (!hasAssistantToolInCurrentTurn(messages, messageIndex, index)) {
-    return false;
-  }
-  return isGenericPendingThinkingStatusText(thinking);
 }
 
 function shouldShowAssistantThinkingCollapsibleWithStructure(

@@ -1,6 +1,5 @@
 import type { ConversationMessageSnapshot, PendingAssistantAux } from "@spiritagent/api/types";
 import { isGenericPendingThinkingStatusText } from "../lib/subagent-display.js";
-import { shouldStripThinkingAuxNearToolCard } from "../lib/conversation-thinking-ui.js";
 import {
   normalizeMessageAuxSnapshot,
   normalizeToolBlockSnapshot,
@@ -20,7 +19,7 @@ function stripGenericPendingThinkingStatusFromAux(
   return stripThinkingFromAux(aux);
 }
 
-/** Structural-sharing cache keyed by source message object reference and 3-bit normalization flags. */
+/** Structural-sharing cache keyed by source message and the flags that change its snapshot. */
 const visibleMessageSnapshotCache = new WeakMap<
   ConversationMessageSnapshot,
   Map<number, ConversationMessageSnapshot | undefined>
@@ -37,8 +36,6 @@ export function buildVisibleMessageSnapshots(input: {
     const message = input.messages[messageIndex]!;
     const snapshot = buildVisibleMessageSnapshot({
       message,
-      messageIndex,
-      messages: input.messages,
       livePendingAux: input.livePendingAux,
       rewindableMessageIds: input.rewindableMessageIds,
     });
@@ -59,8 +56,6 @@ export function buildVisibleMessageSnapshots(input: {
 
 export function buildVisibleMessageSnapshot(input: {
   message: ConversationMessageSnapshot;
-  messageIndex?: number;
-  messages?: ConversationMessageSnapshot[];
   livePendingAux?: PendingAssistantAux;
   /** User messages the session can be rewound to. */
   rewindableMessageIds: ReadonlySet<number>;
@@ -69,15 +64,11 @@ export function buildVisibleMessageSnapshot(input: {
     input.message,
     input.livePendingAux,
   );
-  const stripNearTool =
-    input.messages !== undefined &&
-    input.messageIndex !== undefined &&
-    shouldStripThinkingAuxNearToolCard(input.message, input.messages, input.messageIndex);
   const canRewind =
     !input.message.pending &&
     input.message.role === "user" &&
     input.rewindableMessageIds.has(input.message.id);
-  const cacheKey = (hidePendingThinking ? 4 : 0) | (stripNearTool ? 2 : 0) | (canRewind ? 1 : 0);
+  const cacheKey = (hidePendingThinking ? 2 : 0) | (canRewind ? 1 : 0);
 
   let byFlags = visibleMessageSnapshotCache.get(input.message);
   if (byFlags?.has(cacheKey)) {
@@ -85,12 +76,10 @@ export function buildVisibleMessageSnapshot(input: {
   }
 
   const tool = normalizeToolBlockSnapshot(input.message.tool);
-  let normalizedAux = hidePendingThinking
+  const normalizedAux = hidePendingThinking
     ? stripThinkingFromAux(input.message.aux)
     : normalizeMessageAuxSnapshot(input.message.aux);
-  if (stripNearTool) {
-    normalizedAux = stripThinkingFromAux(normalizedAux);
-  }
+  // Generic status text is filtered for every row, regardless of tools in the current turn.
   const baseAux = stripGenericPendingThinkingStatusFromAux(normalizedAux);
   const aux = stripRedundantThinkingFromMessageAux(input.message.content, baseAux);
   let snapshot: ConversationMessageSnapshot | undefined;

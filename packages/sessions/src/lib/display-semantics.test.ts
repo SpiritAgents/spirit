@@ -13,7 +13,6 @@ import {
   isAssistantReasoningLive,
   isStandaloneThinkingMessage,
   shouldShowAssistantThinkingCollapsible,
-  shouldStripThinkingAuxNearToolCard,
 } from "./conversation-thinking-ui.js";
 import {
   deleteFileLineDeltaFromContent,
@@ -26,7 +25,7 @@ import {
 import { parseTodoItemsFromPayload, todoWriteSummaryDetail } from "./todo-tool-display.js";
 
 describe("sessions browser-safe display semantics", () => {
-  test("shouldStripThinkingAuxNearToolCard strips generic thinking placeholder next to tool cards", () => {
+  test("only substantive reasoning shows a collapsible next to a running tool", () => {
     const messages: ConversationMessageSnapshot[] = [
       { id: 1, role: "user", content: "run", pending: false },
       {
@@ -58,8 +57,10 @@ describe("sessions browser-safe display semantics", () => {
       },
     ];
 
-    assert.equal(shouldStripThinkingAuxNearToolCard(messages[1]!, messages, 1), true);
-    assert.equal(shouldStripThinkingAuxNearToolCard(messages[3]!, messages, 3), false);
+    assert.equal(
+      shouldShowAssistantThinkingCollapsible(messages[1]!, undefined, messages, 1),
+      false,
+    );
     assert.equal(isStandaloneThinkingMessage(messages[3]), true);
     assert.equal(
       shouldShowAssistantThinkingCollapsible(messages[3]!, undefined, messages, 3),
@@ -162,10 +163,6 @@ describe("sessions browser-safe display semantics", () => {
       assert.equal(
         index.hasAssistantLiveReasoningLaterInTurn(i),
         hasAssistantLiveReasoningLaterInTurn(messages, i, pendingAux),
-      );
-      assert.equal(
-        index.shouldStripThinkingAuxNearToolCard(i),
-        shouldStripThinkingAuxNearToolCard(msg, messages, i),
       );
       assert.equal(
         index.shouldShowAssistantThinkingCollapsible(i),
