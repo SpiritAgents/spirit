@@ -116,6 +116,47 @@ test("ls discovers target directory, ancestors, and direct first-level child sub
   });
 });
 
+test("nested rule discovery applies current read_file denials even on file cache hits", async () => {
+  await withTempFixture(async (root, repo) => {
+    const workspaceRoot = path.resolve(await stablePathId(repo));
+    const dir = path.join(workspaceRoot, "docs");
+    const file = path.join(dir, "AGENTS.md");
+    await mkdir(dir);
+    await writeFile(file, "# Docs\n");
+    const timestamp = 1_700_000_000;
+    await utimes(file, timestamp, timestamp);
+
+    // The real permission loader also covers rules above the temporary workspace.
+    const ancestors: Record<string, string> = {};
+    for (let parent = path.dirname(workspaceRoot); ; parent = path.dirname(parent)) {
+      ancestors[await stablePathId(path.join(parent, "AGENTS.md"))] = "deny";
+      if (parent === path.dirname(parent)) break;
+    }
+    const config = path.join(root, "config.json");
+    let mtime = timestamp;
+    const writeRules = async (rules: Record<string, string>) => {
+      const permission = { read_file: { ...ancestors, ...rules } };
+      await writeFile(config, JSON.stringify({ schemaVersion: 1, providers: [], permission }));
+      mtime += 10;
+      await utimes(config, mtime, mtime);
+    };
+    const tracker = createNestedAgentsTracker({ workspaceRoot, spiritDataDir: root });
+    const check = async () => {
+      tracker.resetForCompaction();
+      return discover(tracker, { name: "ls", path: workspaceRoot });
+    };
+
+    await writeRules({ "docs/*": "ask" });
+    assert.deepEqual(await check(), [{ path: file, reason: "new" }]);
+    await writeRules({ "docs/*": "deny", "docs/AGENTS.md": "allow" });
+    assert.deepEqual(await check(), []);
+    await writeRules({ [file]: "deny", "*": "ask" });
+    assert.deepEqual(await check(), []);
+    await writeRules({});
+    assert.deepEqual(await check(), [{ path: file, reason: "new" }]);
+  });
+});
+
 test("glob and grep discover from both static prefixes and matched file paths", async () => {
   await withTempFixture(async (_root, workspaceRoot, createTracker) => {
     const shared = path.join(workspaceRoot, "packages", "AGENTS.md");

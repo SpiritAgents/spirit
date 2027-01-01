@@ -11,9 +11,12 @@ import type {
 } from "@spiritagent/agent-core";
 import {
   createPermissionConfigLoader,
-  evaluateReadFilePermission,
   type PermissionConfigLoadResult,
 } from "@spiritagent/permissions";
+import {
+  compileReadFileRules,
+  type CompiledReadFileRules,
+} from "@spiritagent/permissions/evaluate";
 import { tokenizeSimpleCommand } from "@spiritagent/permissions/shell-canonicalize";
 import { splitShellCommandLine } from "@spiritagent/permissions/shell-split";
 
@@ -648,10 +651,14 @@ export function createNestedAgentsTracker(
   options: CreateNestedAgentsTrackerOptions,
 ): NestedAgentsTrackerPort {
   const workspaceRoot = path.resolve(options.workspaceRoot);
-  const permissionConfigLoader: (() => PermissionConfigLoadResult) | undefined =
+  const permissionConfigLoader =
     options.isPathDenied === undefined && options.spiritDataDir
       ? createPermissionConfigLoader(path.resolve(options.spiritDataDir))
       : undefined;
+
+  let cachedRules:
+    | { source: PermissionConfigLoadResult; compiled: CompiledReadFileRules }
+    | undefined;
 
   const isDenied = (canonicalPath: string): boolean => {
     if (options.isPathDenied) {
@@ -660,11 +667,15 @@ export function createNestedAgentsTracker(
     if (!permissionConfigLoader) {
       return false;
     }
-    const { config } = permissionConfigLoader();
-    const evaluation = evaluateReadFilePermission(canonicalPath, config.read_file ?? {}, {
-      workspaceRoot,
-    });
-    return evaluation.verdict === "deny";
+    // The loader checks for changes on every call and replaces its snapshot on reload.
+    const source = permissionConfigLoader();
+    if (cachedRules?.source !== source) {
+      cachedRules = {
+        source,
+        compiled: compileReadFileRules(source.config.read_file ?? {}, workspaceRoot),
+      };
+    }
+    return cachedRules.compiled.matchDenyOrAsk(canonicalPath, false) !== undefined;
   };
 
   // Track the last content hash seen for each canonical path until compaction.
