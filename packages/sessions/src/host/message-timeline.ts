@@ -95,6 +95,9 @@ export class DesktopMessageTimeline {
   /** Latest tool row per toolCallId (matching reverse `allTimelineRows` order) for O(1) lookups. */
   private toolRowByCallId = new Map<string, DesktopTimelineRow>();
   private turnErrorRetryRowId: string | undefined;
+  // Removed rows may leave a false positive until the next clear. Only a live marker
+  // should invalidate its turn or advance the revision.
+  private mayHaveContinuationMarkers = false;
 
   constructor(private readonly options: DesktopMessageTimelineOptions) {}
 
@@ -1182,6 +1185,8 @@ export class DesktopMessageTimeline {
   }
 
   clearContinuationMarkers(): void {
+    if (!this.mayHaveContinuationMarkers) return;
+    this.mayHaveContinuationMarkers = false;
     let anyChanged = false;
     for (const turn of this.turns) {
       let turnChanged = false;
@@ -1208,6 +1213,15 @@ export class DesktopMessageTimeline {
     }
   }
 
+  private setContinuationMarker(
+    row: DesktopTimelineRow,
+    turn: DesktopTimelineTurn | undefined,
+  ): void {
+    row.canContinue = true;
+    this.mayHaveContinuationMarkers = true;
+    this.markTurnMutated(turn);
+  }
+
   markRowContinuable(messageId: number): boolean {
     this.clearContinuationMarkers();
     for (const turn of this.turns) {
@@ -1218,8 +1232,7 @@ export class DesktopMessageTimeline {
         if (!isRenderableAssistantRow(row)) {
           return false;
         }
-        row.canContinue = true;
-        this.markTurnMutated(turn);
+        this.setContinuationMarker(row, turn);
         return true;
       }
     }
@@ -1250,7 +1263,6 @@ export class DesktopMessageTimeline {
     input: { content?: string } = {},
   ): ConversationMessageSnapshot | undefined {
     this.clearContinuationMarkers();
-    // clearContinuationMarkers already called markMutated; this method only appends the row.canContinue marker
     const normalized = input.content?.trim() ?? "";
     const candidates = rows.filter((row) => {
       if (!isRenderableAssistantRow(row)) {
@@ -1265,8 +1277,7 @@ export class DesktopMessageTimeline {
     if (!row) {
       return undefined;
     }
-    row.canContinue = true;
-    this.markTurnMutated(this.turnById(row.turnId));
+    this.setContinuationMarker(row, this.turnById(row.turnId));
     return rowToMessage(row);
   }
 
@@ -1304,7 +1315,7 @@ export class DesktopMessageTimeline {
     this.nextRowId = restored.nextRowId;
     this.activeTurnId = restored.activeTurnId;
     this.activeSegmentId = restored.activeSegmentId;
-    this.rebuildToolRowIndex();
+    this.rebuildRowIndexes();
   }
 
   private finalizeHydratedSegments(): void {
@@ -1562,6 +1573,7 @@ export class DesktopMessageTimeline {
       ...(input.tool ? { tool: cloneTool(input.tool) } : {}),
       ...(input.aux ? { aux: cloneAux(input.aux) } : {}),
     };
+    if (row.canContinue) this.mayHaveContinuationMarkers = true;
     if (row.kind === "tool" && row.tool?.toolCallId) {
       this.indexToolRow(row);
     }
@@ -1649,11 +1661,14 @@ export class DesktopMessageTimeline {
     this.toolRowByCallId.delete(toolCallId);
   }
 
-  private rebuildToolRowIndex(): void {
+  private rebuildRowIndexes(): void {
     this.toolRowByCallId.clear();
+    this.mayHaveContinuationMarkers = false;
     for (const turn of orderedTurns(this.turns)) {
+      if (turn.userRow?.canContinue) this.mayHaveContinuationMarkers = true;
       for (const segment of orderedSegments(turn)) {
         for (const row of orderedSegmentRows(segment)) {
+          if (row.canContinue) this.mayHaveContinuationMarkers = true;
           if (row.kind === "tool" && row.tool?.toolCallId) {
             this.toolRowByCallId.set(row.tool.toolCallId, row);
           }

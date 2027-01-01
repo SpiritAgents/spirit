@@ -282,6 +282,55 @@ test("restores thinking around a tool from flat messages with out-of-order IDs",
   ]);
 });
 
+test("clears continuation markers across restored turns without rebuilding untouched turns", () => {
+  const timeline = createTimeline();
+  for (const prompt of ["First", "Second", "Third"]) {
+    timeline.beginUserTurn(prompt);
+    timeline.beginAssistantSegment();
+    timeline.appendAssistantTextChunk("Reply");
+    timeline.completeActiveAssistantSegment();
+  }
+
+  const snapshot = timeline.snapshot();
+  snapshot[0].userRow!.canContinue = true;
+  snapshot[2].segments[0].rows[0].canContinue = true;
+  const restored = DesktopMessageTimeline.fromSnapshot(snapshot, allocator());
+  const previous = restored.snapshot();
+  const messages = restored.toMessages();
+  const revision = restored.revision();
+  assert.deepEqual(
+    messages.filter((row) => row.canContinue).map((row) => row.id),
+    [1, 6],
+  );
+
+  restored.beginUserTurn("Next");
+  assert.equal(restored.revision(), revision + 2);
+  assert.equal(
+    restored.toMessages().some((message) => message.canContinue),
+    false,
+  );
+  assert.equal(restored.snapshot()[1], previous[1]);
+  assert.equal(restored.snapshot()[0].userRow?.canContinue, undefined);
+  assert.equal(restored.snapshot()[2].segments[0].rows[0].canContinue, undefined);
+  assert.equal(previous[0].userRow?.canContinue, true);
+  assert.equal(previous[2].segments[0].rows[0].canContinue, true);
+});
+
+test("clears a marker from flat history and a marker reassigned to an older reply", () => {
+  const timeline = DesktopMessageTimeline.fromMessages(
+    [
+      { id: 1, role: "user", content: "Read", pending: false },
+      { id: 2, role: "assistant", content: "First", pending: false },
+      { id: 3, role: "assistant", content: "Second", pending: false, canContinue: true },
+    ],
+    allocator(),
+  );
+  assert.equal(timeline.markRowContinuable(2), true);
+  assert.equal(timeline.latestContinuableAssistantMessage()?.id, 2);
+  timeline.beginUserTurn("Next");
+  assert.equal(timeline.latestContinuableAssistantMessage(), undefined);
+});
+
 test("restores continuation segments from a snapshot", () => {
   const timeline = createTimeline();
   timeline.beginUserTurn("read README.md");
