@@ -20,11 +20,11 @@ interface IgnoreMatcherEntry {
 }
 
 function joinWorkspaceRelativePath(parentRelPath: string, name: string): string {
-  const normalizedParent = parentRelPath.replace(/\\/gu, "/").trim();
-  if (!normalizedParent) {
-    return name;
-  }
-  return `${normalizedParent}/${name}`;
+  return parentRelPath ? `${parentRelPath}/${name}` : name;
+}
+
+function normalizeExplorerParent(parentRelPath: string): string {
+  return parentRelPath.replace(/\\/gu, "/").trim();
 }
 
 function explorerEntryGitCheckIgnorePath(
@@ -94,7 +94,8 @@ async function resolveViaGitCheckIgnore(
     return null;
   }
 
-  const paths = entries.map((entry) => explorerEntryGitCheckIgnorePath(parentRelPath, entry));
+  const parent = normalizeExplorerParent(parentRelPath);
+  const paths = entries.map((entry) => explorerEntryGitCheckIgnorePath(parent, entry));
   const stdin = `${paths.join("\0")}\0`;
 
   let stdout: string;
@@ -161,8 +162,13 @@ async function resolveViaIgnoreLibrary(
     parentRelPath,
     matcherCache,
   );
+  if (matchers.length === 0) {
+    return entries.map(() => false);
+  }
+
+  const parent = normalizeExplorerParent(parentRelPath);
   return entries.map((entry) => {
-    const relativePath = joinWorkspaceRelativePath(parentRelPath, entry.name);
+    const relativePath = joinWorkspaceRelativePath(parent, entry.name);
     return shouldIgnoreWorkspacePath(relativePath, entry.kind === "dir", matchers);
   });
 }
