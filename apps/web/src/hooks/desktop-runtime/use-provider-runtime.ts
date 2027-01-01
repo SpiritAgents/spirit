@@ -68,6 +68,11 @@ function computeProviderRefreshKey(snapshot: DesktopSnapshot): string {
   return `cfg:${extensionSignature}:${providers}#${models}`;
 }
 
+interface BootstrapProviderRefresh {
+  bootstrap: DesktopSnapshot;
+  share: boolean;
+}
+
 export interface UseProviderRuntimeOptions {
   api: HostApi | null;
   snapshot: DesktopSnapshot | null;
@@ -87,8 +92,19 @@ export function useProviderRuntime({
   const [providerInstances, setProviderInstances] = useState<ProviderInspectedInstanceDto[]>([]);
   const [providerInstancesLoaded, setProviderInstancesLoaded] = useState(false);
   const providerFetchSeqRef = useRef(0);
+  const bootstrapFetchRef = useRef<{
+    api: HostApi;
+    locale: string;
+    snapshot: DesktopSnapshot;
+    seq: number;
+    request: Promise<ProviderFetchResult>;
+  } | null>(null);
   const providerSyncSeqRef = useRef(0);
-  const lastSyncedRefreshKeyRef = useRef<{ api: HostApi; key: string } | null>(null);
+  const lastSyncedRefreshKeyRef = useRef<{
+    api: HostApi;
+    key: string;
+    epoch: DesktopSnapshot["snapshotEpoch"];
+  } | null>(null);
 
   const commitProviderState = useCallback((result: ProviderFetchResult) => {
     if (result.catalogResult?.items) {
@@ -114,31 +130,82 @@ export function useProviderRuntime({
       lastSyncedRefreshKeyRef.current = {
         api: host,
         key: computeProviderRefreshKey(syncedSnapshot),
+        epoch: syncedSnapshot.snapshotEpoch,
       };
     },
     [],
   );
 
   const refreshProvidersInternal = useCallback(
-    async (localeOverride?: string, isCancelled?: () => boolean): Promise<boolean> => {
+    async (
+      localeOverride?: string,
+      isCancelled?: () => boolean,
+      source?: BootstrapProviderRefresh | { key: string; epoch: DesktopSnapshot["snapshotEpoch"] },
+    ): Promise<boolean> => {
       if (!api) {
         return false;
       }
       const fetchSeq = ++providerFetchSeqRef.current;
       const locale = localeOverride ?? i18n.resolvedLanguage ?? i18n.language;
-      const result = await fetchProviderState(api, locale);
+      // Streaming may start as soon as the host returns bootstrap. A matching
+      // live refresh can use its in-flight read but still owns its own sequence.
+      const pending = bootstrapFetchRef.current;
+      const share =
+        source &&
+        "key" in source &&
+        pending?.api === api &&
+        pending.seq === fetchSeq - 1 &&
+        pending.locale === locale &&
+        pending.snapshot.snapshotEpoch === source.epoch &&
+        computeProviderRefreshKey(pending.snapshot) === source.key;
+      const request = share ? pending.request : fetchProviderState(api, locale);
+      if (source && "bootstrap" in source && source.share) {
+        bootstrapFetchRef.current = {
+          api,
+          locale,
+          snapshot: source.bootstrap,
+          seq: fetchSeq,
+          request,
+        };
+      }
+      let result: ProviderFetchResult;
+      try {
+        result = await request;
+      } finally {
+        if (bootstrapFetchRef.current?.seq === fetchSeq) bootstrapFetchRef.current = null;
+      }
+      if (
+        share &&
+        (!result.catalogResult || !result.instancesResult) &&
+        !isCancelled?.() &&
+        fetchSeq === providerFetchSeqRef.current
+      ) {
+        result = await fetchProviderState(api, locale);
+      }
       if (isCancelled?.() || fetchSeq !== providerFetchSeqRef.current) {
         return false;
       }
       commitProviderState(result);
+      if (!result.catalogResult?.items || !result.instancesResult?.instances) {
+        // A partial update can replace the catalog or instances of the previous key.
+        lastSyncedRefreshKeyRef.current = null;
+        return false;
+      }
+      if (source && "bootstrap" in source) {
+        markProviderSnapshotSynced(api, source.bootstrap);
+      }
       return true;
     },
-    [api, commitProviderState],
+    [api, commitProviderState, markProviderSnapshotSynced],
   );
 
   const refreshProviders = useCallback(
-    async (localeOverride?: string, isCancelled?: () => boolean): Promise<void> => {
-      await refreshProvidersInternal(localeOverride, isCancelled);
+    async (
+      localeOverride?: string,
+      isCancelled?: () => boolean,
+      startup?: BootstrapProviderRefresh,
+    ): Promise<void> => {
+      await refreshProvidersInternal(localeOverride, isCancelled, startup);
     },
     [refreshProvidersInternal],
   );
@@ -194,6 +261,7 @@ export function useProviderRuntime({
     [api, refreshProviders, setBusyAction, setRuntimeError, syncAfterProviderMutation],
   );
 
+  const epoch = snapshot?.snapshotEpoch;
   const providerRefreshKey = useMemo(
     () => (snapshot ? computeProviderRefreshKey(snapshot) : null),
     [snapshot],
@@ -204,19 +272,26 @@ export function useProviderRuntime({
       return;
     }
     const lastSynced = lastSyncedRefreshKeyRef.current;
-    if (lastSynced && lastSynced.api === api && lastSynced.key === providerRefreshKey) {
+    if (
+      lastSynced?.api === api &&
+      lastSynced.key === providerRefreshKey &&
+      lastSynced.epoch === epoch
+    ) {
       return;
     }
     let cancelled = false;
-    void refreshProvidersInternal(undefined, () => cancelled).then((committed) => {
+    void refreshProvidersInternal(undefined, () => cancelled, {
+      key: providerRefreshKey,
+      epoch,
+    }).then((committed) => {
       if (committed && !cancelled) {
-        lastSyncedRefreshKeyRef.current = { api, key: providerRefreshKey };
+        lastSyncedRefreshKeyRef.current = { api, key: providerRefreshKey, epoch };
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [api, providerRefreshKey, refreshProvidersInternal]);
+  }, [api, epoch, providerRefreshKey, refreshProvidersInternal]);
 
   const providerConnect = useCallback(
     (request: ProviderConnectRequest) =>

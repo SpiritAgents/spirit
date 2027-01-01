@@ -492,6 +492,285 @@ describe("useDesktopRuntime effect regressions", () => {
     expect(latest.snapshot?.activeSession?.sessionId).toBe("session-web");
   });
 
+  test.each(["web", "electron"] as const)(
+    "shares the initial %s reads with a full push without delaying the sidebar",
+    async (kind) => {
+      const initial = { ...makeSnapshot(), snapshotEpoch: "a", snapshotRevision: 1 };
+      const { api, emitDreamSnapshot } = createMockHostApi(kind, initial);
+      const catalog = Promise.withResolvers<{ items: { providerId: string }[] }>();
+      api.providerListCatalog.mockReturnValueOnce(catalog.promise);
+      api.listSessions.mockResolvedValue([{ sessionId: "session-1", displayName: "Thread 1" }]);
+      mockHostApi = api;
+      mockHostReady = true;
+      const { result } = renderHook(() => useDesktopRuntime());
+      await flushMicrotasks();
+      const live = { ...makeSnapshot({ revision: 2 }), snapshotEpoch: "a", snapshotRevision: 2 };
+      await act(async () => emitDreamSnapshot(live));
+      expect(result.current.snapshot?.conversation.revision).toBe(2);
+      expect(result.current.sessions[0]?.sessionId).toBe("session-1");
+      await act(async () => catalog.resolve({ items: [{ providerId: "sample" }] }));
+      expect(api.providerListCatalog).toHaveBeenCalledTimes(1);
+      expect(api.providerListInstances).toHaveBeenCalledTimes(1);
+      expect(api.listSessions).toHaveBeenCalledTimes(1);
+      expect(result.current.snapshot?.conversation.revision).toBe(2);
+      expect(result.current.providerCatalog[0]?.providerId).toBe("sample");
+      expect(result.current.providerInstancesLoaded).toBe(true);
+
+      await act(async () =>
+        emitDreamSnapshot({
+          ...makeSnapshot({ revision: 3, providerRevision: 2, sessionListRevision: 2 }),
+          snapshotEpoch: "a",
+          snapshotRevision: 3,
+        }),
+      );
+      expect(api.providerListInstances).toHaveBeenCalledTimes(2);
+      expect(api.listSessions).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  test.each([
+    { first: "bootstrap", pairing: false },
+    { first: "live", pairing: false },
+    { first: "bootstrap", pairing: true },
+    { first: "live", pairing: true },
+  ])(
+    "keeps a replacement host epoch when $first resolves first (pairing retry $pairing)",
+    async ({ first, pairing }) => {
+      const initial = { ...makeSnapshot(), snapshotEpoch: "a", snapshotRevision: 9 };
+      const replacement = {
+        ...makeSnapshot({ runtimeError: "Live error" }),
+        snapshotEpoch: "b",
+        snapshotRevision: 1,
+      };
+      const { api, emitDreamSnapshot } = createMockHostApi("web", initial);
+      if (pairing) api.bootstrap.mockRejectedValueOnce({ status: 401 });
+      const old = Promise.withResolvers<{ items: { providerId: string }[] }>();
+      const live = Promise.withResolvers<{ items: { providerId: string }[] }>();
+      api.providerListCatalog.mockReturnValueOnce(old.promise).mockReturnValueOnce(live.promise);
+      mockHostApi = api;
+      mockHostReady = true;
+      const { result } = renderHook(() => useDesktopRuntime());
+      await flushMicrotasks();
+      if (pairing) {
+        expect(result.current.webHostAuthRequired).toBe(true);
+        await act(async () => {
+          void result.current.bootstrap({ locale: "en-US" });
+        });
+      }
+      await act(async () => emitDreamSnapshot(replacement));
+      const finishOld = () => act(async () => old.resolve({ items: [{ providerId: "old" }] }));
+      const finishLive = () => act(async () => live.resolve({ items: [{ providerId: "live" }] }));
+      if (first === "bootstrap") {
+        await finishOld();
+        await finishLive();
+      } else {
+        await finishLive();
+        await finishOld();
+      }
+      expect(result.current.snapshot?.snapshotEpoch).toBe("b");
+      expect(result.current.webHostAuthRequired).toBe(false);
+      expect(result.current.runtimeError).toBe("Live error");
+      expect(result.current.providerCatalog[0]?.providerId).toBe("live");
+      expect(result.current.providerInstancesLoaded).toBe(true);
+      expect(result.current.busyAction).toBe("");
+    },
+  );
+
+  test.each([
+    { order: ["rename", "list", "providers"] },
+    { order: ["rename", "providers", "list"] },
+    { order: ["providers", "rename", "list"] },
+  ])("keeps a same-revision rename across $order", async ({ order }) => {
+    const { api, emitDreamSnapshot } = createMockHostApi("web");
+    const catalog = Promise.withResolvers<{ items: [] }>();
+    const list = Promise.withResolvers<SessionListItem[]>();
+    const original: SessionListItem = {
+      sessionId: "session-1",
+      displayName: "Thread 1",
+      workspaceRoot: "/workspace/a",
+      transcriptPath: "/sessions/1",
+      modifiedAtUnixMs: 1,
+    };
+    api.providerListCatalog.mockReturnValueOnce(catalog.promise);
+    api.listSessions
+      .mockReturnValueOnce(list.promise)
+      .mockResolvedValue([{ ...original, displayName: "Updated" }]);
+    mockHostApi = api;
+    mockHostReady = true;
+    const { result } = renderHook(() => useDesktopRuntime());
+    await flushMicrotasks();
+    await act(async () => emitDreamSnapshot(makeSnapshot({ revision: 2 })));
+    for (const event of order) {
+      await act(async () => {
+        if (event === "rename") {
+          emitDreamSnapshot(makeSnapshot({ revision: 3, displayName: "Updated" }));
+        } else if (event === "list") {
+          list.resolve([original]);
+        } else {
+          catalog.resolve({ items: [] });
+        }
+      });
+    }
+    expect(result.current.sessions[0]?.displayName).toBe("Updated");
+    expect(result.current.snapshot?.activeSession?.displayName).toBe("Updated");
+  });
+
+  test("restarts a superseded provider retry when extensions return to their original state", async () => {
+    const { api, emitDreamSnapshot } = createMockHostApi("web");
+    const shared = Promise.withResolvers<{ items: [] }>();
+    const retry = Promise.withResolvers<{ items: [] }>();
+    const temporary = Promise.withResolvers<{ items: [] }>();
+    api.providerListCatalog
+      .mockReturnValueOnce(shared.promise)
+      .mockReturnValueOnce(retry.promise)
+      .mockReturnValueOnce(temporary.promise)
+      .mockResolvedValue({ items: [{ providerId: "current" }] });
+    mockHostApi = api;
+    mockHostReady = true;
+    const { result } = renderHook(() => useDesktopRuntime());
+    await flushMicrotasks();
+    await act(async () => emitDreamSnapshot(makeSnapshot({ revision: 2 })));
+    await act(async () => shared.reject(new Error("Unavailable")));
+
+    const changed = makeSnapshot({ revision: 3 });
+    changed.extensionsList = [
+      { id: "local", displayName: "Local", version: "1", enabled: true, supportedHosts: [] },
+    ];
+    await act(async () => emitDreamSnapshot(changed));
+    await act(async () => emitDreamSnapshot(makeSnapshot({ revision: 4 })));
+    await act(async () => {
+      retry.resolve({ items: [] });
+      temporary.resolve({ items: [] });
+    });
+
+    expect(result.current.providerCatalog[0]?.providerId).toBe("current");
+    expect(result.current.providerInstancesLoaded).toBe(true);
+  });
+
+  test("refreshes the catalog again when an extension change only partially succeeds", async () => {
+    const { api, emitDreamSnapshot } = createMockHostApi("web");
+    api.providerListCatalog
+      .mockResolvedValueOnce({ items: [{ providerId: "initial" }] })
+      .mockResolvedValueOnce({ items: [{ providerId: "temporary" }] })
+      .mockResolvedValue({ items: [{ providerId: "current" }] });
+    api.providerListInstances
+      .mockResolvedValueOnce({ instances: [] })
+      .mockRejectedValueOnce(new Error("Unavailable"));
+    mockHostApi = api;
+    mockHostReady = true;
+    const { result } = renderHook(() => useDesktopRuntime());
+    await flushMicrotasks();
+
+    const changed = makeSnapshot({ revision: 2 });
+    changed.extensionsList = [
+      { id: "local", displayName: "Local", version: "1", enabled: true, supportedHosts: [] },
+    ];
+    await act(async () => emitDreamSnapshot(changed));
+    expect(result.current.providerCatalog[0]?.providerId).toBe("temporary");
+    await act(async () => emitDreamSnapshot(makeSnapshot({ revision: 3 })));
+    expect(result.current.providerCatalog[0]?.providerId).toBe("current");
+  });
+
+  test.each(["approval", "debug"])(
+    "discards a pending sidebar result sampled during a temporary %s change",
+    async (field) => {
+      const busy = (revision: number) => {
+        const next = makeSnapshot({ revision });
+        next.conversation.isBusy = true;
+        return next;
+      };
+      const { api, emitDreamSnapshot } = createMockHostApi("web", busy(1));
+      const catalog = Promise.withResolvers<{ items: [] }>();
+      const list = Promise.withResolvers<SessionListItem[]>();
+      const current: SessionListItem = {
+        sessionId: "session-1",
+        displayName: "Thread 1",
+        workspaceRoot: "/workspace/a",
+        transcriptPath: "/sessions/1",
+        modifiedAtUnixMs: 1,
+        isBusy: true,
+      };
+      api.providerListCatalog.mockReturnValueOnce(catalog.promise);
+      api.listSessions.mockReturnValueOnce(list.promise).mockResolvedValue([current]);
+      mockHostApi = api;
+      mockHostReady = true;
+      const { result } = renderHook(() => useDesktopRuntime());
+      await flushMicrotasks();
+      await act(async () => emitDreamSnapshot(busy(2)));
+      const temporary = busy(3);
+      const stale = [{ ...current }];
+      if (field === "approval") {
+        temporary.conversation.pendingToolApproval = { toolName: "edit", prompt: "Confirm" };
+        stale[0]!.isBlocked = true;
+      } else {
+        temporary.dreams.settings.debugMode = true;
+        stale.push({ ...current, sessionId: "debug" });
+      }
+      await act(async () => emitDreamSnapshot(temporary));
+      await act(async () => emitDreamSnapshot(busy(4)));
+      await act(async () => catalog.resolve({ items: [] }));
+      await act(async () => list.resolve(stale));
+      expect(result.current.sessions).toEqual([current]);
+    },
+  );
+
+  test("a newer provider revision wins while the bootstrap catalog is pending", async () => {
+    const { api, emitDreamSnapshot } = createMockHostApi("web");
+    const catalog = Promise.withResolvers<{ items: { providerId: string }[] }>();
+    api.providerListCatalog
+      .mockReturnValueOnce(catalog.promise)
+      .mockResolvedValue({ items: [{ providerId: "new" }] });
+    mockHostApi = api;
+    mockHostReady = true;
+    const { result } = renderHook(() => useDesktopRuntime());
+    await flushMicrotasks();
+    await act(async () => emitDreamSnapshot(makeSnapshot({ revision: 2, providerRevision: 2 })));
+    expect(result.current.providerCatalog[0]?.providerId).toBe("new");
+    await act(async () => catalog.resolve({ items: [{ providerId: "old" }] }));
+    expect(result.current.providerCatalog[0]?.providerId).toBe("new");
+  });
+
+  test("recovers failed initial reads when the push and bootstrap overlap", async () => {
+    const { api, emitDreamSnapshot } = createMockHostApi("web");
+    const catalog = Promise.withResolvers<{ items: [] }>();
+    const sessions = Promise.withResolvers<SessionListItem[]>();
+    api.providerListCatalog
+      .mockReturnValueOnce(catalog.promise)
+      .mockResolvedValue({ items: [{ providerId: "sample" }] });
+    api.listSessions
+      .mockReturnValueOnce(sessions.promise)
+      .mockResolvedValue([{ sessionId: "session-1" }]);
+    mockHostApi = api;
+    mockHostReady = true;
+    const { result } = renderHook(() => useDesktopRuntime());
+    await flushMicrotasks();
+    await act(async () => emitDreamSnapshot(makeSnapshot({ revision: 2 })));
+    await act(async () => catalog.reject(new Error("Unavailable")));
+    await act(async () => sessions.reject(new Error("Unavailable")));
+    expect(result.current.providerCatalog[0]?.providerId).toBe("sample");
+    expect(result.current.sessions[0]?.sessionId).toBe("session-1");
+    expect(result.current.sessionsLoadError).toBe(false);
+  });
+
+  test("a later explicit refresh supersedes a shared sidebar read even if it fails late", async () => {
+    const { api, emitDreamSnapshot } = createMockHostApi("web");
+    const catalog = Promise.withResolvers<{ items: [] }>();
+    const sessions = Promise.withResolvers<SessionListItem[]>();
+    api.providerListCatalog.mockReturnValueOnce(catalog.promise);
+    api.listSessions.mockReturnValueOnce(sessions.promise);
+    mockHostApi = api;
+    mockHostReady = true;
+    const { result } = renderHook(() => useDesktopRuntime());
+    await flushMicrotasks();
+    await act(async () => emitDreamSnapshot(makeSnapshot({ revision: 2 })));
+    await act(async () => catalog.resolve({ items: [] }));
+    api.listSessions.mockResolvedValueOnce([{ sessionId: "fresh" }]);
+    await act(async () => result.current.refreshSessions());
+    await act(async () => sessions.reject(new Error("Stale")));
+    expect(result.current.sessions[0]?.sessionId).toBe("fresh");
+    expect(result.current.sessionsLoadError).toBe(false);
+  });
+
   test("does not flush pendingSettingsPatchRef when bootstrap fails or is cancelled by unmount", async () => {
     const failingApi = createMockHostApi("electron").api;
     failingApi.bootstrap.mockRejectedValueOnce(new Error("Host unavailable"));
