@@ -24,7 +24,7 @@ async function writeUserRegistryEntries(
   root: string,
   name: string,
   entries: ReadonlyArray<
-    readonly [entryName: string, entryDisplayName: string, featured?: boolean]
+    readonly [entryName: string, entryDisplayName: string, featured?: boolean, frenchName?: string]
   >,
 ): Promise<void> {
   await mkdir(path.join(root, ".spirit"), { recursive: true });
@@ -35,7 +35,7 @@ async function writeUserRegistryEntries(
         schemaVersion: 1,
         name,
         displayName: name,
-        extensions: entries.map(([entryName, entryDisplayName, featured]) => ({
+        extensions: entries.map(([entryName, entryDisplayName, featured, frenchName]) => ({
           name: entryName,
           version: "1.0.0",
           source: `./extensions/${entryName}`,
@@ -44,6 +44,9 @@ async function writeUserRegistryEntries(
             "en-US": {
               metadata: { displayName: entryDisplayName, description: `${entryName} extension.` },
             },
+            ...(frenchName
+              ? { fr: { metadata: { displayName: frenchName, description: entryName } } }
+              : {}),
           },
           displayName: { message: "metadata.displayName" },
           description: { message: "metadata.description" },
@@ -161,6 +164,33 @@ test("readMarketplaceCatalogForSource lists featured entries first", async () =>
   } finally {
     await rm(spiritDataDir, { recursive: true, force: true });
     await rm(registryRoot, { recursive: true, force: true });
+  }
+});
+
+test("catalogs sort translated names, fallbacks and ties for the current locale", async () => {
+  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-catalog-locale-"));
+  const registryRoot = path.join(spiritDataDir, "registry");
+  try {
+    let locale = "fr";
+    const context = { spiritDataDir, locale: () => locale };
+    await writeUserRegistryEntries(registryRoot, "registry-user", [
+      ["extension-z", "Archive", false, "Dossier"],
+      ["extension-a", "Folder", false, "Dossier"],
+      ["extension-b", "Browser"],
+    ]);
+    const source = await addMarketplaceSource(context, registryRoot);
+    const names = async () =>
+      (await readMarketplaceCatalogForSource(context, source)).items.map((item) => item.entry.name);
+    assert.deepEqual(await names(), ["extension-b", "extension-a", "extension-z"]);
+    const all = await readMarketplaceCatalog(context);
+    assert.deepEqual(
+      all.items.filter((item) => item.source.id === source.id).map((item) => item.entry.name),
+      ["extension-b", "extension-a", "extension-z"],
+    );
+    locale = "en-US";
+    assert.deepEqual(await names(), ["extension-z", "extension-b", "extension-a"]);
+  } finally {
+    await rm(spiritDataDir, { recursive: true, force: true });
   }
 });
 

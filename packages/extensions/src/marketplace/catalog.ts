@@ -80,24 +80,20 @@ export function compareMarketplaceDisplayOrder(
   );
 }
 
-function compareMarketplaceCatalogItems(
-  left: MarketplaceCatalogItem,
-  right: MarketplaceCatalogItem,
+function sortMarketplaceCatalogItems(
+  items: MarketplaceCatalogItem[],
   locale: string | undefined,
-): number {
-  return compareMarketplaceDisplayOrder(
-    {
-      displayName: localizeExtensionText(left.entry, left.entry.displayName, locale),
-      id: composeExtensionId(left.source.id, left.entry.name),
-      featured: left.entry.featured,
-    },
-    {
-      displayName: localizeExtensionText(right.entry, right.entry.displayName, locale),
-      id: composeExtensionId(right.source.id, right.entry.name),
-      featured: right.entry.featured,
-    },
-    locale,
-  );
+): MarketplaceCatalogItem[] {
+  if (items.length < 2) return items;
+  // Resolving a display name walks the entry's entire message catalog.
+  const keyed = items.map((item) => ({
+    item,
+    displayName: localizeExtensionText(item.entry, item.entry.displayName, locale),
+    id: composeExtensionId(item.source.id, item.entry.name),
+    featured: item.entry.featured,
+  }));
+  keyed.sort((left, right) => compareMarketplaceDisplayOrder(left, right, locale));
+  return keyed.map(({ item }) => item);
 }
 
 /**
@@ -141,8 +137,10 @@ export async function readMarketplaceCatalogForSource(
   });
 
   const locale = resolveExtensionContextLocale(context.locale);
-  items.sort((left, right) => compareMarketplaceCatalogItems(left, right, locale));
-  return { items, ...(read.warning ? { warning: read.warning } : {}) };
+  return {
+    items: sortMarketplaceCatalogItems(items, locale),
+    ...(read.warning ? { warning: read.warning } : {}),
+  };
 }
 
 /** Catalog rows for every configured source (built-in, Personal, user-added). */
@@ -167,6 +165,5 @@ export async function readMarketplaceCatalog(
   // Per-source catalogs arrive sorted; the merge re-sorts so rows interleave
   // across sources instead of grouping by source.
   const locale = resolveExtensionContextLocale(context.locale);
-  items.sort((left, right) => compareMarketplaceCatalogItems(left, right, locale));
-  return { items, warnings };
+  return { items: sortMarketplaceCatalogItems(items, locale), warnings };
 }
