@@ -1,12 +1,11 @@
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 
 import type {
   ResolveExtensionUiAssetRequest,
   ResolvedExtensionUiAsset,
 } from "@spiritagent/api/types";
-import { net, protocol } from "electron";
+import { protocol, session } from "electron";
 import {
   buildMcpAppSandboxOuterCsp,
   buildMcpAppSandboxProxyHtml,
@@ -23,10 +22,11 @@ import {
   SPIRIT_EXTENSION_UI_HOST,
 } from "@spiritagent/extensions/ui-protocol";
 
-const SCHEME = product.urlProtocol;
-const GENERATED_HOST = "generated";
+import { createLocalVideoPreviews, LOCAL_VIDEO_HOST } from "./local-media-preview.js";
 
-export function registerSpiritGeneratedAssetPrivilegedScheme(): void {
+const SCHEME = product.urlProtocol;
+
+export function registerDesktopPrivilegedSchemes(): void {
   protocol.registerSchemesAsPrivileged([
     {
       scheme: SCHEME,
@@ -108,10 +108,6 @@ export function installMcpAppSandboxProtocolHandler(options?: { devServerUrl?: s
     });
   });
 }
-
-export type ResolveManagedGeneratedAssetPath = (reference: string) => Promise<string | null>;
-export type VideoPreviewMimeType = (extension: string) => string | null | undefined;
-export type ImagePreviewMimeType = (extension: string) => string | null | undefined;
 
 export interface ExtensionUiHandlerDeps {
   resolveExtensionPageRuntimePath: () => string;
@@ -529,61 +525,30 @@ export function createExtensionUiRequestHandler(
   return { handle, invalidate };
 }
 
-export function installSpiritGeneratedAssetProtocolHandler(
-  deps: ExtensionUiHandlerDeps & {
-    resolveManagedGeneratedAssetPath: ResolveManagedGeneratedAssetPath;
-    videoPreviewMimeType: VideoPreviewMimeType;
-    imagePreviewMimeType: ImagePreviewMimeType;
-  },
-): { invalidateExtensionUiCache: (extensionId?: string) => void } {
+export function installDesktopProtocolHandler(deps: ExtensionUiHandlerDeps) {
   const extensionUiHandler = createExtensionUiRequestHandler(deps);
+  const videos = createLocalVideoPreviews();
 
-  protocol.handle(SCHEME, async (request) => {
+  // protocol.handle exposes only the initiator origin. Check the issuing frame here
+  // so even same-origin child frames cannot replay a main-window handle.
+  session.defaultSession.webRequest.onBeforeRequest(
+    { urls: [`${SCHEME}://${LOCAL_VIDEO_HOST}/*`] },
+    (details, callback) => callback({ cancel: !videos.isAllowed(details) }),
+  );
+
+  protocol.handle(SCHEME, (request) => {
     const url = new URL(request.url);
     if (url.hostname === SPIRIT_EXTENSION_UI_HOST) {
       return extensionUiHandler.handle(url, request);
     }
-    if (url.hostname !== GENERATED_HOST) {
-      return new Response("Not Found", { status: 404 });
+    if (url.hostname === LOCAL_VIDEO_HOST) {
+      return videos.handle(request);
     }
-
-    const filePath = await deps.resolveManagedGeneratedAssetPath(request.url);
-    if (!filePath) {
-      return new Response("Not Found", { status: 404 });
-    }
-
-    const extension = path.extname(filePath).toLowerCase();
-    const segments = url.pathname.replace(/^\/+/, "").split("/").filter(Boolean);
-    const kind = segments[0]?.toLowerCase();
-    const mimeType =
-      kind === "video"
-        ? deps.videoPreviewMimeType(extension)
-        : kind === "image"
-          ? deps.imagePreviewMimeType(extension)
-          : null;
-    if (!mimeType) {
-      return new Response("Unsupported Media Type", { status: 415 });
-    }
-
-    try {
-      const fileResponse = await net.fetch(pathToFileURL(filePath).href, {
-        method: request.method,
-        headers: request.headers,
-      });
-
-      const headers = new Headers(fileResponse.headers);
-      headers.set("Content-Type", mimeType);
-      headers.set("Accept-Ranges", "bytes");
-
-      return new Response(fileResponse.body, {
-        status: fileResponse.status,
-        statusText: fileResponse.statusText,
-        headers,
-      });
-    } catch {
-      return new Response("Not Found", { status: 404 });
-    }
+    return new Response("Not Found", { status: 404 });
   });
 
-  return { invalidateExtensionUiCache: extensionUiHandler.invalidate };
+  return {
+    invalidateExtensionUiCache: extensionUiHandler.invalidate,
+    registerLocalVideo: videos.register,
+  };
 }

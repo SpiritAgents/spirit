@@ -38,9 +38,59 @@ export interface PreviewableImageFile {
 
 const SVG_PREVIEW_MIME_TYPE = "image/svg+xml";
 const SVG_SNIFF_BYTES = 8192;
-// SVG has no magic bytes; sniff the text prolog (BOM, <?xml?>, comments, DOCTYPE) for a root <svg> tag.
-const SVG_TEXT_PATTERN =
-  /^\uFEFF?\s*(?:<\?xml[\s\S]*?\?>\s*)?(?:(?:<!--[\s\S]*?-->|<!DOCTYPE[^>[]*(?:\[[\s\S]*?\][^>[]*)?>)\s*)*<svg[\s>]/iu;
+
+function skipDoctype(text: string, offset: number): number {
+  // Only an unquoted '>' outside the internal subset terminates the declaration.
+  let depth = 0;
+  while (offset < text.length) {
+    const char = text[offset];
+    if (char === '"' || char === "'") {
+      const end = text.indexOf(char, offset + 1);
+      if (end < 0) return -1;
+      offset = end + 1;
+    } else if (text.startsWith("<!--", offset)) {
+      const end = text.indexOf("-->", offset + 4);
+      if (end < 0) return -1;
+      offset = end + 3;
+    } else {
+      if (char === ">" && depth === 0) return offset + 1;
+      if (char === "<" && depth === 0) return -1;
+      if (char === "[") depth++;
+      if (char === "]") {
+        if (depth === 0) return -1;
+        depth--;
+      }
+      offset++;
+    }
+  }
+  return -1;
+}
+
+// Consume each prolog token once, even if a long run of comments has no SVG root.
+function hasSvgRoot(prefix: string): boolean {
+  const text = prefix.trimStart().toLowerCase();
+  let offset = 0;
+  if (text.startsWith("<?xml")) {
+    const end = text.indexOf("?>", 5);
+    if (end < 0) return false;
+    offset = end + 2;
+  }
+  while (offset < text.length) {
+    if (/\s/u.test(text[offset])) {
+      offset++;
+    } else if (text.startsWith("<!--", offset)) {
+      const end = text.indexOf("-->", offset + 4);
+      if (end < 0) return false;
+      offset = end + 3;
+    } else if (text.startsWith("<!doctype", offset)) {
+      offset = skipDoctype(text, offset + 9);
+      if (offset < 0) return false;
+    } else {
+      return /^<svg[\s>]/u.test(text.slice(offset));
+    }
+  }
+  return false;
+}
 
 /** Host previews can render SVG locally. Use detectSupportedImageFile for model transports. */
 export function detectPreviewableImageFile(
@@ -51,7 +101,7 @@ export function detectPreviewableImageFile(
     return detectSupportedImageFile(filePath, bytes);
   }
   const text = new TextDecoder().decode(bytes.subarray(0, SVG_SNIFF_BYTES));
-  if (!SVG_TEXT_PATTERN.test(text)) {
+  if (!hasSvgRoot(text)) {
     return undefined;
   }
   return { extension: ".svg", mimeType: SVG_PREVIEW_MIME_TYPE };

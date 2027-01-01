@@ -74,7 +74,6 @@ export function ToolCardPreviewDemoGallery({ tools }: { tools: readonly ToolBloc
             workspaceRoot={TOOL_CARD_PREVIEW_DEMO_WORKSPACE}
             readLocalImagePreviewDataUrl={demoReadLocalImagePreviewDataUrl}
             readLocalVideoPreviewUrl={demoUnavailableMediaPreview}
-            readManagedVideoPreviewUrl={demoUnavailableMediaPreview}
             saveLocalImageAs={demoSaveLocalImageAs}
             onOpenSubagentViewer={() => {}}
             onOpenReadFile={() => {}}

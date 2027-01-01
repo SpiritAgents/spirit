@@ -24,7 +24,7 @@ import {
   readHistoryMedia,
   type StoredSessionModel,
 } from "@spiritagent/sessions/store/session-store";
-import { buildManagedGeneratedAssetRef, detectSupportedImageFile } from "@spiritagent/workspace";
+import { detectSupportedImageFile } from "@spiritagent/workspace";
 import type { DaemonProviderRuntime } from "../provider-runtime.js";
 
 type Artifact = LlmImageContentPart | LlmVideoContentPart;
@@ -150,24 +150,22 @@ export async function invokeModelTool(
           asset.id,
           definition.output,
         );
-        const ref = buildManagedGeneratedAssetRef(definition.output, path.basename(file));
         return {
-          file,
-          ref,
+          path: file,
           mimeType,
           ...(revisedPrompt ? { revisedPrompt } : {}),
         };
       }),
     );
     call.signal?.throwIfAborted();
-    for (const { file } of assets)
+    for (const { path: file } of assets)
       parts.push(
         definition.output === "image"
           ? createLlmImageContentPart(file)
           : createLlmVideoContentPart(file),
       );
     call.attachAssets?.(parts);
-    return { model: selected.id, assets: assets.map(({ file: _file, ...asset }) => asset) };
+    return { model: selected.id, assets };
   } finally {
     for (const release of releases) release();
   }
@@ -241,7 +239,7 @@ export function directModelTurn(
           { providerId: model.providerId, expectedInstanceHash },
         );
         const summary = output.assets
-          .map(({ ref }) => generatedMediaMarkdown(operation.output, ref))
+          .map(({ path }) => generatedMediaMarkdown(operation.output, path))
           .join("\n");
         const result = createToolExecutionTextOutput(summary);
         result.artifacts = parts;

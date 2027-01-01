@@ -71,7 +71,6 @@ export const ConversationWorkspaceToolsDock = memo(function ConversationWorkspac
         writeWorkspaceTextFile={runtime.writeWorkspaceTextFile}
         readHostTextFile={runtime.readHostTextFile}
         writeHostTextFile={runtime.writeHostTextFile}
-        readManagedImagePreviewDataUrl={runtime.readManagedImagePreviewDataUrl}
         readLocalImagePreviewDataUrl={runtime.readLocalImagePreviewDataUrl}
         readLocalVideoPreviewUrl={runtime.readLocalVideoPreviewUrl}
         autoRevealFileNonce={workspaceTools.workspaceFileRevealNonce}

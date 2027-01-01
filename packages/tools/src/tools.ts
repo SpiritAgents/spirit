@@ -39,7 +39,6 @@ import {
   executeDeleteFile,
   executeEditFile,
   executeReadFile,
-  resolveReadFileTarget,
 } from "./fs-tools.js";
 import { parseFunctionCallRequest, parseToolCommand } from "./parse-requests.js";
 import { executeGlob, executeLs, executeSearchFiles } from "./search-tools.js";
@@ -238,7 +237,12 @@ export class NodeHostToolService<
           this.approvalController.createReadFileExclusionPredicate(options),
         );
       case "read_file":
-        return executeReadFile(this.serviceContext, request.path, request.offset, request.limit);
+        return executeReadFile(
+          this.serviceContext,
+          this.approvalController.readTargetFor(request) ?? request.path,
+          request.offset,
+          request.limit,
+        );
       case "grep":
         return executeSearchFiles(
           this.serviceContext,
@@ -329,9 +333,9 @@ export class NodeHostToolService<
     }
   }
 
-  /** Canonical absolute path `read_file` would read for `input`. */
-  async resolveReadFilePath(input: string): Promise<string> {
-    return (await resolveReadFileTarget(this.serviceContext, input)).canonicalPath;
+  /** MCP must use the exact canonical path evaluated for read approval. */
+  authorizeReadFilePath(path: string, allowGeneratedMedia = false) {
+    return this.approvalController.authorizeReadFile({ path }, allowGeneratedMedia);
   }
 
   attachRequestMetadata(

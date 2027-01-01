@@ -14,14 +14,13 @@ import { describe, test, vi } from "vitest";
 import { createTempDir } from "./fixtures/temp-dir.mjs";
 
 vi.mock("electron", () => ({
-  net: {},
   protocol: {
     registerSchemesAsPrivileged: vi.fn(),
     handle: vi.fn(),
   },
 }));
 
-import { createExtensionUiRequestHandler } from "../../electron/generated-asset-protocol.ts";
+import { createExtensionUiRequestHandler } from "../../electron/desktop-protocol.ts";
 
 describe("extension-ui protocol caching and path-escape security", () => {
   test("caches page-runtime.js with stat validation and supports 304 ETag responses", async () => {

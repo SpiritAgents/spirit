@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { open, realpath, stat, type FileHandle } from "node:fs/promises";
-import { isAbsolute, relative, resolve } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 
 import fg from "fast-glob";
@@ -263,11 +263,16 @@ export async function classifyLocalFileComposerRoute(
   }
 }
 
+function normalizeReferencePath(file: string): string {
+  // Relative workspace references accept either separator, but POSIX filenames can contain backslashes.
+  return sep === "/" && isAbsolute(file) ? file : file.replaceAll("\\", "/");
+}
+
 export async function localFileAttachmentFromPath(
   absolutePath: string,
   options: ResolveWorkspaceFileReferenceAttachmentsOptions = {},
 ): Promise<WorkspaceFileReferenceAttachment> {
-  const normalizedPath = absolutePath.replace(/\\/gu, "/");
+  const normalizedPath = normalizeReferencePath(absolutePath);
   return localFileAttachmentFromAbsolutePath(absolutePath, normalizedPath, options);
 }
 
@@ -517,7 +522,7 @@ export async function resolveWorkspaceFileReferencePath(
   workspaceRoot: string,
   referencePath: string,
 ): Promise<{ absolutePath: string; relativePath: string }> {
-  const normalizedReferencePath = referencePath.replace(/\0/gu, "").replace(/\\/gu, "/").trim();
+  const normalizedReferencePath = normalizeReferencePath(referencePath.replace(/\0/gu, "").trim());
   if (!normalizedReferencePath) {
     throw new Error("No file path specified");
   }

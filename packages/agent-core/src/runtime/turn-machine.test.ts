@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
-import { product } from "@spiritagent/product";
 import { test } from "vitest";
 
 import { emptyHookRunResult } from "../hooks/types.js";
@@ -42,7 +41,7 @@ function toolTurn(calls: ToolCallRequest[], assistantFields?: JsonObject) {
 
 test("direct turns show generated media but replay only its text summary when chat resumes", async () => {
   const path = "/assets/clip.mp4";
-  const summaryText = `![Generated video](${product.urlProtocol}://generated/video/clip.mp4)`;
+  const summaryText = `<video src="${path}" controls></video>`;
   const request = { name: "tool_call", argumentsJson: "{}" };
   const runtime = new AgentRuntime({
     ...createScriptedRuntimeOptions({}),

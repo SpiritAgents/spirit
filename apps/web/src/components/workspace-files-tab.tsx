@@ -45,7 +45,6 @@ export type WorkspaceFilesTabProps = {
   writeWorkspaceTextFile: (request: WriteWorkspaceTextFileRequest) => Promise<void>;
   readHostTextFile: (absolutePath: string) => Promise<WorkspaceReadTextFileResult>;
   writeHostTextFile: (request: WriteHostTextFileRequest) => Promise<void>;
-  readManagedImagePreviewDataUrl?: (reference: string) => Promise<string | null>;
   readLocalImagePreviewDataUrl?: ReadLocalImagePreview;
   readLocalVideoPreviewUrl?: ReadLocalVideoPreview;
   initialWorkspacePath?: string;
@@ -90,7 +89,6 @@ export function WorkspaceFilesTab({
   writeWorkspaceTextFile,
   readHostTextFile,
   writeHostTextFile,
-  readManagedImagePreviewDataUrl,
   readLocalImagePreviewDataUrl,
   readLocalVideoPreviewUrl,
   initialWorkspacePath,
@@ -178,9 +176,8 @@ export function WorkspaceFilesTab({
       onClearEditorRevealLocation: clearEditorRevealLocation,
     });
 
-  const imagePreviewPath = doc?.status === "image" ? doc.absolutePath : null;
   const { imagePreviewDataUrl, imagePreviewState } = useImagePreview(
-    imagePreviewPath,
+    doc?.status === "image" ? doc : null,
     readLocalImagePreviewDataUrl,
   );
 
@@ -336,7 +333,6 @@ export function WorkspaceFilesTab({
             imagePreviewDataUrl={imagePreviewDataUrl}
             editorRevealLocation={editorRevealLocation}
             monacoSearchMatchRanges={monacoSearchMatchRanges}
-            readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
             readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
             readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
             onEditorSave={onEditorSave}

@@ -52,18 +52,6 @@ export function resolveMarkdownPreviewImageBaseDir(
   return dirnameLocalPath(joinWorkspaceAbsolutePath(workspaceRoot, selectedEntry.relativePath));
 }
 
-/** Containment root for Markdown local images: workspace for in-repo files, file dir for external. */
-export function resolveMarkdownPreviewImageAllowedRootDir(
-  selectedEntry: SelectedEntry,
-  workspaceRoot: string,
-  imageBaseDir: string,
-): string {
-  if (selectedEntry?.kind === "external") {
-    return imageBaseDir;
-  }
-  return workspaceRoot;
-}
-
 export function scrollAreaViewport(
   root: ComponentRef<typeof ScrollArea> | null,
 ): HTMLElement | null {

@@ -49,12 +49,14 @@ function adaptNodeHostToolService(service: NodeHostToolService): LocalHostToolSe
       return known;
     }
     if (request["name"] === "read_file" && typeof request["path"] === "string") {
-      return {
+      const readRequest: HostToolRequest = {
         name: "read_file",
         path: request["path"],
         ...(typeof request["offset"] === "number" ? { offset: request["offset"] } : {}),
         ...(typeof request["limit"] === "number" ? { limit: request["limit"] } : {}),
       };
+      registeredRequests.set(request, readRequest);
+      return readRequest;
     }
     return undefined;
   };
@@ -112,7 +114,8 @@ function adaptNodeHostToolService(service: NodeHostToolService): LocalHostToolSe
     },
     abortRunningShell: () => service.abortRunningShell(),
     setTodoScope: (scope) => service.setTodoScope(scope),
-    resolveReadFilePath: (filePath) => service.resolveReadFilePath(filePath),
+    authorizeReadFilePath: (filePath, allowGeneratedMedia) =>
+      service.authorizeReadFilePath(filePath, allowGeneratedMedia),
   };
 }
 

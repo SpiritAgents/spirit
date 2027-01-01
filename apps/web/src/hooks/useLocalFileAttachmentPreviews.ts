@@ -1,26 +1,20 @@
 import { useEffect, useEffectEvent, useRef, type Dispatch, type SetStateAction } from "react";
 
-import type { ComposerLocalFileAttachmentView } from "@spiritagent/ui/composer";
 import {
+  type ComposerLocalFileAttachmentView,
   isPreviewableImagePath,
   normalizeSlashPath,
-  readCachedLocalFilePreviewDataUrl,
-  rememberLocalFilePreviewDataUrl,
 } from "@spiritagent/ui/composer";
 
-type ReadLocalImagePreview = (filePath: string) => Promise<string | null>;
+import type { ReadLocalImagePreview } from "@spiritagent/ui/rendering/media-types";
+import { isLocalFilePath } from "@spiritagent/ui/rendering/markdown-local-image-src";
 
 export function useLocalFileAttachmentPreviews(
   attachments: readonly ComposerLocalFileAttachmentView[],
   setAttachments: Dispatch<SetStateAction<ComposerLocalFileAttachmentView[]>>,
   readLocalImagePreviewDataUrl: ReadLocalImagePreview | undefined,
 ): void {
-  const mountedRef = useRef(false);
-  const activeReaderRef = useRef<ReadLocalImagePreview | undefined>(readLocalImagePreviewDataUrl);
-  const activeMissingPathsRef = useRef<Set<string>>(new Set());
-  const inFlightPathsRef = useRef<Set<string>>(new Set());
-  const failedPathsRef = useRef<Set<string>>(new Set());
-
+  const requests = useRef(new Map<string, Promise<string | null>>());
   const applyAttachmentsUpdate = useEffectEvent(
     (
       updater: (current: ComposerLocalFileAttachmentView[]) => ComposerLocalFileAttachmentView[],
@@ -30,152 +24,57 @@ export function useLocalFileAttachmentPreviews(
   );
 
   useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
+    if (!readLocalImagePreviewDataUrl) return;
+    const active = requests.current;
+    return () => active.clear();
+  }, [readLocalImagePreviewDataUrl]);
 
-  const cachedBackfillPaths: string[] = [];
-  const missingPreviewPaths: string[] = [];
-  const seenCached = new Set<string>();
-  const seenMissing = new Set<string>();
-
+  const missing = new Set<string>();
   for (const attachment of attachments) {
-    if (attachment.previewDataUrl) {
-      continue;
-    }
-    const normalizedPath = normalizeSlashPath(attachment.path);
-    const cachedPreview = readCachedLocalFilePreviewDataUrl(attachment.path);
-    if (cachedPreview) {
-      if (!seenCached.has(normalizedPath)) {
-        seenCached.add(normalizedPath);
-        cachedBackfillPaths.push(normalizedPath);
-      }
-      continue;
-    }
-    if (!attachment.isImage || !isPreviewableImagePath(attachment.path)) {
-      continue;
-    }
-    if (!seenMissing.has(normalizedPath)) {
-      seenMissing.add(normalizedPath);
-      missingPreviewPaths.push(normalizedPath);
+    if (
+      !attachment.previewDataUrl &&
+      attachment.isImage &&
+      isLocalFilePath(attachment.path) &&
+      isPreviewableImagePath(attachment.path)
+    ) {
+      missing.add(normalizeSlashPath(attachment.path));
     }
   }
-
-  const cachedBackfillKey = cachedBackfillPaths.join("\0");
-  const missingPreviewKey = missingPreviewPaths.join("\0");
+  const missingPreviewKey = [...missing].join("\0");
 
   useEffect(() => {
-    if (activeReaderRef.current !== readLocalImagePreviewDataUrl) {
-      activeReaderRef.current = readLocalImagePreviewDataUrl;
-      inFlightPathsRef.current.clear();
-      failedPathsRef.current.clear();
+    if (!readLocalImagePreviewDataUrl) return;
+    const active = requests.current;
+    const paths = new Set(missingPreviewKey ? missingPreviewKey.split("\0") : []);
+    // A removed attachment must not overwrite a newly attached file at the same path.
+    for (const path of active.keys()) {
+      if (!paths.has(path)) active.delete(path);
     }
-
-    if (!readLocalImagePreviewDataUrl) {
-      activeMissingPathsRef.current = new Set();
-      return;
-    }
-
-    const missingSet = new Set(missingPreviewKey ? missingPreviewKey.split("\0") : []);
-    activeMissingPathsRef.current = missingSet;
-    for (const failedPath of failedPathsRef.current) {
-      if (!missingSet.has(failedPath)) {
-        failedPathsRef.current.delete(failedPath);
-      }
-    }
-
-    if (cachedBackfillKey) {
-      const cachedUpdates = new Map<string, string>();
-      for (const normalizedPath of cachedBackfillKey.split("\0")) {
-        const cachedPreview = readCachedLocalFilePreviewDataUrl(normalizedPath);
-        if (cachedPreview) {
-          cachedUpdates.set(normalizedPath, cachedPreview);
-        }
-      }
-      if (cachedUpdates.size > 0) {
+    for (const path of paths) {
+      // Keep failed requests until removal or a reader change to avoid a retry storm.
+      if (active.has(path)) continue;
+      const request = readAttachment(readLocalImagePreviewDataUrl, path);
+      active.set(path, request);
+      void request.then((previewDataUrl) => {
+        if (!previewDataUrl || active.get(path) !== request) return;
         applyAttachmentsUpdate((current) => {
           let changed = false;
           const next = current.map((item) => {
-            if (item.previewDataUrl) {
-              return item;
-            }
-            const cachedPreview = cachedUpdates.get(normalizeSlashPath(item.path));
-            if (!cachedPreview) {
-              return item;
-            }
+            if (item.previewDataUrl || normalizeSlashPath(item.path) !== path) return item;
             changed = true;
-            return { ...item, previewDataUrl: cachedPreview };
+            return { ...item, previewDataUrl };
           });
           return changed ? next : current;
         });
-      }
+      });
     }
+  }, [missingPreviewKey, readLocalImagePreviewDataUrl]);
+}
 
-    const reader = readLocalImagePreviewDataUrl;
-    for (const normalizedPath of missingSet) {
-      if (
-        inFlightPathsRef.current.has(normalizedPath) ||
-        failedPathsRef.current.has(normalizedPath)
-      ) {
-        continue;
-      }
-
-      inFlightPathsRef.current.add(normalizedPath);
-      let request: Promise<string | null>;
-      try {
-        request = Promise.resolve(reader(normalizedPath));
-      } catch (error) {
-        request = Promise.reject(error);
-      }
-
-      void request.then(
-        (previewDataUrl) => {
-          if (activeReaderRef.current === reader) {
-            inFlightPathsRef.current.delete(normalizedPath);
-          }
-          if (!previewDataUrl) {
-            if (
-              mountedRef.current &&
-              activeReaderRef.current === reader &&
-              activeMissingPathsRef.current.has(normalizedPath)
-            ) {
-              failedPathsRef.current.add(normalizedPath);
-            }
-            return;
-          }
-
-          rememberLocalFilePreviewDataUrl(normalizedPath, previewDataUrl);
-
-          if (!mountedRef.current || activeReaderRef.current !== reader) {
-            return;
-          }
-
-          applyAttachmentsUpdate((current) => {
-            let changed = false;
-            const next = current.map((item) => {
-              if (
-                normalizeSlashPath(item.path) === normalizedPath &&
-                item.previewDataUrl !== previewDataUrl
-              ) {
-                changed = true;
-                return { ...item, previewDataUrl };
-              }
-              return item;
-            });
-            return changed ? next : current;
-          });
-        },
-        () => {
-          if (activeReaderRef.current === reader) {
-            inFlightPathsRef.current.delete(normalizedPath);
-            if (mountedRef.current && activeMissingPathsRef.current.has(normalizedPath)) {
-              failedPathsRef.current.add(normalizedPath);
-            }
-          }
-        },
-      );
-    }
-  }, [cachedBackfillKey, missingPreviewKey, readLocalImagePreviewDataUrl]);
+async function readAttachment(reader: ReadLocalImagePreview, path: string): Promise<string | null> {
+  try {
+    return await reader(path);
+  } catch {
+    return null;
+  }
 }

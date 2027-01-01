@@ -49,81 +49,45 @@ describe("rendering performance and safety invariants", () => {
     expect(peekCachedShikiTokens({ code, language: "ts", themes })).toBeNull();
   });
 
-  it("caches resolved local image and video preview URLs across virtual-scroll remounts and evicts on error", async () => {
-    const readImage = vi.fn(async (path: string) => `data:image/png;base64,${path}`);
-    const readVideo = vi.fn(async (path: string) => `blob:${path}`);
-
-    const container = render(
+  it("shares concurrent reads but refreshes mutable files and grants on remount", async () => {
+    const readImage = vi
+      .fn()
+      .mockResolvedValueOnce("data:image/png;base64,ONE")
+      .mockResolvedValueOnce("data:image/png;base64,TWO");
+    const readVideo = vi
+      .fn()
+      .mockResolvedValueOnce("/media/one")
+      .mockResolvedValueOnce("/media/two")
+      .mockResolvedValueOnce("/media/renewed");
+    const media = (
       <div>
-        <MarkdownImage
-          src="./chart.png"
-          localImageBaseDir="/ws"
-          readLocalImagePreviewDataUrl={readImage}
-        />
-        <MarkdownVideo
-          src="./demo.mp4"
-          localImageBaseDir="/ws"
-          readLocalVideoPreviewUrl={readVideo}
-        />
-      </div>,
+        <MarkdownImage src="/ws/chart.png" readLocalImagePreviewDataUrl={readImage} />
+        <MarkdownImage src="/ws/chart.png" readLocalImagePreviewDataUrl={readImage} />
+        <MarkdownVideo src="/ws/demo.mp4" readLocalVideoPreviewUrl={readVideo} />
+      </div>
     );
-    await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-    expect(container.querySelector("img")?.getAttribute("src")).toBe(
-      "data:image/png;base64,/ws/chart.png",
-    );
-    expect(container.querySelector("video")?.getAttribute("src")).toBe("blob:/ws/demo.mp4");
+    const first = render(media);
+    await act(async () => {});
+    expect(first.querySelectorAll("img")).toHaveLength(2);
+    expect(first.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,ONE");
+    expect(first.querySelector("video")?.getAttribute("src")).toBe("/media/one");
     expect(readImage).toHaveBeenCalledTimes(1);
-    expect(readVideo).toHaveBeenCalledTimes(1);
-
-    // Unmount and remount: instant cache hit on render #1 with zero additional IPC calls.
     unmount();
-    const remounted = render(
-      <div>
-        <MarkdownImage
-          src="./chart.png"
-          localImageBaseDir="/ws"
-          readLocalImagePreviewDataUrl={readImage}
-        />
-        <MarkdownVideo
-          src="./demo.mp4"
-          localImageBaseDir="/ws"
-          readLocalVideoPreviewUrl={readVideo}
-        />
-      </div>,
-    );
-    expect(remounted.querySelector("img")?.getAttribute("src")).toBe(
-      "data:image/png;base64,/ws/chart.png",
-    );
-    expect(remounted.querySelector("video")?.getAttribute("src")).toBe("blob:/ws/demo.mp4");
-    expect(readImage).toHaveBeenCalledTimes(1);
-    expect(readVideo).toHaveBeenCalledTimes(1);
-
-    // Media load error evicts the cache entry and stays unavailable without re-fetching in place.
-    act(() => {
-      remounted.querySelector("img")?.dispatchEvent(new Event("error"));
-    });
+    const next = render(media);
+    await act(async () => {});
+    expect(next.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,TWO");
+    expect(next.querySelector("video")?.getAttribute("src")).toBe("/media/two");
     await act(async () => {
-      await Promise.resolve();
+      next.querySelector("video")!.dispatchEvent(new Event("error"));
     });
-    expect(remounted.querySelector('span[role="img"]')).not.toBeNull();
-    expect(readImage).toHaveBeenCalledTimes(1);
-
-    // A subsequent mount re-fetches because the broken entry was evicted.
-    unmount();
-    render(
-      <MarkdownImage
-        src="./chart.png"
-        localImageBaseDir="/ws"
-        readLocalImagePreviewDataUrl={readImage}
-      />,
-    );
+    expect(next.querySelector("video")?.getAttribute("src")).toBe("/media/renewed");
     await act(async () => {
-      await Promise.resolve();
+      next.querySelector("video")!.dispatchEvent(new Event("error"));
+      next.querySelector("img")!.dispatchEvent(new Event("error"));
     });
+    expect(next.querySelectorAll('span[role="img"]')).toHaveLength(2);
     expect(readImage).toHaveBeenCalledTimes(2);
+    expect(readVideo).toHaveBeenCalledTimes(3);
   });
 
   it("skips readSelectionText on selectionchange while closed and checks root containment first", () => {

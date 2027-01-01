@@ -3,7 +3,7 @@
 import "./setup";
 
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
 import type { WorkspaceFilesEditorPaneProps } from "@/components/workspace-files-tab/workspace-files-editor-pane";
@@ -70,7 +70,7 @@ function dock(props: Partial<WorkspaceToolsDockProps>) {
   );
 }
 
-test("an external Markdown preview resolves links only inside the workspace and media beside the document", async () => {
+test("an external Markdown preview resolves links only inside the workspace and media relative to the document", async () => {
   const parent = vi.fn(() => true);
   const open = vi.fn();
   const readImage = vi.fn(async () => null);
@@ -81,7 +81,7 @@ test("an external Markdown preview resolves links only inside the workspace and 
         fileRevealAbsolutePath: "/outside/doc.md",
         fileRevealViewMode: "preview",
         readHostTextFile: async () => ({
-          text: "[Outside](file:///outside/a.ts) [Sibling](a.ts) [Inside](file:///repo/a.ts#L2) ![Image](pic.png)",
+          text: "[Outside](file:///outside/a.ts) [Sibling](a.ts) [Inside](file:///repo/a.ts#L2) ![Image](pic.png) ![Second](../shared/pic%202.png)",
         }),
         readLocalImagePreviewDataUrl: readImage,
         onOpenWorkspaceFileInNewTab: open,
@@ -102,6 +102,7 @@ test("an external Markdown preview resolves links only inside the workspace and 
   expect(open).toHaveBeenCalledOnce();
   expect(statHostTextFile).toHaveBeenCalledWith("/repo/a.ts");
   expect(readImage).toHaveBeenCalledWith("/outside/pic.png");
+  expect(readImage).toHaveBeenCalledWith("/shared/pic 2.png");
 });
 
 test("opening another tab before the first editor mounts preserves its pending range until consumed", async () => {
@@ -168,4 +169,34 @@ test("a restored Markdown preview accepts only navigation addressed to its own t
   );
   expect((await screen.findByTestId("guide.md")).textContent).toBe("1-1");
   expect(readWorkspaceTextFile).toHaveBeenCalledOnce();
+});
+
+test("an overwritten workspace image reloads even while its old preview is pending", async () => {
+  const pending = Promise.withResolvers<string | null>();
+  const read = vi
+    .fn()
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce("data:image/png;base64,NEW");
+  const props: Partial<WorkspaceToolsDockProps> = {
+    fileRevealPath: "image.png",
+    readWorkspaceTextFile: async () => ({ text: "", image: { mimeType: "image/png" } }),
+    readLocalImagePreviewDataUrl: read,
+  };
+  const { container, rerender } = render(dock(props));
+  await waitFor(() => expect(read).toHaveBeenCalledExactlyOnceWith("/repo/image.png"));
+  rerender(
+    dock({
+      ...props,
+      workspaceContentInvalidation: {
+        revision: 1,
+        paths: ["image.png"],
+        reason: "agent-file-change",
+      },
+    }),
+  );
+  await waitFor(() =>
+    expect(container.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,NEW"),
+  );
+  await act(async () => pending.resolve("data:image/png;base64,OLD"));
+  expect(container.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,NEW");
 });

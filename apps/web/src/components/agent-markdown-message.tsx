@@ -15,12 +15,9 @@ export type AgentMarkdownMessageProps = Pick<
   | "size"
   | "allowHtml"
   | "streaming"
-  | "readManagedImagePreviewDataUrl"
-  | "readManagedVideoPreviewUrl"
   | "readLocalImagePreviewDataUrl"
   | "readLocalVideoPreviewUrl"
   | "localImageBaseDir"
-  | "localImageAllowedRootDir"
 >;
 
 function AgentMarkdownMessageImpl(props: AgentMarkdownMessageProps) {

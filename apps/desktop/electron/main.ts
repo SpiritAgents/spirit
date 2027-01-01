@@ -44,13 +44,13 @@ import {
   showDesktopNotification,
   type DesktopNotificationReplyPayload,
 } from "./desktop-notifications.js";
+import {
+  installDesktopProtocolHandler,
+  installMcpAppSandboxProtocolHandler,
+  registerDesktopPrivilegedSchemes,
+} from "./desktop-protocol.js";
 import { assertExtensionExternalUrl } from "./extension-external-url.js";
 import { ExtensionWebViewManager } from "./extension-web-view.js";
-import {
-  installMcpAppSandboxProtocolHandler,
-  installSpiritGeneratedAssetProtocolHandler,
-  registerSpiritGeneratedAssetPrivilegedScheme,
-} from "./generated-asset-protocol.js";
 import { createMainRuntimeState, type DesktopHostServiceModule } from "./main-runtime-state.js";
 import {
   createMainWindow,
@@ -58,12 +58,7 @@ import {
   resolveWindowsJumpListIconPath,
   workspaceWindowIdForWebContents,
 } from "./main-window.js";
-import {
-  imagePreviewMimeType,
-  pruneClipboardPasteDir,
-  resolveManagedGeneratedAssetPath,
-  videoPreviewMimeType,
-} from "./media-preview-assets.js";
+import { pruneClipboardPasteDir } from "./media-preview-assets.js";
 import { preview, publishPreviewStatus, resumePreviewThreads } from "./preview.js";
 import { configureElectronProductStorage } from "./product-storage.js";
 import {
@@ -96,7 +91,7 @@ setWorkspaceSystemOperations({
   showItemInFolder: (targetPath) => shell.showItemInFolder(targetPath),
 });
 
-registerSpiritGeneratedAssetPrivilegedScheme();
+registerDesktopPrivilegedSchemes();
 configureElectronProductStorage(app, preview?.local ? undefined : preview);
 
 const gotSpiritSingleInstanceLock = app.requestSingleInstanceLock();
@@ -910,16 +905,13 @@ async function bootstrapPrimaryInstance(): Promise<void> {
   registerScreenLockPresence();
   registerWindowsToastActivationHandler();
   installMcpAppSandboxProtocolHandler({ devServerUrl: DEV_SERVER_URL });
-  const generatedAssetProtocol = installSpiritGeneratedAssetProtocolHandler({
-    resolveManagedGeneratedAssetPath,
-    videoPreviewMimeType,
-    imagePreviewMimeType,
+  const desktopProtocol = installDesktopProtocolHandler({
     resolveExtensionUiAsset: (request) =>
       hostServiceReady.then((service) => service.resolveDesktopExtensionUiAsset(request)),
     resolveExtensionPageRuntimePath: () =>
       path.join(rendererDistPath(), "extension-ui", "page-runtime.js"),
   });
-  invalidateExtensionUiCache = generatedAssetProtocol.invalidateExtensionUiCache;
+  invalidateExtensionUiCache = desktopProtocol.invalidateExtensionUiCache;
   if (!preview || preview.local) registerDefaultSpiritProtocolClient();
   bindSpiritProtocolActionHandlers({
     focusWindows: focusOrCreateSpiritDesktopWindows,
@@ -948,6 +940,7 @@ async function bootstrapPrimaryInstance(): Promise<void> {
   // Register all IPC handlers before creating/loading the main window so early renderer IPC
   // cannot race handler installation.
   registerDesktopIpcHandlers({
+    registerLocalVideo: desktopProtocol.registerLocalVideo,
     devServerUrl: DEV_SERVER_URL,
     rendererDistDir: rendererDistPath,
     configFlags,

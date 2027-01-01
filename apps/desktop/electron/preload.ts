@@ -620,14 +620,8 @@ const spiritDesktopApi = {
   readLocalImagePreviewDataUrl(filePath) {
     return ipcRenderer.invoke("desktop:read-local-image-preview", { filePath });
   },
-  readManagedImagePreviewDataUrl(reference) {
-    return ipcRenderer.invoke("desktop:read-managed-image-preview", { reference });
-  },
   readLocalVideoPreviewUrl(filePath) {
     return ipcRenderer.invoke("desktop:read-local-video-preview", { filePath });
-  },
-  readManagedVideoPreviewUrl(reference) {
-    return ipcRenderer.invoke("desktop:read-managed-video-preview", { reference });
   },
   saveLocalImageAs(filePath) {
     return ipcRenderer.invoke("desktop:save-local-image-as", { filePath });

@@ -1,8 +1,18 @@
-import { product } from "@spiritagent/product";
+import { randomUUID } from "node:crypto";
 import { test } from "vitest";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  link,
+  mkdtemp,
+  mkdir,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -166,80 +176,112 @@ test("web_fetch returns blocked-image text without image part for remote image r
   }
 });
 
-test("read_file accepts Spirit-managed generated image refs without leaking local paths", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-managed-image-read-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
-
-    const service = new NodeHostToolService(
-      { workspaceRoot, spiritDataDir },
-      {
-        getModelCompatibilityProfile: () => ({
-          hasExplicitCapabilities: true,
-          capabilities: { imageInput: true },
-        }),
-      },
+test.each([
+  { kind: "image", extension: ".png", data: Buffer.from(ONE_PIXEL_PNG_BASE64, "base64") },
+  { kind: "video", extension: ".mp4", data: MINIMAL_MP4_HEADER },
+])(
+  "read_file exempts only validated generated $kind paths and binds the authorized target",
+  async ({ kind, extension, data }) => {
+    const root = await mkdtemp(join(tmpdir(), "spirit-generated-read-"));
+    const workspaceRoot = join(root, "workspace");
+    const spiritDataDir = join(root, "data");
+    const directory = join(
+      spiritDataDir,
+      kind === "image" ? "generated-images" : "generated-videos",
     );
-
-    const file = join(spiritDataDir, "generated-images", "preview.png");
-    await mkdir(dirname(file), { recursive: true });
-    await writeFile(file, Buffer.from(ONE_PIXEL_PNG_BASE64, "base64"));
-    const saved = {
-      path: file,
-      markdownRef: `${product.urlProtocol}://generated/image/preview.png`,
-    };
-    const mixedCaseRef = saved.markdownRef.replace(
-      `${product.urlProtocol}://generated/image/`,
-      `${product.urlProtocol.toUpperCase()}://GENERATED/image/`,
-    );
-    for (const path of [saved.markdownRef, mixedCaseRef]) {
+    try {
+      await mkdir(workspaceRoot);
+      await mkdir(directory, { recursive: true });
+      const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
+      const path = join(directory, randomUUID() + extension);
       const request = { name: "read_file" as const, path };
+      await writeFile(path, data);
       assert.deepEqual(await service.authorize(request), { kind: "allowed" });
       const output = await service.execute(request);
       assertHostToolExecutionOutput(output);
-      const parsed = JSON.parse(output.summaryText);
-      assert.equal(parsed.kind, "image");
-      assert.equal(parsed.path, path);
-      assert.equal(parsed.attached, true);
-      assert.doesNotMatch(output.summaryText, new RegExp(escapeRegExp(saved.path)));
-      assert.ok(output.content.some((part) => part.type === "image"));
+      assert.equal(JSON.parse(output.summaryText).path, await realpath(path));
+      assert.ok(output.content.some((part) => part.type === kind));
+      const restricted = new NodeHostToolService(
+        { workspaceRoot, spiritDataDir },
+        { restrictFilesystemToWorkspace: true },
+      );
+      assert.equal((await restricted.authorize(request)).kind, "denied");
+
+      const other = join(root, "other" + extension);
+      await link(path, other);
+      assert.equal((await service.authorizeReadFilePath(path)).decision.kind, "need-approval");
+      await unlink(path);
+      await symlink(other, path);
+      await assert.rejects(service.execute(request), /changed after authorization/u);
+      assert.equal((await service.authorizeReadFilePath(path)).decision.kind, "need-approval");
+      await unlink(path);
+      await writeFile(path, "invalid");
+      assert.equal((await service.authorizeReadFilePath(path)).decision.kind, "need-approval");
+      const unissued = join(directory, "unissued" + extension);
+      await writeFile(unissued, data);
+      assert.equal((await service.authorizeReadFilePath(unissued)).decision.kind, "need-approval");
+    } finally {
+      await rm(root, { recursive: true, force: true });
     }
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
+  },
+);
 
-test("read_file missing Spirit-managed generated image ref reports sanitized error", async () => {
-  const workspaceRoot = await mkdtemp(
-    join(tmpdir(), "spirit-host-tools-missing-managed-image-read-"),
-  );
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-  const missingRef = `${product.urlProtocol}://generated/image/missing-image.png`;
-  const leakedLocalPath = join(spiritDataDir, "generated-images", "missing-image.png");
+test.skipIf(process.platform === "win32")(
+  "read_file resolves absolute parent segments through symlinks and rejects missing prefixes",
+  async () => {
+    const { workspaceRoot, spiritDataDir } = await createPermissionTestDirs();
+    try {
+      const nested = join(workspaceRoot, "actual", "nested");
+      const target = join(workspaceRoot, "actual", "note.txt");
+      await mkdir(nested, { recursive: true });
+      await symlink(nested, join(workspaceRoot, "alias"));
+      await writeFile(target, "actual");
+      await writeFile(join(workspaceRoot, "note.txt"), "other");
 
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
+      const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
+      const resolved = await service.authorizeReadFilePath(`${workspaceRoot}/alias/../note.txt`);
+      assert.equal(resolved.canonicalPath, target);
+      await assert.rejects(service.authorizeReadFilePath(`${workspaceRoot}/missing/../note.txt`), {
+        code: "ENOENT",
+      });
+    } finally {
+      await rm(workspaceRoot, { recursive: true, force: true });
+    }
+  },
+);
 
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    await assert.rejects(
-      () =>
-        service.execute({
-          name: "read_file",
-          path: missingRef,
-        }),
-      (error: unknown) => {
-        assert.ok(error instanceof Error);
-        assert.match(error.message, new RegExp(escapeRegExp(missingRef)));
-        assert.doesNotMatch(error.message, new RegExp(escapeRegExp(leakedLocalPath)));
-        return true;
-      },
-    );
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
+test.skipIf(process.platform === "win32")(
+  "read_file keeps hook approval previews and execution bound to the host-allowed target",
+  async () => {
+    const { workspaceRoot, spiritDataDir } = await createPermissionTestDirs();
+    try {
+      const original = join(workspaceRoot, "a.txt");
+      const replacement = join(workspaceRoot, "b.txt");
+      const alias = join(workspaceRoot, "alias.txt");
+      await writeFile(original, "original");
+      await writeFile(replacement, "replacement");
+      await symlink(original, alias);
+
+      const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
+      const request = { name: "read_file" as const, path: alias };
+      assert.deepEqual(await service.authorize(request), { kind: "allowed" });
+      await unlink(alias);
+      await symlink(replacement, alias);
+
+      const approval = await service.describeApproval(request);
+      assert.equal(approval?.kind, "read_path");
+      assert.equal(approval.path, "a.txt");
+      assert.deepEqual(approval.fileContentPreview, { path: "a.txt", content: "original" });
+      const output = await service.execute(request);
+      assertHostToolExecutionOutput(output);
+      const summary = JSON.parse(output.summaryText);
+      assert.equal(summary.path, original);
+      assert.equal(summary.content, "original");
+    } finally {
+      await rm(workspaceRoot, { recursive: true, force: true });
+    }
+  },
+);
 
 test("read_file reports canonical path for non-managed files", async () => {
   const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-read-file-canonical-"));
@@ -926,10 +968,6 @@ function assertTextToolOutput(output: HostToolExecutionOutput | string): asserts
   assert.equal(typeof output, "string");
 }
 
-function escapeRegExp(input: string): string {
-  return input.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 test("files downloaded by Desktop web views are readable without approval", async () => {
   const { workspaceRoot, spiritDataDir } = await createPermissionTestDirs();
   try {
@@ -940,7 +978,10 @@ test("files downloaded by Desktop web views are readable without approval", asyn
     assert.deepEqual(await service.authorize({ name: "read_file", path: download }), {
       kind: "allowed",
     });
-    assert.equal(await service.resolveReadFilePath(download), await realpath(download));
+    assert.equal(
+      (await service.authorizeReadFilePath(download)).canonicalPath,
+      await realpath(download),
+    );
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
   }

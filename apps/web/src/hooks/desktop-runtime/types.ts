@@ -241,9 +241,7 @@ export interface DesktopRuntime {
   classifyLocalFileComposerRoute: (absolutePath: string) => Promise<LocalFileComposerRoute>;
   ingestClipboardImage: () => Promise<string | null>;
   readLocalImagePreviewDataUrl: (filePath: string) => Promise<string | null>;
-  readManagedImagePreviewDataUrl: (reference: string) => Promise<string | null>;
   readLocalVideoPreviewUrl: (filePath: string) => Promise<string | null>;
-  readManagedVideoPreviewUrl: (reference: string) => Promise<string | null>;
   saveLocalImageAs: (filePath: string) => Promise<boolean>;
   commitChanges: (request: CommitChangesRequest) => Promise<boolean>;
   submitGitChip: (request: SubmitGitChipRequest) => Promise<boolean>;

@@ -165,13 +165,18 @@ interface SessionCall {
   signal?: AbortSignal;
 }
 
+interface ModelReferenceBinding {
+  extensionId: string;
+  argument: string;
+}
+
 export interface McpCallToolOptions {
   /** Only the host can attach validated local artifacts, never the tool response body. */
   attachAssets?: AttachAssets;
   signal?: AbortSignal;
   uiOpener?: McpUiOpener;
   /** Grants and authorized paths for tools that declare `spirit/access`. */
-  access?: McpAccessCallContext;
+  access?: McpAccessCallContext & { modelReference?: ModelReferenceBinding };
   /** Active session provider context for `spirit/provider` isolation and `instanceId` forwarding. */
   activeProvider?: ActiveMcpProviderContext;
   /** Rejects calls whose `spirit/provider` scope does not match `activeProvider`. */
@@ -413,6 +418,30 @@ export class McpService {
 
   lookupToolAccess(serverName: string, toolName: string): McpToolAccess | undefined {
     return findToolIndexEntry(this.toolIndexStore, serverName, toolName)?.access;
+  }
+
+  /** Tool metadata alone cannot opt a path into the host's generated media exemption. */
+  lookupModelReference(serverName: string, toolName: string): ModelReferenceBinding | undefined {
+    const owner = this.extensionServerOwnershipStore[serverName];
+    const transport = this.loadedConfigStore.resolved[serverName]?.transport;
+    const operation = owner?.modelTools?.[toolName];
+    const argument = operation?.referenceImagesArgument;
+    if (
+      !argument ||
+      !owner?.sessionContext ||
+      transport?.type !== "extension" ||
+      owner.extensionId !== transport.extensionId
+    ) {
+      return undefined;
+    }
+    const access = this.lookupToolAccess(serverName, toolName);
+    if (
+      access?.grant?.kind !== "per-call" ||
+      !access.paths.some((path) => path.argument === argument)
+    ) {
+      return undefined;
+    }
+    return { extensionId: owner.extensionId, argument };
   }
 
   /** Asks the server whether an access-scoped call should skip approval or prompt with localized copy. */
@@ -814,7 +843,9 @@ export class McpService {
     const entry = findToolIndexEntry(this.toolIndexStore, target.server, target.tool);
     const presentation =
       this.extensionServerOwnershipStore[target.server]?.modelTools?.[target.tool];
-    if (entry && presentation && Object.hasOwn(presentation, "artifact")) return presentation;
+    if (entry && presentation && Object.hasOwn(presentation, "artifact")) {
+      return { artifact: presentation.artifact, headlines: presentation.headlines };
+    }
     return entry?.card ? resolveMcpToolCard(entry.card, target.arguments) : undefined;
   }
 
@@ -1263,6 +1294,19 @@ export class McpService {
           providerMeta || sessionMeta || accessMeta
             ? { ...providerMeta, ...sessionMeta, ...accessMeta }
             : undefined;
+        // Configuration and tool discovery can change while approval is pending.
+        const reference = options?.access?.modelReference;
+        if (reference) {
+          const current = this.lookupModelReference(server.name, request.toolName);
+          if (
+            !callToken ||
+            !sessionMeta ||
+            current?.extensionId !== reference.extensionId ||
+            current.argument !== reference.argument
+          ) {
+            throw new McpConfigError("The MCP tool changed. Request approval again.");
+          }
+        }
         const needsExtendedTimeout = Boolean(options?.uiOpener || sessionMeta);
         if (callToken && session?.toolCallId && ownership) {
           this.sessionCalls.set(callToken, {

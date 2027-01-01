@@ -1,53 +1,25 @@
-import { useEffect, useState } from "react";
+import { useMemo } from "react";
+import { useLocalMediaPreview } from "@spiritagent/ui/rendering/use-local-media-preview";
 
 import type { ReadLocalImagePreview } from "@/components/tool-call/tool-call-types";
 import type { WorkspaceImagePreviewState } from "@/components/workspace-image-preview-pane";
 
+import type { LoadedDoc } from "./types";
+
 export function useImagePreview(
-  imagePreviewPath: string | null,
+  image: Extract<LoadedDoc, { status: "image" }> | null,
   readLocalImagePreviewDataUrl?: ReadLocalImagePreview,
 ) {
-  const [imagePreviewResult, setImagePreviewResult] = useState<{
-    path: string | null;
-    dataUrl: string | null;
-    state: WorkspaceImagePreviewState;
-  }>({ path: null, dataUrl: null, state: "loading" });
-
-  const imagePreviewDataUrl =
-    imagePreviewResult.path === imagePreviewPath ? imagePreviewResult.dataUrl : null;
-  const imagePreviewState: WorkspaceImagePreviewState = !imagePreviewPath
-    ? "loading"
-    : !readLocalImagePreviewDataUrl
-      ? "unavailable"
-      : imagePreviewResult.path === imagePreviewPath
-        ? imagePreviewResult.state
-        : "loading";
-
-  useEffect(() => {
-    if (!imagePreviewPath || !readLocalImagePreviewDataUrl) {
-      return;
-    }
-    let cancelled = false;
-    void readLocalImagePreviewDataUrl(imagePreviewPath)
-      .then((dataUrl) => {
-        if (cancelled) {
-          return;
-        }
-        setImagePreviewResult({
-          path: imagePreviewPath,
-          dataUrl,
-          state: dataUrl ? "ready" : "unavailable",
-        });
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setImagePreviewResult({ path: imagePreviewPath, dataUrl: null, state: "unavailable" });
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [imagePreviewPath, readLocalImagePreviewDataUrl]);
-
-  return { imagePreviewDataUrl, imagePreviewState };
+  // Do not share a pending read from a previous revision of this document.
+  const reader = useMemo(
+    () =>
+      image && readLocalImagePreviewDataUrl
+        ? () => readLocalImagePreviewDataUrl(image.absolutePath)
+        : undefined,
+    [image, readLocalImagePreviewDataUrl],
+  );
+  const { src } = useLocalMediaPreview(image?.absolutePath ?? null, reader, "image");
+  const imagePreviewState: WorkspaceImagePreviewState =
+    !image || src === undefined ? "loading" : src ? "ready" : "unavailable";
+  return { imagePreviewDataUrl: src ?? null, imagePreviewState };
 }

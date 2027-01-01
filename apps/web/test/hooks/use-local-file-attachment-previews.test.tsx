@@ -8,7 +8,6 @@ import { describe, expect, test, vi } from "vitest";
 
 import {
   composerAttachmentViewFromPath,
-  rememberLocalFilePreviewDataUrl,
   type ComposerLocalFileAttachmentView,
 } from "@spiritagent/ui/composer";
 import { useLocalFileAttachmentPreviews } from "@/hooks/useLocalFileAttachmentPreviews";
@@ -245,39 +244,43 @@ describe("useLocalFileAttachmentPreviews", () => {
     expect(setAttachments).not.toHaveBeenCalled();
   });
 
-  test("batches multiple cached preview backfills into a single setAttachments update", () => {
-    rememberLocalFilePreviewDataUrl("/workspace/cached-batch-1.png", "data:image/png;base64,C1");
-    rememberLocalFilePreviewDataUrl("/workspace/cached-batch-2.png", "data:image/png;base64,C2");
-
-    const reader = vi.fn(async () => null);
-    const setAttachmentsSpy = vi.fn();
-    let latestAttachments: ComposerLocalFileAttachmentView[] = [];
-
+  test("ignores an old read completing after removal and reattachment of the same path", async () => {
+    const pending = Promise.withResolvers<string | null>();
+    const reader = vi
+      .fn()
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce("data:image/png;base64,NEW");
+    const file = () => composerAttachmentViewFromPath("/workspace/replace.png");
+    let replace!: (next: ComposerLocalFileAttachmentView[]) => void;
     function Harness() {
-      const [attachments, setAttachments] = useState<ComposerLocalFileAttachmentView[]>(() => [
-        composerAttachmentViewFromPath("/workspace/cached-batch-1.png"),
-        composerAttachmentViewFromPath("/workspace/cached-batch-2.png"),
-      ]);
-      latestAttachments = attachments;
-
-      useLocalFileAttachmentPreviews(
-        attachments,
-        (update) => {
-          setAttachmentsSpy();
-          setAttachments(update);
-        },
-        reader,
-      );
-      return null;
+      const [attachments, setAttachments] = useState(() => [file()]);
+      replace = setAttachments;
+      useLocalFileAttachmentPreviews(attachments, setAttachments, reader);
+      return <span>{attachments[0]?.previewDataUrl}</span>;
     }
+    const view = render(<Harness />);
+    act(() => replace([]));
+    act(() => replace([file()]));
+    await view.findByText("data:image/png;base64,NEW");
+    await act(async () => pending.resolve("data:image/png;base64,OLD"));
+    view.getByText("data:image/png;base64,NEW");
+  });
 
-    render(<Harness />);
-
-    expect(setAttachmentsSpy).toHaveBeenCalledTimes(1);
-    expect(reader).not.toHaveBeenCalled();
-    expect(latestAttachments.map((item) => item.previewDataUrl)).toEqual([
-      "data:image/png;base64,C1",
-      "data:image/png;base64,C2",
-    ]);
+  test("reads fresh data when the same file is attached again", async () => {
+    const reader = vi
+      .fn()
+      .mockResolvedValueOnce("data:image/png;base64,ONE")
+      .mockResolvedValueOnce("data:image/png;base64,TWO");
+    function Harness() {
+      const [attachments, setAttachments] = useState(() => [
+        composerAttachmentViewFromPath("/workspace/new.png"),
+      ]);
+      useLocalFileAttachmentPreviews(attachments, setAttachments, reader);
+      return <span>{attachments[0]?.previewDataUrl}</span>;
+    }
+    const first = render(<Harness />);
+    await first.findByText("data:image/png;base64,ONE");
+    first.unmount();
+    await render(<Harness />).findByText("data:image/png;base64,TWO");
   });
 });

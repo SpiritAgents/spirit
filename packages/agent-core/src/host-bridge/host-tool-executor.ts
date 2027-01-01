@@ -38,7 +38,7 @@ import {
 } from "../lsp/tool-request.js";
 import type { LspDiagnosticsToolRequest } from "../lsp/types.js";
 import type { LspHostBindings, LspHostServiceInstance } from "./lsp-host-bindings.js";
-import { McpAccessGrants, type McpAccessCallContext } from "../mcp/access.js";
+import { McpAccessGrants } from "../mcp/access.js";
 import type { ActiveMcpProviderContext } from "../mcp/provider.js";
 import type { ActiveMcpSessionContext } from "../mcp/session.js";
 import type { McpToolIndexEntry, ToolAgentMcpResourceCatalogEntry } from "../mcp/types.js";
@@ -87,13 +87,19 @@ export interface LocalHostToolService {
   backgroundStatusText?(request: JsonValue): string | undefined;
   abortRunningShell?(): void;
   setTodoScope?(scope: { sessionId: string } | undefined): void;
-  /** Canonical absolute path `read_file` would read for `path`. */
-  resolveReadFilePath?(path: string): Promise<string>;
+  /** Resolve and authorize together so MCP cannot receive a different target. */
+  authorizeReadFilePath?(
+    path: string,
+    allowGeneratedMedia?: boolean,
+  ): Promise<{ canonicalPath: string; decision: AuthorizationDecision }>;
 }
 
 export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
   private mcpAccessGrants = new McpAccessGrants();
-  private readonly mcpAccess = new WeakMap<object, Omit<McpAccessCallContext, "grants">>();
+  private readonly mcpAccess = new WeakMap<
+    object,
+    Omit<NonNullable<McpCallToolOptions["access"]>, "grants">
+  >();
   private hostToolDefinitionsCache: ToolDefinition[] = [];
   private todoToolDefinitionsCache: ToolDefinition[] = [];
   private dreamToolDefinitionsCache: ToolDefinition[] = [];
@@ -976,9 +982,10 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     }
 
     if (!previewOnly && access.paths.length > 0) {
-      if (!this.localHostService?.resolveReadFilePath) {
+      if (!this.localHostService?.authorizeReadFilePath) {
         return { kind: "denied", reason: "Local file paths are unavailable in this host." };
       }
+      const reference = this.mcp.lookupModelReference(target.server, target.tool);
       const resolvedPaths: Record<string, string | string[]> = {};
       for (const { argument } of access.paths) {
         const value = args[argument];
@@ -987,10 +994,16 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
         if (!values.every((item): item is string => typeof item === "string" && item.length > 0)) {
           return { kind: "denied", reason: `${argument} must contain file paths` };
         }
+        // Only model reference arrays are reopened and validated by the provider runtime.
+        const isReference = reference?.argument === argument && Array.isArray(value);
+        if (isReference) pending.modelReference = reference;
         const canonical: string[] = [];
         for (const item of values) {
-          canonical.push(await this.localHostService.resolveReadFilePath(item));
-          const decision = await this.localHostService.authorize({ name: "read_file", path: item });
+          const { canonicalPath, decision } = await this.localHostService.authorizeReadFilePath(
+            item,
+            isReference,
+          );
+          canonical.push(canonicalPath);
           if (decision.kind === "denied") return decision;
           if (decision.kind === "need-approval") approvals.push(decision);
         }

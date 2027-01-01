@@ -197,7 +197,6 @@ export type WorkspaceToolsDockProps = {
   writeWorkspaceTextFile: (request: WriteWorkspaceTextFileRequest) => Promise<void>;
   readHostTextFile: (absolutePath: string) => Promise<WorkspaceReadTextFileResult>;
   writeHostTextFile: (request: WriteHostTextFileRequest) => Promise<void>;
-  readManagedImagePreviewDataUrl?: (reference: string) => Promise<string | null>;
   readLocalImagePreviewDataUrl?: (filePath: string) => Promise<string | null>;
   readLocalVideoPreviewUrl?: (filePath: string) => Promise<string | null>;
   autoRevealFileNonce?: number;
@@ -620,7 +619,6 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
   writeWorkspaceTextFile,
   readHostTextFile,
   writeHostTextFile,
-  readManagedImagePreviewDataUrl,
   readLocalImagePreviewDataUrl,
   readLocalVideoPreviewUrl,
   autoRevealFileNonce = 0,
@@ -1258,7 +1256,6 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
                       writeWorkspaceTextFile={writeWorkspaceTextFile}
                       readHostTextFile={readHostTextFile}
                       writeHostTextFile={writeHostTextFile}
-                      readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
                       readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
                       readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
                       initialWorkspacePath={item.filesWorkspacePath}

@@ -1057,10 +1057,8 @@ describe("daemon provider.* RPC suite", () => {
 
     const readImg = await assets.read(savedImage);
     assert.deepEqual([...readImg.bytes], [1, 2, 3]);
-    const readViaManagedRef = await assets.read({
-      id: `spirit://generated/video/${path.basename(savedVideo.id)}`,
-    });
-    assert.deepEqual([...readViaManagedRef.bytes], [4, 5, 6]);
+    const readVideo = await assets.read(savedVideo);
+    assert.deepEqual([...readVideo.bytes], [4, 5, 6]);
 
     const secretFile = path.join(outsideDir, "secret.txt");
     await writeFile(secretFile, "top-secret", "utf8");

@@ -176,8 +176,6 @@ test("queued user MessageCard exposes a focusable actions trigger inside the mes
       inActiveStreamingTurn={false}
       canCopyTurn={false}
       onCopyTurn={() => {}}
-      readManagedImagePreviewDataUrl={async () => null}
-      readManagedVideoPreviewUrl={async () => null}
       readLocalImagePreviewDataUrl={async () => null}
       readLocalVideoPreviewUrl={async () => null}
       saveLocalImageAs={async () => false}
