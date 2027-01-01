@@ -123,6 +123,72 @@ describe("useWorkspaceFileDocument effect regressions", () => {
     },
   );
 
+  function refreshDuringOpen() {
+    const open = Promise.withResolvers<WorkspaceReadTextFileResult>();
+    const refresh = Promise.withResolvers<WorkspaceReadTextFileResult>();
+    const read = vi
+      .fn<UseWorkspaceFileDocumentOptions["readWorkspaceTextFile"]>()
+      .mockReturnValueOnce(open.promise)
+      .mockReturnValueOnce(refresh.promise);
+    const { Harness, latest } = makeDocHarness();
+    const view = (revision: number) => (
+      <Harness
+        workspaceRoot="/ws"
+        selectedEntry={{ kind: "workspace", relativePath: "notes.md" }}
+        selectedPath="notes.md"
+        readWorkspaceTextFile={read}
+        writeWorkspaceTextFile={vi.fn()}
+        readHostTextFile={vi.fn()}
+        writeHostTextFile={vi.fn()}
+        onClearEditorRevealLocation={vi.fn()}
+        workspaceContentInvalidation={{
+          revision,
+          paths: ["notes.md"],
+          reason: "agent-file-change",
+        }}
+      />
+    );
+    const { rerender } = render(view(0));
+    rerender(view(1));
+    return { open, refresh, latest };
+  }
+
+  test.each(["success", "failure"])(
+    "a late opening read cannot discard edits made after a refresh (%s)",
+    async (outcome) => {
+      const { open, refresh, latest } = refreshDuringOpen();
+      await act(async () => refresh.resolve({ text: "newer" }));
+      act(() => latest.current!.setDraftText("unsaved"));
+      await act(async () => {
+        if (outcome === "success") open.resolve({ text: "older" });
+        else open.reject(new Error("Read failed"));
+      });
+      expect(latest.current!.doc).toMatchObject({ status: "ready", text: "newer" });
+      expect(latest.current!.savedText).toBe("newer");
+      expect(latest.current!.draftText).toBe("unsaved");
+    },
+  );
+
+  test.each([
+    { result: { text: "" }, status: "ready" },
+    { result: { text: "", image: { mimeType: "image/png" } }, status: "image" },
+    { result: { text: "", binary: true as const }, status: "binary" },
+  ])("a refresh can open a $status document with no text", async ({ result, status }) => {
+    const { open, refresh, latest } = refreshDuringOpen();
+    await act(async () => refresh.resolve(result));
+    expect(latest.current!.doc?.status).toBe(status);
+    await act(async () => open.resolve({ text: "older" }));
+    expect(latest.current!.doc?.status).toBe(status);
+    expect(latest.current!.draftText).toBe("");
+  });
+
+  test("a failed refresh still allows the opening read to finish", async () => {
+    const { open, refresh, latest } = refreshDuringOpen();
+    await act(async () => refresh.reject(new Error("Refresh failed")));
+    await act(async () => open.resolve({ text: "available" }));
+    expect(latest.current!.doc).toMatchObject({ status: "ready", text: "available" });
+  });
+
   test("background invalidation reload does not overwrite a newly selected file or in-flight user typing", async () => {
     const reloadAForSwitch = Promise.withResolvers<WorkspaceReadTextFileResult>();
     const reloadAForTyping = Promise.withResolvers<WorkspaceReadTextFileResult>();
