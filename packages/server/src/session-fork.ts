@@ -14,17 +14,15 @@ import type { SessionStore, StoredSession } from "@spiritagent/sessions/store/se
 
 import type { SessionManager } from "./session-manager.js";
 
-/**
- * Only data crosses a fork boundary. A branch never inherits live processes, provider
- * handles or mutable request buffers. The effective cache route survives parent deletion.
- */
-export function forkSession<T>(input: {
+interface ForkInput<T> {
   sourceSessionId: string;
   promptCacheKey?: string;
   target: "ephemeral" | "default" | "side-chat" | "dream-collector";
   targetSessionId?: string;
   snapshot: () => T;
-}) {
+}
+
+function captureFork<T>(input: ForkInput<T>) {
   const sessionId = input.targetSessionId ?? createSessionId();
   if (!isSessionId(sessionId) || sessionId === input.sourceSessionId) {
     throw new Error("Invalid fork target.");
@@ -36,8 +34,17 @@ export function forkSession<T>(input: {
     sourceSessionId: input.sourceSessionId,
     target: input.target,
     promptCacheKey,
-    snapshot: structuredClone(input.snapshot()),
+    snapshot: input.snapshot(),
   };
+}
+
+/**
+ * Only data crosses a fork boundary. A branch never inherits live processes, provider
+ * handles or mutable request buffers. The effective cache route survives parent deletion.
+ */
+export function forkSession<T>(input: ForkInput<T>) {
+  const fork = captureFork(input);
+  return { ...fork, snapshot: structuredClone(fork.snapshot) };
 }
 
 export function forkStoredSession(
@@ -47,7 +54,8 @@ export function forkStoredSession(
 ): StoredSession {
   return store.transaction(() => {
     const source = store.requireSession(request.sessionId);
-    const fork = forkSession({
+    // Store reads already deserialize fresh values, consumed within this transaction.
+    const fork = captureFork({
       sourceSessionId: source.id,
       ...(source.origin?.promptCacheKey ? { promptCacheKey: source.origin.promptCacheKey } : {}),
       target: request.sideChat ? "side-chat" : "default",
