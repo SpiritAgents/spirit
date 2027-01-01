@@ -2,8 +2,9 @@ import { expect, it } from "vitest";
 import {
   createLlmMessageContentFromText,
   setLlmFetchTransportOverrideForTests,
+  type RuntimeSubagentSessionArchiveEntry,
 } from "@spiritagent/agent-core";
-import { createSessionId } from "@spiritagent/sessions";
+import { createSessionId, nestedThreadCallId } from "@spiritagent/sessions";
 import { openSessionStore } from "@spiritagent/sessions/store/session-store";
 
 import { executeStoredSessionCommand } from "../src/stored-session-service.js";
@@ -127,6 +128,67 @@ it("omits full subagent archive on incremental streaming drains and sends it on 
   broadcast(childInternal, [], undefined, { includeArchive: true });
   expect(observedDrains.slice(5).map((d) => d.hasArchive)).toEqual([true, true]);
   expect(getSessionCalls).toBe(0);
+});
+
+it("resolves senders once per child broadcast while isolating each ancestor archive", async () => {
+  const { dataDir, workspaceRoot } = await sessionFixture();
+  const sender = createSessionId();
+  const store = openSessionStore(dataDir);
+  store.createSession({ id: sender, workspaceRoot, title: "Author" });
+  const archives: RuntimeSubagentSessionArchiveEntry[] = [];
+  const manager = sessionManager(dataDir, {
+    broadcastSubagentEvents: (_parent, [drain]) => {
+      const archive = drain?.archive as RuntimeSubagentSessionArchiveEntry;
+      archives.push(archive);
+      if (archives.length === 1) {
+        archive.externalSenders![sender]!.title = "Edited by first recipient";
+        archive.llmHistory.pop();
+      }
+    },
+  });
+  const root = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
+  const createChild = (parentSessionId: string, parentToolCallId: string) =>
+    manager.createSession({
+      workspaceRoot,
+      hostKind: "desktop",
+      sessionKind: "subagent",
+      origin: {
+        threadRootId: root.sessionId,
+        subagentOrigin: { parentSessionId, parentToolCallId },
+      },
+    });
+  const parent = await createChild(root.sessionId, "parent");
+  const target = await createChild(parent.sessionId, "child");
+  const child = internalSession(manager, target.sessionId);
+  child.runtimeResult.runtime.replaceHistory(
+    [sender, root.sessionId, sender].map((id) => ({
+      role: "user",
+      content: createLlmMessageContentFromText(
+        `<dispatched_from_thread_id>${id}</dispatched_from_thread_id>\n<user_message_at>2026-01-01</user_message_at>\nHello`,
+      ),
+    })),
+  );
+  const title = manager.threadTitle.bind(manager);
+  let titleReads = 0;
+  manager.threadTitle = (id) => {
+    titleReads++;
+    return title(id);
+  };
+
+  child.turns.host.onUserTurnBroadcast({ text: "Continue" });
+  expect(titleReads).toBe(1);
+  expect(archives.map((a) => a.summary.parentToolCallId)).toEqual([
+    "child",
+    nestedThreadCallId(parent.sessionId, "child"),
+  ]);
+  expect(archives[1]!.llmHistory).toHaveLength(3);
+  expect(archives[1]!.externalSenders).toEqual({ [sender]: { threadId: sender, title: "Author" } });
+
+  store.updateSession(sender, { title: "Renamed" });
+  child.turns.host.onUserTurnBroadcast({ text: "Again" });
+  expect(titleReads).toBe(2);
+  expect(archives[2]!.externalSenders![sender]!.title).toBe("Renamed");
+  expect(archives[1]!.externalSenders![sender]!.title).toBe("Author");
 });
 
 it("drains terminal abort events from an aborted subagent before stopping its pump", async () => {
