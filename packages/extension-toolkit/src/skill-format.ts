@@ -28,26 +28,23 @@ export function splitSkillFrontmatter(
   raw: string,
 ): { frontmatter: string; body: string } | undefined {
   const content = raw.startsWith("\uFEFF") ? raw.slice(1) : raw;
-  const segments = content.split(/\r?\n/u);
-  if (segments[0] !== "---") {
+  if (!content.startsWith("---")) {
     return undefined;
   }
 
-  let closingIndex = -1;
-  for (let index = 1; index < segments.length; index += 1) {
-    if (segments[index] === "---") {
-      closingIndex = index;
-      break;
-    }
-  }
-
-  if (closingIndex < 0) {
+  const closing = /\r?\n---(?:\r?\n|$)/u.exec(content);
+  if (!closing) {
     return undefined;
   }
 
+  // Keep catalog fields backed by the small header instead of the entire skill document.
+  const [opening, ...frontmatter] = content.slice(0, closing.index).split(/\r?\n/u);
+  if (opening !== "---") {
+    return undefined;
+  }
   return {
-    frontmatter: segments.slice(1, closingIndex).join("\n"),
-    body: segments.slice(closingIndex + 1).join("\n"),
+    frontmatter: frontmatter.join("\n"),
+    body: content.slice(closing.index + closing[0].length).replaceAll("\r\n", "\n"),
   };
 }
 
