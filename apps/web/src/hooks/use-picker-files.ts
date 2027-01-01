@@ -51,14 +51,22 @@ export function usePickerFiles(source: PickerFileSource, mode: PickerMode, query
 
   const workspaceSearchEnabled = workspaceBinding === "project" && workspaceRoot.trim().length > 0;
 
+  const input = useMemo(
+    () => (enabled ? toWorkspaceFileReferenceQueryInput(query) : ""),
+    [enabled, query],
+  );
+  const canSearchIndex = enabled && workspaceSearchEnabled && indexReady;
+  // Preview limits and revalidated recents only affect the merge.
+  const matches = useMemo(
+    () => (canSearchIndex ? searchWorkspaceFiles(input) : []),
+    [canSearchIndex, input, searchWorkspaceFiles],
+  );
   const suggestions = useMemo(() => {
     if (mode === "off") return [];
-    const input = toWorkspaceFileReferenceQueryInput(query.trim());
-    const matches = workspaceSearchEnabled && indexReady ? searchWorkspaceFiles(input) : [];
     return mergeRecentIntoSuggestions(input, matches, recentFiles, {
       limit: mode === "preview" ? PICKER_PREVIEW_LIMIT : undefined,
     });
-  }, [mode, indexReady, query, recentFiles, searchWorkspaceFiles, workspaceSearchEnabled]);
+  }, [input, matches, mode, recentFiles]);
 
   const trimmedQuery = query.trim();
   const absolutePathCandidate =
