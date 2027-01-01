@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   createLlmMessageContentFromText,
   setLlmFetchTransportOverrideForTests,
@@ -337,6 +337,77 @@ it("replays only the open response over imported history while a reply is stream
     presentation: { entries: [] },
   });
   expect(manager.readConversation(sessionId).projectedMessages).toMatchObject(complete);
+});
+
+it("reads history and task notices only when the stored timeline has no visible rows", async () => {
+  const { dataDir, workspaceRoot } = await sessionFixture();
+  const manager = sessionManager(dataDir);
+  const { sessionId } = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
+  const runtime = internalSession(manager, sessionId).runtimeResult.runtime;
+  const store = openSessionStore(dataDir);
+  const userRow = {
+    rowId: "row-1",
+    messageId: 1,
+    turnId: 1,
+    kind: "user",
+    createdOrder: 1,
+    content: "Displayed",
+    pending: false,
+  };
+  const turn = { turnId: 1, createdOrder: 1, segments: [], userRow };
+  const content = "Task finished";
+  const entry = { role: "user", content: createLlmMessageContentFromText(content) };
+  let reads = 0;
+  const history = [entry];
+  Object.defineProperty(history, 0, {
+    get() {
+      reads++;
+      return entry;
+    },
+  });
+  const getHistory = vi.spyOn(runtime, "history").mockReturnValue(history);
+  const getNotices = vi.spyOn(runtime, "backgroundTaskNotifications").mockReturnValue([
+    {
+      content,
+      restored: true,
+      task: { id: "report", terminalEventId: "event-1", status: "completed" },
+    },
+  ]);
+  try {
+    store.replaceTimeline(sessionId, [turn]);
+    expect(manager.readConversation(sessionId)).toMatchObject({
+      hasHistory: true,
+      projectedMessages: [{ content: "Displayed" }],
+    });
+    expect(reads).toBe(0);
+    expect(getNotices).not.toHaveBeenCalled();
+
+    const status = { ...userRow, kind: "standalone-subagent-status", segmentId: 1 };
+    store.replaceTimeline(sessionId, [
+      {
+        turnId: 1,
+        createdOrder: 1,
+        segments: [
+          {
+            segmentId: 1,
+            turnId: 1,
+            kind: "initial",
+            status: "completed",
+            createdOrder: 1,
+            rows: [status],
+          },
+        ],
+      },
+    ]);
+    expect(manager.readConversation(sessionId)).toMatchObject({
+      hasHistory: true,
+      projectedMessages: [{ tool: { taskNotification: { eventId: "event-1", restored: true } } }],
+    });
+    expect(getNotices).toHaveBeenCalledTimes(1);
+  } finally {
+    getHistory.mockRestore();
+    getNotices.mockRestore();
+  }
 });
 
 it("restores each client from its own view and invalidates stale presentation cursors", async () => {

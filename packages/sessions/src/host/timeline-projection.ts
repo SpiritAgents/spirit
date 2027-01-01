@@ -36,7 +36,7 @@ import {
 export interface ProjectSessionConversationInput {
   timeline?: unknown[] | undefined;
   presentationEntries?: unknown[] | undefined;
-  llmHistory?: ChatArchive["llmHistory"] | undefined;
+  llmHistory?: readonly ArchivedLlmEntry[] | undefined;
   taskNotifications?: unknown[] | undefined;
   /** Classifies the sender recorded in `llmHistory`, for sessions without a stored timeline. */
   resolveSender?: ((senderThreadId: string) => MessageSender) | undefined;
@@ -493,7 +493,7 @@ function buildTaskNoticeToolSnapshot(
 }
 
 function projectFromLlmHistory(
-  llmHistory: ChatArchive["llmHistory"],
+  llmHistory: readonly ArchivedLlmEntry[],
   taskNotifications: unknown[],
   resolveSender: ProjectSessionConversationInput["resolveSender"],
 ): ConversationMessageSnapshot[] {
@@ -994,7 +994,6 @@ function projectWithStoredTitles(
     ? input.presentationEntries
     : [];
   const llmHistory = Array.isArray(input.llmHistory) ? input.llmHistory : [];
-  const taskNotifications = Array.isArray(input.taskNotifications) ? input.taskNotifications : [];
 
   if (timeline.length > 0 || presentationEntries.length > 0) {
     const hydrated = hydrateTimelineMessages(timeline);
@@ -1014,9 +1013,14 @@ function projectWithStoredTitles(
     }
   }
 
+  const { taskNotifications } = input;
   return {
     projectedMessages: replayPresentationEntries(
-      projectFromLlmHistory(llmHistory, taskNotifications, input.resolveSender),
+      projectFromLlmHistory(
+        llmHistory,
+        Array.isArray(taskNotifications) ? taskNotifications : [],
+        input.resolveSender,
+      ),
       uncommittedResponseEntries(presentationEntries, llmHistory),
     ),
     storedMessageCount: 0,
