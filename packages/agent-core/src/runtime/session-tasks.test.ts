@@ -53,6 +53,7 @@ import {
 import { AgentRuntime } from "../runtime.js";
 import {
   HostExecutor,
+  createDeferred,
   createScriptedRuntimeOptions,
   finalResponse,
   toolCalls,
@@ -184,6 +185,46 @@ describe("session task lifecycle", () => {
     expect(manager.records().every((record) => record.status === "stopped")).toBe(true);
   });
 
+  it("propagates a child's failure when a late checkpoint makes it active again", async () => {
+    const { manager, store, input, done, scope, errors } = fixture();
+    const run = async ({ signal }: { signal: AbortSignal }) => {
+      await waitForTaskDelay(60, signal);
+      return done;
+    };
+    const parent = await manager.launch(input, run);
+    const child = await manager.launch({ ...input, parentTaskId: parent }, run);
+    await Promise.all([parent, child].map((id) => manager.initialResult(id, scope, { delay: 0 })));
+
+    await vi.advanceTimersByTimeAsync(1000);
+    const saving = createDeferred<void>();
+    const resume = createDeferred<void>();
+    const save = store.save.bind(store);
+    store.save = async (record) => {
+      if (record.id === child) {
+        saving.resolve();
+        await resume.promise;
+      }
+      await save(record);
+    };
+    const checkpoint = manager.checkpoint();
+    await saving.promise;
+
+    const creation = createDeferred<never>();
+    store.create = () => creation.promise;
+    const launch = manager.launch({ ...input, parentTaskId: child }, run);
+    const stop = manager.stop(child, scope);
+    await vi.advanceTimersByTimeAsync(0);
+    const failure = new Error("Cannot create task.");
+    creation.reject(failure);
+    await expect(launch).rejects.toBe(failure);
+    await expect(stop).rejects.toMatchObject({ errors: [failure] });
+    expect(errors).toHaveBeenCalledWith(expect.any(AggregateError), child);
+
+    resume.resolve();
+    await checkpoint;
+    await expect(manager.stop(parent, scope)).rejects.toMatchObject({ errors: [failure] });
+  });
+
   it.each([16_384, 16_385])(
     "marks output previews truncated only beyond the limit (%i)",
     async (size) => {
@@ -291,9 +332,14 @@ describe("session task lifecycle", () => {
     };
     const parent = await manager.launch({ ...input, kind: "execute" }, run);
     const child = await manager.launch({ ...input, runtimeId: "child", parentTaskId: parent }, run);
+    const grandchild = await manager.launch(
+      { ...input, runtimeId: "grandchild", parentTaskId: child },
+      run,
+    );
     await Promise.all([
       manager.initialResult(parent, scope, { delay: 0 }),
       manager.initialResult(child, scope, { delay: 0 }),
+      manager.initialResult(grandchild, scope, { delay: 0 }),
     ]);
     await expect(
       manager.stop(child, { runtimeId: "sibling", parentTaskId: "another-task" }),
@@ -305,6 +351,35 @@ describe("session task lifecycle", () => {
     );
     expect(manager.pendingNotifications(scope)).toHaveLength(1);
   });
+
+  it.each(["running", "completed"] as const)(
+    "uses the latest %s state and original ownership order of restored children",
+    async (status) => {
+      const { manager, store, input, done, scope } = fixture();
+      const run = async ({ signal }: { signal: AbortSignal }) => {
+        await waitForTaskDelay(60, signal);
+        return done;
+      };
+      const parent = await manager.launch(input, run);
+      await manager.initialResult(parent, scope, { delay: 0 });
+      const first = await store.create({ ...input, ownerSessionId: "test" });
+      const second = await store.create({ ...input, ownerSessionId: "test", parentTaskId: parent });
+      await manager.restore();
+      await store.save({ ...first, parentTaskId: parent, status });
+      await store.save({ ...second, status });
+      await manager.restore();
+
+      if (status === "running") {
+        await expect(manager.stop(parent, scope)).rejects.toThrow(
+          `Task ${first.id} is owned by another host instance.`,
+        );
+      } else {
+        expect((await manager.stop(parent, scope)).status).toBe("stopped");
+      }
+      expect(manager.record(first.id, scope).status).toBe(status);
+      expect(manager.record(second.id, scope).status).toBe(status);
+    },
+  );
 
   it("checkpoints monotonic time rather than wall-clock jumps", async () => {
     const { manager, input, done, scope, records } = fixture();
