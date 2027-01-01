@@ -14,6 +14,7 @@ import {
   openSessionStore,
   type SessionStore,
   type StoredSession,
+  type StoredSessionSummary,
 } from "@spiritagent/sessions/store/session-store";
 import { readCurrentGitBranch } from "@spiritagent/workspace/git-workspace";
 
@@ -34,7 +35,7 @@ const STORED_SESSION_KINDS = new Set<StoredSessionKind>([
   "side-chat",
 ]);
 
-function listItem(spiritDataDir: string, session: StoredSession): StoredSessionListItem {
+function listItem(spiritDataDir: string, session: StoredSessionSummary): StoredSessionListItem {
   const source = session.requestSource;
   return {
     sessionId: session.id,
@@ -149,14 +150,14 @@ export async function executeStoredSessionCommand(
         params["modifiedSinceUnixMs"] ?? params["modifiedSince"],
       );
       const limit = optionalPositiveInt(params["limit"]);
-      const rows = store.listSessions({
+      const rows = store.listSessionSummaries({
         ...(kinds ? { kinds } : {}),
         ...(workspaceRoot ? { workspaceRoot } : {}),
       });
       const items: StoredSessionListItem[] = [];
       for (let i = 0; i < rows.length; i += 1) {
         const session = rows[i]!;
-        // `listSessions` is ordered by `updated_at DESC, id`, so earlier rows cannot match.
+        // `listSessionSummaries` is ordered by `updated_at DESC, id`, so earlier rows cannot match.
         if (modifiedSinceUnixMs !== undefined && session.updatedAtUnixMs < modifiedSinceUnixMs) {
           break;
         }

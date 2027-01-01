@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test, vi } from "vitest";
 
 import {
@@ -9,6 +10,7 @@ import {
   setLlmFetchTransportOverrideForTests,
   type ChatArchive,
 } from "@spiritagent/agent-core";
+import { sessionsDatabasePath } from "@spiritagent/config/data-paths";
 import { nestedThreadCallId } from "@spiritagent/sessions";
 import { DesktopMessageTimeline } from "@spiritagent/sessions/host/message-timeline";
 import { normalizeTimelineSnapshotForPersistence } from "@spiritagent/sessions/host/chat-schema";
@@ -651,6 +653,33 @@ test("historical forks resolve task notices and provider tool cards to their mod
   }
 });
 
+test("checks stored list metadata even when a limit excludes the damaged session", async () => {
+  const { dataDir, workspaceRoot, call } = await fixture();
+  const store = openSessionStore(dataDir);
+  const older = randomUUID();
+  const newer = randomUUID();
+  for (const [index, id] of [older, newer].entries()) {
+    store.createSession({ id, workspaceRoot, updatedAtUnixMs: index });
+    store.updateSession(id, { initialized: true });
+  }
+
+  const database = new DatabaseSync(sessionsDatabasePath(dataDir));
+  try {
+    for (const [modelRef, clientState] of [
+      ["{", null],
+      [null, "{}\0suffix"],
+    ] as const) {
+      database
+        .prepare("UPDATE sessions SET model_ref = ?, client_state = ? WHERE id = ?")
+        .run(modelRef, clientState, older);
+      await assert.rejects(call("session.listStored", { limit: 1 }), SyntaxError);
+      assert.deepEqual(await call("session.listStored", { kinds: ["automation"] }), []);
+    }
+  } finally {
+    database.close();
+  }
+});
+
 test("supports includeProjectedMessages=false on loadStored, push-down filters on listStored, and explicit gitBranch on importStored", async () => {
   const { dataDir, workspaceRoot, call } = await fixture();
   const otherWorkspace = path.join(path.dirname(workspaceRoot), "other-ws");
@@ -687,7 +716,20 @@ test("supports includeProjectedMessages=false on loadStored, push-down filters o
   });
 
   const store = openSessionStore(dataDir);
-  store.updateSession(idA, { updatedAtUnixMs: 1_000 });
+  store.updateSession(idA, {
+    kind: "automation",
+    updatedAtUnixMs: 1_000,
+    pinnedAtUnixMs: 0,
+    origin: { automationId: "job", automationRunId: "run" },
+    clientState: { paneId: "pane" },
+  });
+  store.saveArchive(idA, archive, {
+    model: { providerId: "local", name: "base" },
+    start: 1,
+    end: 2,
+    knobs: { thinking: true },
+    instanceHash: "private",
+  });
   store.updateSession(idB, { updatedAtUnixMs: 2_000 });
   store.updateSession(idC, { updatedAtUnixMs: 3_000 });
 
@@ -704,10 +746,11 @@ test("supports includeProjectedMessages=false on loadStored, push-down filters o
     workspaceRoot,
     gitBranch: "feat/a",
   });
-  assert.deepEqual(
-    byBranch.map((s) => s.sessionId),
-    [idA],
-  );
+  const header = await call<{ session: StoredSessionListItem }>("session.loadStored", {
+    sessionId: idA,
+    view: "header",
+  });
+  assert.deepEqual(byBranch, [header.session]);
 
   const byModifiedSince = await call<StoredSessionListItem[]>("session.listStored", {
     modifiedSinceUnixMs: 2_000,
