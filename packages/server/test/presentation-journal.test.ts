@@ -146,6 +146,28 @@ it("retains full unacknowledged history by default for Desktop/Web reconnect rep
   expect(() => sequenceOnly.acknowledge(3)).toThrow("Invalid presentation sequence");
 });
 
+it("applies a byte budget to a reopened tool journal and releases acknowledged bytes", () => {
+  const desktop = new PresentationJournal();
+  const start = (toolCallId: string) => ({
+    kind: "runtime" as const,
+    event: {
+      kind: "tool-call-started" as const,
+      toolCallId,
+      toolName: "create_file",
+      request: { content: "a".repeat(2_000) },
+    },
+  });
+  const cursor = desktop.append(start("a"));
+  desktop.append(start("b"));
+  const cli = new PresentationJournal(desktop.snapshot(), { maxBytes: 10_000 });
+  cli.acknowledge(cursor);
+  cli.append(start("c"));
+  expect(cli.snapshot().entries.map((entry) => entry.sequence)).toEqual([2, 3]);
+  cli.append(start("d"));
+  expect(cli.truncated).toBe(true);
+  expect(cli.snapshot()).toEqual({ sequence: 4, entries: [] });
+});
+
 it("falls back cleanly to llmHistory across Desktop -> CLI -> Desktop when non-UI retention bounds overflow", async () => {
   const { dataDir, workspaceRoot } = await sessionFixture();
   const store = openSessionStore(dataDir);
