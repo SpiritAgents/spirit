@@ -109,6 +109,35 @@ function confirmedSettingsFromSnapshot(next: DesktopSnapshot): SettingsFormState
   };
 }
 
+interface BootstrapSessionList {
+  api: HostApi;
+  snapshot: DesktopSnapshot;
+  live?: DesktopSnapshot;
+  seq?: number;
+  retry?: () => void;
+}
+
+function isSessionBlocked({ conversation }: DesktopSnapshot): boolean {
+  return (
+    conversation.isBusy &&
+    (conversation.pendingToolApproval !== undefined || conversation.pendingQuestions !== undefined)
+  );
+}
+
+function matchesSessionList(initial: DesktopSnapshot, live: DesktopSnapshot): boolean {
+  return (
+    initial.sessionListRevision !== undefined &&
+    initial.sessionListRevision === live.sessionListRevision &&
+    initial.snapshotEpoch === live.snapshotEpoch &&
+    initial.workspaceRoot === live.workspaceRoot &&
+    initial.activeSession?.sessionId === live.activeSession?.sessionId &&
+    initial.activeSession?.displayName === live.activeSession?.displayName &&
+    initial.conversation.isBusy === live.conversation.isBusy &&
+    isSessionBlocked(initial) === isSessionBlocked(live) &&
+    initial.dreams.settings.debugMode === live.dreams.settings.debugMode
+  );
+}
+
 export function useDesktopRuntime(): DesktopRuntime {
   const { api, error: hostError, kind, ready: hostReady } = useHostApi();
   const [snapshot, setSnapshot] = useState<DesktopSnapshot | null>(null);
@@ -179,6 +208,7 @@ export function useDesktopRuntime(): DesktopRuntime {
   const cancelScheduledDraftPersistRef = useRef<(() => void) | null>(null);
   const draftDirtySessionKeyRef = useRef<string | null>(null);
   const refreshSessionsSeqRef = useRef(0);
+  const bootstrapSessionListRef = useRef<BootstrapSessionList | null>(null);
   const settingsSaveSeqRef = useRef(0);
   const settingsSaveChainRef = useRef<Promise<void>>(Promise.resolve());
   const settingsFieldSaveSeqRef = useRef<Map<keyof SettingsFormState, number>>(new Map());
@@ -609,15 +639,34 @@ export function useDesktopRuntime(): DesktopRuntime {
       return;
     }
     const seq = ++refreshSessionsSeqRef.current;
+    const startup = bootstrapSessionListRef.current;
+    const live = snapshotRef.current;
+    if (startup?.api === api && live && matchesSessionList(startup.snapshot, live)) {
+      // Even if a title or activity flag later reverts, the host can sample
+      // the intermediate state. Reuse this read only for the same live snapshot.
+      startup.live = live;
+      startup.seq = seq;
+    }
     try {
       const list = await api.listSessions();
       if (!mountedRef.current || seq !== refreshSessionsSeqRef.current) {
+        return;
+      }
+      if (startup?.seq === seq && startup.retry && startup.live !== snapshotRef.current) {
+        startup.retry();
         return;
       }
       applySessionList(list);
     } catch {
       if (!mountedRef.current || seq !== refreshSessionsSeqRef.current) {
         return;
+      }
+      if (startup?.seq === seq) {
+        startup.seq = undefined;
+        if (startup.retry) {
+          startup.retry();
+          return;
+        }
       }
       setSessionsLoadError(true);
       updateSessions([]);
@@ -1064,14 +1113,15 @@ export function useDesktopRuntime(): DesktopRuntime {
     setBusyAction,
     setRuntimeError,
   });
-  const { markProviderSnapshotSynced, refreshProviders } = providers;
+  const { refreshProviders } = providers;
 
   const runBootstrap = useCallback(
-    async (request?: BootstrapRequest): Promise<boolean> => {
+    async (request?: BootstrapRequest, automatic = false): Promise<boolean> => {
       if (!api) {
         return false;
       }
       const host = api;
+      const previous = snapshotRef.current;
       const isStale = () => !mountedRef.current || activeApiRef.current !== host;
 
       setBusyAction("bootstrap");
@@ -1081,16 +1131,48 @@ export function useDesktopRuntime(): DesktopRuntime {
         if (isStale()) {
           return false;
         }
-        await refreshProviders(locale, isStale);
+        // A live snapshot can belong to a replacement host. Its revisions are
+        // independent, so the older bootstrap must not replace or mark it synced.
+        const replaced = () =>
+          snapshotRef.current !== previous &&
+          snapshotRef.current !== null &&
+          snapshotRef.current.snapshotEpoch !== next.snapshotEpoch;
+        // The first full push can already populate the sidebar while bootstrap waits
+        // for providers. Share only the initial load, never a later explicit bootstrap.
+        const startup: BootstrapSessionList | null =
+          !automatic || snapshotRef.current ? null : { api, snapshot: next };
+        bootstrapSessionListRef.current = startup;
+        try {
+          if (!replaced()) {
+            await refreshProviders(locale, () => isStale() || replaced(), {
+              bootstrap: next,
+              share: startup !== null,
+            });
+          }
+        } finally {
+          if (bootstrapSessionListRef.current === startup) bootstrapSessionListRef.current = null;
+        }
         if (isStale()) {
           return false;
         }
-        markProviderSnapshotSynced(host, next);
-        applySnapshot(next, { skipSessionListRefresh: true });
+        const keepLiveSnapshot = replaced();
+        if (!keepLiveSnapshot) {
+          applySnapshot(next, { skipSessionListRefresh: true });
+        }
         restoreSessionUi(snapshotRef.current ?? next);
-        setRuntimeError("");
+        if (!keepLiveSnapshot) setRuntimeError("");
         setWebHostAuthRequired(false);
-        void refreshSessions();
+        if (
+          startup?.seq === refreshSessionsSeqRef.current &&
+          startup.live === snapshotRef.current
+        ) {
+          // Keep the bootstrap attempt available if the shared read fails or goes stale.
+          startup.retry = () => {
+            if (!isStale()) void refreshSessions();
+          };
+        } else {
+          void refreshSessions();
+        }
         return true;
       } catch (error) {
         if (isStale()) {
@@ -1113,7 +1195,6 @@ export function useDesktopRuntime(): DesktopRuntime {
     [
       api,
       applySnapshot,
-      markProviderSnapshotSynced,
       refreshProviders,
       refreshSessions,
       restoreSessionUi,
@@ -1129,7 +1210,7 @@ export function useDesktopRuntime(): DesktopRuntime {
     [runBootstrap],
   );
 
-  const startAutoBootstrap = useEffectEvent(() => runBootstrap());
+  const startAutoBootstrap = useEffectEvent(() => runBootstrap(undefined, true));
   const flushPendingSettingsPatch = useEffectEvent(async () => {
     const pending = pendingSettingsPatchRef.current;
     if (Object.keys(pending).length === 0) {
