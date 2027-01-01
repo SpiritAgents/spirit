@@ -88,7 +88,9 @@ export class DaemonConnectionRegistry {
   }
 
   untrackSessionForAll(sessionId: string): void {
-    for (const conn of this.connections.values()) {
+    const subscribers = this.sessionSubscribers.get(sessionId);
+    if (!subscribers) return;
+    for (const conn of subscribers) {
       this.untrackAttachment(conn, sessionId);
     }
   }
