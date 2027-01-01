@@ -258,6 +258,8 @@ interface ServerSession {
   workspaceMoves: Promise<unknown>;
 }
 
+type ArchiveSenders = Pick<RuntimeSubagentSessionArchiveEntry, "externalSenders">;
+
 interface NativeSubagentLink {
   parentSessionId: string;
   parentToolCallId: string;
@@ -1346,13 +1348,16 @@ export class SessionManager {
   externalSenders(
     history: RuntimeSubagentSessionArchiveEntry["llmHistory"],
     recipientId: string,
-  ): Pick<RuntimeSubagentSessionArchiveEntry, "externalSenders"> {
+  ): ArchiveSenders {
+    const seen = new Set<string>();
     const externalSenders: NonNullable<RuntimeSubagentSessionArchiveEntry["externalSenders"]> = {};
     for (const message of history) {
       if (message.role !== "user") continue;
       const senderId = senderThreadIdOfUserMessage(llmMessageTextContent(message.content));
-      const sender = senderId && this.messageSender(senderId, recipientId);
-      if (sender && sender.kind === "thread") {
+      if (!senderId || seen.has(senderId)) continue;
+      seen.add(senderId);
+      const sender = this.messageSender(senderId, recipientId);
+      if (sender.kind === "thread") {
         const { kind: _kind, ...thread } = sender;
         externalSenders[senderId] = thread;
       }
@@ -3689,14 +3694,19 @@ export class SessionManager {
   private nativeSubagentArchive(
     target: ServerSession,
     link: NativeSubagentLink,
+    broadcast?: { senders?: ArchiveSenders },
   ): RuntimeSubagentSessionArchiveEntry {
     const llmHistory = [...target.runtimeResult.runtime.history()];
     const backgroundTaskNotifications = target.runtimeResult.runtime.backgroundTaskNotifications();
+    const summary = this.nativeSubagentSummary(link.stored, link.parentToolCallId);
+    const senders = broadcast?.senders ?? this.externalSenders(llmHistory, target.info.sessionId);
+    if (broadcast) broadcast.senders = senders;
     return {
       ...(backgroundTaskNotifications.length ? { backgroundTaskNotifications } : {}),
-      summary: this.nativeSubagentSummary(link.stored, link.parentToolCallId),
+      summary,
       llmHistory,
-      ...this.externalSenders(llmHistory, target.info.sessionId),
+      // Callbacks own their sender records, including the nested thread titles.
+      ...(broadcast && senders.externalSenders ? structuredClone(senders) : senders),
     };
   }
 
@@ -3710,7 +3720,10 @@ export class SessionManager {
     if (!target.info.subagentOrigin || (!events.length && !userTurn && !includeArchiveRequested)) {
       return;
     }
-    for (const link of this.nativeSubagentLinksForTarget(target.info.sessionId)) {
+    const links = this.nativeSubagentLinksForTarget(target.info.sessionId);
+    // All ancestors see the same sender identities for this drain. Re-resolve on the next one.
+    const broadcast = links.length > 1 ? {} : undefined;
+    for (const link of links) {
       let announced = this.announcedSubagentArchives.get(link.parentSessionId);
       const firstForParent = !announced?.has(target.info.sessionId);
       const includeArchive = includeArchiveRequested || Boolean(userTurn) || firstForParent;
@@ -3727,7 +3740,9 @@ export class SessionManager {
           parentToolCallId: link.parentToolCallId,
           events,
           pendingAux: target.runtimeResult.runtime.pendingAuxState(),
-          ...(includeArchive ? { archive: this.nativeSubagentArchive(target, link) } : {}),
+          ...(includeArchive
+            ? { archive: this.nativeSubagentArchive(target, link, broadcast) }
+            : {}),
           ...(userTurn ? { userTurn } : {}),
         },
       ]);
