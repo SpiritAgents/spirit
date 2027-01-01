@@ -27,6 +27,25 @@ use crate::{
 
 const STREAMING_TOOL_OUTPUT_TAIL_LINES: usize = 20;
 
+/// Only the final running card in an uninterrupted stream reaches the UI.
+/// Different requests can contribute metadata even when the call ID matches.
+pub(crate) struct PendingToolOutput {
+    tool_call_id: String,
+    tool_name: String,
+    request: Value,
+}
+
+impl PendingToolOutput {
+    fn continues_with(&self, event: &BridgeRuntimeEvent) -> bool {
+        matches!(event, BridgeRuntimeEvent::ToolExecutionOutputChunk {
+            tool_call_id, tool_name, request, ..
+        } if !tool_call_id.is_empty()
+            && *tool_call_id == self.tool_call_id
+            && *tool_name == self.tool_name
+            && *request == self.request)
+    }
+}
+
 fn pending_aux(kind: AssistantAuxKind, detail_text: Option<String>) -> PendingAssistantAux {
     PendingAssistantAux {
         kind,
@@ -132,7 +151,23 @@ impl RuntimeSyncState {
     }
 
     pub(crate) fn apply_bridge_events(&mut self, events: Vec<BridgeRuntimeEvent>) {
+        let mut pending = None;
+        self.apply_buffered_bridge_events(events, &mut pending);
+        self.flush_tool_output(&mut pending);
+    }
+
+    pub(crate) fn apply_buffered_bridge_events(
+        &mut self,
+        events: Vec<BridgeRuntimeEvent>,
+        pending: &mut Option<PendingToolOutput>,
+    ) {
         for event in events {
+            if pending
+                .as_ref()
+                .is_some_and(|prev| !prev.continues_with(&event))
+            {
+                self.flush_tool_output(pending);
+            }
             match event {
                 BridgeRuntimeEvent::BeginAssistantResponse { aux_kind } => {
                     if let Some(kind) = aux_kind {
@@ -426,17 +461,11 @@ impl RuntimeSyncState {
                         .entry(tool_call_id.clone())
                         .or_default();
                     output.append(&chunk);
-                    let excerpt = streaming_tool_output_excerpt(output);
-                    let parsed_request = tool_request_from_host_value(request)
-                        .unwrap_or_else(|_| ToolUiRequest::new(tool_name.clone(), Value::Null));
-                    let mut block =
-                        build_tool_running_block(&tool_name, &tool_call_id, None, &parsed_request);
-                    block.output_excerpt = excerpt;
-                    push_or_coalesce_tool_upsert(
-                        &mut self.events,
-                        ThreadMessage::with_tool_block(MessageRole::Agent, String::new(), block),
-                        true,
-                    );
+                    *pending = Some(PendingToolOutput {
+                        tool_call_id,
+                        tool_name,
+                        request,
+                    });
                 }
                 BridgeRuntimeEvent::Unknown => {
                     crate::logging::log_event(
@@ -609,6 +638,28 @@ impl RuntimeSyncState {
                 }
             }
         }
+    }
+
+    pub(crate) fn flush_tool_output(&mut self, pending: &mut Option<PendingToolOutput>) {
+        let Some(PendingToolOutput {
+            tool_call_id,
+            tool_name,
+            request,
+        }) = pending.take()
+        else {
+            return;
+        };
+        let output = &self.tool_output_stream[&tool_call_id];
+        let excerpt = streaming_tool_output_excerpt(output);
+        let parsed_request = tool_request_from_host_value(request)
+            .unwrap_or_else(|_| ToolUiRequest::new(tool_name.clone(), Value::Null));
+        let mut block = build_tool_running_block(&tool_name, &tool_call_id, None, &parsed_request);
+        block.output_excerpt = excerpt;
+        push_or_coalesce_tool_upsert(
+            &mut self.events,
+            ThreadMessage::with_tool_block(MessageRole::Agent, String::new(), block),
+            true,
+        );
     }
 
     pub(crate) fn push_remote_user_turn(&mut self, text: String, sender: Option<MessageSender>) {
@@ -1675,6 +1726,72 @@ mod tests {
             Some("ls: /missing: No such file or directory\n")
         );
         assert!(!messages[1].content.contains("\"terminal\""));
+    }
+
+    #[test]
+    fn streamed_cards_keep_metadata_and_order_across_output_runs() {
+        let mut sync = RuntimeSyncState::new();
+        let chunk =
+            |id: &str, request: Value, text: &str| BridgeRuntimeEvent::ToolExecutionOutputChunk {
+                tool_call_id: id.into(),
+                tool_name: "shell".into(),
+                request,
+                chunk: text.into(),
+            };
+        let plain = json!({"name": "shell", "command": "check"});
+        let mut with_card = plain.clone();
+        with_card["_spiritUi"] = json!({"suppressExpand": true});
+        sync.apply_bridge_events(vec![
+            BridgeRuntimeEvent::ToolCallStarted {
+                tool_call_id: "first".into(),
+                tool_name: "shell".into(),
+                request: plain.clone(),
+                host_ui: None,
+                parent_tool_call_id: Some("parent".into()),
+            },
+            chunk("first", with_card, "one\r"),
+            chunk("first", plain.clone(), "two\r"),
+            chunk("first", plain.clone(), "\n"),
+            BridgeRuntimeEvent::AssistantChunk {
+                text: "middle".into(),
+            },
+            chunk("second", Value::Null, "other"),
+            chunk("first", plain.clone(), "three"),
+            chunk("", plain.clone(), "a"),
+            chunk("", plain, "b"),
+        ]);
+
+        let events: Vec<_> = sync.events.drain(..).collect();
+        let [
+            first,
+            RuntimeEvent::AssistantChunk(text),
+            second,
+            resumed,
+            a,
+            b,
+        ] = events.as_slice()
+        else {
+            panic!("expected independent output runs around the assistant event");
+        };
+        assert_eq!(text, "middle");
+        fn card(event: &RuntimeEvent) -> &crate::view::ToolUiBlock {
+            let RuntimeEvent::UpsertToolMessage {
+                message,
+                insert: true,
+            } = event
+            else {
+                panic!("expected an insertable tool card");
+            };
+            message.tool_block.as_ref().unwrap()
+        }
+        let first = card(first);
+        assert_eq!(first.parent_tool_call_id.as_deref(), Some("parent"));
+        assert_eq!(first.suppress_expand, Some(true));
+        assert_eq!(first.output_excerpt.as_deref(), Some("two"));
+        assert_eq!(card(second).output_excerpt.as_deref(), Some("other"));
+        assert_eq!(card(resumed).output_excerpt.as_deref(), Some("two\nthree"));
+        assert_eq!(card(a).output_excerpt.as_deref(), Some("a"));
+        assert_eq!(card(b).output_excerpt.as_deref(), Some("ab"));
     }
 
     #[test]
