@@ -8,15 +8,18 @@ export function previewRequestFromStreamingArguments(
     return undefined;
   }
 
-  try {
-    return JSON.parse(trimmed) as unknown;
-  } catch {
-    if (toolName === "execute") {
-      const code = tryExtractPartialJsonStringField(argumentsJson, "code");
-      return code ? { code } : undefined;
+  // Most streamed prefixes are unclosed objects. Avoid a parse exception for
+  // each one while still parsing complete values and non-object JSON normally.
+  if (!trimmed.startsWith("{") || trimmed.endsWith("}")) {
+    try {
+      return JSON.parse(trimmed) as unknown;
+    } catch {
+      // A closing brace can also belong to a nested object or the code itself.
     }
-    return undefined;
   }
+  if (toolName !== "execute") return undefined;
+  const code = tryExtractPartialJsonStringField(argumentsJson, "code");
+  return code ? { code } : undefined;
 }
 
 function tryExtractPartialJsonStringField(argumentsJson: string, key: string): string | undefined {
@@ -42,32 +45,31 @@ function tryExtractPartialJsonStringField(argumentsJson: string, key: string): s
   }
   i += 1;
 
+  // Copy literal spans together. Only quotes and escapes need special handling.
+  const boundary = /["\\]/gu;
   let result = "";
   while (i < argumentsJson.length) {
-    const ch = argumentsJson[i]!;
-    if (ch === '"') {
+    boundary.lastIndex = i;
+    if (!boundary.test(argumentsJson)) {
+      return result + argumentsJson.slice(i);
+    }
+    const end = boundary.lastIndex - 1;
+    result += argumentsJson.slice(i, end);
+    i = boundary.lastIndex;
+    if (argumentsJson[end] === '"' || i === argumentsJson.length) {
       return result;
     }
-    if (ch === "\\") {
-      i += 1;
-      if (i >= argumentsJson.length) {
-        break;
-      }
-      const esc = argumentsJson[i]!;
-      if (esc === "u") {
-        const hex = argumentsJson.slice(i + 1, i + 5);
-        if (/^[0-9a-fA-F]{4}$/u.test(hex)) {
-          result += String.fromCodePoint(Number.parseInt(hex, 16));
-          i += 5;
-          continue;
-        }
-      }
-      result += decodeJsonEscape(esc);
-      i += 1;
-      continue;
-    }
-    result += ch;
+    const esc = argumentsJson[i]!;
     i += 1;
+    if (esc === "u") {
+      const hex = argumentsJson.slice(i, i + 4);
+      if (/^[0-9a-fA-F]{4}$/u.test(hex)) {
+        result += String.fromCodePoint(Number.parseInt(hex, 16));
+        i += 4;
+        continue;
+      }
+    }
+    result += decodeJsonEscape(esc);
   }
 
   return result.length > 0 ? result : undefined;

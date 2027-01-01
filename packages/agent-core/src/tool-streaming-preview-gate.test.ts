@@ -12,3 +12,17 @@ test("previewRequestFromStreamingArguments parses complete JSON and partial exec
   });
   assert.equal(previewRequestFromStreamingArguments("read_file", '{"path":"a.ts"'), undefined);
 });
+
+test("partial execute previews keep literal spans and escapes across split arguments", () => {
+  const prefix = '{"code":"const path = \\"dir\\\\file\\";\\n\\u0041';
+  assert.deepEqual(previewRequestFromStreamingArguments("execute", prefix + "\\"), {
+    code: 'const path = "dir\\file";\nA',
+  });
+  assert.deepEqual(previewRequestFromStreamingArguments("execute", prefix + "\\t}"), {
+    code: 'const path = "dir\\file";\nA\t}',
+  });
+  assert.deepEqual(previewRequestFromStreamingArguments("execute", prefix + '", "other": 1} '), {
+    code: 'const path = "dir\\file";\nA',
+    other: 1,
+  });
+});
