@@ -1048,6 +1048,42 @@ export function createNestedAgentsTracker(
     return dir ? discoverFromDirectories([dir]) : [];
   }
 
+  async function discoverForReferencedPaths(
+    paths: readonly string[],
+    source: "diagnostics" | "attachments",
+  ): Promise<NestedAgentsNotification[]> {
+    const dirs: string[] = [];
+    const targets: string[] = [];
+    const flushTargets = async () => {
+      const resolvedDirs =
+        targets.length === 1
+          ? [await resolveTargetToExistingDirectory(targets[0]!)]
+          : await mapConcurrent(targets, MAX_FS_CONCURRENCY, resolveTargetToExistingDirectory);
+      for (const dir of resolvedDirs) {
+        if (dir) dirs.push(dir);
+      }
+      targets.length = 0;
+    };
+
+    for (const item of paths) {
+      const resolved = resolveUserPath(workspaceRoot, item);
+      if (!resolved) continue;
+      if (source === "attachments" && isAgentsFilePath(resolved)) {
+        // A directly attached rule updates seen state. Keep these accesses in input order.
+        if (targets.length > 0) await flushTargets();
+        const parentDir = await recordDirectAgentsFileAccess(resolved);
+        if (parentDir) {
+          const existingParent = await resolveTargetToExistingDirectory(parentDir);
+          if (existingParent) dirs.push(existingParent);
+        }
+      } else {
+        targets.push(resolved);
+      }
+    }
+    if (targets.length > 0) await flushTargets();
+    return discoverFromDirectories(dirs);
+  }
+
   return {
     async discoverForToolCall(
       input: NestedAgentsToolCallInput,
@@ -1119,21 +1155,10 @@ export function createNestedAgentsTracker(
           if (!Array.isArray(rawPaths)) {
             return [];
           }
-          const dirs: string[] = [];
-          for (const item of rawPaths) {
-            if (typeof item !== "string" || !item.trim()) {
-              continue;
-            }
-            const resolved = resolveUserPath(workspaceRoot, item);
-            if (!resolved) {
-              continue;
-            }
-            const dir = await resolveTargetToExistingDirectory(resolved);
-            if (dir) {
-              dirs.push(dir);
-            }
-          }
-          return discoverFromDirectories(dirs);
+          return discoverForReferencedPaths(
+            rawPaths.filter((item): item is string => typeof item === "string"),
+            "diagnostics",
+          );
         }
 
         default:
@@ -1144,28 +1169,7 @@ export function createNestedAgentsTracker(
     async discoverForWorkspaceFiles(
       paths: readonly string[],
     ): Promise<readonly NestedAgentsNotification[]> {
-      const dirs: string[] = [];
-      for (const item of paths) {
-        const resolved = resolveUserPath(workspaceRoot, item);
-        if (!resolved) {
-          continue;
-        }
-        if (isAgentsFilePath(resolved)) {
-          const parentDir = await recordDirectAgentsFileAccess(resolved);
-          if (parentDir) {
-            const existingParent = await resolveTargetToExistingDirectory(parentDir);
-            if (existingParent) {
-              dirs.push(existingParent);
-            }
-          }
-          continue;
-        }
-        const dir = await resolveTargetToExistingDirectory(resolved);
-        if (dir) {
-          dirs.push(dir);
-        }
-      }
-      return discoverFromDirectories(dirs);
+      return discoverForReferencedPaths(paths, "attachments");
     },
 
     resetForCompaction(): void {
