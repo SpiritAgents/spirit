@@ -1,4 +1,5 @@
 import { isJsonObject } from "../json-guards.js";
+import { mcpBlobLength } from "../mcp/blob-length.js";
 import { McpConfigError } from "../mcp/errors.js";
 import type { JsonObject, JsonValue } from "../ports.js";
 import { createToolDefinition, type ToolDefinition } from "../tool-definition.js";
@@ -149,7 +150,7 @@ function mapReadResourceContentPart(content: JsonValue): FetchMcpResourceContent
     return {
       ...(mimeType === undefined ? {} : { mimeType }),
       blobOmitted: true,
-      blobLength: Array.from(content.blob).length,
+      blobLength: mcpBlobLength(content.blob),
     };
   }
 

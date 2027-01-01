@@ -46,6 +46,19 @@ test("formatMcpResourceFetchResultJson returns contents array for multiple segme
   });
 });
 
+test("omitted binary resources count code points even for malformed base64", () => {
+  const result = formatMcpResourceFetchResultJson({
+    contents: [{ blob: "" }, { blob: "A🧰🧰\ud800" }, { blob: "YQ==" }],
+  });
+  assert.deepEqual(JSON.parse(result), {
+    contents: [
+      { blobOmitted: true, blobLength: 0 },
+      { blobOmitted: true, blobLength: 4 },
+      { blobOmitted: true, blobLength: 4 },
+    ],
+  });
+});
+
 test("formatMcpResourceFetchResultJson rejects empty contents", () => {
   assert.throws(() => formatMcpResourceFetchResultJson({ contents: [] }), McpConfigError);
 });
