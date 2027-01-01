@@ -56,6 +56,51 @@ export function computeGroupDelta(
   };
 }
 
+// A retry replaces the previous trial without changing its position in the report.
+function latestTrials(records: EvalCellArtifact[]) {
+  const trials = new Map<string, EvalCellArtifact>();
+  for (const record of records) trials.set(canonicalTrialKey(record), record);
+  return trials;
+}
+
+type CellTrials = { all: EvalCellArtifact[]; matched: EvalCellArtifact[] };
+
+function indexTrials(trials: Map<string, EvalCellArtifact>, other: Map<string, EvalCellArtifact>) {
+  const matched: EvalCellArtifact[] = [];
+  const byModel = new Map<string, EvalCellArtifact[]>();
+  const byScenario = new Map<string, EvalCellArtifact[]>();
+  const cells = new Map<string, Map<string, CellTrials>>();
+
+  function append(groups: Map<string, EvalCellArtifact[]>, id: string, trial: EvalCellArtifact) {
+    const group = groups.get(id);
+    if (group) group.push(trial);
+    else groups.set(id, [trial]);
+  }
+
+  // Totals use aligned trials only. A cell with no common trial still displays
+  // each side's own scores, including disjoint runs of the same model and scenario.
+  for (const [key, trial] of trials) {
+    const { modelId, scenarioId } = trial;
+    let row = cells.get(scenarioId);
+    if (!row) {
+      row = new Map();
+      cells.set(scenarioId, row);
+    }
+    let cell = row.get(modelId);
+    if (!cell) {
+      cell = { all: [], matched: [] };
+      row.set(modelId, cell);
+    }
+    cell.all.push(trial);
+    if (!other.has(key)) continue;
+    cell.matched.push(trial);
+    matched.push(trial);
+    append(byModel, modelId, trial);
+    append(byScenario, scenarioId, trial);
+  }
+  return { matched, byModel, byScenario, cells };
+}
+
 export function buildEvalDiffSummary(params: {
   baselineRecords: EvalCellArtifact[];
   candidateRecords: EvalCellArtifact[];
@@ -68,41 +113,24 @@ export function buildEvalDiffSummary(params: {
   const baselineLabel = params.baselineLabel ?? path.basename(baselineDir);
   const candidateLabel = params.candidateLabel ?? path.basename(candidateDir);
 
-  // Deduplicate each side by canonical trial key (latest wins) so resuming with a different
-  // `--runs` flag never double-counts trial #1 (`model::scenario` vs `model::scenario#1`).
-  const dedupeByTrial = (records: EvalCellArtifact[]): EvalCellArtifact[] => {
-    const byKey = new Map<string, EvalCellArtifact>();
-    for (const r of records) {
-      byKey.set(canonicalTrialKey(r), r);
-    }
-    return [...byKey.values()];
-  };
+  const uniqueBaseline = latestTrials(baselineRecords);
+  const uniqueCandidate = latestTrials(candidateRecords);
 
-  const uniqueBaseline = dedupeByTrial(baselineRecords);
-  const uniqueCandidate = dedupeByTrial(candidateRecords);
-
-  const combined = [...uniqueBaseline, ...uniqueCandidate];
+  const combined = [...uniqueBaseline.values(), ...uniqueCandidate.values()];
   const models = resolveModelsForSummary(combined);
   const scenarios = resolveScenariosForSummary(combined);
 
-  const baselineKeys = new Set(uniqueBaseline.map(canonicalTrialKey));
-  const candidateKeys = new Set(uniqueCandidate.map(canonicalTrialKey));
-  const matchedTrialKeys = new Set([...baselineKeys].filter((k) => candidateKeys.has(k)));
-
-  const matchedBaseline = uniqueBaseline.filter((r) => matchedTrialKeys.has(canonicalTrialKey(r)));
-  const matchedCandidate = uniqueCandidate.filter((r) =>
-    matchedTrialKeys.has(canonicalTrialKey(r)),
-  );
-
-  const baselineOverall = matchedBaseline.length > 0 ? summarizeGroup(matchedBaseline) : null;
-  const candidateOverall = matchedCandidate.length > 0 ? summarizeGroup(matchedCandidate) : null;
+  const baseline = indexTrials(uniqueBaseline, uniqueCandidate);
+  const candidate = indexTrials(uniqueCandidate, uniqueBaseline);
+  const baselineOverall = baseline.matched.length > 0 ? summarizeGroup(baseline.matched) : null;
+  const candidateOverall = candidate.matched.length > 0 ? summarizeGroup(candidate.matched) : null;
 
   const byModel: EvalDiffSummary["byModel"] = {};
   for (const model of models) {
-    const bGroup = matchedBaseline.filter((r) => r.modelId === model.id);
-    const cGroup = matchedCandidate.filter((r) => r.modelId === model.id);
-    const bStats = bGroup.length > 0 ? summarizeGroup(bGroup) : null;
-    const cStats = cGroup.length > 0 ? summarizeGroup(cGroup) : null;
+    const bGroup = baseline.byModel.get(model.id);
+    const cGroup = candidate.byModel.get(model.id);
+    const bStats = bGroup ? summarizeGroup(bGroup) : null;
+    const cStats = cGroup ? summarizeGroup(cGroup) : null;
     byModel[model.id] = {
       meta: model,
       baseline: bStats,
@@ -113,10 +141,10 @@ export function buildEvalDiffSummary(params: {
 
   const byScenario: EvalDiffSummary["byScenario"] = {};
   for (const scenario of scenarios) {
-    const bGroup = matchedBaseline.filter((r) => r.scenarioId === scenario.id);
-    const cGroup = matchedCandidate.filter((r) => r.scenarioId === scenario.id);
-    const bStats = bGroup.length > 0 ? summarizeGroup(bGroup) : null;
-    const cStats = cGroup.length > 0 ? summarizeGroup(cGroup) : null;
+    const bGroup = baseline.byScenario.get(scenario.id);
+    const cGroup = candidate.byScenario.get(scenario.id);
+    const bStats = bGroup ? summarizeGroup(bGroup) : null;
+    const cStats = cGroup ? summarizeGroup(cGroup) : null;
     byScenario[scenario.id] = {
       category: scenario.category,
       baseline: bStats,
@@ -132,33 +160,15 @@ export function buildEvalDiffSummary(params: {
   let unchangedCount = 0;
 
   for (const scenario of scenarios) {
+    const bRow = baseline.cells.get(scenario.id);
+    const cRow = candidate.cells.get(scenario.id);
     for (const model of models) {
-      const bAll = uniqueBaseline.filter(
-        (r) => r.modelId === model.id && r.scenarioId === scenario.id,
-      );
-      const cAll = uniqueCandidate.filter(
-        (r) => r.modelId === model.id && r.scenarioId === scenario.id,
-      );
-      if (bAll.length === 0 && cAll.length === 0) continue;
-
-      const bAligned = matchedBaseline.filter(
-        (r) => r.modelId === model.id && r.scenarioId === scenario.id,
-      );
-      const cAligned = matchedCandidate.filter(
-        (r) => r.modelId === model.id && r.scenarioId === scenario.id,
-      );
-
-      const hasAligned = bAligned.length > 0 && cAligned.length > 0;
-      const bStats = hasAligned
-        ? summarizeGroup(bAligned)
-        : bAll.length > 0
-          ? summarizeGroup(bAll)
-          : null;
-      const cStats = hasAligned
-        ? summarizeGroup(cAligned)
-        : cAll.length > 0
-          ? summarizeGroup(cAll)
-          : null;
+      const bCell = bRow?.get(model.id);
+      const cCell = cRow?.get(model.id);
+      if (!bCell && !cCell) continue;
+      const hasAligned = bCell && cCell && bCell.matched.length > 0 && cCell.matched.length > 0;
+      const bStats = bCell ? summarizeGroup(hasAligned ? bCell.matched : bCell.all) : null;
+      const cStats = cCell ? summarizeGroup(hasAligned ? cCell.matched : cCell.all) : null;
 
       let classification: EvalDiffCellEntry["classification"];
       let scoreDelta: number | null = null;
@@ -209,8 +219,8 @@ export function buildEvalDiffSummary(params: {
     candidateLabel,
     baselineDir,
     candidateDir,
-    baselineRuns: uniqueBaseline.length,
-    candidateRuns: uniqueCandidate.length,
+    baselineRuns: uniqueBaseline.size,
+    candidateRuns: uniqueCandidate.size,
     matchedPairs,
     improvedCount,
     regressedCount,
