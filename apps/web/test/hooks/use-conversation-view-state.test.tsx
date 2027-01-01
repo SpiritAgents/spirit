@@ -3,7 +3,7 @@
 import "../components/setup";
 
 import { render, renderHook } from "@testing-library/react";
-import { StrictMode, useLayoutEffect } from "react";
+import { StrictMode, Suspense, useLayoutEffect } from "react";
 import { expect, test, vi } from "vitest";
 
 import { useConversationViewState } from "@/hooks/useConversationViewState";
@@ -185,6 +185,57 @@ test("useConversationViewState renders once per streaming snapshot while preserv
     <Host snapshot={makeSnapshot([{ id: 1, role: "user", content: "Hello", pending: false }])} />,
   );
   expect(latestState!.conversationListRemountEpoch).toBe(1);
+});
+
+test("only committed history supplies row identities across refreshes and interrupted deltas", () => {
+  const { noopDemo, subagentViewer, runtime, t } = createHarness();
+  const first: ConversationMessageSnapshot = {
+    id: 1,
+    role: "user",
+    content: "Question",
+    pending: false,
+  };
+  const refreshed = { ...first };
+  const edited = { ...first, content: "Edited" };
+  const tail: ConversationMessageSnapshot = {
+    id: 2,
+    role: "assistant",
+    content: "Part",
+    pending: true,
+  };
+  const interrupted = makeSnapshot([edited, tail]);
+  const pending = new Promise<void>(() => {});
+  const { result, rerender } = renderHook(
+    (snapshot: DesktopSnapshot) => {
+      const state = useConversationViewState({
+        runtime,
+        snapshot,
+        subagentViewActive: false,
+        subagentViewer: subagentViewer as never,
+        compactionDemo: noopDemo as never,
+        longConversationListDemo: noopDemo as never,
+        approvalPreviewDemo: noopDemo as never,
+        toolCardPreviewDemo: noopDemo as never,
+        t,
+        language: "en-US",
+      });
+      if (snapshot === interrupted) throw pending;
+      return state.messages;
+    },
+    {
+      initialProps: makeSnapshot([first, tail]),
+      wrapper: ({ children }) => <Suspense fallback={null}>{children}</Suspense>,
+    },
+  );
+  const original = result.current;
+  rerender(makeSnapshot([refreshed, { ...tail }]));
+  expect(result.current).toBe(original);
+  rerender(interrupted);
+  rerender(makeSnapshot([refreshed, { ...tail, content: "Part 2" }]));
+  expect(result.current[0]).toBe(first);
+  expect(result.current[1]?.content).toBe("Part 2");
+  rerender(makeSnapshot([edited]));
+  expect(result.current).toEqual([edited]);
 });
 
 test("removing a post-tool placeholder keeps the open group mounted until the next preview", () => {
