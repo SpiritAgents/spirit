@@ -19,34 +19,33 @@ export function patchActiveSessionSnapshotInList(
     isBusy &&
     (snapshot.conversation.pendingToolApproval !== undefined ||
       snapshot.conversation.pendingQuestions !== undefined);
-  let changed = false;
-  const next = list.map((session) => {
-    if (session.sessionId !== sessionId) {
-      return session;
+
+  let next: SessionListItem[] | null = null;
+  for (let index = 0; index < list.length; index++) {
+    const session = list[index]!;
+    if (
+      session.sessionId !== sessionId ||
+      (session.displayName === displayName &&
+        session.isBusy === (isBusy ? true : undefined) &&
+        session.isBlocked === (isBlocked ? true : undefined))
+    ) {
+      continue;
     }
 
+    // Most streaming updates leave the sidebar unchanged.
+    next ??= list.slice();
     const patched = { ...session, displayName };
     if (isBusy) {
       patched.isBusy = true;
-      if (isBlocked) {
-        patched.isBlocked = true;
-      } else {
-        delete patched.isBlocked;
-      }
     } else {
       delete patched.isBusy;
+    }
+    if (isBlocked) {
+      patched.isBlocked = true;
+    } else {
       delete patched.isBlocked;
     }
-
-    if (
-      session.displayName === patched.displayName &&
-      session.isBusy === patched.isBusy &&
-      session.isBlocked === patched.isBlocked
-    ) {
-      return session;
-    }
-    changed = true;
-    return patched;
-  });
-  return changed ? next : null;
+    next[index] = patched;
+  }
+  return next;
 }
