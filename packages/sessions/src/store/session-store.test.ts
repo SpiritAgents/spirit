@@ -93,6 +93,28 @@ it("lists initialized user-facing sessions by recent activity without drafts or 
   expect(store.updateSession(older, { pinnedAtUnixMs: null }).pinnedAtUnixMs).toBeUndefined();
 });
 
+it("orders distinct roots by their newest listed session, breaking ties by session ID", async () => {
+  const { store } = await fixture();
+  for (const [n, workspaceRoot, updatedAtUnixMs, kind] of [
+    [1, "/alpha", 10, "default"],
+    [2, "/beta", 20, "side-chat"],
+    [3, "/alpha", 20, "automation"],
+    [4, "/alpha", 30, "subagent"],
+    [5, "/other", 40, "subagent"],
+  ] as const) {
+    const id = `00000000-0000-0000-0000-00000000000${n}`;
+    store.createSession({ id, workspaceRoot, updatedAtUnixMs, kind });
+    store.updateSession(id, { initialized: true });
+  }
+  newSession(store, { workspaceRoot: "/alpha", updatedAtUnixMs: 50 });
+
+  expect(store.listWorkspaceRoots(["default", "side-chat", "automation"])).toEqual([
+    "/beta",
+    "/alpha",
+  ]);
+  expect(store.listWorkspaceRoots(["subagent"])).toEqual(["/other", "/alpha"]);
+});
+
 it("rejects session IDs that are not canonical UUIDs", async () => {
   const { store } = await fixture();
   expect(() => store.createSession({ id: "../escape", workspaceRoot: "/workspace" })).toThrow(

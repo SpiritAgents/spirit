@@ -586,6 +586,27 @@ export class SessionStore {
       .map(sessionFromRow);
   }
 
+  /** Distinct roots in listSessions order, without decoding each session's metadata. */
+  listWorkspaceRoots(kinds: readonly StoredSessionKind[]): string[] {
+    if (!kinds.length) return [];
+    // The workspace index covers the distinct roots and orders each root's sessions
+    // by activity. Pick the first matching session per root before sorting the winners.
+    return this.database
+      .all(
+        `SELECT latest.workspace_root
+         FROM (SELECT DISTINCT workspace_root FROM sessions WHERE initialized = 1) AS roots
+         JOIN sessions AS latest ON latest.id = (
+           SELECT id FROM sessions
+           WHERE initialized = 1 AND workspace_root = roots.workspace_root
+             AND kind IN (${kinds.map(() => "?").join(", ")})
+           ORDER BY updated_at DESC, id LIMIT 1
+         )
+         ORDER BY latest.updated_at DESC, latest.id`,
+        ...kinds,
+      )
+      .map((row) => String(row.workspace_root));
+  }
+
   /**
    * User-facing sessions created before `createdBeforeUnixMs` that never received a turn: drafts
    * whose client went away without discarding them.

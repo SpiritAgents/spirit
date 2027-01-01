@@ -47,7 +47,7 @@ export type WorkspaceCatalogListener = (workspaces: WorkspaceCatalogEntry[]) => 
 
 export interface WorkspaceCatalogServiceOptions {
   spiritDataDir: string;
-  store: Pick<SessionStore, "listSessions">;
+  store: Pick<SessionStore, "listWorkspaceRoots">;
   onChanged?: WorkspaceCatalogListener;
   log?: (message: string) => void;
   /** Override home directory resolution (primarily for tests). */
@@ -172,7 +172,7 @@ function fingerprintWorkspaces(workspaces: readonly WorkspaceCatalogEntry[]): st
  */
 export class WorkspaceCatalogService {
   private readonly spiritDataDir: string;
-  private readonly store: Pick<SessionStore, "listSessions">;
+  private readonly store: Pick<SessionStore, "listWorkspaceRoots">;
   private readonly onChanged: WorkspaceCatalogListener | undefined;
   private readonly log: ((message: string) => void) | undefined;
   private readonly getHomeDir: () => string;
@@ -279,27 +279,19 @@ export class WorkspaceCatalogService {
 
     let sessionRoots: string[] = [];
     try {
-      sessionRoots = this.store
-        .listSessions({ kinds: [...CATALOG_SESSION_KINDS] })
-        .map((session) => session.workspaceRoot)
-        .filter((root): root is string => typeof root === "string" && root.trim().length > 0);
+      sessionRoots = this.store.listWorkspaceRoots(CATALOG_SESSION_KINDS);
     } catch (error) {
       this.log?.(
         `[workspace-catalog] failed listing stored sessions: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
 
-    // Deduplicate raw workspace strings and normalized resolved roots before probing
-    // `resolveWorkspaceGroupingRoot` so repeated sessions in the same workspace probe once.
-    const seenRaw = new Set<string>();
+    // Recent paths and distinct stored roots may still normalize to the same directory.
     const seenResolvedKey = new Set<string>();
     const candidates: string[] = [];
     const seen = new Set<string>();
     const processRawRoot = (raw: string): void => {
-      if (seenRaw.has(raw)) {
-        return;
-      }
-      seenRaw.add(raw);
+      if (!raw.trim()) return;
       const resolvedRaw = path.resolve(raw);
       const rawKey = normalizeWorkspaceCatalogKey(resolvedRaw);
       if (rawKey === homeKey || seenResolvedKey.has(rawKey)) {
