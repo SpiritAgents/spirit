@@ -1268,7 +1268,7 @@ export class RemoteDesktopRuntime {
     if (method === "session.snapshot" && isBridgeRuntimeSnapshot(params["snapshot"])) {
       const incoming = params["snapshot"];
       this.snapshot = { ...EMPTY_SNAPSHOT, ...incoming };
-      this.applyNativeChildSessionSummaries(incoming.childSessions ?? []);
+      this.applyNativeChildSessionSummaries();
       this.onActivity?.();
       return;
     }
@@ -1480,9 +1480,8 @@ export class RemoteDesktopRuntime {
     if (archivesChanged) this.syncChildSessionSummariesFromArchives();
   }
 
-  private applyNativeChildSessionSummaries(
-    summaries: readonly RuntimeSubagentSessionSummary[],
-  ): void {
+  private applyNativeChildSessionSummaries(): void {
+    const summaries = this.snapshot.childSessions ?? [];
     const nativeSummaries = new Map(
       summaries
         .filter((summary) => isNativeDesktopSessionId(summary.sessionId))
@@ -1494,20 +1493,11 @@ export class RemoteDesktopRuntime {
       const summary = nativeSummaries.get(childArchiveIdentity(entry));
       return summary ? { ...entry, summary: { ...summary } } : entry;
     });
-    this.snapshot = {
-      ...this.snapshot,
-      childSessions: [
-        ...(this.snapshot.childSessions ?? []).map(
-          (summary) => nativeSummaries.get(childSummaryIdentity(summary)) ?? summary,
-        ),
-        ...[...nativeSummaries.values()].filter(
-          (summary) =>
-            !(this.snapshot.childSessions ?? []).some(
-              (candidate) => childSummaryIdentity(candidate) === childSummaryIdentity(summary),
-            ),
-        ),
-      ],
-    };
+    // Every native summary came from this snapshot. Keep its order and let the last
+    // summary for a repeated link supply the current values at each occurrence.
+    this.snapshot.childSessions = summaries.map(
+      (summary) => nativeSummaries.get(childSummaryIdentity(summary)) ?? summary,
+    );
   }
 
   private upsertChildSessionArchive(entry: RuntimeSubagentSessionArchiveEntry): boolean {
