@@ -286,7 +286,7 @@ test("form-capable editors keep choice IDs, additional text and free responses d
   let form: schema.CreateElicitationRequest | undefined;
   const content: Record<string, schema.ElicitationContentValue> = {
     q0: "second",
-    q1: ["docs", "src"],
+    q1: ["src", "docs"],
     q1_other: "Public only",
     q2: "Review",
   };
@@ -316,12 +316,17 @@ test("form-capable editors keep choice IDs, additional text and free responses d
     status: "answered",
     answers: [
       { questionId: "permission", selectedOptionIds: ["second"] },
-      { questionId: "paths", selectedOptionIds: ["docs", "src"], customText: "Public only" },
+      { questionId: "paths", selectedOptionIds: ["src", "docs"], customText: "Public only" },
       { questionId: "note", selectedOptionIds: [], customText: "Review" },
     ],
   });
   assert.ok(form?.mode === "form");
   assert.deepEqual(Object.keys(form.requestedSchema.properties!), ["q0", "q1", "q1_other", "q2"]);
+  content.q1 = ["docs", "docs"];
+  assert.deepEqual(await run(), { status: "skipped" });
+  content.q1 = ["docs", "unknown"];
+  assert.deepEqual(await run(), { status: "skipped" });
+  content.q1 = ["docs"];
   content.q0 = "unlisted";
   assert.deepEqual(await run(), { status: "skipped" });
   content.q0 = "first";

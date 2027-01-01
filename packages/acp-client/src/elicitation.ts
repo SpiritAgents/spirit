@@ -23,12 +23,21 @@ function encode(
   answer: AskQuestionsAnswer,
 ): ElicitationContentValue | undefined {
   const ids = answer.selectedOptionIds;
+  // Re-read the schema because the question handler can mutate the display options.
   const options = choices(field);
-  if (
-    ids.some((id) => !options?.some((option) => option.id === id)) ||
-    new Set(ids).size !== ids.length
-  )
-    return;
+  if (ids.length === 1) {
+    const [selected] = ids;
+    if (!options?.some((option) => option.id === selected)) return;
+  } else if (ids.length > 1) {
+    if (!options || ids.length > options.length) return;
+    const unmatched = new Set(ids);
+    if (unmatched.size !== ids.length) return;
+    for (const option of options) {
+      if (!unmatched.size) break;
+      unmatched.delete(option.id);
+    }
+    if (unmatched.size) return;
+  }
   if (field.type === "array")
     return ids.length >= (field.minItems ?? 0) && ids.length <= (field.maxItems ?? Infinity)
       ? ids
@@ -82,10 +91,10 @@ export async function elicit(
     const sibling = key + "_other";
     const fallback = properties[sibling];
     if (
-      choices(field)?.length &&
       fallback?.type === "string" &&
+      !required?.includes(sibling) &&
       !choices(fallback) &&
-      !required?.includes(sibling)
+      choices(field)?.length
     )
       other.set(key, sibling);
   }
