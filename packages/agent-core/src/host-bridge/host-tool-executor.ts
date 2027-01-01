@@ -412,17 +412,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
 
   modelMcpTools(): readonly McpToolIndexEntry[] {
     if (this.dreamOnlyToolSurface) return [];
-    const visible = new Map<string, boolean>();
-    return this.mcp.toolIndexEntries({ activeProvider: this.activeProvider }).filter((entry) => {
-      if (entry.ui?.appOnly) return false;
-      if (!visible.has(entry.server)) {
-        visible.set(
-          entry.server,
-          this.mcp.isServerVisibleForProvider(entry.server, this.activeProvider),
-        );
-      }
-      return visible.get(entry.server);
-    });
+    return this.mcp.modelToolIndexEntries({ activeProvider: this.activeProvider });
   }
 
   modelMcpCatalog(): {
