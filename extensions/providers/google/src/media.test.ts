@@ -23,7 +23,8 @@ async function mediaFixture(responses: Array<Response | (() => Response)>, endpo
     { apiKey: key },
     {
       assets: {
-        source: { bytes: Uint8Array.of(1, 2, 3), mimeType: "image/webp" },
+        source: { bytes: Uint8Array.of(9, 1, 2, 3, 9).subarray(1, 4), mimeType: "image/webp" },
+        detail: { bytes: Buffer.of(9, 4, 5, 9).subarray(1, 3), mimeType: "image/png" },
         document: { bytes: Uint8Array.of(4), mimeType: "application/pdf" },
       },
       savedAssets,
@@ -172,7 +173,7 @@ describe("Google media capabilities", () => {
     ]);
     const output = await image({
       model: "nano-banana-pro-preview",
-      references: [{ id: "source" }],
+      references: [{ id: "source" }, { id: "detail" }],
       options: { aspect_ratio: "16:9" },
     });
     expect(requests[0].url).toBe(baseUrl + "/models/nano-banana-pro-preview:generateContent");
@@ -185,6 +186,7 @@ describe("Google media capabilities", () => {
           parts: [
             { text: "A moonlit boat" },
             { inlineData: { mimeType: "image/webp", data: "AQID" } },
+            { inlineData: { mimeType: "image/png", data: "BAU=" } },
           ],
         },
       ],
