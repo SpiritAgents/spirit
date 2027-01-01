@@ -173,6 +173,22 @@ test("typing right after reopening narrows the cached results", async () => {
   expect(rows()).toEqual(["Groceries"]);
 });
 
+test("pending queries prefer the last response and fall back to the full paginated list", async () => {
+  const { calls, onQueryExtension } = queue();
+  render(<Picker tab={NOTES_TAB} onQueryExtension={onQueryExtension} />);
+  await calls[0]!.resolve({ ...result(note("1", "Project plan")), cursor: "2" });
+  await calls[1]!.resolve(result(note("2", "Project notes")));
+  type("plan");
+  await waitFor(() => expect(calls).toHaveLength(3));
+  await calls[2]!.resolve(result(note("3", "Project details")));
+
+  type("project");
+  expect(rows()).toEqual(["Project details"]);
+  type("notes");
+  expect(rows()).toEqual(["Project notes"]);
+  expect(calls).toHaveLength(3);
+});
+
 test("a query that a newer one replaced loads again, and a failed one says so", async () => {
   const { calls, onQueryExtension } = queue();
   render(<Picker tab={NOTES_TAB} onQueryExtension={onQueryExtension} />);
