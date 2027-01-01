@@ -149,6 +149,39 @@ test("truncateMarkdownAtHeadingBoundary cuts at heading lines", () => {
   assert.match(result.text, /# One/u);
 });
 
+test("truncateMarkdownAtHeadingBoundary keeps complete UTF-8 characters at the byte limit", () => {
+  const prefix = "body🙂";
+  const bytes = Buffer.byteLength(prefix);
+  const markdown = prefix + "more".repeat(100);
+  assert.deepEqual(truncateMarkdownAtHeadingBoundary(markdown, bytes), {
+    text: prefix,
+    truncated: true,
+  });
+  assert.deepEqual(truncateMarkdownAtHeadingBoundary(markdown, bytes - 1), {
+    text: "body",
+    truncated: true,
+  });
+});
+
+test("buildWebFetchOutput falls back when only the JSON escaping pushes a page over budget", () => {
+  const markdown = '"\\'.repeat(400);
+  const raw = buildWebFetchOutput({
+    url: sampleBaseUrl,
+    finalUrl: sampleBaseUrl,
+    status: 200,
+    contentType: "text/markdown",
+    extracted: { markdown, extraction: "passthrough", excerpt: "Summary" },
+    links: [],
+    maxOutputBytes: 1500,
+  });
+  const result = JSON.parse(raw);
+  assert.equal(result.truncated, true);
+  assert.equal(result.contentBytes, Buffer.byteLength(markdown));
+  assert.ok(result.content.length > 0 && markdown.startsWith(result.content));
+  assert.ok(Buffer.byteLength(raw) <= 1500);
+  assert.equal(result.excerpt, undefined);
+});
+
 test("buildWebFetchOutput marks truncated content in metadata", () => {
   const longMarkdown = `# Start\n\n${"paragraph.\n\n".repeat(500)}## End\n\nTail.`;
   const output = JSON.parse(

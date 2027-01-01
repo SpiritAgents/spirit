@@ -64,14 +64,23 @@ export function sanitizeWebFetchMetaValue(value: string): string {
     .trim();
 }
 
+function utf8Prefix(value: string, maxBytes: number): string {
+  // Each UTF-16 code unit takes at least one UTF-8 byte. Include one extra
+  // unit so the input to the encoder never splits a pair inside the budget.
+  const bytes = encodeUtf8(value.slice(0, maxBytes + 1));
+  return decodeUtf8(sliceUtf8Head(bytes, maxBytes));
+}
+
 // Header values carry externally supplied text (page title, redirect target, link URLs, …)
 // with no upstream length bound; cap each so metadata alone can never exhaust the budget.
 function capWebFetchMetaValue(value: string): string {
-  if (Buffer.byteLength(value, "utf8") <= WEB_FETCH_META_VALUE_MAX_BYTES) {
+  if (
+    value.length <= WEB_FETCH_META_VALUE_MAX_BYTES &&
+    Buffer.byteLength(value, "utf8") <= WEB_FETCH_META_VALUE_MAX_BYTES
+  ) {
     return value;
   }
-  const bytes = encodeUtf8(value);
-  return decodeUtf8(sliceUtf8Head(bytes, WEB_FETCH_META_VALUE_MAX_BYTES));
+  return utf8Prefix(value, WEB_FETCH_META_VALUE_MAX_BYTES);
 }
 
 function cleanMetaValue(value: string): string {
@@ -82,12 +91,10 @@ export function truncateMarkdownAtHeadingBoundary(
   markdown: string,
   maxBytes: number,
 ): TruncateMarkdownResult {
-  if (Buffer.byteLength(markdown, "utf8") <= maxBytes) {
+  if (markdown.length <= maxBytes && Buffer.byteLength(markdown, "utf8") <= maxBytes) {
     return { text: markdown, truncated: false };
   }
-  const bytes = encodeUtf8(markdown);
-
-  const slice = decodeUtf8(sliceUtf8Head(bytes, maxBytes));
+  const slice = utf8Prefix(markdown, maxBytes);
   const headingPattern = /\n#{1,6} /gu;
   let lastHeadingIndex = -1;
   for (const match of slice.matchAll(headingPattern)) {
@@ -286,21 +293,24 @@ export function buildWebFetchOutput(input: {
   };
   const hasLinks = input.links.length > 0;
 
-  // Fast path: full content, count-capped links, excerpt included.
-  const eagerLinks = input.links.slice(0, WEB_FETCH_MAX_LINKS);
-  const eagerLinksTruncated = eagerLinks.length < input.links.length;
-  const eager = formatWebFetchToolOutput({
-    meta: {
-      ...baseMeta,
-      ...(input.extracted.excerpt ? { excerpt: input.extracted.excerpt } : {}),
-      truncated: false,
-      ...(hasLinks ? { linksTruncated: eagerLinksTruncated } : {}),
-    },
-    contentMarkdown: fullMarkdown,
-    links: eagerLinks,
-  });
-  if (Buffer.byteLength(eager, "utf8") <= maxBytes) {
-    return eager;
+  // JSON escaping can only increase the raw byte count. Skip serializing
+  // the whole page if its markdown alone already exceeds the budget.
+  if (contentBytes <= maxBytes) {
+    const eagerLinks = input.links.slice(0, WEB_FETCH_MAX_LINKS);
+    const eagerLinksTruncated = eagerLinks.length < input.links.length;
+    const eager = formatWebFetchToolOutput({
+      meta: {
+        ...baseMeta,
+        ...(input.extracted.excerpt ? { excerpt: input.extracted.excerpt } : {}),
+        truncated: false,
+        ...(hasLinks ? { linksTruncated: eagerLinksTruncated } : {}),
+      },
+      contentMarkdown: fullMarkdown,
+      links: eagerLinks,
+    });
+    if (Buffer.byteLength(eager, "utf8") <= maxBytes) {
+      return eager;
+    }
   }
 
   // Tight path: drop excerpt first; prioritize content over links within `maxBytes`.
