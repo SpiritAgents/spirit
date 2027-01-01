@@ -121,8 +121,8 @@ export class SessionsController {
       prepareNewSessionBundle: (bundle) => this.ctx.runtime.prepareNewSessionBundle(bundle),
       resetStreamingPlacementState: (full, bundle) =>
         this.ctx.runtime.resetStreamingPlacementState(full, bundle),
-      createMessageTimelineFromMessages: (messages, timelineSnapshot) =>
-        this.ctx.runtime.createMessageTimelineFromMessages(messages, timelineSnapshot),
+      createMessageTimelineFromMessages: (messages) =>
+        this.ctx.runtime.createMessageTimelineFromMessages(messages),
       refreshHostMetadata: () => this.ctx.runtime.refreshHostMetadata(),
       syncHostWorkspaceRootToActiveBundle: (bundle) =>
         this.ctx.gitWorkspace.syncHostWorkspaceRootToActiveBundle(bundle),

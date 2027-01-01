@@ -106,8 +106,8 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
       activeOrchestration: () => controllers.runtime.activeOrchestration(),
       deleteBundleOrchestration: (bundle) => controllers.runtime.deleteBundleOrchestration(bundle),
       desktopMessages: (bundle) => controllers.runtime.desktopMessages(bundle),
-      createMessageTimelineFromMessages: (messages, timelineSnapshot) =>
-        controllers.runtime.createMessageTimelineFromMessages(messages, timelineSnapshot),
+      createMessageTimelineFromMessages: (messages) =>
+        controllers.runtime.createMessageTimelineFromMessages(messages),
       rebuildMessageTimelineFromMessages: (bundle) =>
         controllers.runtime.rebuildMessageTimelineFromMessages(bundle),
       takeNextTimelineAssistantSegmentKind: (bundle) =>

@@ -406,19 +406,23 @@ export function hydrateTimelineSnapshotFromPersistence(
   });
 }
 
+export function messageTimelineFromHydratedSnapshot(
+  runtimeSnapshot: DesktopTimelineTurnSnapshot[],
+): DesktopMessageTimeline {
+  // Hydration visits every row, including messages whose IDs are out of display order.
+  let lastMessageId = 0;
+  return DesktopMessageTimeline.fromSnapshot(runtimeSnapshot, {
+    allocateMessageId: () => ++lastMessageId,
+    reserveMessageId: (messageId) => {
+      lastMessageId = Math.max(lastMessageId, messageId);
+    },
+  });
+}
+
 export function hydratedTimelineSnapshotToMessages(
   runtimeSnapshot: DesktopTimelineTurnSnapshot[],
 ): ConversationMessageSnapshot[] {
-  let nextMessageId = 1;
-  const timeline = DesktopMessageTimeline.fromSnapshot(runtimeSnapshot, {
-    allocateMessageId: () => nextMessageId++,
-    reserveMessageId: (messageId) => {
-      if (messageId >= nextMessageId) {
-        nextMessageId = messageId + 1;
-      }
-    },
-  });
-  return timeline.toMessages();
+  return messageTimelineFromHydratedSnapshot(runtimeSnapshot).toMessages();
 }
 
 export function timelinePersistedSnapshotToMessages(

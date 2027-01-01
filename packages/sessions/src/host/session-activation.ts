@@ -12,9 +12,9 @@ import type { SessionBundle } from "./session-bundle.js";
 import type { SessionRegistry } from "./session-registry.js";
 import type { DesktopConfigFile, DesktopWorkspaceBinding } from "./storage.js";
 import { markClientStatePersisted, markTimelinesPersisted } from "./session-persistence.js";
-import { loadSessionView } from "./daemon-sessions.js";
-import { restoreStoredSessionState } from "./sessions.js";
-import type { DesktopTimelineTurnSnapshot, DesktopMessageTimeline } from "./message-timeline.js";
+import { loadSessionView, type StoredSessionView } from "./daemon-sessions.js";
+import { prepareStoredSession } from "./sessions.js";
+import type { DesktopMessageTimeline } from "./message-timeline.js";
 import { sameWorkspaceRoot } from "./service-utils.js";
 import type { HostExtensionEvent } from "@spiritagent/extensions";
 import { cancelPendingWorktreeBootstrapOnBundle } from "./worktree-bootstrap-orchestrator.js";
@@ -48,7 +48,6 @@ export interface SessionActivationContext {
   resetStreamingPlacementState(full: boolean, bundle: SessionBundle): void;
   createMessageTimelineFromMessages(
     messages: ConversationMessageSnapshot[],
-    timelineSnapshot?: DesktopTimelineTurnSnapshot[],
   ): DesktopMessageTimeline;
   refreshHostMetadata(): Promise<void>;
   syncHostWorkspaceRootToActiveBundle(bundle: SessionBundle): Promise<boolean>;
@@ -90,11 +89,23 @@ async function loadSessionBundle(
     ...(sameWorkspace ? { fastPath: true } : { deferRuntimeRefresh: true }),
     preserveRecentWorkspaces: true,
   });
-  const bundle = ctx
-    .sessionRegistry()
-    .registerRestored(workspaceRoot, restoreStoredSessionState(document), (messages, timeline) =>
-      ctx.createMessageTimelineFromMessages(messages, timeline),
-    );
+  return registerStoredSessionBundle(ctx.sessionRegistry(), workspaceRoot, document, (messages) =>
+    ctx.createMessageTimelineFromMessages(messages),
+  );
+}
+
+export function registerStoredSessionBundle(
+  registry: SessionRegistry,
+  workspaceRoot: string,
+  document: StoredSessionView,
+  createTimeline: (messages: ConversationMessageSnapshot[]) => DesktopMessageTimeline,
+): SessionBundle {
+  const { state, messageTimeline } = prepareStoredSession(document);
+  const bundle = registry.registerRestored(
+    workspaceRoot,
+    state,
+    (messages) => messageTimeline ?? createTimeline(messages),
+  );
   if (!bundle.runtime) {
     if (document.desktopMessageTimeline.length > 0) {
       markTimelinesPersisted(bundle);

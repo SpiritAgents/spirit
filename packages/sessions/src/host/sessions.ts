@@ -1,8 +1,8 @@
 import type { ChatArchive, RuntimeSubagentSessionSummary } from "@spiritagent/agent-core";
 import type { StoredSessionKind, StoredSessionListItem } from "@spiritagent/api/stored-sessions";
 import {
-  hydratedTimelineSnapshotToMessages,
   hydrateTimelineSnapshotFromPersistence,
+  messageTimelineFromHydratedSnapshot,
   normalizeTimelineSnapshotForPersistence,
   timelinePersistedSnapshotToMessages,
   type PersistedDesktopTimelineTurnSnapshot,
@@ -92,6 +92,14 @@ export function storedSessionListItem(item: StoredSessionListItem): SessionListI
 
 /** Bundle state of a session loaded from the daemon. */
 export function restoreStoredSessionState(document: StoredSessionView): RestoredSessionState {
+  return prepareStoredSession(document).state;
+}
+
+/** Keep the timeline that produced the initial messages for this registration only. */
+export function prepareStoredSession(document: StoredSessionView): {
+  state: RestoredSessionState;
+  messageTimeline: DesktopMessageTimeline | undefined;
+} {
   const timeline = document.desktopMessageTimeline as PersistedDesktopTimelineTurnSnapshot[];
   validateTimelineSnapshot(timeline);
   // Background views do not attach a runtime. Show the daemon's projection until
@@ -99,16 +107,18 @@ export function restoreStoredSessionState(document: StoredSessionView): Restored
   const hydratedTimeline = timeline.length
     ? hydrateTimelineSnapshotFromPersistence(timeline)
     : undefined;
-  const messages = hydratedTimeline
-    ? hydratedTimelineSnapshotToMessages(hydratedTimeline)
-    : cloneConversationMessages(document.projectedMessages ?? []);
+  const messageTimeline = hydratedTimeline
+    ? messageTimelineFromHydratedSnapshot(hydratedTimeline)
+    : undefined;
+  const messages =
+    messageTimeline?.toMessages() ?? cloneConversationMessages(document.projectedMessages ?? []);
   const clientState = (document.clientState ?? {}) as SessionClientState;
   const contextUsage = normalizeContextUsageSnapshot(clientState.contextUsage);
   const subagentTimelines = document.subagentDesktopTimelines as Record<
     string,
     PersistedDesktopTimelineTurnSnapshot[]
   >;
-  return {
+  const state: RestoredSessionState = {
     messages,
     ...(hydratedTimeline ? { desktopMessageTimeline: hydratedTimeline } : {}),
     activeSession: {
@@ -140,6 +150,7 @@ export function restoreStoredSessionState(document: StoredSessionView): Restored
       ? { queuedUserTurns: cloneQueuedUserTurns(clientState.queuedUserTurns) }
       : {}),
   };
+  return { state, messageTimeline };
 }
 
 export function cloneQueuedUserTurns(queued: readonly QueuedUserTurn[]): QueuedUserTurn[] {

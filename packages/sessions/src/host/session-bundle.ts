@@ -172,7 +172,11 @@ export interface SessionBundle {
 export const DRAFT_SESSION_DISPLAY_NAME = "New conversation";
 
 export function nextMessageIdFromMessages(messages: ConversationMessageSnapshot[]): number {
-  return Math.max(0, ...messages.map((message) => message.id)) + 1;
+  let maxId = 0;
+  for (const message of messages) {
+    maxId = Math.max(maxId, message.id);
+  }
+  return maxId + 1;
 }
 
 export function isSessionBundleBusy(bundle: SessionBundle | undefined): boolean {

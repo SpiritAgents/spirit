@@ -212,6 +212,11 @@ export class DesktopMessageTimeline {
     return undefined;
   }
 
+  /** Restored editor state can be mutated independently of the live projection cache. */
+  toDetachedMessages(): ConversationMessageSnapshot[] {
+    return orderedTurns(this.turns).flatMap(projectTurnMessages);
+  }
+
   toMessages(): ConversationMessageSnapshot[] {
     if (this.toMessagesCache?.revision === this.revisionCounter) {
       // Return a shallow copy: callers push/pop on the array must not pollute the cache; message objects are still shared
