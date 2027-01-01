@@ -30,7 +30,11 @@ import {
   resolveSupportedJumpListIconPath,
   syncWindowsJumpList,
 } from "../../electron/sync-windows-jump-list.ts";
-import { buildWindowsJumpListCategories } from "../../src/lib/windows-jump-list-build.ts";
+import {
+  buildWindowsJumpListCategories,
+  pickRecentSessions,
+  pickRecentSessionsForJumpList,
+} from "../../src/lib/windows-jump-list-build.ts";
 
 const originalPlatformDescriptor = Object.getOwnPropertyDescriptor(process, "platform");
 
@@ -40,6 +44,23 @@ afterEach(() => {
   if (originalPlatformDescriptor) {
     Object.defineProperty(process, "platform", originalPlatformDescriptor);
   }
+});
+
+test("recent menus keep earlier ties and skip invalid launch IDs before filling the Jump List", () => {
+  const sessions = Object.freeze(
+    [5, 4, 5, 1, 5, 4, 8, 6, 5].map((modifiedAtUnixMs, i) => ({
+      sessionId: i === 6 ? "invalid" : `00000000-0000-4000-8000-00000000000${i}`,
+      modifiedAtUnixMs,
+    })),
+  );
+  assert.deepEqual(
+    pickRecentSessions(sessions, 5),
+    [6, 7, 0, 2, 4].map((i) => sessions[i]),
+  );
+  assert.deepEqual(
+    pickRecentSessionsForJumpList(sessions),
+    [7, 0, 2, 4, 8].map((i) => sessions[i]),
+  );
 });
 
 test("buildWindowsJumpListCategories falls back to sessionId when displayName is empty or whitespace", () => {
