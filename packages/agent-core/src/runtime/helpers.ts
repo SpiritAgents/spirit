@@ -3,6 +3,7 @@ import { isAbsolute, relative, resolve } from "node:path";
 
 import { describeError } from "../errors.js";
 import { isJsonObject } from "../json-guards.js";
+import { mcpBlobLength } from "../mcp/blob-length.js";
 import {
   cloneLlmProviderState,
   cloneLlmMessageContent,
@@ -437,7 +438,7 @@ export function pendingMcpResourceFromReadResult(
     }
 
     if (typeof content.blob === "string") {
-      renderedSections.push(`[blob base64 omitted, ${Array.from(content.blob).length} chars]`);
+      renderedSections.push(`[blob base64 omitted, ${mcpBlobLength(content.blob)} chars]`);
       continue;
     }
 
