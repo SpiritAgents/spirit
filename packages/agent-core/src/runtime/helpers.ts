@@ -352,6 +352,8 @@ export function cloneHistory(history: LlmMessage[]): LlmMessage[] {
 export { describeError as renderError };
 
 export function referencedPathsFromInput(input: string): string[] {
+  if (!input.includes("@")) return [];
+
   const seen = new Set<string>();
   const paths: string[] = [];
 
