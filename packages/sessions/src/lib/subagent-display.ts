@@ -87,14 +87,14 @@ export function isSubagentStatusSurfaceText(text: string | undefined): boolean {
   if (!normalized) {
     return false;
   }
+  // Reject multi-line replies before inspecting their Markdown or status markers.
+  if (/[\r\n]/.test(normalized)) {
+    return false;
+  }
   if (isParentSubagentCompletionSurfaceText(normalized)) {
     return false;
   }
   if (/\*\*[\s\S]+\*\*/u.test(normalized) || /^#{1,6}\s/m.test(normalized)) {
-    return false;
-  }
-  // Assistant replies are often multi-line; subagent status is always a single line.
-  if (/[\r\n]/.test(normalized)) {
     return false;
   }
 
@@ -110,6 +110,11 @@ export function isSubagentStatusSurfaceText(text: string | undefined): boolean {
     return true;
   }
 
+  // Only short progress lines need the backward search, which can revisit each URL separator.
+  if (withoutSpinner.length > 220) {
+    return false;
+  }
+
   const colonIdx = lastStatusColonIndex(withoutSpinner);
   if (colonIdx <= 0) {
     return false;
@@ -122,11 +127,6 @@ export function isSubagentStatusSurfaceText(text: string | undefined): boolean {
   }
 
   if (isParentSubagentCompletionSurfaceText(before)) {
-    return false;
-  }
-
-  // Runtime truncates progress to ~120 chars; real answers are longer.
-  if (withoutSpinner.length > 220) {
     return false;
   }
 
