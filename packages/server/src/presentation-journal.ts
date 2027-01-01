@@ -46,7 +46,7 @@ export class PresentationJournal {
         }
       : { sequence: 0, entries: [] };
     for (const entry of this.state.entries) {
-      const size = estimateEntryBytes(entry);
+      const size = estimateEntryBytes(entry, this.maxBytes);
       this.entryBytes.push(size);
       this.totalBytes += size;
     }
@@ -79,7 +79,7 @@ export class PresentationJournal {
     }
 
     const entry: RuntimePresentationEntry = { ...journaledPayload(payload), sequence };
-    const size = estimateEntryBytes(entry);
+    const size = estimateEntryBytes(entry, this.maxBytes);
     this.state.entries.push(entry);
     this.entryBytes.push(size);
     this.totalBytes += size;
@@ -177,7 +177,7 @@ function findFirstEntryAfter(
   return lo;
 }
 
-function estimateEntryBytes(entry: RuntimePresentationEntry): number {
+function estimateEntryBytes(entry: RuntimePresentationEntry, maxBytes: number): number {
   if (entry.kind === "runtime") {
     const event = entry.event;
     switch (event.kind) {
@@ -197,7 +197,10 @@ function estimateEntryBytes(entry: RuntimePresentationEntry): number {
       case "tool-execution-finished":
         return 256 + event.execution.output.length * 2;
       default:
-        return Math.max(128, JSON.stringify(entry).length * 2);
+        // Tool inputs can include entire files. Only serialize them for a byte budget.
+        return maxBytes === Number.POSITIVE_INFINITY
+          ? 0
+          : Math.max(128, JSON.stringify(entry).length * 2);
     }
   }
   return 96 + entry.text.length * 2 + (entry.explicitWorkspaceFiles?.length ?? 0) * 128;
