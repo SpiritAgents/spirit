@@ -1,4 +1,5 @@
 import type { ConversationRenderItem } from "@/lib/conversation-process-groups";
+import { conversationMessageStableId } from "@/lib/conversation-list-scope";
 import { generatedMediaLayout } from "@/lib/generated-media-layout";
 import {
   conversationRenderItemGapBeforePx,
@@ -76,6 +77,10 @@ function bodyEstimateForMessage(message: ConversationMessageSnapshot): number {
   return ASSISTANT_META_BODY_ESTIMATE_PX;
 }
 
+function rowAnchorIndex(item: ConversationRenderItem) {
+  return item.kind === "message" ? item.messageIndex : item.messageIndices[0];
+}
+
 export function conversationRenderItemGapBeforePxAt(
   index: number,
   items: readonly ConversationRenderItem[],
@@ -85,7 +90,7 @@ export function conversationRenderItemGapBeforePxAt(
   if (!item) {
     return 0;
   }
-  const messageIndex = item.kind !== "message" ? item.messageIndices[0] : item.messageIndex;
+  const messageIndex = rowAnchorIndex(item);
   if (messageIndex === undefined) {
     return 0;
   }
@@ -103,7 +108,7 @@ export function estimateConversationRenderItemHeight(
   }
 
   if (item.kind !== "message") {
-    const anchorIndex = item.messageIndices[0];
+    const anchorIndex = rowAnchorIndex(item);
     const anchor = anchorIndex === undefined ? undefined : messages[anchorIndex];
     const gap = anchor ? gapBeforePxForRenderIndex(index, items, messages, anchorIndex) : 0;
     return gap + PROCESS_GROUP_BODY_ESTIMATE_PX;
@@ -116,4 +121,76 @@ export function estimateConversationRenderItemHeight(
 
   const gap = gapBeforePxForRenderIndex(index, items, messages, item.messageIndex);
   return gap + bodyEstimateForMessage(message);
+}
+
+type RowLayout = {
+  items: readonly ConversationRenderItem[];
+  messages: readonly ConversationMessageSnapshot[];
+  sessionId: string;
+  scope: string;
+};
+
+function rowKey({ items, messages, sessionId, scope }: RowLayout, index: number) {
+  const item = items[index];
+  if (!item) return index;
+  if (item.kind !== "message") return item.groupId;
+  const message = messages[item.messageIndex];
+  return message
+    ? `${conversationMessageStableId(message, sessionId, scope)}@${item.messageIndex}`
+    : index;
+}
+
+function canReuseMeasurements(previous: RowLayout, next: RowLayout): boolean {
+  if (
+    previous.sessionId !== next.sessionId ||
+    previous.scope !== next.scope ||
+    previous.items.length !== next.items.length
+  ) {
+    return false;
+  }
+  let changedRow: number | undefined;
+  for (let i = 0; i < next.items.length; i++) {
+    const before = previous.items[i];
+    const after = next.items[i];
+    if (!before || !after || before.kind !== after.kind) return false;
+    if (before.kind !== "message" && after.kind !== "message" && before.groupId !== after.groupId) {
+      return false;
+    }
+    const anchor = rowAnchorIndex(after);
+    if (anchor !== rowAnchorIndex(before)) return false;
+    if (anchor !== undefined && previous.messages[anchor] !== next.messages[anchor]) {
+      // Snapshot reconciliation shares unchanged messages. Limit the fast path to a single
+      // streaming row so replacing a whole history never compares every estimate twice.
+      if (changedRow !== undefined) return false;
+      changedRow = i;
+    }
+  }
+  if (changedRow === undefined) return true;
+  // The next row owns the gap below the changed message.
+  const sameHeight = (index: number) =>
+    estimateConversationRenderItemHeight(index, previous.items, previous.messages) ===
+    estimateConversationRenderItemHeight(index, next.items, next.messages);
+  return (
+    rowKey(previous, changedRow) === rowKey(next, changedRow) &&
+    sameHeight(changedRow) &&
+    (changedRow + 1 === next.items.length || sameHeight(changedRow + 1))
+  );
+}
+
+// Keep the lookup outside the map callback's closure so it cannot retain an old message snapshot.
+function keyLookup(keys: readonly (number | string)[]) {
+  return (index: number) => keys[index] ?? index;
+}
+
+/** TanStack Virtual uses the key callback identity to invalidate unmeasured row estimates. */
+export function createConversationRowKeyMemo() {
+  let previous: RowLayout | undefined;
+  let getItemKey = keyLookup([]);
+  return (next: RowLayout) => {
+    if (!previous || !canReuseMeasurements(previous, next)) {
+      getItemKey = keyLookup(next.items.map((_, index) => rowKey(next, index)));
+    }
+    previous = next;
+    return getItemKey;
+  };
 }

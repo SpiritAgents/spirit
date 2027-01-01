@@ -14,7 +14,6 @@ import type {
 import { MessageCard, TurnActionsForMessage } from "@/components/conversation/message-card";
 import { segmentsToAttachments, segmentsToPlainText } from "@spiritagent/ui/composer";
 import { modelRefsEqual, type ModelEffortSelection } from "@spiritagent/ui/model-picker";
-import { conversationMessageStableId } from "@/lib/conversation-list-scope";
 import {
   shouldShowContinueToolbarOnProcessGroup,
   type TurnContinuePresentation,
@@ -69,6 +68,7 @@ import {
 } from "@/lib/conversation-layout-constants";
 import {
   conversationRenderItemGapBeforePxAt,
+  createConversationRowKeyMemo,
   estimateConversationRenderItemHeight,
 } from "@/lib/conversation-virtual-row-size";
 import { computeSendTopTargetScrollTop } from "@/lib/conversation-send-scroll";
@@ -491,22 +491,16 @@ export function ConversationList({
     );
   }, []);
 
-  const getItemKey = useCallback(
-    (index: number) => {
-      const item = conversationRenderItems[index];
-      if (!item) {
-        return index;
-      }
-      if (item.kind !== "message") {
-        return item.groupId;
-      }
-      const message = messages[item.messageIndex];
-      if (!message) {
-        return index;
-      }
-      return `${conversationMessageStableId(message, sessionId, conversationListScopeKey)}@${item.messageIndex}`;
-    },
-    [conversationRenderItems, messages, sessionId, conversationListScopeKey],
+  const [rowKeys] = useState(createConversationRowKeyMemo);
+  const getItemKey = useMemo(
+    () =>
+      rowKeys({
+        items: conversationRenderItems,
+        messages,
+        sessionId,
+        scope: conversationListScopeKey,
+      }),
+    [rowKeys, conversationRenderItems, messages, sessionId, conversationListScopeKey],
   );
 
   const estimateSize = useCallback(

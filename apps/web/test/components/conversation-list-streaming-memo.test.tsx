@@ -229,6 +229,59 @@ test("rewind-selected row receives live rewind segments, provider catalog, and a
   expect(latestPropsByRow.get(1)?.providerCatalog).toBeUndefined();
 });
 
+test("offscreen media and message spacing still update when row keys stay the same", () => {
+  const buildProps = createStableHarness();
+  const history: ConversationMessageSnapshot[] = Array.from({ length: 101 }, (_, id) => ({
+    id,
+    role: id % 2 ? "assistant" : "user",
+    content: "History",
+    pending: false,
+  }));
+  const media = (size: string): ConversationMessageSnapshot => ({
+    id: 101,
+    role: "assistant",
+    pending: false,
+    content: "",
+    tool: {
+      artifact: "image",
+      toolCallId: "image",
+      toolName: "tool_call",
+      phase: "running",
+      headline: "Image",
+      detailLines: [],
+      argsExcerpt: JSON.stringify({ arguments: { size } }),
+    },
+  });
+  const summary: ConversationMessageSnapshot = {
+    id: 102,
+    role: "assistant",
+    pending: false,
+    content: "",
+  };
+  const tail: ConversationMessageSnapshot = {
+    id: 103,
+    role: "assistant",
+    pending: true,
+    content: "Streaming",
+  };
+  const view = (image: ConversationMessageSnapshot, meta = summary) => (
+    <ScrollArea>
+      <ConversationList {...buildProps([...history, image, meta, tail])} />
+    </ScrollArea>
+  );
+  const { container, rerender } = render(view(media("1024x512")));
+  const list = container.querySelector<HTMLElement>('[data-spirit-surface="conversation-list"]')!;
+  expect(latestPropsByRow.has(101)).toBe(false);
+  const height = () => Number.parseFloat(list.style.height);
+  const wide = height();
+  const portrait = media("512x1024");
+  rerender(view(portrait));
+  expect(height()).toBeGreaterThan(wide);
+  const tall = height();
+  rerender(view(portrait, { ...summary, aux: { compaction: "Summary", manualCompaction: true } }));
+  expect(height()).toBeLessThan(tall);
+});
+
 test("virtual row ref stays stable across streaming deltas and scrollMargin observes only viewport", () => {
   const originalResizeObserver = globalThis.ResizeObserver;
   const observedTargets: Element[] = [];
