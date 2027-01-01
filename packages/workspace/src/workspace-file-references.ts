@@ -5,10 +5,8 @@ import { promisify } from "node:util";
 
 import fg from "fast-glob";
 
-import {
-  cachedIgnoreMatchersForRelativeDir,
-  shouldIgnoreWorkspacePath,
-} from "./workspace-ignore.js";
+import { createIgnoreMatcherBatch } from "./workspace-ignore-cache.js";
+import { shouldIgnoreWorkspacePath } from "./workspace-ignore.js";
 
 const execFileAsync = promisify(execFile);
 const GIT_LS_FILES_MAX_BUFFER = 64 * 1024 * 1024;
@@ -481,12 +479,9 @@ async function collectWorkspaceFileIndexViaFastGlob(workspaceRoot: string): Prom
     ignore: globIgnore,
   });
 
+  const batch = createIgnoreMatcherBatch(workspaceRoot);
   const files: string[] = [];
-  const matcherCache = new Map<
-    string,
-    Awaited<ReturnType<typeof cachedIgnoreMatchersForRelativeDir>>
-  >();
-
+  const parents: string[] = [];
   for (const entry of entries) {
     const relativePath = entry.replace(/\\/gu, "/");
     const parentDirRelPath = relativePath.includes("/")
@@ -498,19 +493,14 @@ async function collectWorkspaceFileIndexViaFastGlob(workspaceRoot: string): Prom
       continue;
     }
 
-    const matchers = await cachedIgnoreMatchersForRelativeDir(
-      workspaceRoot,
-      parentDirRelPath,
-      matcherCache,
-    );
-    if (shouldIgnoreWorkspacePath(relativePath, false, matchers)) {
-      continue;
-    }
-
+    parents.push(batch.add(parentDirRelPath));
     files.push(relativePath);
   }
 
-  return files;
+  const cache = await batch.load();
+  return files.filter(
+    (path, index) => !shouldIgnoreWorkspacePath(path, false, cache.get(parents[index]!)!),
+  );
 }
 
 function pathPassesDefaultIgnoredDirectories(relativePath: string): boolean {
