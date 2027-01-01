@@ -93,3 +93,25 @@ it("never turns a qualified choice into an unconditional answer", async () => {
     content: { q1: "a", q1_other: "Only public files" },
   });
 });
+
+it("validates multi-select answers against the original schema in answer order", async () => {
+  const answer = { questionId: "q2", selectedOptionIds: ["src", "docs"] };
+  const request: Pick<HarnessTurnRequest, "signal" | "askQuestions"> = {
+    signal: new AbortController().signal,
+    async askQuestions({ questions }) {
+      questions.find((q) => q.id === "q2")!.options!.push({ id: "extra", label: "Extra" });
+      return { status: "answered", answers: [answer] };
+    },
+  };
+  expect(await elicit(request, params, "live")).toEqual({
+    action: "accept",
+    content: { q2: ["src", "docs"] },
+  });
+  for (const ids of [
+    ["docs", "docs"],
+    ["docs", "extra"],
+  ]) {
+    answer.selectedOptionIds = ids;
+    expect(await elicit(request, params, "live")).toEqual({ action: "cancel" });
+  }
+});

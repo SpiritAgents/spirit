@@ -139,11 +139,19 @@ async function askForm(
       if (question.allowMultiple && Array.isArray(value)) selectedOptionIds = value;
       else if (!question.allowMultiple && typeof value === "string") selectedOptionIds = [value];
       else return skipped;
-      if (
-        selectedOptionIds.some((id) => !choices.some((o) => o.id === id)) ||
-        new Set(selectedOptionIds).size !== selectedOptionIds.length
-      )
-        return skipped;
+      if (selectedOptionIds.length === 1) {
+        const [selected] = selectedOptionIds;
+        if (!choices.some((option) => option.id === selected)) return skipped;
+      } else if (selectedOptionIds.length > 1) {
+        if (selectedOptionIds.length > choices.length) return skipped;
+        const unmatched = new Set(selectedOptionIds);
+        if (unmatched.size !== selectedOptionIds.length) return skipped;
+        for (const option of choices) {
+          if (!unmatched.size) break;
+          unmatched.delete(option.id);
+        }
+        if (unmatched.size) return skipped;
+      }
     }
     answers.push({
       questionId: question.id,
