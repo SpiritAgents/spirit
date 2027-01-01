@@ -20,7 +20,6 @@ import type { useAppSurfaceNavigation } from "@/hooks/useAppSurfaceNavigation";
 import type { useApprovalPreviewDemo } from "@/hooks/useApprovalPreviewDemo";
 import type { useCompactionUiDemo } from "@/hooks/useCompactionUiDemo";
 import type { useComposerController } from "@/hooks/useComposerController";
-import type { useConversationViewState } from "@/hooks/useConversationViewState";
 import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 import type { useLongConversationListDemo } from "@/hooks/useLongConversationListDemo";
 import type { useSubagentViewer } from "@/hooks/useSubagentViewer";
@@ -42,7 +41,6 @@ export interface AppMainFrameProps {
   snapshot: DesktopSnapshot | null;
   surfaceNav: ReturnType<typeof useAppSurfaceNavigation>;
   onExtensionPageShortcut: (action: unknown) => void;
-  conversation: ReturnType<typeof useConversationViewState>;
   composer: ReturnType<typeof useComposerController>;
   workspaceTools: ReturnType<typeof useWorkspaceToolsController>;
   subagentViewActive: boolean;
@@ -107,7 +105,6 @@ export function AppMainFrame({
   snapshot,
   surfaceNav,
   onExtensionPageShortcut,
-  conversation,
   composer,
   workspaceTools,
   subagentViewActive,
@@ -133,6 +130,7 @@ export function AppMainFrame({
   language,
 }: AppMainFrameProps) {
   const { compactViewport, closeSidebar, openSidebar } = useThreadSidebarChrome();
+  const activeSessionId = snapshot?.activeSession?.sessionId ?? "";
 
   const closeSidebarIfCompact = useCallback(() => {
     if (compactViewport) {
@@ -223,7 +221,7 @@ export function AppMainFrame({
         closeMcpAppTab={workspaceTools.closeMcpAppTab}
       >
         <McpAppGlobalHostProvider
-          activeSessionKey={conversation.sessionId || "__no-session__"}
+          activeSessionKey={activeSessionId || "__no-session__"}
           sandboxUrl={snapshot?.mcpAppSandboxUrl}
           runtime={runtime}
           conversationSurfaceVisible={conversationSurfaceActive}
@@ -238,7 +236,7 @@ export function AppMainFrame({
               onEnsureConversationSurface={surfaceNav.handleEnsureConversationSurface}
             >
               <ConversationSessionFocusComposerBridge
-                sessionId={conversation.sessionId}
+                sessionId={activeSessionId}
                 surfaceActive={conversationSurfaceActive}
                 ready={focusComposerReady}
                 focusRequestId={surfaceNav.composerFocusRequestId}
