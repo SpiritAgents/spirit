@@ -195,18 +195,10 @@ export async function buildApprovalFileContentPreview(
   canonical: string,
   operation: "read_file" | "ls",
 ): Promise<ToolApprovalFileContentPreview | undefined> {
-  if (operation === "ls") {
-    const content = await listDirectoryPreviewLines(canonical);
-    if (
-      content.includes("\0") ||
-      Buffer.byteLength(content, "utf8") > APPROVAL_FILE_PREVIEW_MAX_BYTES
-    ) {
-      return undefined;
-    }
-    return { path: canonical, content };
-  }
-
-  const content = await readBoundedPreviewText(canonical, { rejectBinary: true });
+  const content =
+    operation === "ls"
+      ? await listDirectoryPreviewLines(canonical)
+      : await readBoundedPreviewText(canonical, { rejectBinary: true });
   if (content === undefined) {
     return undefined;
   }
@@ -214,15 +206,22 @@ export async function buildApprovalFileContentPreview(
 }
 
 /** Directory names first with a trailing slash, then files; same ordering as `executeLs`. */
-async function listDirectoryPreviewLines(canonical: string): Promise<string> {
+async function listDirectoryPreviewLines(canonical: string): Promise<string | undefined> {
   const entries = await readdir(canonical, { withFileTypes: true });
-  const directories = entries
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => `${entry.name}/`)
-    .sort((left, right) => left.localeCompare(right));
-  const files = entries
-    .filter((entry) => !entry.isDirectory())
-    .map((entry) => entry.name)
-    .sort((left, right) => left.localeCompare(right));
-  return [...directories, ...files].join("\n");
+  const directories: string[] = [];
+  const files: string[] = [];
+  // Sorting cannot change the byte count. Include one newline between adjacent entries.
+  let bytes = Math.max(0, entries.length - 1);
+  for (const entry of entries) {
+    const directory = entry.isDirectory();
+    const line = directory ? `${entry.name}/` : entry.name;
+    bytes += Buffer.byteLength(line, "utf8");
+    if (bytes > APPROVAL_FILE_PREVIEW_MAX_BYTES) return undefined;
+    if (directory) directories.push(line);
+    else files.push(line);
+  }
+  directories.sort((left, right) => left.localeCompare(right));
+  files.sort((left, right) => left.localeCompare(right));
+  const content = [...directories, ...files].join("\n");
+  return content.includes("\0") ? undefined : content;
 }
