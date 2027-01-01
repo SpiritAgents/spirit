@@ -820,6 +820,30 @@ it("runs subagent commands for the visible thread and reports it active until al
   expect(outputs[1]).toContain(`owner=${sessionId}`);
 });
 
+it("counts each live background owner once until its last child is released", async () => {
+  const { dataDir, workspaceRoot } = await sessionFixture();
+  const manager = sessionManager(dataDir);
+  const open = () => manager.createSession({ workspaceRoot, hostKind: "desktop" });
+  const parent = await open();
+  const other = await open();
+  const first = await open();
+  const second = await open();
+  // Model the interval after the parent became interactive and before its children close.
+  manager["sessions"].get(first.sessionId)!.backgroundParentId = parent.sessionId;
+  manager["sessions"].get(second.sessionId)!.backgroundParentId = parent.sessionId;
+  expect(manager.activeThreadCount()).toBe(1);
+  manager.setWorktreeStarting(parent.sessionId, true);
+  manager.setWorktreeStarting(other.sessionId, true);
+  expect(manager.activeThreadCount()).toBe(2);
+  manager.setWorktreeStarting(parent.sessionId, false);
+  await manager.closeSession(first.sessionId);
+  expect(manager.activeThreadCount()).toBe(2);
+  await manager.closeSession(second.sessionId);
+  expect(manager.activeThreadCount()).toBe(1);
+  manager.setWorktreeStarting(other.sessionId, false);
+  expect(manager.activeThreadCount()).toBe(0);
+});
+
 it("keeps a direct checkout active across draft replacement without requesting names", async () => {
   const { dataDir, workspaceRoot, root } = await sessionFixture();
   const manager = sessionManager(dataDir);

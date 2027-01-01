@@ -2127,28 +2127,36 @@ export class SessionManager {
     const session = this.sessions.get(sessionId);
     return (
       !!session &&
-      (session.turns.isBusy() ||
-        session.turns.queuedCount() > 0 ||
-        // A prompt can wait behind this change before it reaches the queue.
-        session.pendingConfigChanges > 0 ||
-        this.hasActiveBackgroundTasks(sessionId) ||
-        session.runtimeResult.runtime.hasPendingBackgroundTaskNotifications() ||
-        this.backgroundChildren(sessionId).length > 0)
+      (this.hasOwnPendingWork(session) || this.backgroundChildren(sessionId).length > 0)
+    );
+  }
+
+  private hasOwnPendingWork(session: ServerSession): boolean {
+    return (
+      session.turns.isBusy() ||
+      session.turns.queuedCount() > 0 ||
+      // A prompt can wait behind this change before it reaches the queue.
+      session.pendingConfigChanges > 0 ||
+      this.hasActiveBackgroundTasks(session.info.sessionId) ||
+      session.runtimeResult.runtime.hasPendingBackgroundTaskNotifications()
     );
   }
 
   /** Threads that would lose work if the daemon stopped now. */
   activeThreadCount(): number {
     const now = Date.now();
-    const active = [
-      ...[...this.sessions.keys()].filter((id) => this.hasPendingWork(id)),
-      ...this.backgroundSessions.ids(),
-    ];
+    const active = new Set(this.backgroundSessions.ids());
+    for (const [id, session] of this.sessions) {
+      if (this.hasOwnPendingWork(session)) active.add(id);
+      // Count a live parent once, even if several detached children are draining.
+      const parent = session.backgroundParentId;
+      if (parent && this.sessions.has(parent)) active.add(parent);
+    }
     for (const [id, expiresAt] of this.worktreeStarts) {
-      if (expiresAt > now) active.push(id);
+      if (expiresAt > now) active.add(id);
       else this.worktreeStarts.delete(id);
     }
-    return new Set(active.map((id) => this.owningThread(id))).size;
+    return new Set(Array.from(active, (id) => this.owningThread(id))).size;
   }
 
   private backgroundChildren(sessionId: string): ServerSession[] {
