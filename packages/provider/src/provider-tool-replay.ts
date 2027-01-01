@@ -153,24 +153,17 @@ function compactValueInternal(
     return undefined;
   }
 
-  // Visit high-signal metadata keys first so large sibling arrays (e.g. `sources`) cannot starve `action`.
-  const orderedKeys = [
-    ...HIGH_SIGNAL_KEYS.filter((key) => Object.prototype.hasOwnProperty.call(value, key)),
-    ...keys.filter((key) => !HIGH_SIGNAL_KEYS.includes(key)),
-  ];
-
+  // Snapshot metadata before reading any values. A large sibling array must not starve `action`.
+  const priorityKeys = HIGH_SIGNAL_KEYS.filter((key) => Object.hasOwn(value, key));
   const out: JsonObject = {};
   let addedKeys = 0;
-  for (const key of orderedKeys) {
-    if (addedKeys >= MAX_COMPACT_OBJECT_KEYS || budget.remainingChars <= 24) {
-      break;
-    }
+  const addEntry = (key: string) => {
     if (OMITTED_PAYLOAD_KEYS.has(key.toLowerCase())) {
-      continue;
+      return;
     }
     const entry = value[key];
     if (entry === undefined) {
-      continue;
+      return;
     }
     const compacted = compactValueInternal(entry, depth + 1, budget);
     if (compacted !== undefined) {
@@ -178,6 +171,15 @@ function compactValueInternal(
       out[key] = compacted;
       addedKeys += 1;
     }
+  };
+
+  for (const key of priorityKeys) {
+    if (addedKeys >= MAX_COMPACT_OBJECT_KEYS || budget.remainingChars <= 24) break;
+    addEntry(key);
+  }
+  for (const key of keys) {
+    if (addedKeys >= MAX_COMPACT_OBJECT_KEYS || budget.remainingChars <= 24) break;
+    if (!HIGH_SIGNAL_KEYS.includes(key)) addEntry(key);
   }
 
   return addedKeys > 0 ? out : undefined;

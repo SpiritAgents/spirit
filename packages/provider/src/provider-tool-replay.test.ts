@@ -41,6 +41,26 @@ describe("provider-tool-replay helpers", () => {
     expect(JSON.stringify(compacted)).not.toContain("encryptedContent");
   });
 
+  it("budgets retained fields in metadata order before the remaining source keys", () => {
+    const records = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`field${i}`, i]));
+    const compacted = compactProviderToolValue({
+      signature: "opaque",
+      ...records,
+      status: "ok",
+      message: {},
+      type: "search",
+      action: { query: "topic" },
+    }) as JsonObject;
+
+    expect(Object.keys(compacted)).toEqual([
+      "action",
+      "type",
+      "status",
+      ...Object.keys(records).slice(0, 21),
+    ]);
+    expect(compacted.action).toEqual({ query: "topic" });
+  });
+
   it("formatProviderToolReplayText formats action searches, findInPage, generic tools, errors, and neutralizes closing tags", () => {
     expect(formatProviderToolReplayText([])).toBeUndefined();
 
