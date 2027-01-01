@@ -283,6 +283,10 @@ export class SessionDatabase {
     return this.statement(sql).all(...params) as SqlRow[];
   }
 
+  iterate(sql: string, ...params: SqlValue[]): Iterable<SqlRow> {
+    return this.statement(sql).iterate(...params);
+  }
+
   /** Runs `work` in one write transaction; a nested call joins the outer transaction. */
   transaction<T>(work: () => T): T {
     if (this.database.isTransaction) {

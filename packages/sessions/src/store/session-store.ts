@@ -1699,59 +1699,43 @@ export class SessionStore {
 
   /** File changes recorded after `sequence`, oldest first, with their file contents. */
   async listFileChangesAfter(sessionId: string, sequence: number): Promise<StoredFileChange[]> {
-    const rows = this.database.all(
-      `SELECT c.sequence, c.record,
-              c.before_hash,
-              bc.hash AS before_found_hash,
-              bc.content AS before_content,
-              c.after_hash,
-              ac.hash AS after_found_hash,
-              ac.content AS after_content
-       FROM rewind_file_changes AS c
-       LEFT JOIN file_contents AS bc
-         ON bc.session_id = c.session_id AND bc.hash = c.before_hash
-       LEFT JOIN file_contents AS ac
-         ON ac.session_id = c.session_id AND ac.hash = c.after_hash
-       WHERE c.session_id = ? AND c.sequence > ?
-       ORDER BY c.sequence`,
-      sessionId,
-      sequence,
-    );
-    if (rows.length === 0) {
-      return [];
-    }
-
     const decodedByHash = new Map<string, string>();
     const externalHashes: string[] = [];
     const queuedExternal = new Set<string>();
 
-    const registerContent = (
-      hash: string | undefined,
-      foundHash: SqlValue | undefined,
-      inlineContent: SqlValue | undefined,
-    ): void => {
-      if (!hash) {
+    const registerContent = (hash: string | undefined): void => {
+      if (!hash || decodedByHash.has(hash) || queuedExternal.has(hash)) {
         return;
       }
-      if (foundHash === null || foundHash === undefined) {
+      const row = this.database.get(
+        "SELECT content FROM file_contents WHERE session_id = ? AND hash = ?",
+        sessionId,
+        hash,
+      );
+      if (!row) {
         throw new Error(`Missing rewind file content: ${hash}`);
       }
-      if (decodedByHash.has(hash) || queuedExternal.has(hash)) {
-        return;
-      }
-      if (inlineContent instanceof Uint8Array) {
-        decodedByHash.set(hash, Buffer.from(inlineContent).toString("utf8"));
+      if (row.content instanceof Uint8Array) {
+        decodedByHash.set(hash, Buffer.from(row.content).toString("utf8"));
       } else {
         queuedExternal.add(hash);
         externalHashes.push(hash);
       }
     };
 
-    const parsedRows = rows.map((row) => {
+    // Keep the cursor open during content lookups so all reads share one SQLite snapshot.
+    // Each version only crosses into JS once, even when successive edits share a snapshot.
+    const rows = this.database.iterate(
+      `SELECT sequence, record, before_hash, after_hash FROM rewind_file_changes
+       WHERE session_id = ? AND sequence > ? ORDER BY sequence`,
+      sessionId,
+      sequence,
+    );
+    const parsedRows = Array.from(rows, (row) => {
       const beforeHash = optionalText(row.before_hash);
       const afterHash = optionalText(row.after_hash);
-      registerContent(beforeHash, row.before_found_hash, row.before_content);
-      registerContent(afterHash, row.after_found_hash, row.after_content);
+      registerContent(beforeHash);
+      registerContent(afterHash);
       return {
         sequence: Number(row.sequence),
         record: JSON.parse(String(row.record)) as StoredFileChange,
