@@ -544,8 +544,11 @@ const spiritDesktopApi = {
   openSession(sessionId) {
     return invokeDesktopCommand("openSession", { sessionId });
   },
-  deleteSession(sessionId) {
-    return invokeDesktopCommand("deleteSession", { sessionId });
+  deleteSession(sessionId, options?: { omitSnapshot: true }) {
+    return ipcRenderer.invoke("desktop:invoke", "deleteSession", {
+      sessionId,
+      ...(options?.omitSnapshot === true ? { omitSnapshot: true } : {}),
+    } satisfies CommandPayloads["deleteSession"]);
   },
   renameSession(sessionId, displayName) {
     return invokeDesktopCommand("renameSession", { sessionId, displayName });

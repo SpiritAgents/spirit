@@ -77,6 +77,25 @@ describe("desktop IPC command dispatch", () => {
     assert.equal(called, false);
   });
 
+  test("omits only the requested deletion snapshot and propagates host failures", async () => {
+    const snapshot = { conversation: { messages: [] } };
+    const busy = new Error("Busy session");
+    const dispatch = createDesktopInvokeDispatcher({
+      async invokeHostCommand(command, { sessionId }) {
+        assert.equal(command, "deleteSession");
+        if (sessionId === "busy") throw busy;
+        assert.equal(sessionId, "ready");
+        return snapshot;
+      },
+    });
+    const remove = (payload) => dispatch("deleteSession", payload, () => "main");
+
+    assert.equal(await remove({ sessionId: "ready" }), snapshot);
+    assert.equal(await remove({ sessionId: "ready", omitSnapshot: "true" }), snapshot);
+    assert.equal(await remove({ sessionId: "ready", omitSnapshot: true }), undefined);
+    await assert.rejects(remove({ sessionId: "busy", omitSnapshot: true }), busy);
+  });
+
   test("injects authoritative windowId on window-scoped commands and overrides spoofed values", async () => {
     const calls = [];
     const dispatch = createDesktopInvokeDispatcher({

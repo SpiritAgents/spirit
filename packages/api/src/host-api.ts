@@ -272,6 +272,11 @@ export interface HostApi {
   setPanePendingGitBranch(request: SetPanePendingGitBranchRequest): Promise<DesktopSnapshot>;
   setPaneWorkLocation(request: SetPaneWorkLocationRequest): Promise<DesktopSnapshot>;
   checkoutPaneGitBranch(request: CheckoutPaneGitBranchRequest): Promise<DesktopSnapshot>;
+  /** A caller awaiting a later snapshot lets the host omit this reply's snapshot. */
+  deleteSession(
+    sessionId: string,
+    options: { omitSnapshot: true },
+  ): Promise<DesktopSnapshot | void>;
   deleteSession(sessionId: string): Promise<DesktopSnapshot>;
   renameSession(sessionId: string, displayName: string): Promise<DesktopSnapshot>;
   setSessionPinned(sessionId: string, pinned: boolean): Promise<DesktopSnapshot>;

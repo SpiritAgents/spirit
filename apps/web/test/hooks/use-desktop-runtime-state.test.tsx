@@ -1042,6 +1042,52 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
     expect(harness.runtime.snapshot?.activeSession?.displayName).toBe("After Remove");
   });
 
+  test("workspace removal clears only acknowledged sessions and stops on the first failure", async () => {
+    const { api } = createMockHostApi("electron", makeSnapshot({ sessionId: "first" }));
+    api.listSessions.mockResolvedValue([
+      sessionItem("first"),
+      { ...sessionItem("other"), workspaceRoot: "/other" },
+      { ...sessionItem("busy"), workspaceRoot: "/workspace.worktrees/topic" },
+      sessionItem("later"),
+    ]);
+    api.openSession.mockImplementation(async (sessionId: string) => makeSnapshot({ sessionId }));
+    const first = Promise.withResolvers<void>();
+    api.deleteSession.mockReturnValueOnce(first.promise).mockRejectedValueOnce(new Error("Busy"));
+    mockHostApi = api;
+    mockHostReady = true;
+
+    const harness = mountRuntime();
+    await flushMicrotasks();
+    const open = (sessionId: string) =>
+      act(async () => {
+        await harness.runtime.openSession(sessionId);
+      });
+    act(() => harness.runtime.setComposerFromPlain("First draft"));
+    await open("busy");
+    act(() => harness.runtime.setComposerFromPlain("Busy draft"));
+    await open("other");
+
+    let removing!: Promise<void>;
+    act(() => {
+      removing = harness.runtime.removeWorkspace("/workspace");
+    });
+    expect(api.deleteSession.mock.calls).toEqual([["first", { omitSnapshot: true }]]);
+    await act(async () => {
+      first.resolve();
+      await removing;
+    });
+    expect(api.deleteSession.mock.calls).toEqual([
+      ["first", { omitSnapshot: true }],
+      ["busy", { omitSnapshot: true }],
+    ]);
+    expect(api.forgetWorkspace).not.toHaveBeenCalled();
+    expect(harness.runtime.runtimeError).toBe("Busy");
+    await open("first");
+    expect(harness.runtime.composer).toBe("");
+    await open("busy");
+    expect(harness.runtime.composer).toBe("Busy draft");
+  });
+
   test("aborts rewindAndSubmitMessage immediately while navigation is pending and queues pin behind navigation", async () => {
     const { api } = createMockHostApi(
       "electron",

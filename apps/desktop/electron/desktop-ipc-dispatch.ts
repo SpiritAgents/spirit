@@ -195,6 +195,17 @@ export function createDesktopInvokeDispatcher(deps: DesktopInvokeDispatcherDeps)
         windowId: resolveWindowId(),
       });
     }
+    if (
+      command === "deleteSession" &&
+      isPlainObjectRecord(payload) &&
+      payload.omitSnapshot === true
+    ) {
+      // Workspace removal still needs each deletion to finish, including snapshot side effects
+      // and errors. Only the final workspace snapshot needs to cross the IPC boundary.
+      return deps
+        .invokeHostCommand(command, { sessionId: payload.sessionId })
+        .then(() => undefined);
+    }
     return deps.invokeHostCommand(command, payload);
   };
 }
