@@ -79,6 +79,7 @@ export class DesktopMessageTimeline {
   private nextSegmentId = 1;
   private nextRowId = 1;
   private nextCreatedOrder = 1;
+  private precedingTurns: { count: number; throughOrder: number } | undefined;
   private activeTurnId: number | undefined;
   private activeSegmentId: number | undefined;
   private lastSegmentRowsLogSignature: string | undefined;
@@ -1540,6 +1541,8 @@ export class DesktopMessageTimeline {
         this.nextCreatedOrder = createdOrder + 1;
       }
     } else {
+      // An ordinary row can still be appended to a previously checked turn.
+      this.precedingTurns = undefined;
       createdOrder = this.nextCreatedOrder++;
     }
     const row: DesktopTimelineRow = {
@@ -1569,7 +1572,15 @@ export class DesktopMessageTimeline {
   }
 
   private reserveCreatedOrderInsert(insertOrder: number): void {
-    for (const turn of this.turns) {
+    // Successive execute children advance past their earlier siblings. Turns before
+    // the first displacement contain no later rows, even for a background execute.
+    // The inserted row itself can land in that prefix, so require a strict advance.
+    const safeOrder = Number.isSafeInteger(insertOrder);
+    const prefix = this.precedingTurns;
+    const start = safeOrder && prefix && insertOrder > prefix.throughOrder ? prefix.count : 0;
+    let precedingCount = this.turns.length;
+    for (let index = start; index < this.turns.length; index += 1) {
+      const turn = this.turns[index]!;
       let turnModified = false;
       if (turn.userRow && turn.userRow.createdOrder >= insertOrder) {
         turn.userRow.createdOrder += 1;
@@ -1584,10 +1595,14 @@ export class DesktopMessageTimeline {
         }
       }
       if (turnModified) {
+        precedingCount = Math.min(precedingCount, index);
         this.turnMessagesCache.delete(turn);
         this.turnSnapshotCache.delete(turn);
       }
     }
+    this.precedingTurns = safeOrder
+      ? { count: precedingCount, throughOrder: insertOrder }
+      : undefined;
   }
 
   private indexToolRow(row: DesktopTimelineRow): void {

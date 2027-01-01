@@ -54,6 +54,41 @@ function visibleRowTokens(messages: ConversationMessageSnapshot[]) {
   }).map(rowToken);
 }
 
+test("late execute children keep a displaced tool after the group across snapshot restores", () => {
+  const timeline = createTimeline();
+  timeline.beginUserTurn("Inspect");
+  timeline.beginAssistantSegment();
+  timeline.upsertToolMessage("batch", toolBlock("batch", "running", "execute"));
+  timeline.upsertToolMessage("initial", { ...toolBlock("initial"), parentToolCallId: "batch" });
+  timeline.upsertToolMessage("later", toolBlock("later"));
+  for (const id of ["first", "second", "third"]) {
+    timeline.upsertToolMessage(id, { ...toolBlock(id), parentToolCallId: "batch" });
+    // A previously projected turn must reflect every subsequent displacement.
+    const rows = timeline.snapshot()[0]!.segments[0]!.rows.filter((row) => row.tool);
+    assert.equal(rows.at(-1)?.tool?.toolCallId, "later");
+    assert.ok(rows.at(-1)!.createdOrder > rows.at(-2)!.createdOrder);
+  }
+  const restored = DesktopMessageTimeline.fromSnapshot(timeline.snapshot(), allocator());
+  restored.upsertToolMessage("fourth", { ...toolBlock("fourth"), parentToolCallId: "batch" });
+  assert.deepEqual(
+    restored.toMessages().flatMap((message) => (message.tool ? [message.tool.toolCallId] : [])),
+    ["batch", "initial", "first", "second", "third", "fourth", "later"],
+  );
+});
+
+test("approval guidance at a previous insertion point shifts the first child", () => {
+  const timeline = createTimeline();
+  timeline.beginUserTurn("Inspect");
+  timeline.beginAssistantSegment();
+  timeline.upsertToolMessage("batch", toolBlock("batch", "running", "execute"));
+  timeline.upsertToolMessage("child", { ...toolBlock("child"), parentToolCallId: "batch" });
+  timeline.insertApprovalGuidanceUserReply("Review", "batch");
+  const rows = timeline.snapshot()[0]!.segments[0]!.rows;
+  const guidance = rows.find((row) => row.content === "Review")!;
+  const child = rows.find((row) => row.tool?.toolCallId === "child")!;
+  assert.ok(guidance.createdOrder < child.createdOrder);
+});
+
 test("late-finalized pre-tool thinking stays above tool preview inserted mid-stream", () => {
   const timeline = createTimeline();
   timeline.beginUserTurn("read again silently");
