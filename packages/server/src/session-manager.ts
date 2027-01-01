@@ -2938,7 +2938,7 @@ export class SessionManager {
         desktopMessageTimelineRevision,
         rewindableMessageIds,
         projectedMessages: projectConversationMessagesFromSession({
-          llmHistory: [...history],
+          llmHistory: history,
           taskNotifications: backgroundTaskNotifications,
           resolveSender: (senderId) => this.historySender(senderId, sessionId),
           threadTitle: (threadId) => this.threadTitle(threadId),
@@ -2986,11 +2986,15 @@ export class SessionManager {
       }
     }
     const stored = presentation.truncated ? undefined : this.store.readTimeline(sessionId);
+    const history = runtime.history();
     const { projectedMessages, storedMessageCount } = projectSessionConversation({
       timeline: stored?.turns,
       presentationEntries: entries,
-      llmHistory: [...runtime.history()],
-      taskNotifications: runtime.backgroundTaskNotifications(),
+      llmHistory: history,
+      // The runtime deep-clones notices. Only a history fallback needs that copy.
+      get taskNotifications() {
+        return runtime.backgroundTaskNotifications();
+      },
       resolveSender: (senderId) => this.historySender(senderId, sessionId),
       threadTitle: (threadId) => this.threadTitle(threadId),
     });
@@ -2998,7 +3002,7 @@ export class SessionManager {
       revision: stored?.revision ?? this.store.readTimelineRevision(sessionId),
       turnCount: stored?.turns.length ?? 0,
       presentationSequence: presentation.sequence,
-      hasHistory: runtime.history().length > 0,
+      hasHistory: history.length > 0,
       projectedMessages,
       ...(entries.length ? { storedMessageCount } : {}),
     };
