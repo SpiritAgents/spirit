@@ -348,8 +348,10 @@ export function useComposerDraftState({
     paneLocalFileAttachments,
   ]);
 
+  // The root controller handles commands without displaying the shared draft.
+  // The pane inheriting it loads previews for the attachments it actually shows.
   useLocalFileAttachmentPreviews(
-    composerLocalFileAttachments,
+    isPaneIsolated || subscribeComposerDraft ? composerLocalFileAttachments : [],
     setComposerLocalFileAttachments,
     runtime.readLocalImagePreviewDataUrl,
   );
