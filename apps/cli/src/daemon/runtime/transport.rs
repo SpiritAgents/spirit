@@ -13,6 +13,7 @@ use crate::{
     host_runtime::RuntimeEvent,
     logging,
     ports::WorkspaceBinding,
+    runtime_sync::PendingToolOutput,
     view::ThreadMessage,
 };
 
@@ -170,19 +171,21 @@ impl DaemonRuntime {
     /// Called from `poll` / `drain_events` — the TUI's existing 50ms loop.
     pub(super) fn pump_notifications(&mut self) -> bool {
         let mut received = false;
-        loop {
+        let mut pending = None;
+        let failure = loop {
             match self.client.next_notification(Duration::ZERO) {
                 Ok(Some(message)) => {
                     received = true;
-                    self.handle_notification(message);
+                    self.handle_buffered_notification(message, &mut pending);
                 }
-                Ok(None) => break,
-                Err(failure) => {
-                    received = true;
-                    self.handle_daemon_error(failure.into());
-                    break;
-                }
+                Ok(None) => break None,
+                Err(failure) => break Some(failure),
             }
+        };
+        self.sync.flush_tool_output(&mut pending);
+        if let Some(failure) = failure {
+            received = true;
+            self.handle_daemon_error(failure.into());
         }
         if self.poll_pending_session_start() {
             received = true;
@@ -211,7 +214,17 @@ impl DaemonRuntime {
         true
     }
 
-    pub(super) fn handle_notification(&mut self, mut message: Value) {
+    pub(super) fn handle_notification(&mut self, message: Value) {
+        let mut pending = None;
+        self.handle_buffered_notification(message, &mut pending);
+        self.sync.flush_tool_output(&mut pending);
+    }
+
+    fn handle_buffered_notification(
+        &mut self,
+        mut message: Value,
+        pending: &mut Option<PendingToolOutput>,
+    ) {
         let Some(obj) = message.as_object_mut() else {
             return;
         };
@@ -242,6 +255,10 @@ impl DaemonRuntime {
             }
         }
 
+        // Non-runtime notifications can enqueue their own messages or change the session.
+        if method != "runtime.event" {
+            self.sync.flush_tool_output(pending);
+        }
         match method.as_str() {
             "remote.confirmationRequested" => {
                 self.remote_control_confirmation = Some(params);
@@ -276,7 +293,7 @@ impl DaemonRuntime {
                         "[daemon-runtime] unrecognized runtime.event kind={}",
                         raw_kind.as_deref().unwrap_or("<missing>")
                     )),
-                    Ok(event) => self.sync.apply_bridge_events(vec![event]),
+                    Ok(event) => self.sync.apply_buffered_bridge_events(vec![event], pending),
                     Err(err) => logging::log_event(&format!(
                         "[daemon-runtime] failed to parse runtime.event: {err}"
                     )),
