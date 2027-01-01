@@ -497,6 +497,34 @@ describe("timeline-projection", () => {
     expect(projected[1]?.tool?.outputExcerpt).toBe("Terminated by signal");
   });
 
+  it("uses the first matching task notice and reads only the needed prefix of each archive", () => {
+    const first = { content: "Ready", task: {} };
+    const taskNotifications = [
+      first,
+      { content: "Ready", task: { terminalEventId: "valid" } },
+      { content: "Finished", task: { terminalEventId: "earlier" } },
+      { content: "Finished", task: { terminalEventId: "later" } },
+      { content: "", task: { terminalEventId: "empty" } },
+      {
+        get content(): string {
+          throw new Error("Unread notice");
+        },
+      },
+    ];
+    const project = () =>
+      projectConversationMessagesFromSession({
+        llmHistory: ["Finished", "", "Ready", "Finished"].map((text) => ({
+          role: "user",
+          content: createLlmMessageContentFromText(text),
+        })),
+        taskNotifications,
+      }).map((message) => message.tool?.taskNotification?.eventId ?? message.content);
+
+    expect(project()).toEqual(["earlier", "empty", "Ready", "earlier"]);
+    first.content = "Updated";
+    expect(project()).toEqual(["earlier", "empty", "valid", "earlier"]);
+  });
+
   it("projects canonical BackgroundTaskNotification fields and upserts by toolCallId without duplication", () => {
     const baseTask = {
       version: 1,
