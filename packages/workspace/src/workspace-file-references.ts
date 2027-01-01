@@ -254,6 +254,17 @@ import type { LocalFileComposerRoute } from "@spiritagent/api/types";
 export async function classifyLocalFileComposerRoute(
   absolutePath: string,
 ): Promise<LocalFileComposerRoute> {
+  // Only media candidates need a signature check. Text and unsupported files
+  // take the same route and will be read on send.
+  if (
+    !hasSupportedImageExtension(absolutePath) &&
+    !hasSupportedVideoExtension(absolutePath) &&
+    !hasSupportedAudioExtension(absolutePath) &&
+    !hasSupportedDocumentExtension(absolutePath)
+  ) {
+    return "reference";
+  }
+
   try {
     const attachment = await localFileAttachmentFromPath(absolutePath);
     return attachment.kind === "text" ? "reference" : "media";
