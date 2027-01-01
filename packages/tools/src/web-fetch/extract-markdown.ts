@@ -308,11 +308,16 @@ export function collectLinksFromMarkdown(
   markdown: string,
   baseUrl: string,
 ): Array<{ text: string; url: string }> {
+  if (!markdown.includes("](")) return [];
+
   const links: Array<{ text: string; url: string }> = [];
   const seen = new Set<string>();
-  const pattern = /\[([^\]]*)\]\(([^)]+)\)/gu;
+  // If a label fails, skip through its last nested "[" since all openers share the same "]".
+  // A destination without a closing ")" rules out any later link in the remaining text.
+  const pattern = /\[([^\]]*)(?:\]\(([^)]+)(\)|$)|\[)/gu;
 
   for (const match of markdown.matchAll(pattern)) {
+    if (match[3] !== ")") continue;
     const text = match[1]?.trim() || match[2]?.trim() || "";
     const href = match[2]?.trim() ?? "";
     const absolute = resolveAbsoluteUrl(href, baseUrl);
