@@ -280,10 +280,12 @@ export function shouldIgnoreWorkspacePath(
   isDirectory: boolean,
   matchers: readonly IgnoreMatcherEntry[],
 ): boolean {
-  let ignored = false;
   const pathWithDirectorySuffix = isDirectory ? `${relativePath}/` : relativePath;
 
-  for (const entry of matchers) {
+  // Sources are stored in increasing precedence. A decision from a later
+  // source overrides all earlier ones, including an explicit re-inclusion.
+  for (let index = matchers.length - 1; index >= 0; index -= 1) {
+    const entry = matchers[index]!;
     const matcherRelativePath = relativePathFromMatcherBase(
       entry.baseRelPath,
       pathWithDirectorySuffix,
@@ -293,15 +295,15 @@ export function shouldIgnoreWorkspacePath(
     }
 
     const result = entry.matcher.test(matcherRelativePath);
-    if (result.ignored) {
-      ignored = true;
-    }
     if (result.unignored) {
-      ignored = false;
+      return false;
+    }
+    if (result.ignored) {
+      return true;
     }
   }
 
-  return ignored;
+  return false;
 }
 
 export async function filterWorkspaceFilePathsByIgnore(
