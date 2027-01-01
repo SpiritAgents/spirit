@@ -401,6 +401,47 @@ it("pins only the changed child history across replies and survives child deleti
   }
 });
 
+it("shares pinned child prefixes with a fork while retaining both versions after deletion", async () => {
+  const { dataDir, store } = await fixture();
+  const source = newSession(store);
+  const fork = newSession(store);
+  const child = (sessionId: string, ...texts: string[]) => ({
+    summary: {
+      sessionId,
+      parentToolCallId: `call-${sessionId}`,
+      title: "Child",
+      status: "completed" as const,
+      startedAtUnixMs: 1,
+      updatedAtUnixMs: 2,
+    },
+    llmHistory: texts.map(user),
+  });
+  const pinned = [
+    child("active", "start", "earlier"),
+    child("removed", "old"),
+    child("settled", "done"),
+  ];
+  store.saveArchive(source, archive(["reply"], { subagentSessions: pinned }));
+  store.saveForkPoint(source, "reply");
+  const current = [child("settled", "done"), child("active", "start", "later")];
+  store.saveArchive(source, archive(["reply"], { subagentSessions: current }));
+  store.saveForkArchive(source, fork, store.readForkArchive(source));
+  await store.deleteSession(source);
+
+  // The active child branches after "start". Only "later" needs another entry.
+  expect(count(dataDir, "history_entries")).toBe(6);
+  expect(store.readArchive(fork).subagentSessions).toEqual(current);
+  store.saveArchive(fork, archive([]));
+  const point = store.readForkPoint(fork, {
+    answer: "reply",
+    newerOccurrences: 0,
+    after: 0,
+    before: Number.MAX_SAFE_INTEGER,
+  });
+  expect(point?.archive.subagentSessions).toEqual(pinned);
+  expect(count(dataDir, "history_entries")).toBe(5);
+});
+
 it("keeps pre-compaction history reachable while a checkpoint needs it", async () => {
   const { dataDir, store } = await fixture();
   const id = newSession(store);
@@ -692,7 +733,7 @@ it("isolates late title updates when a provider reuses call IDs across turns", a
   store.saveProcessGroupTitle(id, first);
   expect(store.readProcessGroupTitles(id)).toEqual([first, second]);
   const fork = newSession(store, { updatedAtUnixMs: 20 });
-  store.copyForkPoints(id, fork, point.sequence - 1);
+  store.saveForkArchive(id, fork, store.readForkArchive(id), point.sequence - 1);
   expect(store.readProcessGroupTitles(fork)).toEqual([first]);
   await store.rewindToCheckpoint(id, cp.id);
   expect(store.readProcessGroupTitles(id)).toEqual([first]);
@@ -717,7 +758,7 @@ it.each([false, true])(
     };
     store.saveProcessGroupTitle(id, interrupted);
     const fork = newSession(store);
-    store.copyForkPoints(id, fork);
+    store.saveForkArchive(id, fork, store.readForkArchive(id));
     const point = store.captureRewindPoint(fork);
     const cp = store.saveRewindCheckpoint(fork, {
       point,

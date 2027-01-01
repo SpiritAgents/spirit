@@ -823,6 +823,28 @@ export class SessionStore {
 
   /** Persists a runtime archive, writing only history entries the session does not hold yet. */
   saveArchive(sessionId: string, archive: ChatArchive, requestSource?: StoredRequestSource): void {
+    this.writeArchive(sessionId, archive, requestSource);
+  }
+
+  /** Copy the pins and seed the fork from their target-owned histories in one transaction. */
+  saveForkArchive(
+    sourceId: string,
+    targetId: string,
+    archive: ChatArchive,
+    through?: number,
+  ): void {
+    this.transaction(() => {
+      const children = this.rebaseForkPoints(sourceId, targetId, through);
+      this.writeArchive(targetId, archive, undefined, children);
+    });
+  }
+
+  private writeArchive(
+    sessionId: string,
+    archive: ChatArchive,
+    requestSource?: StoredRequestSource,
+    pinnedHeads?: ReadonlyMap<string, number | null>,
+  ): void {
     try {
       this.database.transaction(() => {
         const row = this.sessionRow(sessionId, "history_head");
@@ -848,12 +870,14 @@ export class SessionStore {
         subagents.forEach((subagent, position) => {
           const { llmHistory, ...state } = subagent;
           const subagentSessionId = subagent.summary.sessionId;
+          const storedHead = storedSubagents.get(subagentSessionId);
           const written = this.writeHistory(
             sessionId,
-            storedSubagents.get(subagentSessionId) ?? null,
+            storedHead ?? pinnedHeads?.get(subagentSessionId) ?? null,
             llmHistory,
           );
-          diverged ||= written.diverged;
+          // A divergent prefix borrowed from a pin remains reachable through that pin.
+          diverged ||= storedHead != null && written.diverged;
           storedSubagents.delete(subagentSessionId);
           this.database.run(
             `INSERT INTO subagent_sessions (session_id, subagent_session_id, position, state, history_head)
@@ -1456,7 +1480,7 @@ export class SessionStore {
 
   /** Rebase pinned heads onto the new session's own history. A source deletion must never
    * collect entries needed by a fork, including chains replaced by an earlier compaction. */
-  copyForkPoints(sourceId: string, targetId: string, through = Number.MAX_SAFE_INTEGER): void {
+  private rebaseForkPoints(sourceId: string, targetId: string, through = Number.MAX_SAFE_INTEGER) {
     const heads = new Map<number, number>();
     const copyHead = (head: number | null): number | null => {
       if (head === null) return null;
@@ -1498,9 +1522,11 @@ export class SessionStore {
       sourceId,
       through,
     );
+    let latestChildren: RewindSubagentState[] | undefined;
     for (const point of points) {
       const state = JSON.parse(String(point.state)) as RewindCheckpointState;
       for (const child of state.subagents) child.historyHead = copyHead(child.historyHead);
+      latestChildren = state.subagents;
       this.database.run(
         "INSERT INTO session_fork_points (session_id, sequence, answer_hash, history_head, state) VALUES (?, ?, ?, ?, ?)",
         targetId,
@@ -1511,7 +1537,7 @@ export class SessionStore {
       );
     }
     // An interrupted turn can leave titles beyond the last completed reply. Reserve those
-    // sequences too, while retaining the last common history prefix for saveArchive.
+    // sequences too, while retaining the last common history prefix for the fork archive.
     const latest = points.at(-1);
     this.database.run(
       `UPDATE sessions SET rewind_next_sequence = MAX(rewind_next_sequence, ?,
@@ -1522,6 +1548,9 @@ export class SessionStore {
       latest ? heads.get(Number(latest.history_head))! : null,
       targetId,
     );
+    return latestChildren?.length
+      ? new Map(latestChildren.map((child) => [child.subagentSessionId, child.historyHead]))
+      : undefined;
   }
 
   // Rewind
