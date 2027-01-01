@@ -126,6 +126,31 @@ test("runShell preserves UTF-8 across byte boundaries and delivers output beyond
   }
 });
 
+test("runShell caps UTF-8 per stream and forwards complete text even with a zero limit", async () => {
+  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-shell-limits-"));
+  try {
+    for (const [limit, stdout, stderr, truncated] of [
+      [0, "", "", true],
+      [4, "a", "note", true],
+      [5, "a🙂", "note", false],
+    ] as const) {
+      const chunks: string[] = [];
+      const result = await runShell({
+        workspaceRoot,
+        command: `node -e "process.stdout.write('a' + String.fromCodePoint(0x1f642)); process.stderr.write('note')"`,
+        maxOutputBytes: limit,
+        onOutputChunk: (chunk) => {
+          chunks.push(chunk);
+        },
+      }).result;
+      assert.deepEqual(result, { stdout, stderr, truncated, exitCode: 0 });
+      assert.equal(Buffer.byteLength(chunks.join("")), 9);
+    }
+  } finally {
+    await rm(workspaceRoot, { recursive: true, force: true });
+  }
+});
+
 test("runShell stops and rejects when the output sink fails", async () => {
   const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-shell-io-"));
   try {
