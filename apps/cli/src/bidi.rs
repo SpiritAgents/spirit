@@ -12,7 +12,7 @@ use ratatui::{
     text::{Line, Span},
 };
 use unicode_bidi::{BidiInfo, Direction, Level, get_base_direction};
-use unicode_segmentation::UnicodeSegmentation;
+use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 use unicode_width::UnicodeWidthStr;
 
 use crate::locale::TextDirection;
@@ -120,10 +120,12 @@ pub fn text_direction_to_alignment(direction: TextDirection) -> Alignment {
 
 /// Converts a Unicode scalar (`char`) index into a byte offset within `text`.
 pub fn char_to_byte_index(text: &str, char_index: usize) -> usize {
-    text.char_indices()
-        .nth(char_index)
-        .map(|(index, _)| index)
-        .unwrap_or(text.len())
+    if char_index == 0 {
+        return 0;
+    }
+    let mut chars = text.chars();
+    chars.nth(char_index - 1);
+    text.len() - chars.as_str().len()
 }
 
 /// Returns `(char_start, char_end, grapheme_str)` for every extended grapheme cluster in `text`.
@@ -138,59 +140,46 @@ pub fn grapheme_char_ranges(text: &str) -> Vec<(usize, usize, &str)> {
     out
 }
 
+enum GraphemeBoundary {
+    AtOrBefore,
+    Before,
+    After,
+}
+
+fn grapheme_boundary(text: &str, char_index: usize, direction: GraphemeBoundary) -> usize {
+    let offset = char_to_byte_index(text, char_index);
+    // Give the cursor the full string so it can resolve context-sensitive boundaries
+    // (e.g. regional indicator pairs) without segmenting every preceding grapheme.
+    let mut cursor = GraphemeCursor::new(offset, text.len(), true);
+    let boundary = match direction {
+        GraphemeBoundary::After => cursor
+            .next_boundary(text, 0)
+            .expect("complete text")
+            .unwrap_or(text.len()),
+        GraphemeBoundary::AtOrBefore if cursor.is_boundary(text, 0).expect("complete text") => {
+            offset
+        }
+        _ => cursor
+            .prev_boundary(text, 0)
+            .expect("complete text")
+            .unwrap_or(0),
+    };
+    text[..boundary].chars().count()
+}
+
 /// Snaps `char_index` to a valid extended grapheme cluster boundary (never inside a cluster).
 pub fn clamp_char_to_grapheme_boundary(text: &str, char_index: usize) -> usize {
-    let total = text.chars().count();
-    let target = char_index.min(total);
-    if target == 0 || target == total {
-        return target;
-    }
-    for (start, end, _) in grapheme_char_ranges(text) {
-        if target <= start {
-            return start;
-        }
-        if target < end {
-            return start;
-        }
-    }
-    total
+    grapheme_boundary(text, char_index, GraphemeBoundary::AtOrBefore)
 }
 
 /// Steps one extended grapheme cluster backward from `char_index` (returning a `char` index).
 pub fn prev_grapheme_char_index(text: &str, char_index: usize) -> usize {
-    let target = char_index.min(text.chars().count());
-    if target == 0 {
-        return 0;
-    }
-    let mut prev_start = 0usize;
-    for (start, end, _) in grapheme_char_ranges(text) {
-        if target <= start {
-            return prev_start;
-        }
-        if target <= end {
-            return start;
-        }
-        prev_start = start;
-    }
-    prev_start
+    grapheme_boundary(text, char_index, GraphemeBoundary::Before)
 }
 
 /// Steps one extended grapheme cluster forward from `char_index` (returning a `char` index).
 pub fn next_grapheme_char_index(text: &str, char_index: usize) -> usize {
-    let total = text.chars().count();
-    let target = char_index.min(total);
-    if target >= total {
-        return total;
-    }
-    for (start, end, _) in grapheme_char_ranges(text) {
-        if target < end {
-            return end;
-        }
-        if target == start {
-            return end;
-        }
-    }
-    total
+    grapheme_boundary(text, char_index, GraphemeBoundary::After)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -717,6 +706,46 @@ mod tests {
             detect_paragraph_direction("`src/main.rs` مرحبا", TextDirection::Rtl),
             TextDirection::Ltr
         );
+    }
+
+    #[test]
+    fn cursor_steps_match_full_segmentation_even_inside_clusters() {
+        for text in [
+            "",
+            "first\r\nlast",
+            "e\u{301}界مَرْحَبًا",
+            "👨\u{200d}👩\u{200d}👧\u{200d}👦👍🏽",
+            "🇨🇦🇫🇷🇬🇧🇦",
+            "क्\u{200d}षि",
+        ] {
+            let total = text.chars().count();
+            let stops: Vec<_> = text
+                .grapheme_indices(true)
+                .map(|(byte, _)| text[..byte].chars().count())
+                .chain(std::iter::once(total))
+                .collect();
+            for cursor in (0..=total).chain([usize::MAX]) {
+                let pos = cursor.min(total);
+                let before = stops.iter().rev().find(|&&c| c < pos).copied().unwrap_or(0);
+                let at = *stops.iter().rev().find(|&&c| c <= pos).unwrap();
+                let after = stops.iter().find(|&&c| c > pos).copied().unwrap_or(total);
+                assert_eq!(
+                    prev_grapheme_char_index(text, cursor),
+                    before,
+                    "{text:?} {cursor}"
+                );
+                assert_eq!(
+                    clamp_char_to_grapheme_boundary(text, cursor),
+                    at,
+                    "{text:?} {cursor}"
+                );
+                assert_eq!(
+                    next_grapheme_char_index(text, cursor),
+                    after,
+                    "{text:?} {cursor}"
+                );
+            }
+        }
     }
 
     #[test]
