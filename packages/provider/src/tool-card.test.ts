@@ -58,6 +58,19 @@ describe("tool-card presentation helpers", () => {
     );
   });
 
+  it("keeps a long detail exact when whitespace collapses before or after the clip boundary", () => {
+    const spaces = "\u2003\t".repeat(1000);
+    const exact = "🚀".repeat(160);
+    const detail = (query: string) => extractToolCardDetailFromArguments(["query"], { query });
+
+    assert.equal(detail(`${spaces}${exact}${spaces}`), exact);
+    assert.equal(detail(`${exact}${spaces}x`), `${exact}…`);
+    assert.equal(detail(`${"🚀".repeat(159)}${spaces}x`), `${"🚀".repeat(159)} …`);
+    assert.equal(detail(`${exact}\n${"x ".repeat(1000)}`), `${exact}…`);
+    const beforeGap = "a".repeat(158);
+    assert.equal(detail(`${beforeGap}${" ".repeat(481)}🚀x`), `${beforeGap} 🚀…`);
+  });
+
   it("clips long ASCII, Unicode surrogate pairs, whitespace, and partial strings at 160 code points", () => {
     const paths = ["query"];
 
