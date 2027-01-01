@@ -1293,18 +1293,21 @@ export class SessionStore {
   /** Native agents are independent sessions. Forks expose their histories to the
    * viewer as settled archives without creating another live collaboration tree. */
   private nativeForkChildren(sessionId: string) {
+    // Probe for a direct child before building the link index. Once traversal starts,
+    // SQLite can reuse each extracted parent instead of parsing origins at every step.
     const rows = this.database.all(
-      `WITH RECURSIVE links AS (
+      `WITH RECURSIVE origins AS NOT MATERIALIZED (
          SELECT id, json_extract(origin, '$.subagentOrigin.parentSessionId') AS parent
          FROM sessions WHERE initialized = 1 AND kind = 'subagent'
+       ), links AS MATERIALIZED (
+         SELECT id, parent FROM origins
        ), descendants(id) AS (
-         SELECT ?
+         SELECT ?1 WHERE EXISTS (SELECT 1 FROM origins WHERE parent = ?1)
          UNION
          SELECT links.id FROM links JOIN descendants ON links.parent = descendants.id
        )
        SELECT ${SESSION_COLUMNS}, history_head, runtime_state FROM sessions
-       WHERE id IN (SELECT id FROM descendants) AND id <> ? ORDER BY created_at, id`,
-      sessionId,
+       WHERE id IN (SELECT id FROM descendants) AND id <> ?1 ORDER BY created_at, id`,
       sessionId,
     );
     return rows.map((row) => {
