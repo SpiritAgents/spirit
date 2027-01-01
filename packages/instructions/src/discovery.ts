@@ -525,77 +525,34 @@ function scopeRank(scope: HostSkillScope): number {
   return scope === "workspace" ? 0 : 1;
 }
 
-function countCodePoints(text: string): number {
-  let count = 0;
-  for (let i = 0; i < text.length; i += 1) {
-    const code = text.charCodeAt(i);
-    if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
-      const next = text.charCodeAt(i + 1);
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        i += 1;
-      }
-    }
-    count += 1;
-  }
-  return count;
-}
-
 function buildPreview(content: string, maxLines: number, maxChars: number): HostRulePreview {
   const excerptLines: string[] = [];
-  let usedChars = 0;
+  let remaining = maxChars;
   let cursor = 0;
-  let lineIndex = 0;
 
-  while (lineIndex < maxLines) {
-    const newlineIdx = content.indexOf("\n", cursor);
-    const rawEnd = newlineIdx === -1 ? content.length : newlineIdx;
-    const lineEnd = rawEnd > cursor && content.charCodeAt(rawEnd - 1) === 13 ? rawEnd - 1 : rawEnd;
-    const line = content.slice(cursor, lineEnd);
-
-    const lineChars = countCodePoints(line);
-    const separator = excerptLines.length === 0 ? 0 : 1;
-    if (usedChars + separator + lineChars > maxChars) {
-      const remaining = Math.max(0, maxChars - usedChars - separator);
-      if (remaining > 0) {
-        excerptLines.push(truncateChars(line, remaining));
+  while (cursor < content.length && excerptLines.length < maxLines && remaining > 0) {
+    const start = cursor;
+    while (cursor < content.length) {
+      const code = content.codePointAt(cursor)!;
+      if (
+        code === 10 ||
+        (code === 13 && (cursor + 1 === content.length || content[cursor + 1] === "\n"))
+      ) {
+        break;
       }
-      break;
-    }
-
-    excerptLines.push(line);
-    usedChars += separator + lineChars;
-    lineIndex += 1;
-
-    if (newlineIdx === -1) {
-      break;
-    }
-    cursor = newlineIdx + 1;
-  }
-
-  return {
-    excerpt: excerptLines.join("\n").trimEnd(),
-  };
-}
-
-function truncateChars(text: string, count: number): string {
-  if (count <= 0) {
-    return "";
-  }
-
-  let seen = 0;
-  for (let i = 0; i < text.length; i += 1) {
-    if (seen === count) {
-      return `${text.slice(0, i)}…`;
-    }
-    const code = text.charCodeAt(i);
-    if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
-      const next = text.charCodeAt(i + 1);
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        i += 1;
+      // Only a cut within a line gets an ellipsis. Exact line boundaries stay intact.
+      if (remaining === 0) {
+        excerptLines.push(`${content.slice(start, cursor)}…`);
+        return { excerpt: excerptLines.join("\n") };
       }
+      cursor += code > 0xffff ? 2 : 1;
+      remaining -= 1;
     }
-    seen += 1;
+
+    excerptLines.push(content.slice(start, cursor));
+    cursor += content[cursor] === "\r" ? 2 : 1;
+    remaining -= 1;
   }
 
-  return text;
+  return { excerpt: excerptLines.join("\n").trimEnd() };
 }
