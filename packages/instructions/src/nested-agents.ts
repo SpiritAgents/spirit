@@ -568,6 +568,7 @@ export async function extractDirectoriesFromShellCommand(
           }
         }
 
+        const candidates: string[] = [];
         for (const arg of args) {
           if (!arg) {
             continue;
@@ -582,9 +583,20 @@ export async function extractDirectoriesFromShellCommand(
             candidate = arg.slice(eqIndex + 1);
           }
 
-          const dir = await resolveCandidateToDirectory(candidate, segmentCwd);
-          if (dir) {
-            pushDir(dir);
+          candidates.push(candidate);
+        }
+
+        if (candidates.length > 0) {
+          // Arguments share a cwd within a segment. Keep encounter order for sibling rules.
+          const resolveArg = (arg: string) => resolveCandidateToDirectory(arg, segmentCwd);
+          const dirs =
+            candidates.length === 1
+              ? [await resolveArg(candidates[0]!)]
+              : await mapConcurrent(candidates, MAX_FS_CONCURRENCY, resolveArg);
+          for (const dir of dirs) {
+            if (dir) {
+              pushDir(dir);
+            }
           }
         }
       }
