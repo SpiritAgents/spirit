@@ -70,6 +70,33 @@ test("All previews New Thread and the first three entries of the Files tab", () 
   expect(rows("Files")).toEqual(["a.ts", "indexed-1.ts", "indexed-2.ts"]);
 });
 
+test("Files reuses the preview search until its query or index changes", () => {
+  const search = vi.fn(() => ["first.ts", "second.ts", "third.ts", "fourth.ts"]);
+  const show = (recentFiles: string[], searchWorkspaceFiles = search) => (
+    <Picker recentFiles={recentFiles} searchWorkspaceFiles={searchWorkspaceFiles} />
+  );
+  const { rerender } = render(show(["recent.ts"]));
+  expect(group("Files").queryByText("fourth.ts")).toBeNull();
+  select("Files");
+  expect(screen.getByText("fourth.ts")).toBeTruthy();
+
+  rerender(show(["updated.ts"]));
+  expect(screen.getAllByRole("option")[0]!.textContent).toBe("updated.ts");
+  expect(search).toHaveBeenCalledExactlyOnceWith("@");
+
+  const input = screen.getByRole("combobox");
+  fireEvent.change(input, { target: { value: "first" } });
+  fireEvent.change(input, { target: { value: "first " } });
+  expect(search).toHaveBeenCalledTimes(2);
+  expect(search).toHaveBeenLastCalledWith("@first");
+
+  const refreshed = vi.fn(() => ["first-new.ts"]);
+  rerender(show([], refreshed));
+  expect(refreshed).toHaveBeenCalledExactlyOnceWith("@first");
+  expect(screen.getByText("first-new.ts")).toBeTruthy();
+  expect(screen.queryByText("first.ts")).toBeNull();
+});
+
 test("Tab and Shift+Tab cycle through scopes while retaining the focused query and root grouping", () => {
   render(<Picker tab="threads" searchWorkspaceFiles={() => ["appearance.ts"]} />);
   const input = screen.getByRole("combobox", { name: "Search threads" }) as HTMLInputElement;
