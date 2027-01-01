@@ -6,6 +6,7 @@ import { expect, it } from "vitest";
 import {
   createLlmMessageContentFromText,
   createLlmMessageContentFromTextAndImages,
+  createToolExecutionTextOutput,
   setLlmFetchTransportOverrideForTests,
   type ChatArchive,
   type JsonValue,
@@ -811,6 +812,43 @@ it("explicit close stops background work", async () => {
   expect(record?.status).toBe("stopped");
 });
 
+it("protects an unattached session while a nested runtime has unfinished work", async () => {
+  const { dataDir, workspaceRoot } = await sessionFixture();
+  const manager = sessionManager(dataDir);
+  const { sessionId } = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
+  const { tasks } = manager["sessions"].get(sessionId)!.runtimeResult;
+  let finish!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const taskId = await tasks.launch(
+    {
+      runtimeId: "child",
+      kind: "execute",
+      toolCallId: "work",
+      input: "check",
+      argumentsJson: "{}",
+    },
+    async (context) => {
+      await context.update({}, "blocked");
+      await gate;
+      return { output: createToolExecutionTextOutput("done") };
+    },
+  );
+  const cleanup = () => manager.detachSession("unattached", sessionId, { closeIfUnattached: true });
+  try {
+    await waitUntil(() => manager.snapshot(sessionId).backgroundTasks?.[0]?.status === "blocked");
+    expect(manager.hasActiveBackgroundTasks(sessionId)).toBe(true);
+    expect(await cleanup()).toEqual({ closed: false });
+  } finally {
+    finish();
+  }
+  await tasks.initialResult(taskId, { runtimeId: "main" }, { type: false });
+  expect(manager.hasActiveBackgroundTasks(sessionId)).toBe(false);
+  expect(await cleanup()).toEqual({ closed: true });
+  expect(manager.hasActiveBackgroundTasks(sessionId)).toBe(false);
+});
+
 it("restores interrupted work and its UI timeline without invoking the model or duplicating notices", async () => {
   const { dataDir, workspaceRoot } = await sessionFixture();
   const storageKey = randomUUID();
@@ -857,6 +895,7 @@ it("restores interrupted work and its UI timeline without invoking the model or 
     elapsedMs: 175,
     elapsedApproximate: true,
   });
+  expect(manager.hasActiveBackgroundTasks(first.sessionId)).toBe(false);
   expect(snapshot.backgroundTaskNotifications).toHaveLength(1);
   expect(manager.getDesktopTimeline(first.sessionId)).toEqual({
     revision: 1,
