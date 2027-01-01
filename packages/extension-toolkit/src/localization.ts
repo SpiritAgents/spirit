@@ -61,7 +61,9 @@ export function parseExtensionLocalization(
   }
 
   const defaultFlat = flattenMessageCatalog(messages[defaultLocale]!);
-  const expectedPlaceholders = messagePlaceholders(messages[defaultLocale]!);
+  const expectedPlaceholders = Object.fromEntries(
+    Object.entries(defaultFlat).map(([key, message]) => [key, messagePlaceholders(message)]),
+  );
   const defaultNonPluralKeys: string[] = [];
   const candidatePluralGroups = new Map<string, Set<string>>();
 
@@ -147,19 +149,27 @@ export function parseExtensionLocalization(
   }
 
   for (const [locale, catalog] of Object.entries(messages)) {
-    const flat = flattenMessageCatalog(catalog);
-    const placeholders = messagePlaceholders(catalog);
+    const flat = locale === defaultLocale ? defaultFlat : flattenMessageCatalog(catalog);
 
-    for (const key of defaultNonPluralKeys) {
-      if (!(key in flat)) {
-        throw new Error(
-          `${fieldName}.messages.${locale} must expose the same message keys as "${defaultLocale}".`,
-        );
-      }
-      if (JSON.stringify(placeholders[key]) !== JSON.stringify(expectedPlaceholders[key])) {
-        throw new Error(
-          `${fieldName}.messages.${locale}.${key} must preserve interpolation variables and rich-text tags.`,
-        );
+    if (locale !== defaultLocale) {
+      for (const key of defaultNonPluralKeys) {
+        if (!(key in flat)) {
+          throw new Error(
+            `${fieldName}.messages.${locale} must expose the same message keys as "${defaultLocale}".`,
+          );
+        }
+        const expected = expectedPlaceholders[key]!;
+        const message = flat[key];
+        const actual = typeof message === "string" ? messagePlaceholders(message) : undefined;
+        if (
+          !actual ||
+          actual.length !== expected.length ||
+          actual.some((token, i) => token !== expected[i])
+        ) {
+          throw new Error(
+            `${fieldName}.messages.${locale}.${key} must preserve interpolation variables and rich-text tags.`,
+          );
+        }
       }
     }
 
@@ -194,7 +204,9 @@ export function parseExtensionLocalization(
         const maxCounts = pluralMaxTokenCounts.get(base)!;
         const minNonCountCounts = pluralMinNonCountTokenCounts.get(base)!;
         const requiredOpenEndedCounts = pluralRequiredOpenEndedCountTokens.get(base)!;
-        const actualCounts = countTokenOccurrences(placeholders[key] ?? []);
+        const tokens =
+          locale === defaultLocale ? expectedPlaceholders[key]! : messagePlaceholders(flat[key]!);
+        const actualCounts = countTokenOccurrences(tokens);
 
         let invalid = false;
         for (const [token, count] of actualCounts) {
@@ -313,14 +325,9 @@ function collectMessageReferences(value: unknown, result: string[] = []): string
   return result;
 }
 
-function messagePlaceholders(catalog: ExtensionMessageCatalog): Record<string, string[]> {
-  return Object.fromEntries(
-    Object.entries(flattenMessageCatalog(catalog)).map(([key, message]) => [
-      key,
-      [
-        ...(message.match(/\{\{\s*[^{}]+\s*\}\}/gu) ?? []),
-        ...(message.match(/<\/?[A-Za-z][^>]*>/gu) ?? []),
-      ].sort(),
-    ]),
-  );
+function messagePlaceholders(message: string): string[] {
+  return [
+    ...(message.match(/\{\{\s*[^{}]+\s*\}\}/gu) ?? []),
+    ...(message.match(/<\/?[A-Za-z][^>]*>/gu) ?? []),
+  ].sort();
 }

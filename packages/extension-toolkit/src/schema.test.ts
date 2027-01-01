@@ -283,6 +283,30 @@ test("locale catalogs preserve interpolation and rich-text placeholders", () => 
   assert.throws(() => parseMarketplaceIndex(doc), /preserve interpolation variables/);
 });
 
+test("locale catalogs compare placeholder multiplicity independently of word order", () => {
+  const doc = validIndex();
+  const entry = (doc["extensions"] as Record<string, unknown>[])[0]!;
+  const english = (entry["messages"] as Record<string, Record<string, unknown>>)["en-US"]!;
+  english["summary"] = "<strong>{{name}}</strong> in {{project}} by {{name}}";
+  const localized = { ...english, summary: "{{project}} <strong>{{name}}</strong> {{name}}" };
+  entry["messages"] = { fr: localized, "en-US": english };
+  assert.ok(parseMarketplaceIndex(doc).extensions[0]?.messages["fr"]);
+
+  localized.summary = "{{name}} <strong>{{project}}</strong> {{project}}";
+  assert.throws(() => parseMarketplaceIndex(doc), /fr.summary must preserve interpolation/);
+});
+
+test("the default locale also enforces the count required by open-ended plural forms", () => {
+  const doc = validIndex();
+  const entry = (doc["extensions"] as Record<string, unknown>[])[0]!;
+  const english = (entry["messages"] as Record<string, Record<string, unknown>>)["en-US"]!;
+  english["tasks"] = { count_few: "A few tasks", count_other: "{{count}} tasks" };
+  assert.throws(
+    () => parseMarketplaceIndex(doc),
+    /en-US.tasks.count_few must preserve interpolation/,
+  );
+});
+
 test("locale catalogs accept CLDR plural variants for plural groups while rejecting invalid keys and placeholders", () => {
   const withPlurals = () => {
     const doc = validIndex();
