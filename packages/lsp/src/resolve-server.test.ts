@@ -87,3 +87,31 @@ test("resolveCommandOnPath preserves PATH precedence and invalidates on cache cl
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("command lookup skips missing PATH directories and resolves the first executable later on PATH", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "spirit-lsp-precedence-"));
+  const directories = Array.from({ length: 18 }, (_, i) => path.join(root, "bin-" + i));
+  const win = process.platform === "win32";
+  const command = win ? "demo-ls.cmd" : "demo-ls";
+  const env = win
+    ? { Path: directories.join(";"), PATHEXT: ".CMD;.EXE" }
+    : { PATH: directories.join(":") };
+  try {
+    for (const index of [11, 12, 17]) {
+      const directory = directories[index]!;
+      await mkdir(directory);
+      await writeFile(path.join(directory, command), "", { mode: 0o755 });
+    }
+    const [first, second] = await Promise.all([
+      resolveCommandOnPath("demo-ls", env, process.platform, ["--stdio"]),
+      resolveCommandOnPath("demo-ls", env, process.platform, []),
+    ]);
+    const expected = path.join(directories[11]!, command);
+    assert.deepEqual(first, { command: expected, args: ["--stdio"] });
+    assert.deepEqual(second, { command: expected, args: [] });
+    assert.equal(await resolveCommandOnPath("missing", env), undefined);
+  } finally {
+    clearLspCommandResolutionCache();
+    await rm(root, { recursive: true, force: true });
+  }
+});

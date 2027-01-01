@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { access } from "node:fs/promises";
-import { constants } from "node:fs";
+import { access as checkAccess, constants } from "node:fs";
 import { promisify } from "node:util";
 
 import {
@@ -15,6 +15,7 @@ import {
 const execFileAsync = promisify(execFile);
 const COMMAND_PATH_CACHE_TTL_MS = 30_000;
 const COMMAND_PATH_CACHE_MAX_ENTRIES = 256;
+const COMMAND_PATH_PROBE_BATCH_SIZE = 8;
 
 interface CachedCommandResolution {
   command: string | null;
@@ -101,8 +102,11 @@ async function probeExecutableCandidate(
       isWindowsPlatform(platform) && !hasWindowsExecutableExtension(candidate)
         ? await preferWindowsSpawnableCommand(candidate, platform)
         : candidate;
-    await access(spawnable, constants.X_OK);
-    return spawnable;
+    // Most candidates are absent. Resolve misses directly instead of rejecting
+    // a promise for each one. Invalid paths can still throw synchronously.
+    return await new Promise<string | undefined>((resolve) => {
+      checkAccess(spawnable, constants.X_OK, (error) => resolve(error ? undefined : spawnable));
+    });
   } catch {
     return undefined;
   }
@@ -114,15 +118,17 @@ async function resolveCommandPathUncached(
   platform: NodeJS.Platform,
 ): Promise<string | null> {
   const candidates = buildCommandCandidates(command, env, platform);
-  if (candidates.length === 0) {
-    return null;
-  }
-  const results = await Promise.all(
-    candidates.map((candidate) => probeExecutableCandidate(candidate, platform)),
-  );
-  for (const resolved of results) {
-    if (resolved !== undefined) {
-      return resolved;
+  // All providers probe concurrently at startup. Limit each one's outstanding
+  // filesystem requests and choose by PATH order, even if a later probe wins the race.
+  for (let start = 0; start < candidates.length; start += COMMAND_PATH_PROBE_BATCH_SIZE) {
+    const batch = candidates.slice(start, start + COMMAND_PATH_PROBE_BATCH_SIZE);
+    const results = await Promise.all(
+      batch.map((candidate) => probeExecutableCandidate(candidate, platform)),
+    );
+    for (const resolved of results) {
+      if (resolved !== undefined) {
+        return resolved;
+      }
     }
   }
   return null;
