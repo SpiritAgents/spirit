@@ -470,6 +470,38 @@ describe("RemoteDesktopRuntime event draining and subagent archive refresh (SESS
     expect(runtime.needsProjection()).toBe(false);
   });
 
+  it("refreshes native links in snapshot order and keeps separate calls to the same child", () => {
+    const { runtime, emit } = setupProjection();
+    const first = {
+      sessionId: "00000000-0000-4000-8000-000000000001",
+      parentToolCallId: "first",
+      title: "Inspect",
+      status: "running",
+      startedAtUnixMs: 1,
+      updatedAtUnixMs: 1,
+    };
+    const second = { ...first, parentToolCallId: "second" };
+    const other = { ...first, sessionId: "local" };
+    emit("session.subagentEvents", {
+      drains: [first, second, other].map((summary) => ({
+        sessionId: summary.sessionId,
+        parentToolCallId: summary.parentToolCallId,
+        archive: { summary, llmHistory: [] },
+      })),
+    });
+    const completed = { ...first, status: "completed", updatedAtUnixMs: 2 };
+    const localUpdate = { ...other, title: "Local update" };
+    emit("session.snapshot", {
+      snapshot: { isBusy: true, childSessions: [first, localUpdate, second, completed] },
+    });
+    expect(runtime.childSessions()).toEqual([completed, localUpdate, second, completed]);
+    expect(runtime.childSessionArchives().map((entry) => entry.summary)).toEqual([
+      completed,
+      second,
+      other,
+    ]);
+  });
+
   it("fetches native subagent archives concurrently in ensureChildSessionArchivesFresh", async () => {
     const childIds = [
       "00000000-0000-4000-8000-000000000001",
