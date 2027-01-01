@@ -87,7 +87,10 @@ export class LspProviderSession {
     if (notification.kind === "delete_file" || !notification.after.exists) {
       this.clearDebounce(uri);
       this.pendingSync.delete(uri);
-      await this.ensureStarted();
+      // Use the same startup await as an in-flight edit so its didOpen precedes didClose.
+      if (this.startPromise) {
+        await this.ensureStarted();
+      }
       await this.closeDocument(uri);
       return;
     }
