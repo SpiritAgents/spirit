@@ -889,6 +889,21 @@ async function countTextFileLines(absolutePath: string): Promise<number> {
   }
 }
 
+function shouldPrioritizeCachedUntrackedFiles(repoRoot: string, pathCount: number): boolean {
+  const cacheSize = untrackedLineCountCache.size;
+  if (cacheSize === 0 || cacheSize + pathCount <= UNTRACKED_LINE_COUNT_CACHE_MAX_ENTRIES) {
+    return false;
+  }
+  // For large cold scans it is cheaper to rule out the entire repository
+  // than to look up and defer every path. Keep small scans proportional to their input.
+  if (pathCount < cacheSize || !path.isAbsolute(repoRoot)) return true;
+  const prefix = path.join(repoRoot, path.sep);
+  for (const cachedPath of untrackedLineCountCache.keys()) {
+    if (cachedPath.startsWith(prefix)) return true;
+  }
+  return false;
+}
+
 async function sumUntrackedFileLines(
   repoRoot: string,
   untrackedPaths: readonly string[],
@@ -896,15 +911,40 @@ async function sumUntrackedFileLines(
   if (untrackedPaths.length === 0) {
     return 0;
   }
+  // An early miss can evict the next path in Git's stable order. Give cached
+  // paths a chance to validate before admitting a new batch of files.
+  if (!shouldPrioritizeCachedUntrackedFiles(repoRoot, untrackedPaths.length)) {
+    return countUntrackedLines(untrackedPaths, repoRoot);
+  }
+  const deferred: string[] = [];
+  const total = await countUntrackedLines(untrackedPaths, repoRoot, deferred);
+  return deferred.length ? total + (await countUntrackedLines(deferred)) : total;
+}
+
+async function countUntrackedLines(
+  untrackedPaths: readonly string[],
+  repoRoot?: string,
+  deferred?: string[],
+): Promise<number> {
   let nextIndex = 0;
   let total = 0;
   const workerCount = Math.min(LINE_COUNT_CONCURRENCY, untrackedPaths.length);
   await Promise.all(
     Array.from({ length: workerCount }, async () => {
       while (nextIndex < untrackedPaths.length) {
-        const currentIndex = nextIndex;
-        nextIndex += 1;
-        const lines = await countTextFileLines(path.join(repoRoot, untrackedPaths[currentIndex]!));
+        const file = untrackedPaths[nextIndex++]!;
+        const absolutePath = repoRoot === undefined ? file : path.join(repoRoot, file);
+        // Bound synchronous lookahead on a long run of misses. Once the queue
+        // fills, resume ordinary streaming reads and reuse the joined paths later.
+        if (
+          deferred &&
+          deferred.length < UNTRACKED_LINE_COUNT_CACHE_MAX_ENTRIES &&
+          !untrackedLineCountCache.has(absolutePath)
+        ) {
+          deferred.push(absolutePath);
+          continue;
+        }
+        const lines = await countTextFileLines(absolutePath);
         total += lines;
       }
     }),

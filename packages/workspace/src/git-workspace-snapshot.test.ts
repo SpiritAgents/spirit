@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { test, vi } from "vitest";
 
 let gitCalls = 0;
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return { ...actual, open: vi.fn(actual.open) };
+});
 
 vi.mock("node:child_process", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:child_process")>();
@@ -36,6 +41,7 @@ import {
   buildWorktreeRootPath,
   MAX_UNTRACKED_LINE_COUNT_BYTES,
   parseGitStatusPorcelainV2,
+  readGitWorkingTreeLineDelta,
   readGitWorkspaceSnapshot,
 } from "./git-workspace.js";
 import {
@@ -341,6 +347,69 @@ test("readGitWorkspaceSnapshot counts multi-chunk and concurrent untracked files
     });
   } finally {
     await rm(repoRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test("a large Git refresh reuses cached line counts even when new paths sort first", async () => {
+  const root = await mkdtemp(join(tmpdir(), "spirit-git-untracked-cache-"));
+  const capacity = 2048;
+  const batchSize = 64;
+  const writeBatch = async (prefix: string) =>
+    Promise.all(
+      Array.from({ length: batchSize }, (_, i) =>
+        writeFile(join(root, `${prefix}-${i}.ts`), "a\n"),
+      ),
+    );
+  try {
+    await initRepo(root);
+    for (let i = 0; i < capacity; i += batchSize) {
+      await writeBatch(`existing-${i}`);
+    }
+    const initial = await readWorkspaceGitSnapshot(root);
+    assert.deepEqual(initial.workingTreeLineDelta, { added: capacity, removed: 0 });
+
+    await writeBatch("added");
+    for (let i = 0; i < 2; i += 1) {
+      vi.mocked(open).mockClear();
+      const snapshot = await readWorkspaceGitSnapshot(root);
+      assert.deepEqual(snapshot.workingTreeLineDelta, { added: capacity + batchSize, removed: 0 });
+      assert.equal(vi.mocked(open).mock.calls.length, batchSize);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a large uncached prefix yields to file I/O before reaching the cached tail", async () => {
+  const root = await mkdtemp(join(tmpdir(), "spirit-git-untracked-prefix-"));
+  const file = "tail.ts";
+  const read = (untrackedPaths: string[]) =>
+    readGitWorkingTreeLineDelta(root, {
+      statusOutput: "",
+      hasCommit: true,
+      hasTrackedChanges: false,
+      untrackedPaths,
+    });
+  try {
+    await writeFile(join(root, file), "first\n");
+    assert.deepEqual(await read([file]), { added: 1, removed: 0 });
+    await writeFile(join(root, file), "first\nsecond\n");
+
+    // A getter observes synchronous traversal without depending on wall-clock timing.
+    const paths = Array.from({ length: 8192 }, (_, i) => `removed-${i}.ts`);
+    let reachedTail = false;
+    Object.defineProperty(paths, paths.length, {
+      get() {
+        reachedTail = true;
+        return file;
+      },
+    });
+    const pending = read(paths);
+    const traversedSynchronously = reachedTail;
+    assert.deepEqual(await pending, { added: 2, removed: 0 });
+    assert.equal(traversedSynchronously, false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });
 
