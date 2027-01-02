@@ -12,14 +12,21 @@ import {
 } from "./chrome.js";
 import { cn } from "./cn.js";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./dialog.js";
+import { useWheelHoverRef } from "./hooks/use-wheel-hover-ref.js";
+import { cancelClippedHover } from "./rendering/list-wheel-hover.js";
 
 export function Command({
   className,
+  onValueChange,
   ...props
 }: Omit<ComponentProps<typeof Primitive.Command>, "className"> & { className?: string }) {
   return (
     <Primitive.Command
       data-slot="command"
+      onValueChange={(value, details) => {
+        if (cancelClippedHover(details)) return;
+        onValueChange?.(value, details);
+      }}
       className={cn(
         "flex h-full w-full flex-col overflow-hidden px-1 pb-1.5 text-popover-foreground",
         className,
@@ -102,10 +109,13 @@ export function CommandInput({
 
 export function CommandList({
   className,
+  ref,
   ...props
 }: Omit<ComponentProps<typeof Primitive.CommandList>, "className"> & { className?: string }) {
+  const listRef = useWheelHoverRef(ref, "[role=option]");
   return (
     <Primitive.CommandList
+      ref={listRef}
       data-slot="command-list"
       className={cn(
         // The SDK also reveals hovered rows. Scroll padding would move the

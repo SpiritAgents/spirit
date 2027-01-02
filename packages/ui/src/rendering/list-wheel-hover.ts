@@ -1,7 +1,62 @@
 const wheelHovers = new WeakSet<Event>();
+const activeObservers = new WeakMap<
+  HTMLElement,
+  Map<string, { count: number; stop: () => void }>
+>();
 
 export function isListWheelHover(event: Event) {
   return wheelHovers.has(event);
+}
+
+/**
+ * `@ui-sdk/core` Select and Menu deduplicate pointermove by `(clientX, clientY)`,
+ * ignoring stationary-pointer wheel replays. Provide a distinct synthetic point
+ * only to the item's own handler while leaving the DOM event intact for global
+ * listeners (tooltips, submenu safe-area checks).
+ */
+export function distinctWheelHoverPointerEvent<
+  E extends {
+    type: string;
+    pointerType: string;
+    clientY: number;
+    nativeEvent: Event;
+  },
+>(event: E): E {
+  if (!isListWheelHover(event.nativeEvent)) return event;
+  const nativeEvent = new PointerEvent(event.type, {
+    pointerType: event.pointerType,
+    clientX: -1 - event.nativeEvent.timeStamp,
+    clientY: event.clientY,
+  });
+  return { ...event, nativeEvent };
+}
+
+export function isHighlightedOption(item: Element) {
+  return item.hasAttribute("data-highlighted");
+}
+
+/**
+ * `@ui-sdk/core` Command reveals every highlighted option. Canceling an
+ * `item-hover` onto a partially clipped edge row prevents it from scrolling
+ * the next row under a stationary pointer.
+ */
+export function cancelClippedHover(
+  details: { reason: string; event?: Event; cancel(): void },
+  viewport?: HTMLElement | null,
+  itemSelector = "[role=option]",
+  fallbackContainerSelector = "[data-slot=command-list]",
+): boolean {
+  const { reason, event } = details;
+  if (reason !== "item-hover" || !(event?.target instanceof Element)) return false;
+  const row = event.target.closest(itemSelector)?.getBoundingClientRect();
+  const list =
+    viewport?.getBoundingClientRect() ??
+    event.target.closest(fallbackContainerSelector)?.getBoundingClientRect();
+  if (row && list && (row.top < list.top || row.bottom > list.bottom)) {
+    details.cancel();
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -14,6 +69,26 @@ export function observeListWheelHover(
   itemSelector: string,
   isActive: (item: Element) => boolean = (item) => item.getAttribute("aria-selected") === "true",
 ) {
+  let bySelector = activeObservers.get(list);
+  if (!bySelector) {
+    bySelector = new Map();
+    activeObservers.set(list, bySelector);
+  }
+  const existing = bySelector.get(itemSelector);
+  if (existing) {
+    existing.count += 1;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      existing.count -= 1;
+      if (existing.count <= 0) {
+        bySelector.delete(itemSelector);
+        existing.stop();
+      }
+    };
+  }
+
   const doc = list.ownerDocument;
   let frame = 0;
   let clientX = 0;
@@ -67,7 +142,8 @@ export function observeListWheelHover(
   list.addEventListener("pointerleave", cancel);
   list.addEventListener("pointerdown", cancel);
   doc.addEventListener("keydown", cancel, true);
-  return () => {
+
+  const stop = () => {
     cancel();
     list.removeEventListener("wheel", onWheel);
     list.removeEventListener("scrollend", endScroll);
@@ -75,5 +151,18 @@ export function observeListWheelHover(
     list.removeEventListener("pointerleave", cancel);
     list.removeEventListener("pointerdown", cancel);
     doc.removeEventListener("keydown", cancel, true);
+  };
+
+  const entry = { count: 1, stop };
+  bySelector.set(itemSelector, entry);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    entry.count -= 1;
+    if (entry.count <= 0) {
+      bySelector.delete(itemSelector);
+      stop();
+    }
   };
 }

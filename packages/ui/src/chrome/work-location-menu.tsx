@@ -27,6 +27,7 @@ import {
   DropdownMenuTrigger,
 } from "../dropdown-menu.js";
 import { Input } from "../input.js";
+import { observeListWheelHover } from "../rendering/list-wheel-hover.js";
 import { ScrollArea } from "../scroll-area.js";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip.js";
 import { FONT_WEIGHT_NORMAL } from "../typography.js";
@@ -248,6 +249,7 @@ function WorktreePicker({
   const matches = worktrees.filter(
     (tree) => !tree.isMain && !tree.missing && tree.path.toLowerCase().includes(filter),
   );
+  const hasMatches = matches.length > 0;
   // Keep New Worktree pinned, but never create one implicitly for a search with no results.
   const highlighted =
     active === NEW_WORKTREE || matches.some((tree) => tree.path === active)
@@ -255,6 +257,12 @@ function WorktreePicker({
       : filter
         ? (matches[0]?.path ?? null)
         : NEW_WORKTREE;
+
+  useLayoutEffect(() => {
+    const viewport = results.current;
+    if (!submenuOpen || !hasMatches || !viewport) return;
+    return observeListWheelHover(viewport, "[role=option]");
+  }, [hasMatches, submenuOpen]);
 
   useLayoutEffect(() => {
     const list = results.current;
@@ -292,17 +300,11 @@ function WorktreePicker({
       onValueChange={(next, { reason }) => {
         const list = results.current;
         if (reason === "item-hover" && list && next !== null) {
-          const hover = hoverScroll.current;
-          if (hover) {
-            hover.value = next;
-            hover.scrollTop = list.scrollTop;
-          } else {
-            const snapshot = { value: next, scrollTop: list.scrollTop };
-            hoverScroll.current = snapshot;
-            requestAnimationFrame(() => {
-              if (hoverScroll.current === snapshot) snapshot.scrollTop = list.scrollTop;
-            });
-          }
+          const snapshot = { value: next, scrollTop: list.scrollTop };
+          hoverScroll.current = snapshot;
+          requestAnimationFrame(() => {
+            if (hoverScroll.current === snapshot) snapshot.scrollTop = list.scrollTop;
+          });
         } else {
           hoverScroll.current = null;
         }

@@ -217,7 +217,7 @@ export function ComposerSuggestionMenu({
   const pointerIndex = useRef<number | null>(null);
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
-    if (viewport) return observeListWheelHover(viewport, '[role="option"]');
+    if (viewport) return observeListWheelHover(viewport, "[role=option]");
   }, [viewportRef]);
 
   useLayoutEffect(() => {

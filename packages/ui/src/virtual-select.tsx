@@ -1,12 +1,10 @@
 import { Select, SelectContent, SelectInput, SelectItem, SelectList } from "@ui-sdk/react/select";
-import { renderElement } from "@ui-sdk/react/primitive";
 import {
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ComponentProps,
-  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 
@@ -30,9 +28,14 @@ import { useVirtualList } from "./hooks/use-virtual-list.js";
 import { Input } from "./input.js";
 import { anchoredOverlayMotion } from "./overlay-motion.js";
 import { useUiPortalContainer } from "./portal.js";
-import { isListWheelHover, observeListWheelHover } from "./rendering/list-wheel-hover.js";
+import { observeListWheelHover } from "./rendering/list-wheel-hover.js";
 import { ScrollArea } from "./scroll-area.js";
-import { SelectItem as FieldOption, SelectTrigger as FieldTrigger, SelectValue } from "./select.js";
+import {
+  renderScrollableSelectOption,
+  SelectItem as FieldOption,
+  SelectTrigger as FieldTrigger,
+  SelectValue,
+} from "./select.js";
 import { useOptionalTooltipStableActions } from "./tooltip.js";
 
 export { SelectTrigger as VirtualSelectTrigger } from "@ui-sdk/react/select";
@@ -74,48 +77,6 @@ type VirtualSelectProps<T extends Option> = RowsProps<T> & {
 
 type OptionProps = ComponentProps<typeof SelectItem<string>>;
 
-function selectPointerEvent(event: ReactPointerEvent<HTMLDivElement>) {
-  if (!isListWheelHover(event.nativeEvent)) return event;
-  // Select deduplicates coordinates even at a scroll boundary. Give only
-  // its handler a distinct point for each frame, leaving the inspector's
-  // event intact.
-  const nativeEvent = new PointerEvent(event.type, {
-    pointerType: event.pointerType,
-    clientX: -1 - event.nativeEvent.timeStamp,
-    clientY: event.clientY,
-  });
-  return { ...event, nativeEvent };
-}
-
-function renderScrollableOption(
-  render?: OptionProps["render"],
-  onPointerMove?: OptionProps["onPointerMove"],
-): OptionProps["render"] {
-  return ({ onPointerMove: hover, ...option }, state) => {
-    function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
-      onPointerMove?.(event);
-      if (event.defaultPrevented || event.pointerType === "touch") return;
-      const move = selectPointerEvent(event);
-      const viewport = event.currentTarget.closest("[data-slot=scroll-area-viewport]");
-      if (!viewport || state.highlighted) return hover?.(move);
-      // Select reveals a clipped option synchronously or, after a catalog
-      // change, on the next frame using whichever row is then highlighted.
-      // Bracket that reveal so intervening user scrolling is preserved.
-      let offset = viewport.scrollTop;
-      const restore = () => {
-        if (viewport.isConnected && viewport.scrollTop !== offset) viewport.scrollTop = offset;
-      };
-      requestAnimationFrame(() => {
-        offset = viewport.scrollTop;
-      });
-      hover?.(move);
-      restore();
-      requestAnimationFrame(restore);
-    }
-    return renderElement("div", { ...option, onPointerMove: handlePointerMove }, render, state);
-  };
-}
-
 export function VirtualSelectItem({
   className,
   render,
@@ -129,7 +90,7 @@ export function VirtualSelectItem({
         "data-highlighted:before:bg-overlay-hover data-highlighted:text-accent-foreground",
         className,
       )}
-      render={renderScrollableOption(render, onPointerMove)}
+      render={renderScrollableSelectOption(render, onPointerMove)}
       {...props}
     />
   );
@@ -430,12 +391,7 @@ export function SelectField({
         </FieldTrigger>
       }
       renderItem={(item, index) => (
-        <FieldOption
-          value={item.value}
-          label={item.label}
-          index={index}
-          render={renderScrollableOption()}
-        >
+        <FieldOption value={item.value} label={item.label} index={index}>
           {item.label}
         </FieldOption>
       )}

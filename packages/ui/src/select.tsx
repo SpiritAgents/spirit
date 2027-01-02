@@ -1,5 +1,6 @@
 import { Check } from "@spiritagent/icons/check";
 import { ChevronDown } from "@spiritagent/icons/chevron-down";
+import { renderElement } from "@ui-sdk/react/primitive";
 import {
   Select as SelectRoot,
   SelectContent as Popup,
@@ -8,7 +9,13 @@ import {
   SelectTrigger as Trigger,
   type SelectProps,
 } from "@ui-sdk/react/select";
-import type { ComponentProps, ReactNode } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  type ComponentProps,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from "react";
 
 import {
   DESKTOP_OVERLAY_LIST_LIST_PADDING,
@@ -21,9 +28,44 @@ import {
 import { cn } from "./cn.js";
 import { anchoredOverlayMotion } from "./overlay-motion.js";
 import { useUiPortalContainer } from "./portal.js";
+import {
+  distinctWheelHoverPointerEvent,
+  observeListWheelHover,
+} from "./rendering/list-wheel-hover.js";
 import { ScrollArea } from "./scroll-area.js";
 
 export { SelectValue } from "@ui-sdk/react/select";
+
+type SelectOptionProps = ComponentProps<typeof Option<string>>;
+
+export function renderScrollableSelectOption(
+  render?: SelectOptionProps["render"],
+  onPointerMove?: SelectOptionProps["onPointerMove"],
+): SelectOptionProps["render"] {
+  return ({ onPointerMove: hover, ...option }, state) => {
+    function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+      onPointerMove?.(event);
+      if (event.defaultPrevented || event.pointerType === "touch") return;
+      const move = distinctWheelHoverPointerEvent(event);
+      const viewport = event.currentTarget.closest("[data-slot=scroll-area-viewport]");
+      if (!viewport || state.highlighted) return hover?.(move);
+      // Select reveals a clipped option synchronously or, after a catalog
+      // change, on the next frame using whichever row is then highlighted.
+      // Bracket that reveal so intervening user scrolling is preserved.
+      let offset = viewport.scrollTop;
+      const restore = () => {
+        if (viewport.isConnected && viewport.scrollTop !== offset) viewport.scrollTop = offset;
+      };
+      requestAnimationFrame(() => {
+        offset = viewport.scrollTop;
+      });
+      hover?.(move);
+      restore();
+      requestAnimationFrame(restore);
+    }
+    return renderElement("div", { ...option, onPointerMove: handlePointerMove }, render, state);
+  };
+}
 
 export function Select({
   onValueChange,
@@ -59,6 +101,33 @@ export function SelectTrigger({
   );
 }
 
+function SelectScrollBody({ open, children }: { open: boolean; children: ReactNode }) {
+  const viewportRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    if (!open || !viewport) return;
+    // Select's aria-selected marks the saved choice, which can differ from
+    // the option currently under the pointer.
+    return observeListWheelHover(viewport, "[role=option]", (item) =>
+      item.hasAttribute("data-highlighted"),
+    );
+  }, [open]);
+
+  return (
+    <ScrollArea
+      type="always"
+      viewportRef={viewportRef}
+      viewportTabIndex={-1}
+      className={DESKTOP_SELECT_SCROLL_AREA}
+      onWheel={stopOverlayScrollPropagation}
+      onTouchMove={stopOverlayScrollPropagation}
+    >
+      <div className={DESKTOP_OVERLAY_LIST_LIST_PADDING}>{children}</div>
+    </ScrollArea>
+  );
+}
+
 export function SelectContent({
   className,
   children,
@@ -76,14 +145,7 @@ export function SelectContent({
       )}
       {...props}
     >
-      <ScrollArea
-        type="always"
-        className={DESKTOP_SELECT_SCROLL_AREA}
-        onWheel={stopOverlayScrollPropagation}
-        onTouchMove={stopOverlayScrollPropagation}
-      >
-        <div className={DESKTOP_OVERLAY_LIST_LIST_PADDING}>{children}</div>
-      </ScrollArea>
+      {({ open }) => <SelectScrollBody open={open}>{children}</SelectScrollBody>}
     </Popup>
   );
 }
@@ -91,6 +153,8 @@ export function SelectContent({
 export function SelectItem({
   className,
   children,
+  render,
+  onPointerMove,
   ...props
 }: WithChildren<ComponentProps<typeof Option<string>>>) {
   return (
@@ -100,6 +164,7 @@ export function SelectItem({
         "data-highlighted:before:bg-overlay-hover data-highlighted:text-accent-foreground",
         className,
       )}
+      render={renderScrollableSelectOption(render, onPointerMove)}
       {...props}
     >
       <span className="absolute end-2 flex size-3.5 items-center justify-center">

@@ -11,6 +11,7 @@ import {
 } from "@spiritagent/ui/chrome/sidebar-styles";
 import { handleSuggestionKeyDown } from "@spiritagent/ui/composer";
 import { DesktopFormInput } from "@spiritagent/ui/desktop-form-field";
+import { observeListWheelHover } from "@spiritagent/ui/rendering/list-wheel-hover";
 import { scrollElementIntoViewport } from "@/lib/scroll-area-viewport";
 
 import type { SettingsSearch } from "./use-settings-search";
@@ -83,6 +84,13 @@ export function SettingsSearchResults({ search }: { search: SettingsSearch }) {
   const listRef = useRef<HTMLDivElement>(null);
   const pointerIndexRef = useRef<number | null>(null);
   const { listId, items, selectedIndex, onSelectedIndexChange, onSelect } = search;
+  const hasItems = items.length > 0;
+
+  useLayoutEffect(() => {
+    if (!hasItems) return;
+    const viewport = listRef.current?.closest<HTMLElement>("[data-slot=scroll-area-viewport]");
+    if (viewport) return observeListWheelHover(viewport, "[role=option]");
+  }, [hasItems]);
 
   useLayoutEffect(() => {
     const fromPointer = pointerIndexRef.current === selectedIndex;

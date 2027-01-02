@@ -5,7 +5,8 @@ import {
   MenuShortcut,
   MenuSubContent,
 } from "@ui-sdk/react/menu";
-import type { ComponentProps } from "react";
+import { renderElement, type RenderProp } from "@ui-sdk/react/primitive";
+import type { ComponentProps, PointerEvent as ReactPointerEvent } from "react";
 
 import {
   DESKTOP_OVERLAY_LIST_DROPDOWN_ITEM,
@@ -17,8 +18,13 @@ import {
 } from "./chrome.js";
 import { cn } from "./cn.js";
 import { useDirection } from "./direction.js";
+import { useWheelHoverRef } from "./hooks/use-wheel-hover-ref.js";
 import { anchoredOverlayMotion } from "./overlay-motion.js";
 import { useUiPortalContainer } from "./portal.js";
+import {
+  distinctWheelHoverPointerEvent,
+  isHighlightedOption,
+} from "./rendering/list-wheel-hover.js";
 
 type MenuKind = "context-menu" | "dropdown-menu" | "menubar";
 
@@ -26,14 +32,37 @@ type Styled<Props> = Omit<Props, "className"> & { className?: string };
 
 export type MenuSurfaceProps = Styled<ComponentProps<typeof MenuContent>>;
 
+// Exclude submenu triggers so wheel scrolling past them does not start the
+// submenu hover-open timer or perturb safe-area geometry.
+const MENU_WHEEL_HOVER_ITEM_SELECTOR =
+  "[role=menuitem]:not([aria-haspopup=menu]), [role=menuitemcheckbox], [role=menuitemradio]";
+
+export function renderWheelHoverMenuItem<State>(
+  render?: RenderProp<State>,
+  onPointerMove?: ComponentProps<"div">["onPointerMove"],
+): RenderProp<State> {
+  return (props, state) => {
+    const { onPointerMove: hover, ...item } = props as ComponentProps<"div">;
+    function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+      onPointerMove?.(event);
+      if (event.defaultPrevented || event.pointerType === "touch") return;
+      hover?.(distinctWheelHoverPointerEvent(event));
+    }
+    return renderElement("div", { ...item, onPointerMove: handlePointerMove }, render, state);
+  };
+}
+
 export function MenuSurface({
   kind,
   className,
+  ref,
   ...props
 }: MenuSurfaceProps & { kind: MenuKind | "dropdown-menu-sub" }) {
   const Content = kind === "dropdown-menu-sub" ? MenuSubContent : MenuContent;
+  const surfaceRef = useWheelHoverRef(ref, MENU_WHEEL_HOVER_ITEM_SELECTOR, isHighlightedOption);
   return (
     <Content
+      ref={surfaceRef}
       container={useUiPortalContainer()}
       dir={useDirection()}
       className={cn(
@@ -56,7 +85,14 @@ type MenuActionProps = Styled<Omit<ComponentProps<typeof MenuItem>, "destructive
   variant?: "default" | "destructive";
 };
 
-export function MenuAction({ className, inset, variant = "default", ...props }: MenuActionProps) {
+export function MenuAction({
+  className,
+  inset,
+  variant = "default",
+  render,
+  onPointerMove,
+  ...props
+}: MenuActionProps) {
   return (
     <MenuItem
       data-inset={inset}
@@ -69,6 +105,7 @@ export function MenuAction({ className, inset, variant = "default", ...props }: 
         variant === "destructive" && DESKTOP_OVERLAY_LIST_ITEM_DESTRUCTIVE_FOCUS,
         className,
       )}
+      render={renderWheelHoverMenuItem(render, onPointerMove)}
       {...props}
     />
   );

@@ -22,7 +22,7 @@ import {
 
 import { DESKTOP_OVERLAY_LIST_DROPDOWN_ITEM, DESKTOP_OVERLAY_LIST_SUB_TRIGGER } from "./chrome.js";
 import { cn } from "./cn.js";
-import { MenuSurface, type MenuSurfaceProps } from "./menu-parts.js";
+import { MenuSurface, renderWheelHoverMenuItem, type MenuSurfaceProps } from "./menu-parts.js";
 import { asChildProps } from "./slot.js";
 
 export function DropdownMenu(props: MenuProps) {
@@ -53,6 +53,8 @@ export {
 export function DropdownMenuCheckboxItem({
   className,
   children,
+  render,
+  onPointerMove,
   ...props
 }: Omit<ComponentProps<typeof MenuCheckboxItem>, "className" | "children"> & {
   className?: string;
@@ -61,6 +63,7 @@ export function DropdownMenuCheckboxItem({
   return (
     <MenuCheckboxItem
       className={cn(DESKTOP_OVERLAY_LIST_DROPDOWN_ITEM, "pe-8", className)}
+      render={renderWheelHoverMenuItem(render, onPointerMove)}
       {...props}
     >
       <span className="absolute end-2 flex size-3.5 items-center justify-center">

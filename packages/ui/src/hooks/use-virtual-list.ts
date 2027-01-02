@@ -13,6 +13,8 @@ import {
   type RefCallback,
 } from "react";
 
+import { cancelClippedHover, observeListWheelHover } from "../rendering/list-wheel-hover.js";
+
 type Entry = { value: string };
 type Estimate<T> = (item: T, index: number) => number;
 
@@ -172,7 +174,15 @@ export function useVirtualCommandList<T extends Entry>(
 ) {
   const [controller] = useState(createCommandController);
   const list = useVirtualList(items, estimate, scrollMargin, controller);
-  function onValueChange(_: string | null, { reason, index }: CommandValueChangeDetails) {
+
+  useLayoutEffect(() => {
+    const viewport = list.viewportRef.current;
+    if (viewport) return observeListWheelHover(viewport, "[role=option]");
+  }, [list.viewportRef]);
+
+  function onValueChange(_: string | null, details: CommandValueChangeDetails) {
+    if (cancelClippedHover(details, list.viewportRef.current)) return;
+    const { reason, index } = details;
     // Navigation acts on the current rows. Query and data changes can name
     // rows that haven't committed yet, so leave them to the layout effect.
     if (reason === "list-navigation" || reason === "item-hover") {
