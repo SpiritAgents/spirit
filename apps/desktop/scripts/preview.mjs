@@ -81,9 +81,40 @@ function checkSharedRuntime(root) {
   return app;
 }
 
-export function previewIdentity(checkout, branch, home = homedir(), primary = mainWorktree) {
+export function parsePreviewArgs(argv) {
+  const positional = [];
+  let daily = false;
+  for (const arg of argv) {
+    if (arg === "--") continue;
+    if (arg === "--daily") {
+      daily = true;
+      continue;
+    }
+    if (arg.startsWith("-")) {
+      throw new Error(`Unknown preview option: ${arg}`);
+    }
+    positional.push(arg);
+  }
+  const [action, id, ...extra] = positional;
+  if (extra.length) {
+    throw new Error(`Unexpected preview argument: ${extra[0]}`);
+  }
+  if (daily && action !== "start") {
+    throw new Error("The --daily option is only supported with start");
+  }
+  return { action, id, daily };
+}
+
+export function previewIdentity(
+  checkout,
+  branch,
+  home = homedir(),
+  primary = mainWorktree,
+  options = {},
+) {
   const canonical = realpathSync(checkout);
-  const local = canonical === realpathSync(primary);
+  const isPrimary = canonical === realpathSync(primary);
+  const local = isPrimary || Boolean(options.daily);
   const id = createHash("sha256").update(canonical).digest("hex").slice(0, 16);
   const label = branch
     .split("/")
@@ -92,7 +123,7 @@ export function previewIdentity(checkout, branch, home = homedir(), primary = ma
     .trim()
     .replace(/(^| )\p{L}/gu, (word) => word.toUpperCase())
     .slice(0, 52);
-  const name = local ? product.name : `${product.name} ${label || "Preview"} ${id.slice(0, 5)}`;
+  const name = isPrimary ? product.name : `${product.name} ${label || "Preview"} ${id.slice(0, 5)}`;
   const root = path.join(home, ".spirit-previews", id);
   // Keep tracking files separate from daily data, even for the primary checkout.
   return { id, name, root, local, data: path.join(root, "data") };
@@ -205,15 +236,24 @@ async function ownsDaemon(profile, { pid, instanceId, host, port }) {
   }
 }
 
-export async function previewStatus(profile, polling = false) {
+function runningDesktop(profile) {
   const record = readJson(path.join(profile.root, "desktop.json"));
   const processes = desktopProcesses(profile);
   const running = processes.find(({ pid }) => pid === record?.pid) ?? processes[0];
   const desktop = running && running.pid === record?.pid ? record : undefined;
+  return { running, desktop };
+}
+
+const activeProfile = (profile, desktop = runningDesktop(profile).desktop) =>
+  desktop ? { ...profile, local: Boolean(desktop.local) } : profile;
+
+export async function previewStatus(profile, polling = false) {
+  const { running, desktop } = runningDesktop(profile);
+  const local = desktop ? Boolean(desktop.local) : profile.local;
   const renderer = desktop && commandFor(desktop.rendererPid).includes("--type=renderer");
   let daemonPid;
   // While Desktop starts, its daemon may be registered but not ready to answer.
-  const skipDaemon = profile.local || (polling && !renderer);
+  const skipDaemon = local || (polling && !renderer);
   for (const record of skipDaemon ? [] : await listInstances(profile.data, { prune: false })) {
     // A daemon that is busy opening threads can miss a probe. The caller polls again.
     const owned = ownsDaemon(profile, record);
@@ -225,8 +265,9 @@ export async function previewStatus(profile, polling = false) {
   return {
     name: desktop?.name ?? profile.name,
     id: profile.id,
-    // The primary checkout publishes its renderer after bootstrap with the shared server.
-    status: renderer && (profile.local || daemonPid) ? "ready" : running ? "starting" : "stopped",
+    data: running ? (local ? "daily" : "isolated") : undefined,
+    // Daily previews publish their renderer after bootstrap with the shared server.
+    status: renderer && (local || daemonPid) ? "ready" : running ? "starting" : "stopped",
     pid: running?.pid,
     rendererPid: desktop?.rendererPid,
     daemonPid,
@@ -368,6 +409,8 @@ function open(profile, root, { app, resume }) {
     "--env",
     `SPIRIT_PREVIEW_PRIMARY=${realpathSync(mainWorktree)}`,
     "--env",
+    `SPIRIT_PREVIEW_DAILY=${profile.local ? "1" : "0"}`,
+    "--env",
     `SPIRIT_PREVIEW_RESUME=${JSON.stringify(resume)}`,
     "--args",
     desktopEntry(root),
@@ -438,6 +481,7 @@ async function activeThreads(profile, { desktop }) {
 async function replace(profile, { root, threads = [], unattended = false }) {
   const app = checkSharedRuntime(root);
   const previous = runningRoot(profile);
+  const previousProfile = activeProfile(profile);
   const tryClose = () => preparePreviewRestart(profile, serverDataDir(profile));
   // Nobody is there to repeat an unattended restart if a process answers or quits slowly.
   const close = () => (unattended ? tryClose().catch(tryClose).catch(tryClose) : tryClose());
@@ -457,7 +501,7 @@ async function replace(profile, { root, threads = [], unattended = false }) {
     if (!canRecover || (!unattended && runningRoot(profile))) throw error;
     await close();
     const text = `The new preview build did not start. The previous build is running again. Read ${logFile(root)} and fix the problem before you restart.`;
-    await launch(profile, previous, { app, resume: { threads, text } });
+    await launch(previousProfile, previous, { app, resume: { threads, text } });
     throw error;
   }
   await pruneSnapshots(profile, [root, previous]).catch((error) => {
@@ -466,16 +510,16 @@ async function replace(profile, { root, threads = [], unattended = false }) {
   return state;
 }
 
-async function scheduleRestart(profile, request) {
-  for (const record of await daemons(profile)) {
-    const { activeThreads: count } = await readHealth(profile, record);
+async function scheduleRestart(profile, request, current = profile) {
+  for (const record of await daemons(current)) {
+    const { activeThreads: count } = await readHealth(current, record);
     if (count === undefined)
       throw new Error(
         "This build cannot restart itself. Run pnpm run preview:desktop once from a terminal outside Spirit.",
       );
   }
   const id = path.basename(request.root);
-  await writeRestart(profile, { id, status: "waiting", ...request });
+  await writeRestart(profile, { id, status: "waiting", local: profile.local, ...request });
   try {
     await spawnHandoff(profile, fileURLToPath(import.meta.url), id, repoRoot);
   } catch (error) {
@@ -502,24 +546,29 @@ async function start(profile) {
   await seedPreview(profile, path.resolve(resolveSpiritDataDir()));
   const root = await createSnapshot(profile, repoRoot);
 
+  const current = activeProfile(profile);
   const ancestors = ancestorPids();
-  const inDaemon = (await daemons(profile)).some(({ pid }) => ancestors.has(pid));
+  const inDaemon = (await daemons(current)).some(({ pid }) => ancestors.has(pid));
   const desktops = desktopProcesses(profile);
   const inDesktop = desktops.some(({ pid }) => ancestors.has(pid));
-  const thread = inDaemon ? process.env.SPIRIT_THREAD_ID : undefined;
-  // A newer build replaces a pending restart and takes over the threads that wait for it.
-  const threads = [
-    ...new Set([...(restartStatus(profile)?.threads ?? []), ...(thread ? [thread] : [])]),
-  ];
+  const sameData = current.local === profile.local;
+  const thread = inDaemon && sameData ? process.env.SPIRIT_THREAD_ID : undefined;
+  // A newer build replaces a pending restart and takes over the threads that wait for it,
+  // except when switching data stores where the previous thread IDs do not exist.
+  const previousThreads = sameData ? (restartStatus(profile)?.threads ?? []) : [];
+  const threads = [...new Set([...previousThreads, ...(thread ? [thread] : [])])];
   if (inDaemon || inDesktop) {
-    return scheduleRestart(profile, { root, threads, desktop: desktops.length > 0 });
+    return scheduleRestart(profile, { root, threads, desktop: desktops.length > 0 }, current);
   }
   clearRestart(profile);
   return replace(profile, { root, threads });
 }
 
 export async function handoff(profile, id) {
-  const request = { ...readRestart(profile), pid: process.pid };
+  const existing = readRestart(profile);
+  const request = { ...existing, pid: process.pid };
+  const target =
+    existing?.local === undefined ? profile : { ...profile, local: Boolean(existing.local) };
   const isCurrent = () => {
     const current = readRestart(profile);
     return current?.id === id && current.status === "waiting";
@@ -530,14 +579,14 @@ export async function handoff(profile, id) {
     for (let done = false; !done;) {
       const idle = await waitForIdle({
         isCurrent,
-        activeThreads: () => activeThreads(profile, request),
+        activeThreads: () => activeThreads(activeProfile(target), request),
       });
       if (!idle) {
         if (isCurrent()) clearRestart(profile);
         return;
       }
       done = await withPreviewLock(profile, 120_000, () =>
-        finishRestart(profile, request, isCurrent),
+        finishRestart(target, request, isCurrent),
       );
     }
   } catch (error) {
@@ -552,7 +601,7 @@ export async function handoff(profile, id) {
 /** Returns false if a thread became busy while this process waited for the lock. */
 async function finishRestart(profile, request, isCurrent) {
   if (!isCurrent()) return true;
-  const active = await activeThreads(profile, request);
+  const active = await activeThreads(activeProfile(profile), request);
   if (active) return false;
   if (active === 0) await replace(profile, { ...request, unattended: true });
   clearRestart(profile);
@@ -586,7 +635,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     cwd: repoRoot,
     encoding: "utf8",
   }).trim();
-  const [action, id] = process.argv.slice(2);
-  const result = await runPreview(action, previewIdentity(repoRoot, branch), id);
+  const { action, id, daily } = parsePreviewArgs(process.argv.slice(2));
+  const result = await runPreview(
+    action,
+    previewIdentity(repoRoot, branch, undefined, undefined, { daily }),
+    id,
+  );
   if (result) console.log(JSON.stringify(result));
 }

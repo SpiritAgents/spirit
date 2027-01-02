@@ -6,45 +6,49 @@ import { applyPreviewPaths } from "@spiritagent/process/shell-environment";
 
 // Only the unpackaged launcher opts in. Environment variables alone can leak
 // into another checkout launched from a preview's integrated terminal.
-function resolvePreview() {
-  if (app.isPackaged) return;
+export function resolvePreview(
+  argv: readonly string[] = process.argv,
+  env: NodeJS.ProcessEnv = process.env,
+  isPackaged: boolean = app.isPackaged,
+) {
+  if (isPackaged) return;
   const prefix = "--spirit-preview=";
-  const root = process.argv.find((arg) => arg.startsWith(prefix))?.slice(prefix.length);
+  const root = argv.find((arg) => arg.startsWith(prefix))?.slice(prefix.length);
   if (!root) return;
   const id = path.basename(root);
   if (!path.isAbsolute(root) || !/^[a-f0-9]{16}$/.test(id)) {
     throw new Error("Invalid Desktop preview directory");
   }
-  const name = process.env.SPIRIT_PREVIEW_NAME;
+  const name = env.SPIRIT_PREVIEW_NAME;
   if (!name) throw new Error("Missing Desktop preview name");
-  const workspaceRoot = process.env.SPIRIT_PREVIEW_WORKSPACE_ROOT;
+  const workspaceRoot = env.SPIRIT_PREVIEW_WORKSPACE_ROOT;
   if (!workspaceRoot || !path.isAbsolute(workspaceRoot)) {
     throw new Error("Invalid Desktop preview workspace root");
   }
-  const primary = process.env.SPIRIT_PREVIEW_PRIMARY;
+  const primary = env.SPIRIT_PREVIEW_PRIMARY;
   if (!primary || !path.isAbsolute(primary)) throw new Error("Missing primary checkout");
-  const source = process.env.SPIRIT_PREVIEW_SOURCE;
+  const source = env.SPIRIT_PREVIEW_SOURCE;
   if (!source || !path.isAbsolute(source)) throw new Error("Missing daily data directory");
   // Threads that asked for this restart, and the message that continues them.
-  const resume = JSON.parse(process.env.SPIRIT_PREVIEW_RESUME ?? '{"threads":[]}') as {
+  const resume = JSON.parse(env.SPIRIT_PREVIEW_RESUME ?? '{"threads":[]}') as {
     threads: string[];
     text: string;
   };
-  if (workspaceRoot === primary) {
-    process.env.SPIRIT_DATA_DIR = source;
+  if (workspaceRoot === primary || env.SPIRIT_PREVIEW_DAILY === "1") {
+    env.SPIRIT_DATA_DIR = source;
     // The launcher still tracks the window, but storage and Keychain stay on the daily profile.
-    for (const key of Object.keys(process.env)) {
-      if (key.startsWith("SPIRIT_PREVIEW_")) delete process.env[key];
+    for (const key of Object.keys(env)) {
+      if (key.startsWith("SPIRIT_PREVIEW_")) delete env[key];
     }
     return { name, root, local: true, resume };
   }
   const dataDir = path.join(root, "data");
-  applyPreviewPaths(process.env, {
+  applyPreviewPaths(env, {
     SPIRIT_DATA_DIR: dataDir,
     SPIRIT_SERVER_DATA_DIR: dataDir,
     SPIRIT_WORKSPACE_ROOT: workspaceRoot,
   });
-  process.env.SPIRIT_PREVIEW_ID = id;
+  env.SPIRIT_PREVIEW_ID = id;
   return { name, root, local: false, resume };
 }
 

@@ -34,6 +34,7 @@ import { createSnapshot, pruneSnapshots } from "../scripts/preview-snapshot.mjs"
 import {
   desktopEnvironment,
   handoff,
+  parsePreviewArgs,
   preparePreviewRestart,
   previewCodeRoot,
   previewIdentity,
@@ -70,6 +71,41 @@ test("the primary checkout uses daily storage on any branch and never imports a 
   assert.equal(previewIdentity(other, "main", home, home).local, false);
   await seedPreview(local, home);
   assert.equal(existsSync(local.data), false);
+});
+
+test("a linked worktree with --daily uses daily storage while keeping its labeled window name", async () => {
+  const primary = createTempDir();
+  const worktree = createTempDir();
+  const daily = previewIdentity(worktree, "feat/desktop/daily-preview", primary, primary, {
+    daily: true,
+  });
+  assert.equal(daily.local, true);
+  assert.match(daily.name, /^Spirit Daily Preview /);
+  await seedPreview(daily, primary);
+  assert.equal(existsSync(daily.data), false);
+});
+
+test("parsePreviewArgs accepts --daily for start and rejects invalid flags or actions", () => {
+  assert.deepEqual(parsePreviewArgs(["start"]), { action: "start", id: undefined, daily: false });
+  assert.deepEqual(parsePreviewArgs(["start", "--daily"]), {
+    action: "start",
+    id: undefined,
+    daily: true,
+  });
+  assert.deepEqual(parsePreviewArgs(["start", "--", "--daily"]), {
+    action: "start",
+    id: undefined,
+    daily: true,
+  });
+  assert.deepEqual(parsePreviewArgs(["handoff", "build"]), {
+    action: "handoff",
+    id: "build",
+    daily: false,
+  });
+  assert.throws(() => parsePreviewArgs(["status", "--daily"]), /only supported with start/);
+  assert.throws(() => parsePreviewArgs(["stop", "--daily"]), /only supported with start/);
+  assert.throws(() => parsePreviewArgs(["start", "--unknown"]), /Unknown preview option/);
+  assert.throws(() => parsePreviewArgs(["start", "a", "b"]), /Unexpected preview argument/);
 });
 
 test("first launch seeds model and language preferences once without granting workspace permissions", async () => {
@@ -240,9 +276,29 @@ async function localPreviewFixture() {
 
 test("local readiness follows renderer bootstrap and stop leaves the shared daemon untouched", async () => {
   const { profile, stopped } = await localPreviewFixture();
-  assert.equal((await previewStatus(profile)).status, "ready");
+  const status = await previewStatus(profile);
+  assert.equal(status.status, "ready");
+  assert.equal(status.data, "daily");
   await stop(profile);
   assert.deepEqual(stopped, [41]);
+});
+
+test("status and stop without --daily handle a linked worktree running in daily mode", async () => {
+  const { profile, stopped } = await localPreviewFixture();
+  // Simulate default linked-worktree identity (local=false) querying a daily preview (desktop.local=true).
+  const linked = { ...profile, local: false };
+  const status = await previewStatus(linked);
+  assert.equal(status.status, "ready");
+  assert.equal(status.data, "daily");
+  await stop(linked);
+  assert.deepEqual(stopped, [41]);
+});
+
+test("switching from an isolated preview to --daily stops the previous private daemon", async () => {
+  const { profile, stopped } = await previewFixture();
+  const daily = { ...profile, local: true };
+  await stop(daily);
+  assert.deepEqual(stopped, [41, 42]);
 });
 
 test("local restart waits for the original registration and ignores a new server", async () => {

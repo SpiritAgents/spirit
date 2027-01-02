@@ -11,7 +11,7 @@ Keep this workflow active in the current conversation until the user stops the p
 
 Run these commands from the current worktree root.
 
-1. Run `pnpm run preview:desktop`. It builds the full workspace before replacing this worktree's preview, opens the dist app without activating it and waits for bootstrap. If the build fails, leave the previous preview running.
+1. Run `pnpm run preview:desktop` (or `pnpm run preview:desktop --daily` when the user asks to run a linked worktree against daily data). It builds the full workspace before replacing this worktree's preview, opens the dist app without activating it and waits for bootstrap. If the build fails, leave the previous preview running.
    - If the result has a `message` that the restart is scheduled, you are running inside this preview. Stop the background tasks you started, then end your turn. The preview restarts once every thread is idle, and a message in this thread tells you to continue. Do not poll, stop or restart it yourself.
 2. Report the returned window name and readiness. Keep the preview running and the user's foreground free. Never activate the window for verification.
 3. Use `pnpm run preview:desktop:status` to check it and `pnpm run preview:desktop:stop` when asked to stop it. Leave other worktrees, untracked app instances and shared daemons alone.
@@ -23,7 +23,8 @@ If the bundle is missing, prepare it once in the main worktree using its `apps/d
 The launcher distinguishes checkouts by real Git paths, regardless of the branch name.
 
 - The primary checkout (Local) opens Spirit with the daily Electron profile, sessions, provider settings and shared daemon. Changes here affect the user's real data. A running daily app can hold the same single-instance lock. Do not terminate an unrelated process to take it over.
-- Linked worktrees use a labeled window, isolated storage and a private daemon. The first launch snapshots compatible model catalogs and provider settings. Inherited ChatGPT logins use a short-lived development helper from the primary checkout. Keep that checkout's helper and built dependencies available. Report helper failures without signing out or resetting the daily login.
+- Linked worktrees default to a labeled window, isolated storage and a private daemon. The first launch snapshots compatible model catalogs and provider settings. Inherited ChatGPT logins use a short-lived development helper from the primary checkout. Keep that checkout's helper and built dependencies available. Report helper failures without signing out or resetting the daily login.
+- Passing `--daily` (`pnpm run preview:desktop --daily`) in a linked worktree keeps the labeled window while using the daily Electron profile, sessions, provider settings and shared daemon, with the same real-data and single-instance-lock caveats as the primary checkout. `preview:desktop:status` and `preview:desktop:stop` detect the active mode automatically.
 
 Use trusted code only. Both modes can refresh configured model catalogs and renew OAuth credentials. Respect the user's network restrictions.
 
