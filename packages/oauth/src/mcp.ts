@@ -31,6 +31,11 @@ export interface OAuthMcpConfig {
   authorizationUrl: string;
   tokenUrl: string;
   revocationUrl?: string;
+  /** Some endpoints accept only a refresh_token form field and revoke the entire grant. */
+  revocationFormat?: "rfc7009" | "refresh_token";
+  /** Requires an optional MCP secret reference so omitting an expired token enables keyless access. */
+  allowKeylessFallback?: boolean;
+  maxRefreshLeadMs?: number;
   issuer: string;
   issPolicy: "required" | "optional";
   scope: string;
@@ -57,6 +62,18 @@ export class InvalidOAuthMcpCredentialsError extends Error {
   constructor(displayName = "OAuth") {
     super(`Stored ${displayName} authorization is invalid. Disconnect and authorize again.`);
     this.name = "InvalidOAuthMcpCredentialsError";
+  }
+}
+
+class KeylessRefreshError extends OAuthMcpError {
+  constructor(
+    error: unknown,
+    readonly retryBy?: number,
+  ) {
+    super(
+      error instanceof Error ? error.message : String(error),
+      error instanceof OAuthMcpError ? error.status : undefined,
+    );
   }
 }
 
@@ -89,6 +106,10 @@ export interface OAuthMcpCredentials {
   refreshLeadMs?: number;
   accountLabel?: string;
 }
+
+type StoredOAuthMcpCredentials =
+  | OAuthMcpCredentials
+  | (Omit<OAuthMcpCredentials, "accessToken"> & { accessToken?: never });
 
 export interface OAuthMcpExtensionDependencies {
   fetch?: typeof fetch;
@@ -335,11 +356,11 @@ export function refreshOAuthMcpAccessToken(
   );
 }
 
-/** Revokes an OAuth token per RFC 7009 when `revocationUrl` is configured; callers must delete local credentials first. */
+/** Revokes a token after local removal. RFC 7009 is the default wire format. */
 export async function revokeOAuthMcpToken(
   config: Pick<
     OAuthMcpConfig,
-    "displayName" | "clientId" | "revocationUrl" | "tokenRequestTimeoutMs"
+    "displayName" | "clientId" | "revocationUrl" | "revocationFormat" | "tokenRequestTimeoutMs"
   >,
   input: {
     fetch: typeof fetch;
@@ -347,17 +368,22 @@ export async function revokeOAuthMcpToken(
     hint: "access_token" | "refresh_token";
   },
 ): Promise<void> {
-  if (!config.revocationUrl) {
+  const refreshOnly = config.revocationFormat === "refresh_token";
+  if (!config.revocationUrl || (refreshOnly && input.hint !== "refresh_token")) {
     return;
   }
   const response = await input.fetch(config.revocationUrl, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      client_id: config.clientId,
-      token: input.token,
-      token_type_hint: input.hint,
-    }),
+    body: new URLSearchParams(
+      refreshOnly
+        ? { refresh_token: input.token }
+        : {
+            client_id: config.clientId,
+            token: input.token,
+            token_type_hint: input.hint,
+          },
+    ),
     signal: AbortSignal.timeout(config.tokenRequestTimeoutMs ?? DEFAULT_TOKEN_REQUEST_TIMEOUT_MS),
   });
   await response.body?.cancel();
@@ -460,10 +486,16 @@ export function readUsernameFromIdToken(
  * access tokens never trigger an immediate refresh loop while long-lived tokens refresh up to
  * ten minutes ahead of expiry.
  */
-export function computeOAuthMcpRefreshLeadMs(expiresInSeconds: number): number {
+export function computeOAuthMcpRefreshLeadMs(
+  expiresInSeconds: number,
+  maxRefreshLeadMs = OAUTH_MCP_MAX_REFRESH_WINDOW_MS,
+): number {
+  if (!Number.isFinite(maxRefreshLeadMs) || maxRefreshLeadMs < OAUTH_MCP_MIN_REFRESH_WINDOW_MS) {
+    throw new OAuthMcpError("maxRefreshLeadMs must be at least one second.");
+  }
   const lifetimeMs = expiresInSeconds * 1000;
   const proportional = Math.floor(lifetimeMs / 5);
-  const bounded = Math.min(OAUTH_MCP_MAX_REFRESH_WINDOW_MS, proportional);
+  const bounded = Math.min(OAUTH_MCP_MAX_REFRESH_WINDOW_MS, maxRefreshLeadMs, proportional);
   return Math.min(Math.floor(lifetimeMs / 2), Math.max(OAUTH_MCP_MIN_REFRESH_WINDOW_MS, bounded));
 }
 
@@ -474,7 +506,7 @@ export function oauthMcpCredentialRefreshLeadMs(
 }
 
 export function oauthMcpCredentialsFromTokenResponse(
-  config: Pick<OAuthMcpConfig, "displayName" | "extractAccountLabel">,
+  config: Pick<OAuthMcpConfig, "displayName" | "extractAccountLabel" | "maxRefreshLeadMs">,
   response: OAuthMcpTokenResponse,
   now: number,
   fallback?: { refreshToken?: string; accountLabel?: string },
@@ -499,7 +531,7 @@ export function oauthMcpCredentialsFromTokenResponse(
     accessToken: response.access_token,
     refreshToken,
     accessTokenExpiresAt: now + response.expires_in * 1000,
-    refreshLeadMs: computeOAuthMcpRefreshLeadMs(response.expires_in),
+    refreshLeadMs: computeOAuthMcpRefreshLeadMs(response.expires_in, config.maxRefreshLeadMs),
     ...(accountLabel ? { accountLabel } : {}),
   };
 }
@@ -521,6 +553,8 @@ export function createOAuthMcpCredentialManager(
     | "credentialSlot"
     | "tokenRequestTimeoutMs"
     | "extractAccountLabel"
+    | "allowKeylessFallback"
+    | "maxRefreshLeadMs"
   >,
   options: {
     secrets: OAuthMcpSecrets;
@@ -551,14 +585,14 @@ export function createOAuthMcpCredentialManager(
       }
       return undefined;
     }
-    const stored = parseStoredCredentials(raw);
+    const stored = parseStoredCredentials(raw, config.allowKeylessFallback);
     if (!stored) {
       if (mutationGeneration === readGeneration) {
         cached = undefined;
       }
       throw new InvalidOAuthMcpCredentialsError(config.displayName);
     }
-    if (!oauthMcpAccessTokenNeedsRefresh(stored, now())) {
+    if (stored.accessToken !== undefined && !oauthMcpAccessTokenNeedsRefresh(stored, now())) {
       if (mutationGeneration === readGeneration) {
         cached = stored;
       }
@@ -576,6 +610,7 @@ export function createOAuthMcpCredentialManager(
       }
       if (
         readOptions.allowValidTokenOnRefreshFailure !== false &&
+        stored.accessToken !== undefined &&
         stored.accessTokenExpiresAt > now()
       ) {
         if (mutationGeneration === readGeneration) {
@@ -593,15 +628,19 @@ export function createOAuthMcpCredentialManager(
    * token, which is kept. If the server omits `refresh_token` in a refresh response, the existing
    * stored refresh token is retained.
    */
-  async function refresh(expectedAccessToken: string): Promise<OAuthMcpCredentials | undefined> {
+  async function refresh(
+    expectedAccessToken: string | undefined,
+  ): Promise<OAuthMcpCredentials | undefined> {
     const startGeneration = mutationGeneration;
-    let terminalError: OAuthMcpError | undefined;
+    let committedError: OAuthMcpError | undefined;
     const raw = await options.secrets.update(slot, async (current) => {
       if (current === undefined) return undefined;
-      const stored = parseStoredCredentials(current);
+      const stored = parseStoredCredentials(current, config.allowKeylessFallback);
       if (!stored) throw new InvalidOAuthMcpCredentialsError(config.displayName);
-      if (stored.accessToken !== expectedAccessToken) return current;
-      if (!oauthMcpAccessTokenNeedsRefresh(stored, now())) return current;
+      if (stored.accessToken !== undefined) {
+        if (stored.accessToken !== expectedAccessToken) return current;
+        if (!oauthMcpAccessTokenNeedsRefresh(stored, now())) return current;
+      }
       try {
         const response = await refreshOAuthMcpAccessToken(config, {
           fetch: options.fetch,
@@ -615,16 +654,25 @@ export function createOAuthMcpCredentialManager(
         );
       } catch (error) {
         if (error instanceof OAuthMcpError && error.status === 401) {
-          terminalError = error;
+          committedError = error;
           return undefined;
+        }
+        if (config.allowKeylessFallback) {
+          if (stored.accessToken === undefined) throw new KeylessRefreshError(error);
+          if (stored.accessTokenExpiresAt > now()) {
+            throw new KeylessRefreshError(error, stored.accessTokenExpiresAt);
+          }
+          // Commit the omission under the refresh lock before reporting the failure to the scheduler.
+          committedError = new KeylessRefreshError(error);
+          return JSON.stringify({ ...stored, accessToken: undefined });
         }
         throw error;
       }
     });
-    if (terminalError) {
+    if (committedError) {
       mutationGeneration += 1;
       cached = undefined;
-      throw terminalError;
+      throw committedError;
     }
     if (raw === undefined) {
       if (mutationGeneration === startGeneration) {
@@ -633,7 +681,7 @@ export function createOAuthMcpCredentialManager(
       return undefined;
     }
     const credentials = parseStoredCredentials(raw);
-    if (!credentials) {
+    if (credentials?.accessToken === undefined) {
       mutationGeneration += 1;
       cached = undefined;
       throw new InvalidOAuthMcpCredentialsError(config.displayName);
@@ -673,15 +721,18 @@ export function createOAuthMcpCredentialManager(
      * Removes the credential under the same Secret lock as refresh, so an in-flight refresh commits
      * first and the returned credentials are the ones still valid at the server, ready for revocation.
      */
-    async clear(): Promise<OAuthMcpCredentials | undefined> {
+    async clear(): Promise<StoredOAuthMcpCredentials | undefined> {
       mutationGeneration += 1;
       cached = undefined;
-      let removed: OAuthMcpCredentials | undefined;
+      let removed: StoredOAuthMcpCredentials | undefined;
       try {
         await options.secrets.update(slot, (current) => {
           mutationGeneration += 1;
           cached = undefined;
-          removed = current === undefined ? undefined : parseStoredCredentials(current);
+          removed =
+            current === undefined
+              ? undefined
+              : parseStoredCredentials(current, config.allowKeylessFallback);
           return undefined;
         });
       } finally {
@@ -695,7 +746,10 @@ export function createOAuthMcpCredentialManager(
   };
 }
 
-function parseStoredCredentials(raw: string): OAuthMcpCredentials | undefined {
+function parseStoredCredentials(
+  raw: string,
+  allowKeylessFallback = false,
+): StoredOAuthMcpCredentials | undefined {
   let value: unknown;
   try {
     value = JSON.parse(raw);
@@ -705,8 +759,8 @@ function parseStoredCredentials(raw: string): OAuthMcpCredentials | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const record = value as Record<string, unknown>;
   if (
-    typeof record.accessToken !== "string" ||
-    !record.accessToken.trim() ||
+    (record.accessToken !== undefined &&
+      (typeof record.accessToken !== "string" || !record.accessToken.trim())) ||
     typeof record.refreshToken !== "string" ||
     !record.refreshToken.trim() ||
     typeof record.accessTokenExpiresAt !== "number" ||
@@ -721,13 +775,14 @@ function parseStoredCredentials(raw: string): OAuthMcpCredentials | undefined {
   ) {
     return undefined;
   }
-  return {
-    accessToken: record.accessToken,
+  const credentials = {
     refreshToken: record.refreshToken,
     accessTokenExpiresAt: record.accessTokenExpiresAt,
     ...(typeof record.refreshLeadMs === "number" ? { refreshLeadMs: record.refreshLeadMs } : {}),
     ...(typeof record.accountLabel === "string" ? { accountLabel: record.accountLabel } : {}),
   };
+  if (record.accessToken === undefined) return allowKeylessFallback ? credentials : undefined;
+  return { ...credentials, accessToken: record.accessToken };
 }
 
 /**
@@ -796,7 +851,12 @@ export function createOAuthMcpRefreshScheduler(
       options.log?.(
         `${config.displayName} access token refresh failed; retrying in the background.`,
       );
-      arm(retryDelay, read);
+      // Do not let exponential backoff leave an expired Bearer token in an optional MCP header.
+      const delay =
+        error instanceof KeylessRefreshError && error.retryBy !== undefined
+          ? Math.min(retryDelay, error.retryBy - now())
+          : retryDelay;
+      arm(delay, read);
       retryDelay = Math.min(retryDelay * 2, MAX_RETRY_DELAY_MS);
     }
   }
@@ -848,13 +908,14 @@ export function createOAuthMcpExtension(
     if (removed && config.revocationUrl) await revoke(removed);
   }
 
-  async function revoke(credentials: OAuthMcpCredentials) {
+  async function revoke(credentials: StoredOAuthMcpCredentials) {
     // Local removal is the authoritative disconnect; failed revocations are logged without
     // restoring the credential.
     for (const [token, hint] of [
       [credentials.refreshToken, "refresh_token"],
       [credentials.accessToken, "access_token"],
     ] as const) {
+      if (token === undefined) continue;
       try {
         await revokeOAuthMcpToken(config, { fetch: fetchForLifetime, token, hint });
       } catch {
@@ -868,11 +929,15 @@ export function createOAuthMcpExtension(
   async function authorize(action: SpiritDesktopActionContext): Promise<unknown> {
     action.signal.throwIfAborted();
     let credentials: OAuthMcpCredentials | undefined;
-    let credentialError: InvalidOAuthMcpCredentialsError | undefined;
+    let credentialError: Error | undefined;
     try {
       credentials = await credentialManager.read({ bypassCache: true });
     } catch (error) {
-      if (error instanceof InvalidOAuthMcpCredentialsError) {
+      context.signal.throwIfAborted();
+      if (
+        error instanceof InvalidOAuthMcpCredentialsError ||
+        error instanceof KeylessRefreshError
+      ) {
         credentialError = error;
       } else if (!(error instanceof OAuthMcpError && error.status === 401)) {
         throw error;

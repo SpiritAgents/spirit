@@ -20,6 +20,7 @@ const domains = [
   "lsp",
   "mcp",
   "notion",
+  "parallel",
   "permissions",
   "process",
   "remote-control",
@@ -30,7 +31,7 @@ const domains = [
   "workbench",
   "workspace",
 ];
-const builtInExtensionDomains = new Set(["exa", "github", "linear", "notion", "vercel"]);
+const builtInExtensionDomains = new Set(["exa", "github", "linear", "notion", "parallel", "vercel"]);
 
 async function sourceFiles(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
