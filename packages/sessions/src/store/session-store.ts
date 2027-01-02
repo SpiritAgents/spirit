@@ -687,18 +687,25 @@ export class SessionStore {
     if (head === null) {
       return [];
     }
-    return this.database
-      .all(
-        `WITH RECURSIVE chain (id, parent_id, payload, depth) AS (
-           SELECT id, parent_id, payload, 0 FROM history_entries WHERE id = ?
-           UNION ALL
-           SELECT entry.id, entry.parent_id, entry.payload, chain.depth + 1
-           FROM history_entries AS entry JOIN chain ON entry.id = chain.parent_id
-         )
-         SELECT payload FROM chain ORDER BY depth DESC`,
-        head,
-      )
-      .map((row) => JSON.parse(String(row.payload)) as HistoryEntry);
+    // Keep large tool output out of the recursive queue and the SQLite sorter.
+    // Each parent is exactly one step older, regardless of the query's output order.
+    const rows = this.database.all(
+      `WITH RECURSIVE chain (id, depth) AS (
+         VALUES (?, 0)
+         UNION ALL
+         SELECT entry.parent_id, chain.depth + 1
+         FROM history_entries AS entry JOIN chain ON entry.id = chain.id
+         WHERE entry.parent_id IS NOT NULL
+       )
+       SELECT depth, payload FROM chain JOIN history_entries USING (id)`,
+      head,
+    );
+    // Parse in chronological order so corruption surfaces at the earliest broken entry.
+    const payloads: string[] = Array.from({ length: rows.length });
+    for (const row of rows) {
+      payloads[rows.length - 1 - Number(row.depth)] = String(row.payload);
+    }
+    return payloads.map((payload) => JSON.parse(payload) as HistoryEntry);
   }
 
   /**
